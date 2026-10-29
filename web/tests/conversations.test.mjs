@@ -1,0 +1,324 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  canConfirmApproval, consumeSse, createSelectionGuard, eventTimeLabel, mergeEvents, mergeMessages, publicEvent,
+} from '../src/conversationTransport.js'
+import { SESSION_REFERENCE_KEY, useConversations } from '../src/useConversations.js'
+
+const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
+const tick = () => new Promise(resolve => setImmediate(resolve))
+const receipt = () => ({ approval_id: 'approval-a', validity: 'valid', refund_draft: {
+  order_id: 'order-a', amount: 199, reason: '物流停滞', notes: '', amount_read_only: true,
+  expires_at: new Date(Date.now() + 60_000).toISOString(),
+} })
+function storage(initial) {
+  const values = new Map(initial ? [[SESSION_REFERENCE_KEY, initial]] : [])
+  return { writes: [], getItem: key => values.get(key) || null,
+    setItem(key, value) { this.writes.push([key, value]); values.set(key, value) },
+    removeItem(key) { values.delete(key) } }
+}
+function snapshot(id, extra = {}) {
+  return { session: { thread_id: id, title: id, status: 'IDLE', state_version: 1 },
+    messages: [{ id: `${id}-message`, role: 'user', text: `message-${id}` }],
+    events: [], approval: null, next_sequence: 0, has_more: false, ...extra }
+}
+
+test('SSE handles CRLF, split unicode bytes, multiline data and a final unclosed frame', async () => {
+  const bytes = new TextEncoder().encode('data: {"thread_id":"a",\r\ndata: "type":"assistant_message","content":"退款"}\r\n\r\ndata: broken\n\ndata: {"thread_id":"b","type":"done"}\n\ndata: {"thread_id":"a","type":"done"}')
+  const stream = new ReadableStream({ start(controller) {
+    for (let index = 0; index < bytes.length; index += 5) controller.enqueue(bytes.slice(index, index + 5))
+    controller.close()
+  } })
+  const events = []
+  await consumeSse(new Response(stream), value => events.push(value), value => value.thread_id === 'a')
+  assert.deepEqual(events.map(value => value.type), ['assistant_message', 'done'])
+  assert.equal(events[0].content, '退款')
+})
+
+test('view generation rejects late events even after selecting the original thread again', () => {
+  const guard = createSelectionGuard()
+  const original = guard.select('a')
+  assert.equal(guard.accepts(original, { thread_id: 'b' }), false)
+  guard.select('b')
+  const current = guard.select('a')
+  assert.equal(guard.accepts(original, { thread_id: 'a' }), false)
+  assert.equal(guard.accepts(current, { thread_id: 'a' }), true)
+})
+
+test('persisted event IDs/sequences deduplicate while repeated user messages remain historical records', () => {
+  const events = mergeEvents([{ id: 'x', sequence: 1, thread_id: 'a' }], [
+    { id: 'x', sequence: 1, thread_id: 'a' }, { sequence: 2, thread_id: 'a' }, { sequence: 2, thread_id: 'a' },
+  ])
+  assert.equal(events.length, 2)
+  const messages = mergeMessages([{ id: 'old', role: 'user', text: '查物流', turn_id: '1' },
+    { id: 'pending', role: 'user', text: '查物流', turn_id: '2', transient: true }], [
+    { id: 'new', role: 'user', text: '查物流', turn_id: '2' },
+  ])
+  assert.deepEqual(messages.map(value => value.id), ['old', 'new'])
+  assert.equal(messages[1].transient, undefined)
+})
+
+test('browser event projection drops credential, payload and private candidate fields', () => {
+  const event = publicEvent({ type: 'approval_required', id: 'a', preview_token: 'private',
+    payload: { idempotency_key: 'private' }, result: { preview_token: 'private' },
+    refund_draft: { amount: 199, preview_token: 'private', expires_at: 'future' },
+    candidates: [{ doc_id: 'faq-a', title: '政策', content: 'internal', api_key: 'private' }],
+  })
+  assert.equal(JSON.stringify(event).includes('private'), false)
+  assert.deepEqual(event.refund_draft, { amount: 199, expires_at: 'future' })
+  assert.deepEqual(event.candidates, [{ doc_id: 'faq-a', title: '政策' }])
+})
+
+test('confirmation requires stable approval and a Java-derived unexpired time', () => {
+  const approval = { approval_id: 'id', validity: 'valid', refund_draft: { expires_at: '2026-10-29T12:00:00Z' } }
+  assert.equal(canConfirmApproval(approval, Date.parse('2026-10-29T11:59:59Z')), true)
+  assert.equal(canConfirmApproval(approval, Date.parse('2026-10-29T12:00:00Z')), false)
+  assert.equal(canConfirmApproval({ ...approval, validity: 'unknown' }, 0), false)
+  assert.equal(canConfirmApproval({ ...approval, refund_draft: {} }, 0), false)
+  assert.equal(canConfirmApproval({ ...approval, approval_id: undefined }, 0), false)
+})
+
+test('legacy or invalid event timestamps remain unrecorded instead of displaying refresh time', () => {
+  for (const timestamp of [undefined, null, '', '  ', 'invalid-date', 0]) {
+    assert.equal(eventTimeLabel(timestamp), '时间未记录')
+  }
+  for (const type of ['user_message', 'done']) {
+    const restored = publicEvent({ type, id: `legacy-${type}` })
+    assert.equal(eventTimeLabel(restored.timestamp), '时间未记录')
+    assert.equal(eventTimeLabel(restored.timestamp), '时间未记录')
+  }
+  const recorded = '2026-10-29T09:47:08.000000+00:00'
+  assert.equal(eventTimeLabel(recorded), new Date(recorded).toLocaleTimeString())
+})
+
+test('page initialization restores history/HITL using GET only and stores just the thread reference', async t => {
+  const calls = []
+  const local = storage('a')
+  const client = useConversations({ storage: local, fetchImpl: async (url, options = {}) => {
+    calls.push([url, options.method || 'GET'])
+    if (url.startsWith('/api/agent/sessions?')) return json({ items: [{ thread_id: 'a', title: '退款' }] })
+    return json(snapshot('a', { approval: receipt() }))
+  } })
+  t.after(() => client.dispose())
+  await client.initialize()
+  assert.equal(client.threadId.value, 'a')
+  assert.equal(client.messages.value[0].text, 'message-a')
+  assert.equal(client.approval.value.approval_id, 'approval-a')
+  assert.equal(client.canChat.value, false)
+  assert.ok(calls.every(([, method]) => method === 'GET'))
+  assert.deepEqual(local.writes, [[SESSION_REFERENCE_KEY, 'a']])
+})
+
+test('switching views prevents the old stream and its finalizer from changing the new session', async t => {
+  let stream
+  const calls = []
+  const client = useConversations({ storage: storage(), fetchImpl: async (url, options = {}) => {
+    calls.push([url, options.method || 'GET'])
+    if (url === '/api/agent/chat') return new Response(new ReadableStream({ start(controller) { stream = controller } }))
+    if (url.startsWith('/api/agent/sessions?')) return json({ items: [] })
+    return json(snapshot(url.includes('/b?') ? 'b' : 'a'))
+  } })
+  t.after(() => client.dispose())
+  await client.selectSession('a')
+  const sending = client.sendMessage('request-a')
+  await tick()
+  await client.selectSession('b')
+  const before = calls.length
+  stream.enqueue(new TextEncoder().encode('data: {"thread_id":"a","id":"late","type":"assistant_message","content":"late-a"}\n\n'))
+  stream.close()
+  await sending
+  assert.equal(client.threadId.value, 'b')
+  assert.equal(client.streaming.value, false)
+  assert.deepEqual(client.messages.value.map(value => value.text), ['message-b'])
+  assert.equal(client.events.value.some(value => value.id === 'late'), false)
+  assert.equal(calls.length, before)
+})
+
+test('failed resume rereads authoritative state and retains approval instead of declaring failure', async t => {
+  const original = receipt()
+  const posts = []
+  let reads = 0
+  const client = useConversations({ storage: storage(), fetchImpl: async (url, options = {}) => {
+    if (url === '/api/agent/resume') { posts.push(JSON.parse(options.body)); throw new TypeError('connection lost') }
+    if (url.startsWith('/api/agent/sessions?')) return json({ items: [] })
+    reads += 1
+    return json(snapshot('a', { approval: original }))
+  } })
+  t.after(() => client.dispose())
+  await client.selectSession('a')
+  await client.resume('confirm', '物流停滞', '补充')
+  assert.equal(reads, 2)
+  assert.equal(client.approval.value.approval_id, original.approval_id)
+  assert.equal(posts.length, 1)
+  assert.deepEqual(Object.keys(posts[0]).sort(), ['action', 'approval_id', 'notes', 'reason', 'state_version', 'thread_id'])
+  assert.equal(posts[0].action, 'confirm')
+})
+
+test('an unknown or expired approval cannot be confirmed but may be cancelled', async t => {
+  const original = { ...receipt(), validity: 'unknown' }
+  const posts = []
+  const client = useConversations({ storage: storage(), fetchImpl: async (url, options = {}) => {
+    if (url === '/api/agent/resume') {
+      posts.push(JSON.parse(options.body))
+      return new Response('data: {"thread_id":"a","type":"done"}\n\n')
+    }
+    if (url.startsWith('/api/agent/sessions?')) return json({ items: [] })
+    return json(snapshot('a', { approval: original }))
+  } })
+  t.after(() => client.dispose())
+  await client.selectSession('a')
+  assert.equal(await client.resume('confirm', '原因'), false)
+  await client.resume('cancel')
+  assert.deepEqual(posts.map(value => value.action), ['cancel'])
+})
+
+test('a cleaned session clears its saved reference without recreating it or running the graph', async t => {
+  const local = storage('deleted')
+  const calls = []
+  const client = useConversations({ storage: local, fetchImpl: async (url, options = {}) => {
+    calls.push([url, options.method || 'GET'])
+    if (url.startsWith('/api/agent/sessions?')) return json({ items: [] })
+    return json({ detail: 'not found' }, 404)
+  } })
+  t.after(() => client.dispose())
+  await client.initialize()
+  assert.equal(client.threadId.value, '')
+  assert.equal(local.getItem(SESSION_REFERENCE_KEY), null)
+  assert.match(client.notice.value, /已被清理/)
+  assert.ok(calls.every(([, method]) => method === 'GET'))
+})
+
+test('a later failed state read disables confirmation without suppressing explicit cancellation', async t => {
+  let reads = 0
+  const posts = []
+  const client = useConversations({ storage: storage(), fetchImpl: async (url, options = {}) => {
+    if (url === '/api/agent/resume') {
+      posts.push(JSON.parse(options.body))
+      return new Response('data: {"thread_id":"a","type":"done"}\n\n')
+    }
+    if (url.startsWith('/api/agent/sessions?')) return json({ items: [] })
+    reads += 1
+    return reads === 1 ? json(snapshot('a', { approval: receipt() })) : json({ detail: '暂时无法读取' }, 503)
+  } })
+  t.after(() => client.dispose())
+  await client.selectSession('a')
+  await client.refreshCurrent({ quiet: true })
+  assert.ok(client.syncError.value)
+  assert.equal(await client.resume('confirm', '原因'), false)
+  await client.resume('cancel')
+  assert.deepEqual(posts.map(value => value.action), ['cancel'])
+})
+
+test('a slow snapshot for the previous selection cannot overwrite the new selection', async t => {
+  let resolveA
+  const client = useConversations({ storage: storage(), fetchImpl: async url => {
+    if (url.includes('/a?')) return new Promise(resolve => { resolveA = resolve })
+    return json(snapshot('b'))
+  } })
+  t.after(() => client.dispose())
+  const loadingA = client.selectSession('a')
+  await tick()
+  await client.selectSession('b')
+  resolveA(json(snapshot('a', { approval: receipt() })))
+  await loadingA
+  assert.equal(client.threadId.value, 'b')
+  assert.equal(client.session.value.thread_id, 'b')
+  assert.equal(client.approval.value, null)
+  assert.deepEqual(client.messages.value.map(value => value.text), ['message-b'])
+})
+
+test('refresh reads forward after loaded history instead of rewinding pagination or dropping earlier pages', async t => {
+  const cursors = []
+  const client = useConversations({ storage: storage(), fetchImpl: async url => {
+    const after = Number(new URL(url, 'http://local.test').searchParams.get('after_sequence'))
+    cursors.push(after)
+    const sequence = after + 1
+    return json(snapshot('a', {
+      messages: [{ id: `m-${sequence}`, role: 'assistant', text: `answer-${sequence}` }],
+      events: [{ id: `m-${sequence}`, sequence, thread_id: 'a', type: 'assistant_message', content: `answer-${sequence}` }],
+      next_sequence: sequence, has_more: sequence < 2,
+    }))
+  } })
+  t.after(() => client.dispose())
+  await client.selectSession('a')
+  await client.refreshCurrent({ append: true })
+  await client.refreshCurrent()
+  assert.deepEqual(cursors, [0, 1, 2])
+  assert.deepEqual(client.messages.value.map(value => value.text), ['answer-1', 'answer-2', 'answer-3'])
+  assert.equal(client.hasMoreHistory.value, false)
+})
+
+test('late history pages sort before the live tail and do not duplicate its message', () => {
+  const history = [{ id: 'old', role: 'assistant', text: 'old', sequence: 1 },
+    { id: 'live', role: 'assistant', text: 'latest', sequence: 50, transient: true }]
+  const merged = mergeMessages(history, [
+    { id: 'middle', role: 'assistant', text: 'middle', sequence: 20 },
+    { id: 'live', role: 'assistant', text: 'latest', sequence: 50 },
+  ])
+  assert.deepEqual(merged.map(value => value.id), ['old', 'middle', 'live'])
+  assert.equal(merged[2].transient, undefined)
+})
+
+test('quarantined or waiting-approval sessions cannot start a new task', async t => {
+  let status = 'QUARANTINED'
+  let posts = 0
+  const client = useConversations({ storage: storage(), fetchImpl: async (url, options = {}) => {
+    if (options.method === 'POST') posts += 1
+    return json(snapshot('a', { session: { thread_id: 'a', status, state_version: 2 } }))
+  } })
+  t.after(() => client.dispose())
+  await client.selectSession('a')
+  assert.equal(client.readOnly.value, true)
+  assert.equal(await client.sendMessage('不能执行'), false)
+  status = 'WAITING_APPROVAL'
+  await client.refreshCurrent()
+  assert.equal(client.readOnly.value, false)
+  assert.equal(client.canChat.value, false)
+  assert.equal(posts, 0)
+})
+
+test('visible plans retain ordered tool steps but omit arguments and hidden reasoning', () => {
+  const value = publicEvent({ type: 'plan_created', plan: { goal: '处理退款', hidden_reasoning: 'private',
+    steps: [{ step_id: '1', tool: 'query_order', args: { preview_token: 'private' } },
+      { step_id: '2', tool: 'query_logistics', depends_on: ['1'], payload: 'private' }] },
+  })
+  assert.equal(value.plan.goal, '处理退款')
+  assert.deepEqual(value.plan.steps.map(step => step.tool), ['query_order', 'query_logistics'])
+  assert.equal(JSON.stringify(value).includes('private'), false)
+})
+
+test('post-stream synchronization blocks new commands until the fresh version arrives', async t => {
+  let resolveRead
+  let reads = 0
+  const client = useConversations({ storage: storage(), fetchImpl: async () => {
+    reads += 1
+    if (reads === 1) return json(snapshot('a'))
+    return new Promise(resolve => { resolveRead = resolve })
+  } })
+  t.after(() => client.dispose())
+  await client.selectSession('a')
+  const syncing = client.refreshCurrent({ quiet: true })
+  await tick()
+  assert.equal(client.canChat.value, false)
+  resolveRead(json(snapshot('a', { session: { thread_id: 'a', status: 'IDLE', state_version: 8 } })))
+  await syncing
+  assert.equal(client.canChat.value, true)
+  assert.equal(client.session.value.state_version, 8)
+})
+
+test('server history still initializes when the browser denies localStorage access', async t => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('storage denied') } })
+  let client
+  try {
+    client = useConversations({ fetchImpl: async url => url.startsWith('/api/agent/sessions?')
+      ? json({ items: [{ thread_id: 'a' }] }) : json(snapshot('a')) })
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor)
+    else delete globalThis.localStorage
+  }
+  t.after(() => client.dispose())
+  await client.initialize()
+  assert.equal(client.threadId.value, 'a')
+  assert.equal(client.messages.value[0].text, 'message-a')
+})

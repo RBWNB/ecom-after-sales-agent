@@ -1,33 +1,46 @@
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { canConfirmApproval, eventTimeLabel } from './conversationTransport.js'
+import { useConversations } from './useConversations.js'
 
-const threadId = ref('')
+const conversations = useConversations({ onError: message => ElMessage.error(message) })
+const {
+  threadId, session, sessions, sessionCursor, sessionsLoading, sessionsError, currentLoading,
+  creating, streaming, busy, readOnly, remoteRunning, canChat, syncError, notice, messages,
+  events: rawEvents, approval: approvalState, question, unresolvedOperation, hasMoreHistory,
+} = conversations
 const draft = ref('')
-const busy = ref(false)
-const messages = ref([
-  {
-    role: 'assistant',
-    text: '你好，我是售后智能客服。你可以描述订单、物流、退款或投诉问题。演示订单已绑定到当前会话。',
-    citations: [],
-  },
-])
-const events = ref([
-  { type: 'system', title: '会话已就绪', detail: 'Java 注入演示用户与订单上下文', time: new Date().toLocaleTimeString() },
-])
-const approval = ref(null)
 const transcript = ref(null)
 const refundReason = ref('')
 const refundNotes = ref('')
 const activeView = ref('chat')
+const historyOpen = ref(true)
+const timelineOpen = ref(true)
+const clock = ref(Date.now())
 const tickets = ref([])
 const ticketsLoading = ref(false)
 const ticketsError = ref('')
 const selectedTicketId = ref('')
+let expirationTimer
 
-const canSend = computed(() => draft.value.trim().length > 0 && !busy.value && !approval.value)
-const selectedTicket = computed(() => tickets.value.find((ticket) => ticket.ticket_id === selectedTicketId.value) || null)
-const openTicketCount = computed(() => tickets.value.filter((ticket) => ticket.status !== '已处理').length)
+const canSend = computed(() => draft.value.trim().length > 0 && canChat.value)
+const approval = computed(() => approvalState.value?.refund_draft || null)
+const canConfirm = computed(() => canConfirmApproval(approvalState.value, clock.value)
+  && !busy.value && !readOnly.value && !syncError.value && Boolean(refundReason.value.trim()))
+const approvalNotice = computed(() => {
+  if (!approval.value) return ''
+  if (approvalState.value?.validity === 'expired'
+    || (approval.value.expires_at && Date.parse(approval.value.expires_at) <= clock.value)) {
+    return '本次预检已过期，请先取消此表单，再明确发起新的退款预检。'
+  }
+  if (approvalState.value?.validity !== 'valid' || !approval.value.expires_at) {
+    return '暂时无法核实预检有效期，请重新读取状态；仍可取消本次申请。'
+  }
+  return `预检有效至 ${formatDate(approval.value.expires_at)}，提交时业务系统会再次校验。`
+})
+const selectedTicket = computed(() => tickets.value.find(ticket => ticket.ticket_id === selectedTicketId.value) || null)
+const openTicketCount = computed(() => tickets.value.filter(ticket => ticket.status !== '已处理').length)
 const nextTicketStatus = computed(() => {
   if (selectedTicket.value?.status === '待处理') return '处理中'
   if (selectedTicket.value?.status === '处理中') return '已处理'
@@ -35,163 +48,110 @@ const nextTicketStatus = computed(() => {
 })
 
 const eventLabels = {
-  agent_started: 'Agent 开始处理',
-  route_plan: '识别处理路径',
-  business_check_planned: '计划业务核验',
-  search_faq_started: '检索售后政策',
-  search_faq_result: 'FAQ 检索结果',
-  evidence_check_result: '核验政策证据',
-  business_check_completed: '业务核验完成',
-  business_check_failed: '业务核验失败',
-  business_check_tool_scheduled: '补齐必需业务工具',
-  model_step: '模型适配层',
-  tool_start: '调用业务工具',
-  tool_result: '工具返回结果',
-  rule_result: '业务规则校验',
-  approval_required: '等待用户确认',
-  approval_decision: '收到确认决定',
-  refund_cancelled: '已取消退款',
-  assistant_message: '客服答复',
-  done: '本轮执行结束',
-  error: '执行异常',
-}
-
-function addEvent(event) {
-  if (event.type === 'agent_started' && event.thread_id) threadId.value = event.thread_id
-  if (event.type === 'approval_required') {
-    approval.value = event.refund_draft
-    refundReason.value = event.refund_draft?.reason ?? ''
-    refundNotes.value = event.refund_draft?.notes ?? ''
-  }
-  if (event.type === 'assistant_message' && event.content) {
-    messages.value.push({
-      role: 'assistant',
-      text: event.content,
-      faqStatus: event.faq_status,
-      citations: event.citations || [],
-    })
-  }
-  if (event.type === 'error') ElMessage.error(event.message || 'Agent 执行失败')
-
-  const routeSummary = event.type === 'route_plan'
-    ? `政策检索：${event.faq_query_required ? '需要' : '不需要'}；Java 核验：${event.business_check_required ? (event.required_business_tools || []).join(' → ') : '不需要'}`
-    : ''
-  const statusSummary = event.type === 'evidence_check_result'
-    ? `证据等级：${faqStatusLabel(event.status)}${event.unsupported_aspects?.length ? `；未覆盖：${event.unsupported_aspects.join('、')}` : ''}`
-    : ''
-  const detail = event.summary
-    || routeSummary
-    || statusSummary
-    || (event.type === 'model_step' ? `${event.provider} · ${event.model} · ${event.action}` : '')
-    || (event.type === 'rule_result' ? event.summary : '')
-    || (event.type === 'approval_decision' ? event.summary : '')
-    || (event.type === 'done' ? (event.interrupted ? '工作流已暂停等待人工确认' : '图状态已保存') : '')
-    || (event.type === 'error' ? event.message : '')
-    || ''
-  events.value.push({
-    type: event.type,
-    title: eventLabels[event.type] || event.type,
-    detail,
-    tool: event.tool,
-    status: event.status,
-    candidates: event.candidates || [],
-    evidence: event.evidence || [],
-    unsupportedAspects: event.unsupported_aspects || [],
-    provider: event.provider,
-    model: event.model,
-    time: new Date(event.timestamp || Date.now()).toLocaleTimeString(),
-  })
-  nextTick(() => {
-    if (transcript.value) transcript.value.scrollTop = transcript.value.scrollHeight
-  })
+  agent_started: 'Agent 开始处理', route_plan: '识别处理路径',
+  task_plan: '制定处理计划', plan_created: '制定处理计划', plan_proposed: '提出处理计划', plan_validated: '校验处理计划',
+  plan_revised: '调整处理计划', plan_adjusted: '调整处理计划', plan_rejected: '计划未通过校验', planning_started: '制定处理计划', planning_completed: '计划已就绪',
+  clarification_required: '等待补充信息', question_required: '等待补充信息',
+  tool_retry: '重试只读查询', retry_scheduled: '重试只读查询',
+  write_outcome_unknown: '业务结果待核查', operation_unknown: '业务结果待核查',
+  memory_compacted: '整理对话上下文', memory_summary: '整理对话上下文', budget_exhausted: '本次处理已达上限', execution_limit: '本次处理已达上限',
+  task_status: '更新任务状态', task_started: '开始处理任务', task_completed: '任务处理结束', task_interrupted: '任务处理中断', question_answered: '收到补充信息', user_message: '收到用户消息',
+  business_check_planned: '计划业务核验', search_faq_started: '检索售后政策',
+  search_faq_result: 'FAQ 检索结果', evidence_check_result: '核验政策证据',
+  business_check_completed: '业务核验完成', business_check_failed: '业务核验失败',
+  business_check_tool_scheduled: '补齐必需业务工具', model_step: '模型适配层',
+  tool_start: '调用业务工具', tool_result: '工具返回结果', rule_result: '业务规则校验',
+  approval_required: '等待用户确认', approval_decision: '收到确认决定',
+  refund_cancelled: '已取消退款', assistant_message: '客服答复', done: '本轮执行结束', error: '执行异常',
 }
 
 function faqStatusLabel(status) {
-  return ({
-    supported: '有来源支持',
-    partial: '部分支持',
-    unsupported: '来源未支持',
-    verification_error: '核验暂不可用',
-    not_checked: '未检索',
-  })[status] || status || '未检索'
+  return ({ supported: '有来源支持', partial: '部分支持', unsupported: '来源未支持',
+    verification_error: '核验暂不可用', not_checked: '未检索' })[status] || status || '未检索'
 }
 
-async function consumeEvents(response) {
-  if (!response.ok || !response.body) {
-    const detail = await response.text()
-    throw new Error(detail || `请求失败 (${response.status})`)
-  }
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-  while (true) {
-    const { value, done } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const frames = buffer.split('\n\n')
-    buffer = frames.pop() || ''
-    for (const frame of frames) {
-      const data = frame.split('\n').filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('\n')
-      if (!data) continue
-      try { addEvent(JSON.parse(data)) } catch { /* Ignore malformed stream frames. */ }
-    }
-  }
+function formatDate(value) {
+  const time = Date.parse(value)
+  return Number.isFinite(time) ? new Date(time).toLocaleString() : '时间未知'
 }
+
+function sessionStatusLabel(value) {
+  return ({ IDLE: '可继续', READY: '可继续', RUNNING: '处理中', EXECUTING: '处理中',
+    WAITING_USER: '待补充信息', AWAITING_INPUT: '待补充信息', WAITING_INPUT: '待补充信息',
+    AWAITING_CONFIRMATION: '待确认', WAITING_CONFIRMATION: '待确认', WAITING_APPROVAL: '待确认',
+    WRITE_OUTCOME_UNKNOWN: '结果待核查', UNKNOWN: '结果待核查', INTERRUPTED: '处理中断',
+    RECOVERY_REQUIRED: '需核查状态', DELETING: '正在清理', READ_ONLY: '仅查看', INCOMPATIBLE: '仅查看', QUARANTINED: '仅查看' })[String(value || '').toUpperCase()] || '待同步'
+}
+
+function toolLabel(name) {
+  return ({ query_order: '查询订单', query_logistics: '查询物流', refund_preview: '预检退款资格',
+    create_ticket: '创建人工工单', search_faq: '检索售后政策', check_evidence: '核验政策来源' })[name] || name || '处理步骤'
+}
+
+const events = computed(() => rawEvents.value.map(event => {
+  const route = event.type === 'route_plan'
+    ? `政策检索：${event.faq_query_required ? '需要' : '不需要'}；Java 核验：${event.business_check_required ? (event.required_business_tools || []).join(' → ') : '不需要'}` : ''
+  const evidence = event.type === 'evidence_check_result'
+    ? `证据等级：${faqStatusLabel(event.status)}${event.unsupported_aspects?.length ? `；未覆盖：${event.unsupported_aspects.join('、')}` : ''}` : ''
+  return {
+    ...event,
+    title: eventLabels[event.type] || '处理状态更新',
+    detail: event.summary || route || evidence || event.prompt || event.question || event.plan?.goal || event.goal
+      || (event.type === 'model_step' ? [event.provider, event.model, event.action].filter(Boolean).join(' · ') : '')
+      || (event.type === 'done' ? (event.interrupted ? '工作流已暂停等待用户操作' : '本次执行已结束，正在同步服务端状态') : '')
+      || event.message || '',
+    candidates: event.candidates || [], evidence: event.evidence || [],
+    time: eventTimeLabel(event.timestamp),
+  }
+}))
+
+watch(() => approvalState.value?.approval_id || (approval.value ? `${approval.value.order_id}:${approval.value.amount}` : ''), () => {
+  refundReason.value = approval.value?.reason || ''
+  refundNotes.value = approval.value?.notes || ''
+})
+watch(threadId, () => { draft.value = '' })
+watch([() => messages.value.length, () => rawEvents.value.length], () => nextTick(() => {
+  if (transcript.value) transcript.value.scrollTop = transcript.value.scrollHeight
+}))
 
 async function sendMessage(text = draft.value) {
-  const content = text.trim()
-  if (!content || busy.value || approval.value) return
-  messages.value.push({ role: 'user', text: content })
+  const content = String(text || '').trim()
+  if (!canChat.value || !content) return
   draft.value = ''
-  busy.value = true
-  try {
-    const response = await fetch('/api/agent/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: content, thread_id: threadId.value || undefined }),
-    })
-    await consumeEvents(response)
-  } catch (error) {
-    ElMessage.error(error.message || '无法连接 Java 业务服务')
-    events.value.push({ type: 'error', title: '连接失败', detail: error.message, time: new Date().toLocaleTimeString() })
-  } finally {
-    busy.value = false
-  }
+  await conversations.sendMessage(content)
 }
 
 async function resume(action) {
-  if (!approval.value || busy.value) return
-  busy.value = true
-  const body = { thread_id: threadId.value, action }
-  if (action === 'confirm') {
-    body.reason = refundReason.value.trim()
-    body.notes = refundNotes.value.trim()
-    messages.value.push({ role: 'user', text: `已确认退款申请：${body.reason}` })
-  } else {
-    messages.value.push({ role: 'user', text: '取消了本次退款申请。' })
-  }
-  approval.value = null
-  try {
-    const response = await fetch('/api/agent/resume', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-    await consumeEvents(response)
-  } catch (error) {
-    ElMessage.error(error.message || '恢复 Agent 工作流失败')
-    events.value.push({ type: 'error', title: '恢复失败', detail: error.message, time: new Date().toLocaleTimeString() })
-  } finally {
-    busy.value = false
-  }
+  if (action === 'confirm' && !canConfirm.value) return
+  await conversations.resume(action, refundReason.value, refundNotes.value)
+}
+
+async function newConversation() {
+  activeView.value = 'chat'
+  await conversations.createSession()
+}
+
+async function openConversation(id) {
+  activeView.value = 'chat'
+  if (id === threadId.value) return conversations.refreshCurrent()
+  await conversations.selectSession(id)
 }
 
 function submitOnEnter(event) {
-  if (!event.shiftKey) {
+  if (!event.shiftKey && !event.isComposing) {
     event.preventDefault()
     sendMessage()
   }
 }
+
+onMounted(() => {
+  conversations.initialize()
+  expirationTimer = setInterval(() => { clock.value = Date.now() }, 1000)
+})
+onBeforeUnmount(() => {
+  clearInterval(expirationTimer)
+  conversations.dispose()
+})
 
 const demoScenario = '快递没收到，帮我退款并投诉'
 
@@ -258,17 +218,48 @@ async function advanceTicket() {
     </header>
 
   <section v-if="activeView === 'chat'" class="workspace-grid">
+      <aside class="history-panel panel" :class="{ collapsed: !historyOpen }">
+        <div class="panel-heading history-heading">
+          <button class="section-toggle" :aria-expanded="historyOpen" aria-controls="session-history" @click="historyOpen = !historyOpen">
+            <h2>历史会话</h2><span>{{ historyOpen ? '收起' : '展开' }}</span>
+          </button>
+          <button class="primary-button new-session-button" :disabled="creating" @click="newConversation">{{ creating ? '创建中…' : '新会话' }}</button>
+        </div>
+        <div v-if="historyOpen" id="session-history" class="history-content">
+          <div class="history-toolbar"><span>当前演示用户的会话</span><button class="quiet-button" :disabled="sessionsLoading" @click="conversations.refreshSessions()">刷新</button></div>
+          <p v-if="sessionsError" class="history-state error-message" role="alert">{{ sessionsError }}</p>
+          <p v-else-if="sessionsLoading && !sessions.length" class="history-state">正在读取会话…</p>
+          <p v-else-if="!sessions.length" class="history-state">暂无历史会话。点击“新会话”开始咨询。</p>
+          <nav class="session-list" aria-label="历史会话列表">
+            <button v-for="item in sessions" :key="item.thread_id" class="session-row" :class="{ selected: item.thread_id === threadId }" :aria-current="item.thread_id === threadId ? 'true' : undefined" @click="openConversation(item.thread_id)">
+              <strong>{{ item.title || '售后咨询' }}</strong>
+              <span>{{ sessionStatusLabel(item.status) }}</span>
+              <time>{{ formatDate(item.last_activity_at || item.created_at) }}</time>
+            </button>
+          </nav>
+          <button v-if="sessionCursor" class="history-more quiet-button" :disabled="sessionsLoading" @click="conversations.refreshSessions({ append: true })">{{ sessionsLoading ? '正在读取…' : '更多会话' }}</button>
+          <p class="history-retention">闲置30天后自动清理；待确认或待核查的会话会保留。</p>
+        </div>
+      </aside>
       <section class="chat-panel panel">
         <div class="panel-heading chat-heading">
           <div>
-            <h1>售后服务</h1>
-            <p>描述问题后，Agent 会查询业务工具并展示执行事件。</p>
+            <h1>{{ session?.title || '售后服务' }}</h1>
+            <p>{{ threadId ? '当前会话的消息、执行过程和待确认状态由服务端保存。' : '新建会话，或从历史列表选择一项咨询。' }}</p>
           </div>
-          <span class="online-indicator"><i></i>演示会话</span>
+          <div class="chat-heading-actions"><span class="online-indicator"><i></i>{{ streaming ? '处理中' : threadId ? sessionStatusLabel(session?.status) : '演示会话' }}</span><button v-if="threadId" class="quiet-button" :disabled="currentLoading || streaming" @click="conversations.refreshCurrent()">同步状态</button></div>
         </div>
 
         <div ref="transcript" class="transcript">
-          <div v-for="(message, index) in messages" :key="index" class="message-row" :class="message.role">
+          <p v-if="notice" class="conversation-notice" role="status">{{ notice }}</p>
+          <p v-if="syncError" class="conversation-notice error-notice" role="alert">{{ syncError }}。请点击“同步状态”后继续。</p>
+          <p v-if="readOnly" class="conversation-notice" role="status">此会话目前仅可查看历史。</p>
+          <p v-if="unresolvedOperation" class="conversation-notice warning-notice" role="status">有一项业务请求的结果尚未确认，需要核查。系统会保留原操作信息，不会自动重复提交。</p>
+          <p v-if="question?.prompt" class="conversation-notice question-notice" role="status"><strong>请补充信息</strong>{{ question.prompt }}</p>
+          <div v-if="!threadId && !currentLoading" class="conversation-empty"><h2>开始一次售后咨询</h2><p>可查询演示订单、物流，预检并确认模拟退款，或主动请求人工协助。</p><button class="primary-button" :disabled="creating" @click="newConversation">新建会话</button></div>
+          <p v-if="currentLoading" class="history-state" role="status">正在读取会话状态…</p>
+          <p v-else-if="threadId && !messages.length && !notice" class="conversation-welcome">你好，请描述你的售后问题。演示订单已绑定当前会话。</p>
+          <div v-for="(message, index) in messages" :key="message.id || index" class="message-row" :class="message.role">
             <div class="avatar" :class="message.role">{{ message.role === 'assistant' ? '智' : '我' }}</div>
             <div class="message-content">
               <div class="message-label">{{ message.role === 'assistant' ? '售后 Agent' : '你' }}</div>
@@ -283,9 +274,11 @@ async function advanceTicket() {
               </div>
             </div>
           </div>
+          <button v-if="hasMoreHistory" class="history-more quiet-button" :disabled="currentLoading || streaming" @click="conversations.refreshCurrent({ append: true })">{{ currentLoading ? '正在读取…' : '继续载入本会话历史' }}</button>
 
           <div v-if="approval" class="approval-card">
             <div class="approval-topline"><span class="approval-icon">✓</span><div><strong>退款申请待确认</strong><small>Java 已完成规则预检；确认后才会创建模拟申请</small></div></div>
+            <p class="approval-validity" :class="{ unavailable: !canConfirm }" role="status">{{ approvalNotice }}</p>
             <div class="form-grid">
               <label>订单号<input :value="approval.order_id" readonly /></label>
               <label>商品<input :value="approval.item" readonly /></label>
@@ -294,38 +287,39 @@ async function advanceTicket() {
               <label class="full-width">补充说明<el-input v-model="refundNotes" type="textarea" :rows="2" maxlength="200" show-word-limit /></label>
             </div>
             <div class="approval-actions">
-              <el-button :disabled="busy" @click="resume('cancel')">取消申请</el-button>
-              <el-button type="primary" :disabled="busy || !refundReason.trim()" @click="resume('confirm')">确认并提交模拟申请</el-button>
+              <el-button :disabled="busy || readOnly" @click="resume('cancel')">取消申请</el-button>
+              <el-button type="primary" :disabled="!canConfirm" @click="resume('confirm')">确认并提交模拟申请</el-button>
             </div>
           </div>
-          <div v-if="busy" class="typing-indicator"><span></span><span></span><span></span><small>Agent 正在执行</small></div>
+          <div v-if="streaming || remoteRunning" class="typing-indicator"><span></span><span></span><span></span><small>{{ streaming ? 'Agent 正在执行' : '服务端仍在处理中，正在同步状态' }}</small></div>
         </div>
 
         <div class="composer-area">
           <div class="suggestion-row">
-            <button class="suggestion-chip" :disabled="busy || approval" @click="sendMessage(demoScenario)">{{ demoScenario }}</button>
+            <button class="suggestion-chip" :disabled="!canChat" @click="sendMessage(demoScenario)">{{ demoScenario }}</button>
             <span>示例订单已预置，不会触发真实退款</span>
           </div>
           <div class="composer">
-            <el-input v-model="draft" type="textarea" :rows="2" resize="none" placeholder="描述你的售后问题…（Enter 发送，Shift + Enter 换行）" @keydown.enter="submitOnEnter" />
+            <el-input v-model="draft" :disabled="!canChat" type="textarea" :rows="2" resize="none" :placeholder="question ? '补充所需信息…' : '描述你的售后问题…（Enter 发送，Shift + Enter 换行）'" @keydown.enter="submitOnEnter" />
             <el-button type="primary" :disabled="!canSend" :loading="busy" @click="sendMessage()">发送</el-button>
           </div>
         </div>
       </section>
 
-      <aside class="timeline-panel panel">
+      <aside class="timeline-panel panel" :class="{ collapsed: !timelineOpen }">
         <div class="panel-heading timeline-heading">
           <div><h2>Agent 执行过程</h2><p>可观察业务动作与规则结果</p></div>
-          <el-tag size="small" effect="plain">{{ events.length }} 个事件</el-tag>
+          <div class="timeline-heading-actions"><el-tag size="small" effect="plain">{{ events.length }} 个事件</el-tag><button class="quiet-button" :aria-expanded="timelineOpen" aria-controls="execution-timeline" @click="timelineOpen = !timelineOpen">{{ timelineOpen ? '收起' : '展开' }}</button></div>
         </div>
-        <div class="timeline-scroll">
-          <div v-for="(event, index) in events" :key="index" class="timeline-item" :class="event.type">
+        <div v-if="timelineOpen" id="execution-timeline" class="timeline-scroll">
+          <div v-for="(event, index) in events" :key="event.id || event.event_id || event.sequence || index" class="timeline-item" :class="event.type">
             <div class="timeline-rail"><span class="timeline-dot"></span><span v-if="index < events.length - 1" class="timeline-line"></span></div>
             <div class="timeline-body">
               <div class="timeline-title-row"><strong>{{ event.title }}</strong><time>{{ event.time }}</time></div>
               <div v-if="event.tool" class="tool-pill">{{ event.tool }}</div>
               <div v-if="event.provider" class="provider-pill">{{ event.provider }}<span v-if="event.model"> · {{ event.model }}</span></div>
               <p v-if="event.detail">{{ event.detail }}</p>
+              <ol v-if="event.plan?.steps?.length" class="plan-steps"><li v-for="(step, stepIndex) in event.plan.steps" :key="step.step_id || stepIndex">{{ toolLabel(step.tool || step.name) }}</li></ol>
               <span v-if="event.status && ['supported', 'partial', 'unsupported', 'verification_error'].includes(event.status)" class="evidence-status" :class="event.status">{{ faqStatusLabel(event.status) }}</span>
               <div v-if="event.candidates.length" class="event-candidates">
                 <div v-for="candidate in event.candidates" :key="candidate.doc_id" class="candidate-row">
@@ -339,9 +333,9 @@ async function advanceTicket() {
               </div>
             </div>
           </div>
-          <div v-if="events.length === 1" class="timeline-empty">执行工具、规则校验与确认状态会显示在这里。</div>
+          <div v-if="!events.length" class="timeline-empty">执行工具、规则校验与确认状态会显示在这里。</div>
         </div>
-        <div class="timeline-footnote"><span class="footnote-shield">◈</span>只展示可验证的业务事件，不展示模型隐藏推理内容。</div>
+        <div v-if="timelineOpen" class="timeline-footnote"><span class="footnote-shield">◈</span>只展示可验证的业务事件，不展示模型隐藏推理内容。</div>
       </aside>
     </section>
 
