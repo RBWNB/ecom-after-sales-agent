@@ -4,7 +4,7 @@
 
 正式开发根目录为 `/Users/flnyxx/projects/hybird/ecom-after-sales-agent`。原型与讨论来源保留在 `/Users/flnyxx/Documents/Codex/2026-10-15/java-python-langgraph-agent`；后续源码、文档与运行记录在正式根目录增量维护。迁入不删除旧目录、SQLite、Chroma、MySQL 数据卷或历史实验结果；依赖环境和构建产物按锁文件重建。
 
-## 开发交接入口（2026-10-28）
+## 开发交接入口（2026-10-29）
 
 | 文档 | 用途 |
 |---|---|
@@ -15,13 +15,16 @@
 | [实施计划](PLANS.md) | 分阶段目标、依赖和验收标准 |
 | [文件清单](docs/FILE_INVENTORY.md) | 实际文件路径、用途、验证性质和本地生成物 |
 | [S1验收](docs/S1_REPORT.md) | 新根迁入、环境重建、本轮验证证据及后续确认边界 |
-| [S2实施计划](docs/S2_PLAN.md) | 受控规划、会话记忆、历史列表及闲置30天清理；待实施确认，尚未实现 |
+| [S2实施计划](docs/S2_PLAN.md) | 受控规划、会话记忆、历史列表及闲置30天清理的契约与切片 |
+| [S2验收](docs/S2_REPORT.md) | 当前实现、自动/浏览器验证与真实Qwen未验收边界 |
 
-本页保留运行说明，`outputs/` 保留详细讨论和实验来源。现有业务路由主要由关键词/正则与守卫调度，自主规划/反思/通用重试目标尚未全部实现；FAQ 简化维护页是已确认但未实现的 MVP 内容。完整需求与原型能力的差异以交接文档明确列示。
+本页保留运行说明，`outputs/` 保留详细讨论和实验来源。S2已接入模型结构化计划、代码守卫、统一工具执行与有界只读重试；Mock/Fake验证不等于真实Qwen规划能力验收；FAQ 简化维护页是已确认但未实现的 MVP 内容。完整需求与原型能力的差异以交接文档明确列示。
 
 ## 原型能力与验证边界
 
-- LangGraph 根据用户诉求选择订单查询、物流查询、退款预检和投诉建单工具。
+- 模型适配器生成结构化计划，代码校验依赖、参数和本轮授权；LangGraph执行订单/物流查询、退款预检和用户主动请求的工单。
+- 当前演示身份可新建、选择、分页查看会话；刷新恢复消息、时间线与待确认表单，浏览器仅保存会话引用。
+- 写入出站前留证，结果未知时暂停且不自动重提；闲置30天自动清理，活动/HITL/未知写入受保护。
 - Python Agent 通过 HTTP 调用 Java 工具；Java 作为业务事实和退款规则的权威端。
 - 退款预检通过后，LangGraph 使用 SQLite checkpoint 中断；用户能编辑退款原因和补充说明、查看只读金额，再确认或取消。
 - 确认后 Java 重新校验规则并以幂等键创建模拟申请；取消不写入退款申请。
@@ -120,6 +123,8 @@ Java 业务默认保留无数据库的内存演示；启用 `business-mysql` pro
 
 | 调用方 | 路由 | 用途 |
 |---|---|---|
+| Web → Java | `POST /api/agent/sessions`；`GET /api/agent/sessions` | 新建会话；分页目录 |
+| Web → Java | `GET /api/agent/sessions/{thread_id}` | 只读历史/审批/任务状态，after_sequence/limit分页 |
 | Web → Java | `POST /api/agent/chat` | 提交消息，返回 SSE |
 | Web → Java | `POST /api/agent/resume` | 确认或取消退款 HITL |
 | Java → Python | `POST /agent/chat/stream` | 启动 LangGraph |
@@ -127,10 +132,13 @@ Java 业务默认保留无数据库的内存演示；启用 `business-mysql` pro
 | Python → Java | `POST /internal/tools/orders/query` | 查询演示订单 |
 | Python → Java | `POST /internal/tools/logistics/query` | 查询演示物流 |
 | Python → Java | `POST /internal/tools/refunds/preview` | 退款资格预检与表单草稿 |
+| Python → Java | `POST /internal/tools/refunds/preview-status` | 内部只读核对预检有效性，不生成新预检 |
 | Python → Java | `POST /internal/tools/refunds/submit` | 重验规则并写入模拟退款申请 |
 | Python → Java | `POST /internal/tools/tickets` | 幂等创建待处理投诉工单 |
 | Python → Java | `POST /internal/telemetry/llm-calls/batch` | 仅 MySQL 模式接收真实模型调用元数据 |
 | 评测脚本 → Java | `GET /internal/telemetry/llm-calls/count?turn_id=...` | 按轮次核对日志入库数 |
+
+会话通过Java创建；未知或已清理thread不会被聊天接口隐式复活。发送/恢复可带state_version；确认/取消必须带该表单的approval_id，确认只接受reason/notes。状态冲突409后先重新GET，不自动换键重提。详情/列表读取不执行图、不调用模型或写工具。
 
 ## 关键架构边界
 
@@ -193,12 +201,21 @@ AI_CALL_LOG_ENABLED=true PYTHONPATH=agent/src agent/.venv/bin/python scripts/eva
 
 原始最小验证曾在 `V1`/`V2` 下通过；新增业务表后又在四个迁移版本上复跑，仍为 1 项通过、0 失败。其预检规则标识 `PERSISTENCE-SMOKE-1`，只检验数据库事务，不代表完整售后规则。
 
-Python 图回归与前端构建从项目根目录执行：
+Python回归、前端契约与构建从项目根目录执行（先激活Node24）：
 
 ```bash
 PYTHONPATH=agent/src agent/.venv/bin/python -m unittest discover -s agent/tests -v
+node --test web/tests/*.test.mjs
 npm --prefix web run build
 ```
+
+## 版本管理与当前验证
+
+私有单仓库：[RBWNB/ecom-after-sales-agent](https://github.com/RBWNB/ecom-after-sales-agent)。Java/Python/Vue及文档一起维护；每个逻辑更新检查差异、运行相关验证，再提交Conventional Commits并推送main。不要提交本地.env、SQLite、work、原始SSE、依赖或构建结果。当前没有CI，提交不等于自动验收。
+
+S2实际通过Python64项、Java单元12项及MySQL集成5项、前端19项与构建；Mock内存/MySQL各8项、同状态重启与Safari历史/HITL交互通过。详细命令、证据及边界见[S2_REPORT](docs/S2_REPORT.md)。本机S2独立库为after_sales_s2_verify，配置.env.mysql.s2；需要复现时将MYSQL_ENV_FILE显式指向该配置，默认.env.mysql仍是需保留的原库。
+
+会话清理只作用于AGENT_CHECKPOINT_DB指定SQLite；默认30天，启动及每小时扫描。过期预检仍受待确认保护，不能用清理伪造取消；UNKNOWN保留原信息，自动写入恢复另列任务。新版本首次启动为已有SQLite建立.pre-s2.bak备份；备份和数据库一样按私密本地数据保存。
 
 ## 当前限制与下一切片
 

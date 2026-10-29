@@ -2,9 +2,9 @@
 
 整理日期：2026-10-29。以下区分**用户确认的方向/选型**和**当前代码锁定的版本/实现细节**，不是重新选择技术栈，也未进行新一轮联网版本查询。历史来源见 [讨论记录](../outputs/毕业设计-设计讨论与技术选型记录.md)，决策状态见 [DECISIONS](DECISIONS.md)。
 
-正式实施根目录现为 `ecom-after-sales-agent`；原型从旧目录按源文件摘要一致迁入，业务源码、依赖锁和V1—V4保持原基线。S1环境入口、独立验证数据库和复现证据见[S1报告](S1_REPORT.md)。
+正式实施根目录现为 `ecom-after-sales-agent`；S1按源文件摘要一致迁入，S2已增量开发业务源码；依赖锁和V1—V4保持原基线。S1环境入口、独立验证数据库和复现证据见[S1报告](S1_REPORT.md)。
 
-2026-10-29确认的U07/U08方向见C22—C24，具体未来状态、工具、会话存储与接口建议见[S2计划](S2_PLAN.md)。该计划尚未实施，下文图/API/表结构仍描述现有代码，不将历史列表、摘要或30天清理写成已实现能力。
+2026-10-29按C22—C25授权完成S2实现及Mock验证；下文描述当前代码，实际验收和真实模型未覆盖边界见[S2报告](S2_REPORT.md)，完整工程契约见[S2计划](S2_PLAN.md)。
 
 ## 1. 技术栈及选择理由
 
@@ -68,41 +68,44 @@ flowchart LR
 
 ~~~mermaid
 flowchart TD
-    START[接收请求 / 加载 checkpoint] --> RP[route_plan：当前为关键词与正则]
-    RP --> F{需要 FAQ?}
-    F -->|是| SEARCH[search_faq：Top-3]
-    SEARCH --> EV[evidence_check：同一 Qwen，独立调用]
-    EV --> BG[business_guard]
-    F -->|否| BG
-    BG -->|缺少必需结果| T[tools：Java 查询 / 预检 / 主动请求工单]
-    T --> BG
-    BG -->|失败| FAIL[安全答复；主动人工可尝试建单]
-    BG -->|预检通过且必需工具完成| H[approval：interrupt]
-    H -->|确认| SUB[Java 重验并提交模拟申请]
-    H -->|取消| CAN[不提交]
-    SUB --> ANS[agent：组织答复]
-    CAN --> ANS
-    BG -->|核验完成或无需核验| ANS
-    ANS --> BG
-    FAIL --> END[结束 / 保存状态]
-    BG -->|已有最终答复| END
+    START[读取会话 / 加载checkpoint] --> MEM[近期完整轮次与历史摘要投影]
+    MEM --> PLAN[适配器提出结构化TaskPlan]
+    PLAN --> VALIDATE[校验工具 / 参数 / 依赖 / 本轮授权]
+    VALIDATE -->|需补信息| ASK[保存追问 / 等待用户]
+    VALIDATE --> FAQ[按需检索 / 独立证据核验]
+    FAQ --> GUARD[代码业务守卫]
+    GUARD -->|缺必需结果| TOOL[统一执行器 / Java工具]
+    TOOL -->|确定结果| GUARD
+    TOOL -->|写入未知| UNKNOWN[保留原键与请求 / 暂停]
+    GUARD -->|查询失败 / 预算允许| REPLAN[有限调整一次]
+    REPLAN --> GUARD
+    GUARD -->|预检通过| HITL[绑定原审批 / interrupt]
+    HITL -->|显式确认| SUBMIT[Java复验并幂等写模拟申请]
+    HITL -->|取消| CANCEL[不提交申请]
+    SUBMIT --> ANSWER[基于可核实结果答复]
+    CANCEL --> ANSWER
+    GUARD -->|核验完成| ANSWER
+    GUARD -->|不可继续| SAFE[说明已知结果与缺口]
 ~~~
 
-[graph.py](../agent/src/after_sales_agent/graph.py) 中有模型建议工具的代码，但当前入口先经过 business_guard，通常由守卫逐项补齐并执行必需 Java 工具，再调用模型组织答复。**不得据此描述为已经验证了 LLM 自主拆解、自由多工具规划和结果反思。** C22已确认受控模型规划方向，保留Java必检、白名单与用户授权；具体重构方案见[S2计划](S2_PLAN.md)，尚未实施。
+Qwen适配器通过结构化输出生成TaskPlan；Mock仍按确定性规则生成替代计划。计划先于工具执行，守卫补齐必检依赖，检查人工授权并限制可执行工具；Java与HITL决定最终写入许可。新任务重新查询本轮事实，摘要不能替代Java核验。真实Qwen的口语规划与调整效果尚未验收，Fake规划用例只证明计划确实连接到执行路径。
 
-当前工具定义在 models.py 的静态 TOOLS 列表，HTTP 路由映射位于 graph.py。新增工具通常要同时修改两处；已有协议/白名单不等同动态插件注册体系。submit_refund 是确认后专用图节点，不出现在模型可选工具中。
+`tool_registry.py`的ToolSpec统一schema、输出模型、路径、依赖、副作用和模型可见性，`execution.py`集中派发和预算。启动时注册并检查重复/缺依赖/循环；不是运行时热加载插件。`submit_refund`只供HITL后的专用节点，不能由模型计划选择。
 
-当前图请求 recursion_limit=30、agent_node 调用计数上限为 12；这些是原型实现参数。Java 工具异常转安全分支，尚无通用业务工具重试/重新规划策略。Qwen 客户端 max_retries=1 与日志队列重试不能替代业务层异常策略。
+当前默认同任务8次工具调用，同一只读步骤最多2次尝试；格式修正/重规划合计1次；每段执行90秒deadline，图recursion_limit=60，答复节点还有12次防循环上限。预检为副作用操作，不自动重试，并为确认保留调用额度。Qwen SDK的max_retries=1包含在该段deadline内，日志按适配器调用而非底层HTTP重试记数。
 
 ## 4. 状态、记忆与标识
 
-- AgentState 包括 messages、events、thread_id、turn_id、可信用户/订单、工具队列、FAQ 候选与证据状态、Java 必检工具/事实、退款草稿和确认决定。
-- messages/events 使用累加 reducer；每轮 API 重置本轮业务/FAQ字段，业务事实从最后一条 HumanMessage 之后的工具结果计算。
-- SQLite 文件默认位于 `agent/data/agent-checkpoints.sqlite`，支持 LangGraph interrupt/resume；完整对话历史管理、摘要压缩、长期记忆、保留期限与清理未实现。
-- MySQL 的 agent_thread_id 只做业务关联，不对 SQLite 建外键；工单 JSON 是建单时业务快照，不是第二份 Agent 全量状态。
-- 新轮次的业务幂等键由 thread_id + 图状态 turn_id + action 生成，HITL 恢复保留原业务键；旧 checkpoint 无 turn_id 时兼容旧键。
-- 恢复 HTTP 请求的日志上下文会生成新的 turn_id，和图里原操作轮次不同。跨确认前后的“同一业务操作”与“同一请求耗时”应区分统计，尚无额外 trace 映射表。
-- Vue 的 thread_id、消息和事件当前只在组件内存中；刷新后没有可用的会话找回页面或 API。
+- 图schema_version=2；缺版本按legacy兼容，未知版本/不明归属只读隔离。保留旧节点、turn和原操作键，不清空重建旧任务。
+- thread标识会话，task连接追问及HITL续接，turn区分请求，operation/approval/question/event各有独立标识。图中原turn的幂等键在HITL恢复时保留，请求日志可使用新的turn。
+- `conversations.py`负责命令互斥、版本/归属、后台执行、公开事件先存后发及读取投影。断开流的显示不取消可能已提交的业务请求；新请求并发/旧表单冲突返回409。
+- `memory.py`保留近期8轮完整对话和约1500字符结构化历史摘要；输入含系统提示/工具目录受12000保守字符预算限制。不可在裁剪时拆开工具调用/结果；必要当前轮超预算则安全退出。摘要只记录历史目标/动作ID，不继承授权或升级成当前事实。
+- 同一配置SQLite中，LangGraph自管checkpoint/writes；应用独立管理app_schema_version、app_sessions、app_public_events、app_operations、app_approval_bindings、app_deleted_sessions。私有操作有原键/固定payload/摘要；公开历史白名单投影，不暴露凭据或完整请求。
+- 出站前记录IN_FLIGHT；重启将残留写入转UNKNOWN，不自动重放或生成新键。启动先核对已有checkpoint的中断表单，修复目录保护，再运行清理；确定成功回执缺公开结果时只补本地投影。
+- 旧状态登记前做一次SQLite备份；缺活动时间用首次登记时间。DELETING/已删除墓碑不能被旧checkpoint重导入。SQLite/备份仍含私有状态，不提交Git。
+- `retention.py`启动及每小时扫描闲置30天候选；历史GET/列表不续期，用户动作与执行结束续期。同thread锁下重查，DELETING提交→saver删除提交→应用清理；失败重启继续。活动、HITL、IN_FLIGHT/UNKNOWN、隔离状态受保护。不是跨库原子事务，也未验证多worker。
+- Vue通过Java分页读取历史，localStorage仅保存thread引用；刷新不运行业务图。选择新会话使旧请求/迟到SSE失效；确认绑定原thread/approval/version。Java只读预检状态决定valid/expired/unknown，后两者禁确认、允许取消。
+- MySQL的agent_thread_id仅业务关联，不对SQLite建外键；清理会话不删除MySQL业务/审计/日志，也不扫描Chroma、旧目录或S1资产。不承诺SQLite逻辑删除后文件立即缩小。
 
 ## 5. HTTP / SSE 交互
 
@@ -110,16 +113,20 @@ flowchart TD
 
 | 调用方向 | 路由 | 约定 |
 |---|---|---|
-| Web→Java | POST /api/agent/chat | JSON message、可选 thread_id；响应 text/event-stream |
-| Web→Java | POST /api/agent/resume | thread_id、confirm/cancel；确认可带 reason/notes，不能提交金额 |
+| Web→Java | POST /api/agent/sessions；GET /api/agent/sessions | 显式新建；当前身份目录，cursor/limit分页 |
+| Web→Java | GET /api/agent/sessions/{thread_id} | 安全历史/表单/任务状态；after_sequence/limit分页，不运行图 |
+| Web→Java | POST /api/agent/chat | JSON message、thread_id、state_version及可选question_id；响应SSE |
+| Web→Java | POST /api/agent/resume | thread_id、approval_id、state_version、confirm/cancel；确认仅reason/notes |
 | Web→Java | GET /api/tickets | 获取演示用户工单 |
 | Web→Java | PATCH /api/tickets/{ticketId}/status | 推进状态，重复当前状态幂等 |
+| Java→Python | POST/GET /agent/sessions；GET /agent/sessions/{thread_id} | Java覆盖身份/订单，Python核对目录归属 |
 | Java→Python | POST /agent/chat/stream | 注入固定 demo-user / OD20261015001 后运行图 |
 | Java→Python | POST /agent/resume | 恢复 checkpoint |
 | 运维探测→Python | GET /health | 服务状态和模型 provider |
 | Python→Java | POST /internal/tools/orders/query | 查询归属订单 |
 | Python→Java | POST /internal/tools/logistics/query | 查询当前物流 |
 | Python→Java | POST /internal/tools/refunds/preview | 资格/金额/草稿和内部短期凭据 |
+| Python→Java | POST /internal/tools/refunds/preview-status | 受控请求体传凭据/可信上下文；只读有效期元数据，不进模型工具目录 |
 | Python→Java | POST /internal/tools/refunds/submit | 用户确认后的规则复验和模拟写入 |
 | Python→Java | POST /internal/tools/tickets | 幂等建单 |
 | Python→Java | POST /internal/telemetry/llm-calls/batch | MySQL 模式下接收 1—50 条调用元数据 |
@@ -127,9 +134,9 @@ flowchart TD
 
 Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生 EventSource GET。用户命令与恢复是 HTTP，事件/最终答复通过同一响应流返回。现在传输节点事件和最终文本，未接入模型 token 增量。未来实时坐席聊天若纳入范围，可再设计 WebSocket；当前没有该通道。
 
-关键事件：agent_started、route_plan、business_check_planned、business_check_tool_scheduled、search_faq_started/result、evidence_check_result、tool_start/result、rule_result、business_check_completed/failed、approval_required/decision、refund_cancelled、model_step、assistant_message、done/error。完整 UI 字段见 [事件映射](../outputs/聊天界面原型与执行事件映射-v1.md)。
+关键事件：agent_started、plan_created/adjusted/validated、clarification_required、tool_retry、route_plan、business_check_planned、business_check_tool_scheduled、search_faq_started/result、evidence_check_result、tool_start/result、rule_result、business_check_completed/failed、approval_required/decision、refund_cancelled、model_step、assistant_message、done/error。完整 UI 字段见 [事件映射](../outputs/聊天界面原型与执行事件映射-v1.md)。
 
-普通聊天遇到已有未处理 interrupt 时返回 409；无待确认状态的恢复也返回 409。Java 代理丢弃客户端传入的身份/订单/金额字段；当前是固定演示身份，尚不构成真实登录和 thread 归属校验。服务间接口也尚无鉴权，不能直接按生产安全能力描述。
+普通聊天遇到已有未处理 interrupt 时返回 409；无待确认状态的恢复也返回 409。Java 代理丢弃客户端传入的身份/订单/金额字段；Python已核对thread的owner/order及approval/version；仍为固定演示身份，不构成真实登录鉴权。服务间接口也尚无鉴权，不能直接按生产安全能力描述。
 
 ## 6. 存储、物理表及事务
 
@@ -138,7 +145,7 @@ Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生
 | 数据 | 存储 | 权威边界 |
 |---|---|---|
 | 订单/物流/退款/工单/业务审计/AI 调用元数据 | MySQL after_sales_demo | Java 负责读写 |
-| 图状态/会话上下文/HITL | SQLite | Python LangGraph 负责；含业务凭据等敏感状态 |
+| 图状态/会话历史/HITL/未决操作 | SQLite | LangGraph与应用自管表分工；含私有状态，公开接口只返回安全投影 |
 | FAQ/政策来源与向量 | 当前 Markdown + Chroma | 源文件保留正文，Chroma 可重建；FAQ 管理持久化/同步尚待定 |
 
 MySQL 已有九张表，来自 Flyway V1—V4；V1 虽名为 smoke，部分表已被正式 business-mysql 模式复用，不能删除重建或随意修改已执行迁移。

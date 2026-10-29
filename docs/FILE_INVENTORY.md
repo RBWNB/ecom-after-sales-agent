@@ -1,6 +1,6 @@
 # 项目交接：文件与完成状态清单
 
-盘点及S2计划更新日期：2026-10-29。正式项目根目录：
+盘点及S2实施更新日期：2026-10-29。正式项目根目录：
 
 `/Users/flnyxx/projects/hybird/ecom-after-sales-agent`
 
@@ -8,11 +8,11 @@
 
 第1节链接与未专门注明的源码路径均相对正式根目录；第2—5节中明确标记为历史的本地资产仍位于旧来源目录，不代表已整目录复制。依赖库、缓存和编译输出按目录归类，不作为业务实现逐一列出；私密配置和原始数据库备份不公开。
 
-“已实现”只说明有相应原型源码；未标注S1的“验证通过”均指交接前记录。**S1环境重建与现状复现已完成，实际结果与证据统一见[S1_REPORT](S1_REPORT.md)。** S1未修改业务Java/Python/Vue源码、SQL迁移或锁文件，未运行付费模型/Embedding评测。所有未确认范围见[DECISIONS](DECISIONS.md)。当前根目录没有.git，不能把“文件存在”写成“已提交”。
+“已实现”只说明有相应原型源码；未标注S1的“验证通过”均指交接前记录。**S1环境重建与现状复现已完成，实际结果与证据统一见[S1_REPORT](S1_REPORT.md)。** S1未修改业务Java/Python/Vue源码、SQL迁移或锁文件，未运行付费模型/Embedding评测。所有未确认范围见[DECISIONS](DECISIONS.md)。已建立私有GitHub单仓库；S2实现/验证另见[S2_REPORT](S2_REPORT.md)，文件存在、提交与测试通过仍分别核对。
 
 ## 1. 可维护的项目文件
 
-原始交接清单为103个文件（含AGENTS、PLANS及docs下四份交接文档）；S1新增 `docs/S1_REPORT.md` 后为104项，S2规划新增 `docs/S2_PLAN.md` 后当前为105项。排除SQLite、依赖/构建/缓存、私密配置和 `work/s1/` 本地验证资产；这些本地资产不计入源码文件数。
+原始交接清单为103个文件；S1/S2增量后当前维护131个文件（含本报告索引与S2_REPORT）。排除SQLite、依赖/构建/缓存、私密配置和 `work/s1/` 本地验证资产；这些本地资产不计入源码文件数。
 
 ### 根目录与运行配置
 
@@ -23,7 +23,7 @@
 | [.nvmrc](../.nvmrc) | Node24.19.0开发版本 | 已锁定 |
 | [.python-version](../.python-version) | Python3.13.16开发版本 | 已锁定 |
 | [AGENTS.md](../AGENTS.md) | Codex长期开发约束、阅读顺序和验证边界 | S1更新正式根路径及已授权范围 |
-| [PLANS.md](../PLANS.md) | S0—S7依赖计划、交付和验收 | S1已完成；S2范围确认、具体计划待实施确认；其余阶段仍为建议 |
+| [PLANS.md](../PLANS.md) | S0—S7依赖计划、交付和验收 | S1已完成；S2实现/Mock验收落地、真实模型未验收；其余阶段仍为建议 |
 | [README.md](../README.md) | 安装、运行、API、模式与文档导航 | 沿用既有入口；S1复现状态见S1_REPORT |
 | [compose.mysql.yml](../compose.mysql.yml) | mysql:8.4.13、3307回环端口、健康检查和数据卷 | 本机容器已验证；只有MySQL服务 |
 
@@ -36,7 +36,7 @@
 | [docs/FILE_INVENTORY.md](../docs/FILE_INVENTORY.md) | 本文件：完整源文件及生成物目录清单 | 本轮整理 |
 | [docs/PROJECT_BRIEF.md](../docs/PROJECT_BRIEF.md) | 项目目标、已确认MVP、材料差异与进度 | 本轮整理 |
 | [docs/S1_REPORT.md](../docs/S1_REPORT.md) | S1迁移、锁定环境、数据保护、验证结果与边界 | S1新增；记录本轮实际通过项、诊断与未覆盖边界 |
-| [docs/S2_PLAN.md](../docs/S2_PLAN.md) | U07/U08具体实施切片、状态/工具/历史/30天清理设计与验收矩阵 | 本轮新增计划；范围已确认、具体实施待确认，尚未编码 |
+| [docs/S2_PLAN.md](../docs/S2_PLAN.md) | U07/U08具体实施切片、状态/工具/历史/30天清理设计与验收矩阵 | 已按用户授权实施；结果见S2_REPORT |
 
 ### 原始讨论、契约与评测资料
 
@@ -64,8 +64,8 @@
 | [scripts/evaluate_evidence_v2.py](../scripts/evaluate_evidence_v2.py) | 正式校准/旧保留集回归入口、日志预探测与排空对账 | 已实现；无日志/无服务提前退出已验证；新真实落库评测待跑 |
 | [scripts/run-demo.sh](../scripts/run-demo.sh) | 启动Java/Python/Vite，日志到work | 已验证本机Mock启动；依赖本机环境 |
 | [scripts/run-mysql-demo.sh](../scripts/run-mysql-demo.sh) | 启动MySQL并启用business-mysql/调用日志，再运行demo | 已实现；业务模式联调已有记录 |
-| [scripts/verify-business-mysql.sh](../scripts/verify-business-mysql.sh) | 启动MySQL、设置环境并运行业务集成测试 | 交接前3项通过 |
-| [scripts/verify-mysql-persistence.sh](../scripts/verify-mysql-persistence.sh) | 独立smoke数据库连接/事务/幂等验证 | 交接前1项通过 |
+| [scripts/verify-business-mysql.sh](../scripts/verify-business-mysql.sh) | 启动MySQL、设置环境并运行业务集成测试 | S2业务4项通过、0跳过 |
+| [scripts/verify-mysql-persistence.sh](../scripts/verify-mysql-persistence.sh) | 独立smoke数据库连接/事务/幂等验证 | S2独立smoke1项通过、0跳过 |
 
 ### Python Agent
 
@@ -75,16 +75,16 @@
 | [agent/pyproject.toml](../agent/pyproject.toml) | Python项目元数据和直接依赖固定版本 | 已锁定；uv配置为virtual/package=false |
 | [agent/requirements.lock](../agent/requirements.lock) | Python直接/传递依赖版本清单 | 已存在；既有安装验证 |
 | [agent/src/after_sales_agent/__init__.py](../agent/src/after_sales_agent/__init__.py) | Python包入口标记 | 已存在 |
-| [agent/src/after_sales_agent/api.py](../agent/src/after_sales_agent/api.py) | FastAPI、生命周期、SSE、SQLite与HITL恢复 | 原型已实现；身份/刷新恢复边界见R03 |
-| [agent/src/after_sales_agent/business_routing.py](../agent/src/after_sales_agent/business_routing.py) | 关键词/正则生成FAQ和Java必检计划 | 原型已实现；自主语义规划待补 |
+| [agent/src/after_sales_agent/api.py](../agent/src/after_sales_agent/api.py) | FastAPI、生命周期、SSE、SQLite与HITL恢复 | S2生命周期/会话代理/归属与恢复已实现；仍为演示身份 |
+| [agent/src/after_sales_agent/business_routing.py](../agent/src/after_sales_agent/business_routing.py) | 保守识别Java必检需求与当前明确人工授权 | 与模型TaskPlan共同受守卫控制；含糊诉求追问 |
 | [agent/src/after_sales_agent/call_logging.py](../agent/src/after_sales_agent/call_logging.py) | CallTimer、有界队列、批量重试、排空/对账 | 原型已实现；合成跨服务投递通过 |
 | [agent/src/after_sales_agent/evidence.py](../agent/src/after_sales_agent/evidence.py) | 证据schema、提示词、来源ID/精确引用校验 | 已实现；历史真实Qwen核验评测通过 |
 | [agent/src/after_sales_agent/evidence_graph.py](../agent/src/after_sales_agent/evidence_graph.py) | 独立LangGraph证据核验子图与安全降级 | 已接主图；历史独立评测通过 |
 | [agent/src/after_sales_agent/faq_index.py](../agent/src/after_sales_agent/faq_index.py) | 从演示Markdown生成向量并重建collection | 命令已实现；不是FAQ管理后台 |
-| [agent/src/after_sales_agent/graph.py](../agent/src/after_sales_agent/graph.py) | 主图、工具守卫/执行、事件、退款HITL和工单摘要 | 原型已实现；规划/凭据/记忆缺口见DECISIONS |
-| [agent/src/after_sales_agent/models.py](../agent/src/after_sales_agent/models.py) | ModelAdapter、Qwen/Mock、静态工具schema | 已实现；非任意模型/动态插件完整方案 |
+| [agent/src/after_sales_agent/graph.py](../agent/src/after_sales_agent/graph.py) | 主图、工具守卫/执行、事件、退款HITL和工单摘要 | S2规划/守卫、私有凭据隔离、记忆与HITL回归通过；真实模型未验收 |
+| [agent/src/after_sales_agent/models.py](../agent/src/after_sales_agent/models.py) | ModelAdapter、Qwen/Mock、结构化规划与注册工具投影 | 已接入；真实Qwen规划未验收 |
 | [agent/src/after_sales_agent/rag.py](../agent/src/after_sales_agent/rag.py) | FAQRetriever、DashScope查询向量、Chroma Top-3 | 已接主图；当前真实UI链路待复测 |
-| [agent/tests/test_human_handoff_after_failed_lookup.py](../agent/tests/test_human_handoff_after_failed_lookup.py) | 查询失败后人工、同会话新操作/退款键回归 | 交接前2项通过；本轮未重跑 |
+| [agent/tests/test_human_handoff_after_failed_lookup.py](../agent/tests/test_human_handoff_after_failed_lookup.py) | 查询失败后人工、同会话新操作/退款键回归 | 纳入本轮64项Python回归通过 |
 | [agent/uv.lock](../agent/uv.lock) | uv解析锁及包来源/文件哈希 | 已存在；不自行重解析升级 |
 
 ### Java构建、接口与服务
@@ -99,53 +99,53 @@
 | [java-business-api/src/main/java/edu/demo/aftersales/config/HttpClientConfig.java](../java-business-api/src/main/java/edu/demo/aftersales/config/HttpClientConfig.java) | Python Agent WebClient配置 | 已用于本机SSE代理 |
 | [java-business-api/src/main/java/edu/demo/aftersales/service/BusinessService.java](../java-business-api/src/main/java/edu/demo/aftersales/service/BusinessService.java) | 内存/MySQL复用业务服务契约 | 已实现 |
 | [java-business-api/src/main/java/edu/demo/aftersales/service/DemoBusinessService.java](../java-business-api/src/main/java/edu/demo/aftersales/service/DemoBusinessService.java) | 默认内存演示业务规则/记录 | 已保留离线模式；重启业务数据清空 |
-| [java-business-api/src/main/java/edu/demo/aftersales/web/AgentProxyController.java](../java-business-api/src/main/java/edu/demo/aftersales/web/AgentProxyController.java) | Web聊天/恢复入口、固定演示身份、Python SSE代理 | 原型已实现；无真实登录/thread归属认证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/web/BusinessToolController.java](../java-business-api/src/main/java/edu/demo/aftersales/web/BusinessToolController.java) | 内部业务工具REST入口及JDBC阻塞池调度 | 原型已实现；MySQL集成路径覆盖 |
-| [java-business-api/src/main/java/edu/demo/aftersales/web/TicketController.java](../java-business-api/src/main/java/edu/demo/aftersales/web/TicketController.java) | 坐席列表/状态推进与错误映射 | 原型已实现 |
+| [java-business-api/src/main/java/edu/demo/aftersales/controller/AgentProxyController.java](../java-business-api/src/main/java/edu/demo/aftersales/controller/AgentProxyController.java) | Web聊天/恢复入口、固定演示身份、Python SSE代理 | 原型已实现；无真实登录/thread归属认证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/controller/BusinessToolController.java](../java-business-api/src/main/java/edu/demo/aftersales/controller/BusinessToolController.java) | 内部业务工具REST入口及JDBC阻塞池调度 | 原型已实现；MySQL集成路径覆盖 |
+| [java-business-api/src/main/java/edu/demo/aftersales/controller/TicketController.java](../java-business-api/src/main/java/edu/demo/aftersales/controller/TicketController.java) | 坐席列表/状态推进与错误映射 | 原型已实现 |
 
 ### Java业务持久化
 
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/business/FailedBusinessAudit.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/business/FailedBusinessAudit.java) | 独立事务失败审计与安全错误码 | 原型已实现；业务集成路径验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/business/MysqlBusinessService.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/business/MysqlBusinessService.java) | MySQL订单/物流、合格退款预检、提交与工单委托 | 原型已实现；业务集成路径验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/business/MysqlRefundTransaction.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/business/MysqlRefundTransaction.java) | 确认时锁行复验、申请/消费预检/成功审计事务 | 原型已实现；业务集成路径验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/business/MysqlTicketService.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/business/MysqlTicketService.java) | 工单参数/幂等重试、JSON组装与UI投影 | 原型已实现；业务集成路径验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/business/MysqlTicketTransaction.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/business/MysqlTicketTransaction.java) | 工单创建/状态推进/历史/审计事务 | 原型已实现；业务集成路径验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/business/OrderLogisticsEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/business/OrderLogisticsEntity.java) | 当前物流快照实体 | 原型已实现；业务集成路径验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/business/OrderLogisticsMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/business/OrderLogisticsMapper.java) | 物流查询及锁行SQL | 原型已实现；业务集成路径验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/business/ServiceTicketEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/business/ServiceTicketEntity.java) | 含context_snapshot的工单实体 | 原型已实现；业务集成路径验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/business/ServiceTicketMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/business/ServiceTicketMapper.java) | 工单MyBatis映射 | 原型已实现；业务集成路径验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/business/TicketStatusHistoryEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/business/TicketStatusHistoryEntity.java) | 工单历史实体 | 原型已实现；业务集成路径验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/business/TicketStatusHistoryMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/business/TicketStatusHistoryMapper.java) | 工单历史MyBatis映射 | 原型已实现；业务集成路径验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/business/FailedBusinessAudit.java](../java-business-api/src/main/java/edu/demo/aftersales/service/business/FailedBusinessAudit.java) | 独立事务失败审计与安全错误码 | 原型已实现；业务集成路径验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlBusinessService.java](../java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlBusinessService.java) | MySQL订单/物流、合格退款预检、提交与工单委托 | 原型已实现；业务集成路径验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlRefundTransaction.java](../java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlRefundTransaction.java) | 确认时锁行复验、申请/消费预检/成功审计事务 | 原型已实现；业务集成路径验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlTicketService.java](../java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlTicketService.java) | 工单参数/幂等重试、JSON组装与UI投影 | 原型已实现；业务集成路径验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlTicketTransaction.java](../java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlTicketTransaction.java) | 工单创建/状态推进/历史/审计事务 | 原型已实现；业务集成路径验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/OrderLogisticsEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/OrderLogisticsEntity.java) | 当前物流快照实体 | 原型已实现；业务集成路径验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/mapper/OrderLogisticsMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/OrderLogisticsMapper.java) | 物流查询及锁行SQL | 原型已实现；业务集成路径验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/ServiceTicketEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/ServiceTicketEntity.java) | 含context_snapshot的工单实体 | 原型已实现；业务集成路径验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/mapper/ServiceTicketMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/ServiceTicketMapper.java) | 工单MyBatis映射 | 原型已实现；业务集成路径验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/TicketStatusHistoryEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/TicketStatusHistoryEntity.java) | 工单历史实体 | 原型已实现；业务集成路径验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/mapper/TicketStatusHistoryMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/TicketStatusHistoryMapper.java) | 工单历史MyBatis映射 | 原型已实现；业务集成路径验证 |
 
 ### Java共享实体与smoke切片
 
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/PersistenceSmokeConfiguration.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/PersistenceSmokeConfiguration.java) | 全局jdbc-blocking scheduler，虽在smoke包但业务也复用 | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/PersistenceSmokeController.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/PersistenceSmokeController.java) | 隔离smoke数据库验证接口 | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/PersistenceSmokeModels.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/PersistenceSmokeModels.java) | smoke请求/响应模型 | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/PersistenceSmokeService.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/PersistenceSmokeService.java) | smoke订单/预检与事务调用 | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/RefundApplicationEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/RefundApplicationEntity.java) | 退款申请实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/RefundApplicationMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/RefundApplicationMapper.java) | 退款申请查询/幂等SQL（业务复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/RefundPreviewEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/RefundPreviewEntity.java) | 退款预检实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/RefundPreviewMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/RefundPreviewMapper.java) | token查询/锁行/消费SQL（业务复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/RefundSubmissionTransaction.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/RefundSubmissionTransaction.java) | smoke规则下申请/预检/审计与回滚验证 | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/SalesOrderEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/SalesOrderEntity.java) | 订单实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/SalesOrderMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/SalesOrderMapper.java) | 归属查询及锁行SQL（业务复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/SysOperationLogEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/SysOperationLogEntity.java) | 业务审计实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/SysOperationLogMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/smoke/SysOperationLogMapper.java) | 审计MyBatis映射（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/config/PersistenceSmokeConfiguration.java](../java-business-api/src/main/java/edu/demo/aftersales/config/PersistenceSmokeConfiguration.java) | 全局jdbc-blocking scheduler，smoke和业务模式共同复用 | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/controller/PersistenceSmokeController.java](../java-business-api/src/main/java/edu/demo/aftersales/controller/PersistenceSmokeController.java) | 隔离smoke数据库验证接口 | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/dto/PersistenceSmokeModels.java](../java-business-api/src/main/java/edu/demo/aftersales/dto/PersistenceSmokeModels.java) | smoke请求/响应模型 | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/smoke/PersistenceSmokeService.java](../java-business-api/src/main/java/edu/demo/aftersales/service/smoke/PersistenceSmokeService.java) | smoke订单/预检与事务调用 | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/RefundApplicationEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/RefundApplicationEntity.java) | 退款申请实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/mapper/RefundApplicationMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/RefundApplicationMapper.java) | 退款申请查询/幂等SQL（业务复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/RefundPreviewEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/RefundPreviewEntity.java) | 退款预检实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/mapper/RefundPreviewMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/RefundPreviewMapper.java) | token查询/锁行/消费SQL（业务复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/smoke/RefundSubmissionTransaction.java](../java-business-api/src/main/java/edu/demo/aftersales/service/smoke/RefundSubmissionTransaction.java) | smoke规则下申请/预检/审计与回滚验证 | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/SalesOrderEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/SalesOrderEntity.java) | 订单实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/mapper/SalesOrderMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/SalesOrderMapper.java) | 归属查询及锁行SQL（业务复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/SysOperationLogEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/SysOperationLogEntity.java) | 业务审计实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/mapper/SysOperationLogMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/SysOperationLogMapper.java) | 审计MyBatis映射（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
 
 ### Java模型调用遥测
 
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/telemetry/AiLlmCallLogEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/telemetry/AiLlmCallLogEntity.java) | 模型调用元数据实体与同内容比较 | 已实现；集成及合成跨语言投递验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/telemetry/AiLlmCallLogMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/telemetry/AiLlmCallLogMapper.java) | call_id查询与turn计数 | 已实现；集成及合成跨语言投递验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/telemetry/LlmCallLogController.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/telemetry/LlmCallLogController.java) | 批量写入/按turn计数与阻塞池调度 | 已实现；集成及合成跨语言投递验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/telemetry/LlmCallLogService.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/telemetry/LlmCallLogService.java) | 字段/状态/批次验证、安全错误、幂等冲突重试 | 已实现；集成及合成跨语言投递验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/persistence/telemetry/LlmCallLogWriteTransaction.java](../java-business-api/src/main/java/edu/demo/aftersales/persistence/telemetry/LlmCallLogWriteTransaction.java) | 批量写入与去重事务 | 已实现；集成及合成跨语言投递验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/AiLlmCallLogEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/AiLlmCallLogEntity.java) | 模型调用元数据实体与同内容比较 | 已实现；集成及合成跨语言投递验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/mapper/AiLlmCallLogMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/AiLlmCallLogMapper.java) | call_id查询与turn计数 | 已实现；集成及合成跨语言投递验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/controller/LlmCallLogController.java](../java-business-api/src/main/java/edu/demo/aftersales/controller/LlmCallLogController.java) | 批量写入/按turn计数与阻塞池调度 | 已实现；集成及合成跨语言投递验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/telemetry/LlmCallLogService.java](../java-business-api/src/main/java/edu/demo/aftersales/service/telemetry/LlmCallLogService.java) | 字段/状态/批次验证、安全错误、幂等冲突重试 | 已实现；集成及合成跨语言投递验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/telemetry/LlmCallLogWriteTransaction.java](../java-business-api/src/main/java/edu/demo/aftersales/service/telemetry/LlmCallLogWriteTransaction.java) | 批量写入与去重事务 | 已实现；集成及合成跨语言投递验证 |
 
 ### Java配置、迁移与测试
 
@@ -158,8 +158,8 @@
 | [java-business-api/src/main/resources/db/migration/V2__seed_demo_order.sql](../java-business-api/src/main/resources/db/migration/V2__seed_demo_order.sql) | 演示客户和订单种子 | 已迁移 |
 | [java-business-api/src/main/resources/db/migration/V3__create_after_sales_business_tables.sql](../java-business-api/src/main/resources/db/migration/V3__create_after_sales_business_tables.sql) | 物流/工单/状态历史/AI日志四表 | 已迁移；含JSON、唯一键与turn索引 |
 | [java-business-api/src/main/resources/db/migration/V4__seed_demo_logistics.sql](../java-business-api/src/main/resources/db/migration/V4__seed_demo_logistics.sql) | 迁移时相对UTC停滞五天的物流种子 | 已迁移；时间随运行日期老化 |
-| [java-business-api/src/test/java/edu/demo/aftersales/persistence/business/MysqlBusinessIntegrationTest.java](../java-business-api/src/test/java/edu/demo/aftersales/persistence/business/MysqlBusinessIntegrationTest.java) | 规则/退款幂等及冲突、JSON/流转、并发工单、日志验证 | 交接前3项通过；含跨订单同键冲突 |
-| [java-business-api/src/test/java/edu/demo/aftersales/persistence/smoke/PersistenceSmokeIntegrationTest.java](../java-business-api/src/test/java/edu/demo/aftersales/persistence/smoke/PersistenceSmokeIntegrationTest.java) | 连接/线程/原子事务/回滚/幂等的独立验证 | 交接前1项通过 |
+| [java-business-api/src/test/java/edu/demo/aftersales/service/business/MysqlBusinessIntegrationTest.java](../java-business-api/src/test/java/edu/demo/aftersales/service/business/MysqlBusinessIntegrationTest.java) | 规则/退款幂等及冲突、JSON/流转、并发工单、日志验证 | S2业务4项通过、0跳过；含跨订单同键冲突 |
+| [java-business-api/src/test/java/edu/demo/aftersales/service/smoke/PersistenceSmokeIntegrationTest.java](../java-business-api/src/test/java/edu/demo/aftersales/service/smoke/PersistenceSmokeIntegrationTest.java) | 连接/线程/原子事务/回滚/幂等的独立验证 | S2独立smoke1项通过、0跳过 |
 | [java-business-api/src/test/resources/mockito-extensions/org.mockito.plugins.MockMaker](../java-business-api/src/test/resources/mockito-extensions/org.mockito.plugins.MockMaker) | 测试MockMaker配置，规避本机attach限制 | 已配置；测试环境专用 |
 
 ### Vue前端
@@ -169,10 +169,41 @@
 | [web/index.html](../web/index.html) | Vite HTML入口 | 原型已存在 |
 | [web/package-lock.json](../web/package-lock.json) | npm依赖锁 | 已存在；既有生产构建通过 |
 | [web/package.json](../web/package.json) | Vue/ElementPlus/Vite依赖、脚本和Node约束 | 已锁定 |
-| [web/src/App.vue](../web/src/App.vue) | 聊天、SSE、来源、HITL、时间线、坐席工单 | 原型已实现；FAQ维护页缺失 |
+| [web/src/App.vue](../web/src/App.vue) | 聊天、SSE、历史、来源、HITL、时间线、坐席工单 | S2历史与恢复已实现；FAQ维护页缺失 |
 | [web/src/main.js](../web/src/main.js) | Vue入口、ElementPlus组件按需注册 | 原型已实现 |
 | [web/src/style.css](../web/src/style.css) | 聊天/工单/来源卡/时间线与响应式样式 | 已有浏览器与构建验证；窄屏收起按钮未实现 |
 | [web/vite.config.js](../web/vite.config.js) | Vue插件及/api到Java8080代理 | 已实现开发配置 |
+
+### S2新增模块与验收资产
+
+| 路径 | 用途 | 完成/验证状态 |
+|---|---|---|
+| [agent/src/after_sales_agent/conversations.py](../agent/src/after_sales_agent/conversations.py) | 命令互斥、版本归属、历史与启动恢复 | 已实现；对应验证见S2_REPORT |
+| [agent/src/after_sales_agent/execution.py](../agent/src/after_sales_agent/execution.py) | deadline/调用预算、只读重试、出站留证/UNKNOWN | 已实现；对应验证见S2_REPORT |
+| [agent/src/after_sales_agent/history_projection.py](../agent/src/after_sales_agent/history_projection.py) | 公开历史/事件/结果/审批白名单投影 | 已实现；对应验证见S2_REPORT |
+| [agent/src/after_sales_agent/memory.py](../agent/src/after_sales_agent/memory.py) | 完整轮裁剪、限长历史摘要与模型脱敏预算 | 已实现；对应验证见S2_REPORT |
+| [agent/src/after_sales_agent/planning.py](../agent/src/after_sales_agent/planning.py) | TaskPlan/PlanStep、规划提示与代码校验 | 已实现；对应验证见S2_REPORT |
+| [agent/src/after_sales_agent/retention.py](../agent/src/after_sales_agent/retention.py) | 30天候选复查、分步删除及后台扫描 | 已实现；对应验证见S2_REPORT |
+| [agent/src/after_sales_agent/session_store.py](../agent/src/after_sales_agent/session_store.py) | SQLite会话目录、事件/审批/私有操作与清理事务 | 已实现；对应验证见S2_REPORT |
+| [agent/src/after_sales_agent/state_contracts.py](../agent/src/after_sales_agent/state_contracts.py) | 状态版本、会话/操作枚举和安全异常 | 已实现；对应验证见S2_REPORT |
+| [agent/src/after_sales_agent/tool_registry.py](../agent/src/after_sales_agent/tool_registry.py) | ToolSpec及输入/输出/依赖/副作用统一注册 | 已实现；对应验证见S2_REPORT |
+| [agent/tests/test_conversations.py](../agent/tests/test_conversations.py) | 真实saver应用集成、规划守卫、HITL/UNKNOWN/投影恢复 | 已实现；对应验证见S2_REPORT |
+| [agent/tests/test_execution_memory.py](../agent/tests/test_execution_memory.py) | 执行预算/未派发、写入保护与记忆完整配对 | 已实现；对应验证见S2_REPORT |
+| [agent/tests/test_human_authorization.py](../agent/tests/test_human_authorization.py) | 当前明确人工授权、否定/引述/第三方与撤销 | 已实现；对应验证见S2_REPORT |
+| [agent/tests/test_retention.py](../agent/tests/test_retention.py) | 时间边界、竞争、删除两窗口失败/重启故障注入 | 已实现；对应验证见S2_REPORT |
+| [agent/tests/test_session_store.py](../agent/tests/test_session_store.py) | 真实临时SQLite的目录、隐私、版本、写入与兼容契约 | 已实现；对应验证见S2_REPORT |
+| [agent/tests/test_tool_registry.py](../agent/tests/test_tool_registry.py) | 统一输出契约、新增工具与依赖注册验证 | 已实现；对应验证见S2_REPORT |
+| [java-business-api/src/main/java/edu/demo/aftersales/controller/AgentSessionController.java](../java-business-api/src/main/java/edu/demo/aftersales/controller/AgentSessionController.java) | 可信身份的会话创建/目录/详情代理 | 已实现；对应验证见S2_REPORT |
+| [java-business-api/src/main/java/edu/demo/aftersales/dto/LlmCallLogModels.java](../java-business-api/src/main/java/edu/demo/aftersales/dto/LlmCallLogModels.java) | AI调用元数据请求DTO | 已实现；对应验证见S2_REPORT |
+| [java-business-api/src/main/java/edu/demo/aftersales/dto/RefundPreviewStatus.java](../java-business-api/src/main/java/edu/demo/aftersales/dto/RefundPreviewStatus.java) | 只读预检有效性投影DTO | 已实现；对应验证见S2_REPORT |
+| [java-business-api/src/test/java/edu/demo/aftersales/controller/AgentProxyControllerTest.java](../java-business-api/src/test/java/edu/demo/aftersales/controller/AgentProxyControllerTest.java) | 身份/参数白名单、会话代理及大历史响应 | 已实现；对应验证见S2_REPORT |
+| [java-business-api/src/test/java/edu/demo/aftersales/controller/BusinessPreviewStatusControllerTest.java](../java-business-api/src/test/java/edu/demo/aftersales/controller/BusinessPreviewStatusControllerTest.java) | 只读预检控制器的JDBC线程调度 | 已实现；对应验证见S2_REPORT |
+| [java-business-api/src/test/java/edu/demo/aftersales/service/RefundPreviewMetadataTest.java](../java-business-api/src/test/java/edu/demo/aftersales/service/RefundPreviewMetadataTest.java) | 内存预检到期/只读/消费/归属元数据 | 已实现；对应验证见S2_REPORT |
+| [java-business-api/src/test/java/edu/demo/aftersales/service/business/MysqlPreviewMetadataTest.java](../java-business-api/src/test/java/edu/demo/aftersales/service/business/MysqlPreviewMetadataTest.java) | MySQL预检只读查询、到期/归属判断 | 已实现；对应验证见S2_REPORT |
+| [web/src/conversationTransport.js](../web/src/conversationTransport.js) | API/SSE传输、白名单、稳定ID与审批有效性 | 已实现；对应验证见S2_REPORT |
+| [web/src/useConversations.js](../web/src/useConversations.js) | 会话目录/选择、分页、恢复、命令与流状态 | 已实现；对应验证见S2_REPORT |
+| [web/tests/conversations.test.mjs](../web/tests/conversations.test.mjs) | 19项前端历史、隔离、流/审批恢复契约 | 已实现；对应验证见S2_REPORT |
+| [docs/S2_REPORT.md](../docs/S2_REPORT.md) | S2实现、实际验证、仓库与未验收边界 | 本轮实际证据与限制 |
 
 ## 2. 本地数据、私密配置与生成目录
 
@@ -204,7 +235,7 @@ MySQL原数据保存在Docker管理的既有Compose卷中，逻辑卷名为 `aft
 
 ### 2.1 正式根目录本地资产（S1环境与后续核对）
 
-以下是本地生成物，不计入第1节的105项可维护文件；环境/验证目录已被忽略，IDE配置另行注明。私密配置和备份只供本机使用，不应复制到公开交付物。列入本表本身不代表某项安装或测试成功。
+以下是本地生成物，不计入第1节的131项可维护文件；环境/验证目录已被忽略，IDE配置另行注明。私密配置和备份只供本机使用，不应复制到公开交付物。列入本表本身不代表某项安装或测试成功。
 
 | 路径/对象 | 用途 | 状态与处理 |
 |---|---|---|
@@ -224,7 +255,15 @@ MySQL原数据保存在Docker管理的既有Compose卷中，逻辑卷名为 `aft
 | `work/tooling/node-v24.19.0-*`及解包运行时 | 锁定Node24.19.0下载、校验及本地安装 | S1下载、官方摘要校验及安装完成；不升级锁定版本 |
 | `agent/.venv/` | 正式根应用Python依赖环境 | 按现有锁重建；没有复制旧venv，不将工作区运行时当发布方案 |
 | `web/node_modules/`、`web/dist/`、`java-business-api/target/`、`work/cache/` | 正式根依赖、构建与测试生成物 | 按锁安装/重新生成；S1各项验收状态见S1_REPORT |
-| `java-business-api/.idea/` | 本机IDE工程/工作区元数据 | S2规划核对时发现，按目录保留用户现状；非源码基线，本轮不修改这些文件或忽略规则 |
+| `java-business-api/.idea/` | 本机IDE工程/工作区元数据 | 本机IDE元数据保留，Git忽略；不计入可维护源码 |
+
+### 2.2 S2隔离验证资产
+
+- `.env.mysql.s2`、`after_sales_s2_verify`：同一既有容器中的独立测试配置/库，默认.env.mysql仍为原演示库。
+- `work/s2/checkpoints-{memory,mysql}.sqlite*`、`*.pre-s2.bak`、`chroma-*`：隔离会话、备份及检索目录；不提交或公开原始状态。
+- `work/s2/python-tests.log`、`web-tests.log`、`web-build.log`、`java-{business,smoke}.log`：实际测试日志。
+- `work/s2/cross-service-*.json`、`final-restart-*.json`、`browser-acceptance.json`、`database-audit.json`：仅白名单的合成验收摘要；结果与局限见S2_REPORT。
+- `work/s2/`辅助脚本及文档核对记录：本机验收资产，不作为跨机器运行前提。旧S1证据与原数据库备份保留。
 
 ## 3. 本地实验脚本与结果
 
@@ -275,7 +314,7 @@ work被忽略；保留它用于追溯，不把临时脚本当正式入口。以�
 
 ## 5. 已有测试报告与验证证据
 
-下表保留旧来源目录中的历史证据，不能冒充正式根S1复测。S1已完成新根验证，具体通过/失败/跳过数见[S1_REPORT](S1_REPORT.md)。S2计划的未来验收矩阵不等于已运行结果。
+下表保留旧来源目录中的历史证据，不能冒充正式根S1复测。S1已完成新根验证，具体通过/失败/跳过数见[S1_REPORT](S1_REPORT.md)。S2实际结果见S2_REPORT；计划验收矩阵本身不是运行结果。
 
 | 路径/来源 | 能证明的既有结果 | 不能据此宣称 |
 |---|---|---|
@@ -289,9 +328,9 @@ work被忽略；保留它用于追溯，不把临时脚本当正式入口。以�
 
 ## 6. 当前缺失的交付物（不是本次自动创建的需求）
 
-已确认但尚无对应文件：FAQ新增/查看/删除页面与管理API、确定后的知识源/索引同步契约、完整工具注册/自主规划/反思实现、整系统指标报告。
+已确认但尚无对应文件：FAQ新增/查看/删除页面与管理API、确定后的知识源/索引同步契约、整系统指标报告。S2工具注册、结构化规划/有限调整已有实现，真实模型效果仍未验收。
 
-C22—C24已确认的规划、当前身份历史查看/恢复和30天清理尚未实现，拟新增文件见S2_PLAN。用户/坐席账号及权限、跨用户历史后台/接管、完整Dockerfiles/Compose、CI和跨会话长期记忆仍未完全确定。未发现对应文件不等于取消材料要求，见U01/U07/U08/U11。
+C22—C24范围已在S2实现，实际验证见S2_REPORT。用户/坐席账号及权限、跨用户历史后台/接管、完整Dockerfiles/Compose、CI和跨会话长期记忆仍未完全确定。未发现对应文件不等于取消材料要求，见U01/U07/U08/U11。
 
 ## 7. 工作区之外的原始引用
 
@@ -311,5 +350,5 @@ S1已完成授权范围：103文件初始一致迁入正式根，保留旧目录
 
 S1修改正式启动/验证脚本、README、忽略规则及交接文档，以支持新根环境、运行时/端口/就绪检查和独立数据库配置。业务Java/Python/Vue源码、SQL迁移、锁文件、正式测试源码和数据集样本行未作开发修改。环境生成物和本地私密配置不属于源码迁入数量；真实模型/Embedding付费评测及U项定稿不包含在本次S1授权中。
 
-S2规划本轮仅新增 `docs/S2_PLAN.md` 并同步有效基线/讨论索引，当前105项；没有开始业务编码、实际清理或付费调用。计划中的新模块、表、接口和测试尚未创建，不能按拟新增路径计入已有文件清单。
+S2规划时新增S2_PLAN形成105项；随后用户授权实施，当前131项。实际实现、契约测试、两模式/浏览器结果及真实模型未验收边界见S2_REPORT；未运行付费调用。
 

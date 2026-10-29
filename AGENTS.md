@@ -11,7 +11,8 @@
 5. [docs/FILE_INVENTORY.md](docs/FILE_INVENTORY.md)：文件用途、状态、实验/生成物边界。
 6. [README.md](README.md)：现有本地启动与验证命令。
 7. [docs/S1_REPORT.md](docs/S1_REPORT.md)：迁入正式根后的环境、验收与未决范围。
-8. [docs/S2_PLAN.md](docs/S2_PLAN.md)：已确认U07/U08范围下的9个实施切片、状态/历史/清理契约建议及验收；待实施确认。
+8. [docs/S2_PLAN.md](docs/S2_PLAN.md)：已确认U07/U08范围下的9个实施切片、状态/历史/清理契约与验收；实际结果看S2_REPORT。
+9. [docs/S2_REPORT.md](docs/S2_REPORT.md)：S2实现、Mock/故障注入/浏览器证据及真实模型未验收边界。
 
 详细来源按需读取，避免每次加载整个历史：
 
@@ -31,7 +32,8 @@
 - 全局改架构、升级依赖、更换数据产品、新增周边功能前说明具体理由与影响；不要为了清理历史草案而删除实验数据。
 - 每次以用户本轮范围为边界。“本次仅文档”时不改业务代码、不启动付费实验；后续用户明确进入实现时按已对齐范围执行。
 - 用户于2026-10-28批准S1：迁入正式根目录、重建锁定环境、复现内存/MySQL闭环并运行已有验证。保留旧目录和原数据；U项未逐项确认，不因S1授权自动定稿。真实模型/Embedding付费评测不属于本次S1。
-- 用户于2026-10-29确认C22—C24：模型结构化规划、代码守卫、只读有界重试；写入自动恢复另列；会话内记忆/恢复加入当前身份历史列表，闲置30天自动清理并保护活动/HITL/未知写入。完整S2计划已形成，当前仍是讨论与计划阶段，未开始S2编码；其余U项按各自依赖确认。
+- 用户于2026-10-29确认C22—C24：模型结构化规划、代码守卫、只读有界重试；写入自动恢复另列；会话内记忆/恢复加入当前身份历史列表，闲置30天自动清理并保护活动/HITL/未知写入。用户随后明确要求开始S2，当前实现与验证见S2_REPORT；其余U项按各自依赖确认。
+- 用户要求单仓库维护Java/Python/Vue。私有远端RBWNB/ecom-after-sales-agent；每次逻辑更新验证、检查敏感路径后提交/推送Conventional Commits，不提交.env、SQLite、work或依赖/构建产物。
 
 ## 3. 业务与架构硬约束
 
@@ -49,14 +51,14 @@
 
 ## 4. 代码位置与当前缺口
 
-- `web/`：Vue聊天、HITL、时间线、坐席工作台；FAQ维护页未实现。
+- `web/`：Vue聊天、历史选择/刷新恢复、HITL、时间线、坐席工作台；FAQ维护页未实现。
 - `java-business-api/`：WebFlux代理、业务接口、MyBatis-Plus、Flyway、事务和审计。
 - `agent/`：FastAPI、LangGraph、Qwen/Mock适配、RAG/核验、调用日志与SQLite checkpoint。
 - `scripts/`：正式运行/验证/评测入口；`outputs/`：来源、标签、报告和讨论。
-- 主要业务调度目前由关键词/正则路由和business_guard完成，自主规划/反思/通用重试并未完整验证。新增工具仍改静态定义/映射；不要宣称动态插件机制已完成。
-- 结构化图状态与工单JSON已有，不等于长期记忆/历史管理完成。
-- `persistence/smoke` 中部分实体/Mapper和scheduler被business-mysql复用；不按包名当作无用demo删掉。
-- 高优先级已知风险：提交payload可能进入模型messages、会话归属/刷新恢复、投诉识别、规则自然日语义、审计范围、同订单多申请。详见R表，按用户授权处理。
+- S2已接入模型TaskPlan→代码守卫→ToolSpec统一执行器、只读有界重试/有限调整；Mock/Fake通过，真实Qwen规划效果未验收。工具为启动注册，不宣称运行时热加载插件完成。
+- 会话内近期轮次/摘要、公开历史、私有操作分开投影；当前身份历史/恢复/30天清理已实现，不等于跨会话长期记忆或账号系统。
+- `service/smoke` 及共享entity/mapper/config中有业务模式复用代码，不能按smoke命名当无用demo删除。
+- 高优先级剩余风险：真实规划效果、投诉识别、规则自然日语义、审计范围、同订单多申请及公开部署鉴权。私有payload隔离和会话恢复已有回归，后续变更继续保持。
 
 ## 5. 数据与线程规则
 
@@ -81,6 +83,7 @@
 MYSQL_ENV_FILE="$PWD/.env.mysql.s1" ./scripts/verify-business-mysql.sh
 MYSQL_ENV_FILE="$PWD/.env.mysql.s1" ./scripts/verify-mysql-persistence.sh
 PYTHONPATH=agent/src agent/.venv/bin/python -m unittest discover -s agent/tests -v
+node --test web/tests/*.test.mjs
 npm --prefix web run build
 ~~~
 
@@ -91,6 +94,7 @@ npm --prefix web run build
 - Qwen/Embedding/重建索引和正式评测会联网且可能计费；默认Mock只证明流程。
 - 正式证据评测入口 `scripts/evaluate_evidence_v2.py`；AI_CALL_LOG_ENABLED=true且Java业务MySQL模式可用。旧20题已使用，只能直接作为回归集。
 - 文档任务检查链接、路径和状态一致性即可；代码任务按变化风险运行有关测试/构建，避免无目的重复或扩测。
+- S2实测：Python64项、Java单元12项/数据库5项、前端19项及构建通过；Mock两模式各8项、MySQL重启和Safari核心历史/HITL交互通过。证据见S2_REPORT；真实Qwen/日志对账/整轮指标未验收。S2独立库配置为本机.env.mysql.s2，勿指向原演示库。
 - S1新根实测：MySQL业务3项、smoke1项、Python图2项、Web构建、内存/MySQL各8项跨服务及MySQL模式重启恢复通过；原演示库逻辑导出未变。完整证据见S1_REPORT；真实模型/MySQL/日志/时延仍待后续验收。
 
 ## 7. 密钥与交付诚实性
