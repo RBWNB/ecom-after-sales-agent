@@ -14,6 +14,12 @@ import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 向 Agent 提供订单、物流、退款和工单工具，并将同步业务任务调度到 JDBC 阻塞线程池。
+ */
 @RestController
 @RequestMapping("/internal/tools")
 public class BusinessToolController {

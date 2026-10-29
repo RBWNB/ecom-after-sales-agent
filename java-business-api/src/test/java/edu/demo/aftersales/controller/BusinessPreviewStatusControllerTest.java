@@ -12,6 +12,12 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 预检状态接口测试，验证同步业务读取在专用JDBC线程执行。
+ */
 class BusinessPreviewStatusControllerTest {
     @Test
     void statusLookupRunsOnDedicatedBlockingSchedulerAndReturnsOnlyMetadata() {

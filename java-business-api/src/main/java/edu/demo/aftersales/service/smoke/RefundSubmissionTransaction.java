@@ -4,10 +4,10 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
-import edu.demo.aftersales.entity.RefundApplicationEntity;
-import edu.demo.aftersales.entity.RefundPreviewEntity;
-import edu.demo.aftersales.entity.SalesOrderEntity;
-import edu.demo.aftersales.entity.SysOperationLogEntity;
+import edu.demo.aftersales.entity.RefundApplication;
+import edu.demo.aftersales.entity.RefundPreview;
+import edu.demo.aftersales.entity.SalesOrder;
+import edu.demo.aftersales.entity.SysOperationLog;
 import edu.demo.aftersales.mapper.RefundApplicationMapper;
 import edu.demo.aftersales.mapper.RefundPreviewMapper;
 import edu.demo.aftersales.mapper.SalesOrderMapper;
@@ -17,9 +17,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 执行持久化验证的退款事务，原子写入申请、消费预检并记录审计，支持强制回滚探针。
+ */
 @Service
 public class RefundSubmissionTransaction {
-    public record SubmissionResult(RefundApplicationEntity application, boolean replayed) {}
+    /** 验证退款事务的申请记录及是否命中幂等重放。 */
+    public record SubmissionResult(RefundApplication application, boolean replayed) {}
 
     private final SalesOrderMapper orderMapper;
     private final RefundPreviewMapper previewMapper;
@@ -37,8 +44,8 @@ public class RefundSubmissionTransaction {
     @Transactional
     public SubmissionResult submit(String customerId, String tokenHash, String reason, String notes,
                                    String idempotencyKey, String requestHash, boolean forceRollback) {
-        RefundPreviewEntity preview = previewMapper.selectByTokenHashForUpdate(tokenHash);
-        RefundApplicationEntity previous = applicationMapper.selectByIdempotencyKeyForUpdate(idempotencyKey);
+        RefundPreview preview = previewMapper.selectByTokenHashForUpdate(tokenHash);
+        RefundApplication previous = applicationMapper.selectByIdempotencyKeyForUpdate(idempotencyKey);
         if (previous != null) {
             if (!previous.requestHash.equals(requestHash)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "同一幂等键不能用于不同的退款内容");
@@ -55,13 +62,13 @@ public class RefundSubmissionTransaction {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "退款预检已失效或已使用");
         }
 
-        SalesOrderEntity order = orderMapper.selectOwnedOrder(preview.orderId, customerId);
+        SalesOrder order = orderMapper.selectOwnedOrder(preview.orderId, customerId);
         if (order == null || order.paidAmount == null || order.paidAmount.signum() <= 0
                 || order.paidAmount.compareTo(preview.amountSnapshot) != 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "订单事实已变化，不能提交此预检");
         }
 
-        RefundApplicationEntity application = new RefundApplicationEntity();
+        RefundApplication application = new RefundApplication();
         application.refundId = UUID.randomUUID().toString();
         application.previewId = preview.previewId;
         application.customerId = customerId;
@@ -82,7 +89,7 @@ public class RefundSubmissionTransaction {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "退款预检已被其他请求处理");
         }
 
-        SysOperationLogEntity audit = new SysOperationLogEntity();
+        SysOperationLog audit = new SysOperationLog();
         audit.id = UUID.randomUUID().toString();
         audit.customerId = customerId;
         audit.operationType = "SUBMIT_REFUND";
@@ -100,5 +107,6 @@ public class RefundSubmissionTransaction {
         return new SubmissionResult(application, false);
     }
 
+    /** 仅用于验证事务回滚的异常信号。 */
     static final class RollbackProbeException extends RuntimeException {}
 }

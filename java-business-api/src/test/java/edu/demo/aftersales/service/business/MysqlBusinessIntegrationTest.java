@@ -24,6 +24,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description MySQL业务集成测试，验证退款幂等、工单事务、调用日志和预检查询。
+ */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureWebTestClient
 @ActiveProfiles("business-mysql")

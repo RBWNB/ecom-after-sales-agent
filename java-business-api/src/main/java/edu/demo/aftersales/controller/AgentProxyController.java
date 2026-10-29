@@ -13,6 +13,12 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 代理聊天与退款确认的 SSE 请求，并注入 Java 控制的演示用户和订单上下文。
+ */
 @RestController
 @RequestMapping("/api/agent")
 public class AgentProxyController {

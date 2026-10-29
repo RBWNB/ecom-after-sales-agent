@@ -4,11 +4,11 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
-import edu.demo.aftersales.entity.OrderLogisticsEntity;
-import edu.demo.aftersales.entity.RefundApplicationEntity;
-import edu.demo.aftersales.entity.RefundPreviewEntity;
-import edu.demo.aftersales.entity.SalesOrderEntity;
-import edu.demo.aftersales.entity.SysOperationLogEntity;
+import edu.demo.aftersales.entity.OrderLogistics;
+import edu.demo.aftersales.entity.RefundApplication;
+import edu.demo.aftersales.entity.RefundPreview;
+import edu.demo.aftersales.entity.SalesOrder;
+import edu.demo.aftersales.entity.SysOperationLog;
 import edu.demo.aftersales.mapper.OrderLogisticsMapper;
 import edu.demo.aftersales.mapper.RefundApplicationMapper;
 import edu.demo.aftersales.mapper.RefundPreviewMapper;
@@ -18,6 +18,12 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 在同一事务内锁定并复验退款事实，完成申请写入、预检消费和成功审计。
+ */
 @Service
 @Profile("business-mysql")
 public class MysqlRefundTransaction {
@@ -38,10 +44,10 @@ public class MysqlRefundTransaction {
     }
 
     @Transactional
-    public RefundApplicationEntity submit(String customerId, String orderId, String tokenHash, String reason, String notes,
+    public RefundApplication submit(String customerId, String orderId, String tokenHash, String reason, String notes,
                                           String idempotencyKey, String requestHash) {
-        RefundPreviewEntity preview = previewMapper.selectByTokenHashForUpdate(tokenHash);
-        RefundApplicationEntity prior = applicationMapper.selectByIdempotencyKeyForUpdate(idempotencyKey);
+        RefundPreview preview = previewMapper.selectByTokenHashForUpdate(tokenHash);
+        RefundApplication prior = applicationMapper.selectByIdempotencyKeyForUpdate(idempotencyKey);
         if (prior != null) {
             if (!prior.requestHash.equals(requestHash) || !prior.orderId.equals(orderId)) {
                 throw new IllegalStateException("同一幂等键不能用于不同的退款内容");
@@ -56,8 +62,8 @@ public class MysqlRefundTransaction {
                 || !preview.expiresAt.isAfter(now)) {
             throw new IllegalStateException("退款预检已失效，请重新校验后确认");
         }
-        SalesOrderEntity order = orderMapper.selectOwnedOrderForUpdate(preview.orderId, customerId);
-        OrderLogisticsEntity logistics = logisticsMapper.selectByOrderIdForUpdate(preview.orderId);
+        SalesOrder order = orderMapper.selectOwnedOrderForUpdate(preview.orderId, customerId);
+        OrderLogistics logistics = logisticsMapper.selectByOrderIdForUpdate(preview.orderId);
         if (order == null || order.paidAmount == null || order.paidAmount.signum() <= 0
                 || order.paidAmount.compareTo(preview.amountSnapshot) != 0) {
             throw new IllegalStateException("订单事实已变化，不能提交此预检");
@@ -66,7 +72,7 @@ public class MysqlRefundTransaction {
             throw new IllegalStateException("物流状态已变化，不再符合模拟退款申请条件");
         }
 
-        RefundApplicationEntity application = new RefundApplicationEntity();
+        RefundApplication application = new RefundApplication();
         application.refundId = UUID.randomUUID().toString();
         application.previewId = preview.previewId;
         application.customerId = customerId;
@@ -86,7 +92,7 @@ public class MysqlRefundTransaction {
         if (consumed != 1) {
             throw new IllegalStateException("退款预检已被其他请求处理");
         }
-        SysOperationLogEntity audit = new SysOperationLogEntity();
+        SysOperationLog audit = new SysOperationLog();
         audit.id = UUID.randomUUID().toString();
         audit.customerId = customerId;
         audit.operationType = "SUBMIT_REFUND";

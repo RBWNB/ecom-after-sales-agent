@@ -7,8 +7,14 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 模型调用日志实体，保存调用关联、Token用量和耗时等观测元数据。
+ */
 @TableName("ai_llm_call_log")
-public class AiLlmCallLogEntity {
+public class AiLlmCallLog {
     @TableId(value = "id", type = IdType.INPUT)
     public String id;
     public String callId;
@@ -28,7 +34,8 @@ public class AiLlmCallLogEntity {
     public LocalDateTime finishedAt;
     public LocalDateTime createdAt;
 
-    public boolean sameCall(AiLlmCallLogEntity other) {
+    /** 比较调用内容，入库主键和创建时间不参与同一call_id的幂等内容校验。 */
+    public boolean sameCall(AiLlmCallLog other) {
         return other != null
                 && Objects.equals(callId, other.callId)
                 && Objects.equals(agentThreadId, other.agentThreadId)

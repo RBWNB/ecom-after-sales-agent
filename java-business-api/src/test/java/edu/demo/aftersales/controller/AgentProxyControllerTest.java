@@ -20,6 +20,12 @@ import org.springframework.web.reactive.function.client.ExchangeStrategies;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description Agent代理契约测试，验证可信身份覆盖、参数白名单和历史响应透传。
+ */
 class AgentProxyControllerTest {
     @Test
     void sessionCreationInjectsTrustedContextAndPreservesCreatedResponse() {

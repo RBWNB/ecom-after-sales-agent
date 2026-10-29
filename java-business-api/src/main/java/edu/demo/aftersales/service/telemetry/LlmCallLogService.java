@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 import edu.demo.aftersales.dto.LlmCallLogModels.BatchResult;
 import edu.demo.aftersales.dto.LlmCallLogModels.CallInput;
 import edu.demo.aftersales.dto.LlmCallLogModels.CountResult;
-import edu.demo.aftersales.entity.AiLlmCallLogEntity;
+import edu.demo.aftersales.entity.AiLlmCallLog;
 import edu.demo.aftersales.mapper.AiLlmCallLogMapper;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DuplicateKeyException;
@@ -20,6 +20,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 校验 AI 调用元数据，协调批量去重写入与并发冲突重试，并提供轮次计数。
+ */
 @Service
 @Profile("business-mysql")
 public class LlmCallLogService {
@@ -46,14 +52,14 @@ public class LlmCallLogService {
         if (input == null || input.isEmpty() || input.size() > MAX_BATCH_SIZE) {
             throw badRequest("calls 必须包含 1 到 50 条调用记录");
         }
-        List<AiLlmCallLogEntity> calls = input.stream().map(this::validate).toList();
+        List<AiLlmCallLog> calls = input.stream().map(this::validate).toList();
         for (int attempt = 0; attempt <= MAX_RACE_RETRIES; attempt++) {
             try {
                 return writeTransaction.writeBatch(calls);
             } catch (DuplicateKeyException race) {
                 // Spring has rolled this transaction back before this catch block runs.
-                for (AiLlmCallLogEntity call : calls) {
-                    AiLlmCallLogEntity existing = mapper.selectByCallId(call.callId);
+                for (AiLlmCallLog call : calls) {
+                    AiLlmCallLog existing = mapper.selectByCallId(call.callId);
                     if (existing != null && !call.sameCall(existing)) {
                         throw new ResponseStatusException(HttpStatus.CONFLICT,
                                 "call_id 已用于不同调用内容");
@@ -72,11 +78,11 @@ public class LlmCallLogService {
         return new CountResult(normalizedTurnId, mapper.countByTurnId(normalizedTurnId));
     }
 
-    private AiLlmCallLogEntity validate(CallInput input) {
+    private AiLlmCallLog validate(CallInput input) {
         if (input == null) {
             throw badRequest("calls 不能包含空记录");
         }
-        AiLlmCallLogEntity call = new AiLlmCallLogEntity();
+        AiLlmCallLog call = new AiLlmCallLog();
         call.callId = requireUuid(input.callId(), "call_id");
         call.agentThreadId = optionalText(input.agentThreadId(), 80, "agent_thread_id");
         call.turnId = input.turnId() == null ? null : requireUuid(input.turnId(), "turn_id");

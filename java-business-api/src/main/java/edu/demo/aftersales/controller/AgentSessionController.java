@@ -15,7 +15,12 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
 
-/** Public session access always carries the Java-controlled demo identity. */
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 代理会话创建、目录和历史查询，始终携带 Java 控制的演示身份。
+ */
 @RestController
 @RequestMapping("/api/agent/sessions")
 public class AgentSessionController {

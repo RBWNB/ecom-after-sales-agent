@@ -13,6 +13,12 @@ import edu.demo.aftersales.dto.RefundPreviewStatus;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 使用内存数据实现售后演示业务，模拟查询、退款确认和工单流转，不连接真实支付或物流。
+ */
 @Service
 @Profile("!business-mysql")
 public class DemoBusinessService implements BusinessService {
@@ -25,8 +31,10 @@ public class DemoBusinessService implements BusinessService {
     private final Map<String, Ticket> ticketsById = new ConcurrentHashMap<>();
     private final Map<String, RefundPreview> refundPreviews = new ConcurrentHashMap<>();
 
+    /** 内存中的演示预检归属与到期信息。 */
     private record RefundPreview(String userId, String orderId, Instant expiresAt) {}
 
+    /** 内存工单快照，保留坐席跟进所需的目标、事实与处理进度。 */
     private static final class Ticket {
         private final String ticketId;
         private final String type;

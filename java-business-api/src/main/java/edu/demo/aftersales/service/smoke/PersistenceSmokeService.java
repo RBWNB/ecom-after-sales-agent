@@ -13,9 +13,9 @@ import java.util.HexFormat;
 import java.util.UUID;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import edu.demo.aftersales.entity.RefundApplicationEntity;
-import edu.demo.aftersales.entity.RefundPreviewEntity;
-import edu.demo.aftersales.entity.SalesOrderEntity;
+import edu.demo.aftersales.entity.RefundApplication;
+import edu.demo.aftersales.entity.RefundPreview;
+import edu.demo.aftersales.entity.SalesOrder;
 import edu.demo.aftersales.mapper.RefundApplicationMapper;
 import edu.demo.aftersales.mapper.RefundPreviewMapper;
 import edu.demo.aftersales.mapper.SalesOrderMapper;
@@ -26,6 +26,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 实现独立持久化验证的预检、幂等重放及回滚检查，验证规则与正式演示业务分开。
+ */
 @Service
 public class PersistenceSmokeService {
     private static final String DEMO_CUSTOMER_ID = "demo-user";
@@ -49,7 +55,7 @@ public class PersistenceSmokeService {
     }
 
     public OrderView getDemoOrder(String orderId) {
-        SalesOrderEntity order = orderMapper.selectOwnedOrder(orderId, DEMO_CUSTOMER_ID);
+        SalesOrder order = orderMapper.selectOwnedOrder(orderId, DEMO_CUSTOMER_ID);
         if (order == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "演示订单不存在");
         }
@@ -57,7 +63,7 @@ public class PersistenceSmokeService {
     }
 
     public PreviewView createPreview(PreviewRequest request) {
-        SalesOrderEntity order = orderMapper.selectOwnedOrder(request.orderId(), DEMO_CUSTOMER_ID);
+        SalesOrder order = orderMapper.selectOwnedOrder(request.orderId(), DEMO_CUSTOMER_ID);
         if (order == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "演示订单不存在");
         }
@@ -69,7 +75,7 @@ public class PersistenceSmokeService {
         RANDOM.nextBytes(tokenBytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        RefundPreviewEntity preview = new RefundPreviewEntity();
+        RefundPreview preview = new RefundPreview();
         preview.previewId = UUID.randomUUID().toString();
         preview.customerId = DEMO_CUSTOMER_ID;
         preview.orderId = order.orderId;
@@ -95,7 +101,7 @@ public class PersistenceSmokeService {
         String tokenHash = sha256(request.previewToken());
         String requestHash = sha256(frame(tokenHash, normalizedReason, normalizedNotes));
 
-        RefundApplicationEntity existing = applicationMapper.selectByIdempotencyKey(idempotencyKey);
+        RefundApplication existing = applicationMapper.selectByIdempotencyKey(idempotencyKey);
         if (existing != null) {
             return replayOrConflict(existing, requestHash);
         }
@@ -105,7 +111,7 @@ public class PersistenceSmokeService {
                     normalizedReason, normalizedNotes, idempotencyKey, requestHash, false);
             return toRefundView(result.application(), result.replayed());
         } catch (DuplicateKeyException | PessimisticLockingFailureException duplicateOrDeadlock) {
-            RefundApplicationEntity raced = applicationMapper.selectByIdempotencyKey(idempotencyKey);
+            RefundApplication raced = applicationMapper.selectByIdempotencyKey(idempotencyKey);
             if (raced == null) {
                 throw duplicateOrDeadlock;
             }
@@ -123,26 +129,26 @@ public class PersistenceSmokeService {
                     idempotencyKey, requestHash, true);
             throw new IllegalStateException("Rollback probe unexpectedly committed");
         } catch (RefundSubmissionTransaction.RollbackProbeException expected) {
-            RefundPreviewEntity after = previewMapper.selectById(preview.previewId());
+            RefundPreview after = previewMapper.selectById(preview.previewId());
             return new RollbackView(idempotencyKey, applicationMapper.countByIdempotencyKey(idempotencyKey),
                     operationLogMapper.countSuccessfulRefundAuditByRequestId(idempotencyKey),
                     after == null ? "MISSING" : after.previewStatus, Thread.currentThread().getName());
         }
     }
 
-    private RefundView replayOrConflict(RefundApplicationEntity existing, String requestHash) {
+    private RefundView replayOrConflict(RefundApplication existing, String requestHash) {
         if (!existing.requestHash.equals(requestHash)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "同一幂等键不能用于不同的退款内容");
         }
         return toRefundView(existing, true);
     }
 
-    private OrderView toOrderView(SalesOrderEntity order) {
+    private OrderView toOrderView(SalesOrder order) {
         return new OrderView(order.orderId, order.customerId, order.itemName, order.paidAmount,
                 order.orderStatus, Thread.currentThread().getName());
     }
 
-    private RefundView toRefundView(RefundApplicationEntity application, boolean replayed) {
+    private RefundView toRefundView(RefundApplication application, boolean replayed) {
         return new RefundView(application.refundId, application.orderId, application.amount,
                 application.applicationStatus, replayed, Thread.currentThread().getName());
     }

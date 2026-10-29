@@ -14,7 +14,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import edu.demo.aftersales.entity.ServiceTicketEntity;
+import edu.demo.aftersales.entity.ServiceTicket;
 import edu.demo.aftersales.mapper.ServiceTicketMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,7 +23,12 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 
-/** MySQL-backed ticket API with the same response shape as the in-memory demo. */
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 处理 MySQL 工单请求、并发重试及上下文投影，保持与内存演示一致的响应格式。
+ */
 @Service
 @Profile("business-mysql")
 public class MysqlTicketService {
@@ -45,7 +50,7 @@ public class MysqlTicketService {
     }
 
     public Map<String, Object> createTicket(Map<String, Object> request) {
-        ServiceTicketEntity ticket;
+        ServiceTicket ticket;
         try {
             ticket = createWithRetry(toDraft(request));
         } catch (RuntimeException failure) {
@@ -55,7 +60,7 @@ public class MysqlTicketService {
         return toResponse(ticket);
     }
 
-    private ServiceTicketEntity createWithRetry(TicketDraft draft) {
+    private ServiceTicket createWithRetry(TicketDraft draft) {
         RuntimeException lastConflict = null;
         for (int attempt = 0; attempt < MAX_CREATE_ATTEMPTS; attempt++) {
             try {
@@ -64,7 +69,7 @@ public class MysqlTicketService {
                 // The transaction proxy has completed its rollback before control
                 // reaches here, so the lookup and the next attempt use fresh reads.
                 lastConflict = race;
-                ServiceTicketEntity existing = ticketMapper.selectOne(new QueryWrapper<ServiceTicketEntity>()
+                ServiceTicket existing = ticketMapper.selectOne(new QueryWrapper<ServiceTicket>()
                         .eq("customer_id", draft.customerId())
                         .eq("idempotency_key", draft.idempotencyKey()));
                 if (existing != null) {
@@ -80,14 +85,14 @@ public class MysqlTicketService {
     }
 
     public List<Map<String, Object>> listTickets() {
-        return ticketMapper.selectList(new QueryWrapper<ServiceTicketEntity>()
+        return ticketMapper.selectList(new QueryWrapper<ServiceTicket>()
                         .eq("customer_id", DEMO_CUSTOMER_ID)
                         .orderByDesc("created_at", "ticket_id"))
                 .stream().map(this::toResponse).toList();
     }
 
     public Map<String, Object> updateTicketStatus(String ticketId, String nextStatus) {
-        ServiceTicketEntity ticket;
+        ServiceTicket ticket;
         try {
             if (ticketId == null || ticketId.isBlank()) {
                 throw new IllegalArgumentException("缺少工单编号");
@@ -132,7 +137,7 @@ public class MysqlTicketService {
         return value instanceof String text ? text : null;
     }
 
-    static void ensureSameRequest(ServiceTicketEntity existing, String requestHash) {
+    static void ensureSameRequest(ServiceTicket existing, String requestHash) {
         if (!requestHash.equals(existing.requestHash)) {
             throw new IllegalStateException("同一幂等键不能用于不同的工单内容");
         }
@@ -202,7 +207,7 @@ public class MysqlTicketService {
                 .map(String::trim).filter(part -> !part.isEmpty()).toList();
     }
 
-    private Map<String, Object> toResponse(ServiceTicketEntity ticket) {
+    private Map<String, Object> toResponse(ServiceTicket ticket) {
         JsonNode snapshot;
         try {
             snapshot = objectMapper.readTree(ticket.contextSnapshot);
@@ -287,6 +292,7 @@ public class MysqlTicketService {
         }
     }
 
+    /** 经过规范化并计算请求摘要的工单事务输入。 */
     record TicketDraft(String customerId, String orderId, String issueType, String priority,
                        String customerGoal, String contextSnapshot, String idempotencyKey,
                        String requestHash, String agentThreadId) {}

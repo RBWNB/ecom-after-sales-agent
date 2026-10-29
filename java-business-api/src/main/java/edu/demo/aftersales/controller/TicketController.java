@@ -17,6 +17,12 @@ import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 提供演示用户的工单列表与坐席状态推进接口。
+ */
 @RestController
 @RequestMapping("/api/tickets")
 public class TicketController {

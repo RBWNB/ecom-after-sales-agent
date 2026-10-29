@@ -18,6 +18,12 @@ import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 提供独立持久化验证接口，用于检查连接、事务回滚和退款幂等，不代表完整业务规则。
+ */
 @RestController
 @RequestMapping("/internal/persistence-smoke")
 @Profile("persistence-smoke")

@@ -16,6 +16,12 @@ import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 提供 AI 调用元数据的批量接收与轮次对账接口，仅在 MySQL 业务模式启用。
+ */
 @RestController
 @RequestMapping("/internal/telemetry/llm-calls")
 @Profile("business-mysql")

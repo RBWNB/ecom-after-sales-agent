@@ -5,7 +5,12 @@ import java.util.Map;
 
 import edu.demo.aftersales.dto.RefundPreviewStatus;
 
-/** The stable business contract shared by the in-memory and MySQL demo modes. */
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 定义内存演示和 MySQL 业务模式共用的订单、物流、退款与工单服务契约。
+ */
 public interface BusinessService {
     Map<String, Object> queryOrder(Map<String, Object> request);
     Map<String, Object> queryLogistics(Map<String, Object> request);

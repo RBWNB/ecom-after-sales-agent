@@ -11,6 +11,12 @@ import java.util.UUID;
 import edu.demo.aftersales.dto.RefundPreviewStatus;
 import org.junit.jupiter.api.Test;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 内存预检元数据测试，验证有效期、归属和消费后的只读状态。
+ */
 class RefundPreviewMetadataTest {
     @Test
     void previewExposesAuthoritativeUtcExpiryAndStatusReadDoesNotConsumeIt() {

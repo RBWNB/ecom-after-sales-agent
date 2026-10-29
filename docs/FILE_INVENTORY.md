@@ -112,11 +112,11 @@
 | [java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlRefundTransaction.java](../java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlRefundTransaction.java) | 确认时锁行复验、申请/消费预检/成功审计事务 | 原型已实现；业务集成路径验证 |
 | [java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlTicketService.java](../java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlTicketService.java) | 工单参数/幂等重试、JSON组装与UI投影 | 原型已实现；业务集成路径验证 |
 | [java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlTicketTransaction.java](../java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlTicketTransaction.java) | 工单创建/状态推进/历史/审计事务 | 原型已实现；业务集成路径验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/entity/OrderLogisticsEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/OrderLogisticsEntity.java) | 当前物流快照实体 | 原型已实现；业务集成路径验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/OrderLogistics.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/OrderLogistics.java) | 当前物流快照实体 | 原型已实现；业务集成路径验证 |
 | [java-business-api/src/main/java/edu/demo/aftersales/mapper/OrderLogisticsMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/OrderLogisticsMapper.java) | 物流查询及锁行SQL | 原型已实现；业务集成路径验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/entity/ServiceTicketEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/ServiceTicketEntity.java) | 含context_snapshot的工单实体 | 原型已实现；业务集成路径验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/ServiceTicket.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/ServiceTicket.java) | 含context_snapshot的工单实体 | 原型已实现；业务集成路径验证 |
 | [java-business-api/src/main/java/edu/demo/aftersales/mapper/ServiceTicketMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/ServiceTicketMapper.java) | 工单MyBatis映射 | 原型已实现；业务集成路径验证 |
-| [java-business-api/src/main/java/edu/demo/aftersales/entity/TicketStatusHistoryEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/TicketStatusHistoryEntity.java) | 工单历史实体 | 原型已实现；业务集成路径验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/TicketStatusHistory.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/TicketStatusHistory.java) | 工单历史实体 | 原型已实现；业务集成路径验证 |
 | [java-business-api/src/main/java/edu/demo/aftersales/mapper/TicketStatusHistoryMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/TicketStatusHistoryMapper.java) | 工单历史MyBatis映射 | 原型已实现；业务集成路径验证 |
 
 ### Java共享实体与smoke切片
@@ -127,21 +127,21 @@
 | [java-business-api/src/main/java/edu/demo/aftersales/controller/PersistenceSmokeController.java](../java-business-api/src/main/java/edu/demo/aftersales/controller/PersistenceSmokeController.java) | 隔离smoke数据库验证接口 | 已实现；smoke/业务有关路径验证，非逐文件独测 |
 | [java-business-api/src/main/java/edu/demo/aftersales/dto/PersistenceSmokeModels.java](../java-business-api/src/main/java/edu/demo/aftersales/dto/PersistenceSmokeModels.java) | smoke请求/响应模型 | 已实现；smoke/业务有关路径验证，非逐文件独测 |
 | [java-business-api/src/main/java/edu/demo/aftersales/service/smoke/PersistenceSmokeService.java](../java-business-api/src/main/java/edu/demo/aftersales/service/smoke/PersistenceSmokeService.java) | smoke订单/预检与事务调用 | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/entity/RefundApplicationEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/RefundApplicationEntity.java) | 退款申请实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/RefundApplication.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/RefundApplication.java) | 退款申请实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
 | [java-business-api/src/main/java/edu/demo/aftersales/mapper/RefundApplicationMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/RefundApplicationMapper.java) | 退款申请查询/幂等SQL（业务复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/entity/RefundPreviewEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/RefundPreviewEntity.java) | 退款预检实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/RefundPreview.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/RefundPreview.java) | 退款预检实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
 | [java-business-api/src/main/java/edu/demo/aftersales/mapper/RefundPreviewMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/RefundPreviewMapper.java) | token查询/锁行/消费SQL（业务复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
 | [java-business-api/src/main/java/edu/demo/aftersales/service/smoke/RefundSubmissionTransaction.java](../java-business-api/src/main/java/edu/demo/aftersales/service/smoke/RefundSubmissionTransaction.java) | smoke规则下申请/预检/审计与回滚验证 | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/entity/SalesOrderEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/SalesOrderEntity.java) | 订单实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/SalesOrder.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/SalesOrder.java) | 订单实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
 | [java-business-api/src/main/java/edu/demo/aftersales/mapper/SalesOrderMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/SalesOrderMapper.java) | 归属查询及锁行SQL（业务复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
-| [java-business-api/src/main/java/edu/demo/aftersales/entity/SysOperationLogEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/SysOperationLogEntity.java) | 业务审计实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/SysOperationLog.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/SysOperationLog.java) | 业务审计实体（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
 | [java-business-api/src/main/java/edu/demo/aftersales/mapper/SysOperationLogMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/SysOperationLogMapper.java) | 审计MyBatis映射（业务模式复用） | 已实现；smoke/业务有关路径验证，非逐文件独测 |
 
 ### Java模型调用遥测
 
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
-| [java-business-api/src/main/java/edu/demo/aftersales/entity/AiLlmCallLogEntity.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/AiLlmCallLogEntity.java) | 模型调用元数据实体与同内容比较 | 已实现；集成及合成跨语言投递验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/AiLlmCallLog.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/AiLlmCallLog.java) | 模型调用元数据实体与同内容比较 | 已实现；集成及合成跨语言投递验证 |
 | [java-business-api/src/main/java/edu/demo/aftersales/mapper/AiLlmCallLogMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/AiLlmCallLogMapper.java) | call_id查询与turn计数 | 已实现；集成及合成跨语言投递验证 |
 | [java-business-api/src/main/java/edu/demo/aftersales/controller/LlmCallLogController.java](../java-business-api/src/main/java/edu/demo/aftersales/controller/LlmCallLogController.java) | 批量写入/按turn计数与阻塞池调度 | 已实现；集成及合成跨语言投递验证 |
 | [java-business-api/src/main/java/edu/demo/aftersales/service/telemetry/LlmCallLogService.java](../java-business-api/src/main/java/edu/demo/aftersales/service/telemetry/LlmCallLogService.java) | 字段/状态/批次验证、安全错误、幂等冲突重试 | 已实现；集成及合成跨语言投递验证 |

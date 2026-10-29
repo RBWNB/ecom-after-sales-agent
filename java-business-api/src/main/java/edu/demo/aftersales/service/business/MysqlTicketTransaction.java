@@ -5,9 +5,9 @@ import java.time.ZoneOffset;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 
-import edu.demo.aftersales.entity.ServiceTicketEntity;
-import edu.demo.aftersales.entity.SysOperationLogEntity;
-import edu.demo.aftersales.entity.TicketStatusHistoryEntity;
+import edu.demo.aftersales.entity.ServiceTicket;
+import edu.demo.aftersales.entity.SysOperationLog;
+import edu.demo.aftersales.entity.TicketStatusHistory;
 import edu.demo.aftersales.mapper.SalesOrderMapper;
 import edu.demo.aftersales.mapper.ServiceTicketMapper;
 import edu.demo.aftersales.mapper.SysOperationLogMapper;
@@ -16,7 +16,12 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Keeps each ticket change, its history entry and its success audit atomic. */
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 保证工单创建或状态变更、状态历史及成功审计在同一事务内完成。
+ */
 @Service
 @Profile("business-mysql")
 public class MysqlTicketTransaction {
@@ -34,8 +39,8 @@ public class MysqlTicketTransaction {
     }
 
     @Transactional
-    public ServiceTicketEntity create(MysqlTicketService.TicketDraft draft) {
-        ServiceTicketEntity previous = ticketMapper.selectByCustomerAndKeyForUpdate(
+    public ServiceTicket create(MysqlTicketService.TicketDraft draft) {
+        ServiceTicket previous = ticketMapper.selectByCustomerAndKeyForUpdate(
                 draft.customerId(), draft.idempotencyKey());
         if (previous != null) {
             MysqlTicketService.ensureSameRequest(previous, draft.requestHash());
@@ -47,7 +52,7 @@ public class MysqlTicketTransaction {
         }
 
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        ServiceTicketEntity ticket = new ServiceTicketEntity();
+        ServiceTicket ticket = new ServiceTicket();
         ticket.ticketId = "TK-" + UUID.randomUUID();
         ticket.customerId = draft.customerId();
         ticket.orderId = draft.orderId();
@@ -69,8 +74,8 @@ public class MysqlTicketTransaction {
     }
 
     @Transactional
-    public ServiceTicketEntity advanceStatus(String ticketId, String nextStatus) {
-        ServiceTicketEntity ticket = ticketMapper.selectByIdForUpdate(ticketId);
+    public ServiceTicket advanceStatus(String ticketId, String nextStatus) {
+        ServiceTicket ticket = ticketMapper.selectByIdForUpdate(ticketId);
         if (ticket == null || !MysqlTicketService.DEMO_CUSTOMER_ID.equals(ticket.customerId)) {
             throw new NoSuchElementException("找不到工单 " + ticketId);
         }
@@ -94,7 +99,7 @@ public class MysqlTicketTransaction {
 
     private void insertHistory(String ticketId, String fromStatus, String toStatus,
                                String actorType, String remark, LocalDateTime now) {
-        TicketStatusHistoryEntity history = new TicketStatusHistoryEntity();
+        TicketStatusHistory history = new TicketStatusHistory();
         history.historyId = UUID.randomUUID().toString();
         history.ticketId = ticketId;
         history.fromStatus = fromStatus;
@@ -105,9 +110,9 @@ public class MysqlTicketTransaction {
         historyMapper.insert(history);
     }
 
-    private void insertAudit(ServiceTicketEntity ticket, String operationType,
+    private void insertAudit(ServiceTicket ticket, String operationType,
                              String requestId, LocalDateTime now) {
-        SysOperationLogEntity audit = new SysOperationLogEntity();
+        SysOperationLog audit = new SysOperationLog();
         audit.id = UUID.randomUUID().toString();
         audit.customerId = ticket.customerId;
         audit.operationType = operationType;

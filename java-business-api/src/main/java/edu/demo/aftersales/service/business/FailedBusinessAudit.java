@@ -6,7 +6,7 @@ import java.util.NoSuchElementException;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-import edu.demo.aftersales.entity.SysOperationLogEntity;
+import edu.demo.aftersales.entity.SysOperationLog;
 import edu.demo.aftersales.mapper.SysOperationLogMapper;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataAccessException;
@@ -14,7 +14,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Appends a sanitized failure after the business transaction has rolled back. */
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 在业务事务回滚后，通过独立事务追加经过脱敏的失败审计。
+ */
 @Service
 @Profile("business-mysql")
 public class FailedBusinessAudit {
@@ -30,7 +35,7 @@ public class FailedBusinessAudit {
     public void record(String operationType, String bizType, String bizId,
                        String agentThreadId, RuntimeException failure) {
         String code = failureCode(failure);
-        SysOperationLogEntity audit = new SysOperationLogEntity();
+        SysOperationLog audit = new SysOperationLog();
         audit.id = UUID.randomUUID().toString();
         audit.customerId = MysqlTicketService.DEMO_CUSTOMER_ID;
         audit.operationType = operationType;

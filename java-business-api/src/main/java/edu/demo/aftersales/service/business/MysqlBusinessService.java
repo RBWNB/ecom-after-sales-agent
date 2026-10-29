@@ -15,12 +15,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import edu.demo.aftersales.entity.OrderLogisticsEntity;
-import edu.demo.aftersales.entity.RefundApplicationEntity;
+import edu.demo.aftersales.entity.OrderLogistics;
+import edu.demo.aftersales.entity.RefundApplication;
 import edu.demo.aftersales.dto.RefundPreviewStatus;
-import edu.demo.aftersales.entity.RefundPreviewEntity;
-import edu.demo.aftersales.entity.SalesOrderEntity;
-import edu.demo.aftersales.entity.SysOperationLogEntity;
+import edu.demo.aftersales.entity.RefundPreview;
+import edu.demo.aftersales.entity.SalesOrder;
+import edu.demo.aftersales.entity.SysOperationLog;
 import edu.demo.aftersales.mapper.OrderLogisticsMapper;
 import edu.demo.aftersales.mapper.RefundApplicationMapper;
 import edu.demo.aftersales.mapper.RefundPreviewMapper;
@@ -33,6 +33,12 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description 实现 MySQL 模式的业务查询与退款预检，并协调退款事务、工单服务和操作审计。
+ */
 @Service
 @Profile("business-mysql")
 public class MysqlBusinessService implements BusinessService {
@@ -68,7 +74,7 @@ public class MysqlBusinessService implements BusinessService {
 
     @Override
     public Map<String, Object> queryOrder(Map<String, Object> request) {
-        SalesOrderEntity order = ownedOrder(request);
+        SalesOrder order = ownedOrder(request);
         auditOrderQuery(order.orderId, optionalThreadId(request));
         String status = "WAITING_FOR_DELIVERY".equals(order.orderStatus) ? "待收货" : order.orderStatus;
         return Map.of("ok", true, "order_id", order.orderId, "item", order.itemName,
@@ -79,8 +85,8 @@ public class MysqlBusinessService implements BusinessService {
 
     @Override
     public Map<String, Object> queryLogistics(Map<String, Object> request) {
-        SalesOrderEntity order = ownedOrder(request);
-        OrderLogisticsEntity logistics = logisticsMapper.selectById(order.orderId);
+        SalesOrder order = ownedOrder(request);
+        OrderLogistics logistics = logisticsMapper.selectById(order.orderId);
         if (logistics == null) {
             throw new IllegalStateException("暂无该订单的物流记录");
         }
@@ -98,8 +104,8 @@ public class MysqlBusinessService implements BusinessService {
 
     @Override
     public Map<String, Object> previewRefund(Map<String, Object> request) {
-        SalesOrderEntity order = ownedOrder(request);
-        OrderLogisticsEntity logistics = logisticsMapper.selectById(order.orderId);
+        SalesOrder order = ownedOrder(request);
+        OrderLogistics logistics = logisticsMapper.selectById(order.orderId);
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         if (order.paidAmount == null || order.paidAmount.signum() <= 0
                 || !refundRuleEligible(logistics, now)) {
@@ -112,7 +118,7 @@ public class MysqlBusinessService implements BusinessService {
         RANDOM.nextBytes(tokenBytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
 
-        RefundPreviewEntity preview = new RefundPreviewEntity();
+        RefundPreview preview = new RefundPreview();
         preview.previewId = UUID.randomUUID().toString();
         preview.customerId = CUSTOMER_ID;
         preview.orderId = order.orderId;
@@ -139,10 +145,10 @@ public class MysqlBusinessService implements BusinessService {
 
     @Override
     public RefundPreviewStatus previewRefundStatus(Map<String, Object> request) {
-        SalesOrderEntity order = ownedOrder(request);
+        SalesOrder order = ownedOrder(request);
         String token = bounded(request.get("preview_token"), "", 64);
         if (token.isBlank()) throw new IllegalArgumentException("缺少退款预检凭据");
-        RefundPreviewEntity preview = previewMapper.selectByTokenHash(sha256(token));
+        RefundPreview preview = previewMapper.selectByTokenHash(sha256(token));
         if (preview == null || !CUSTOMER_ID.equals(preview.customerId) || !order.orderId.equals(preview.orderId)) {
             return new RefundPreviewStatus(true, false, false, null, "NOT_FOUND");
         }
@@ -157,9 +163,9 @@ public class MysqlBusinessService implements BusinessService {
 
     @Override
     public Map<String, Object> submitRefund(Map<String, Object> request) {
-        RefundApplicationEntity application;
+        RefundApplication application;
         try {
-            SalesOrderEntity order = ownedOrder(request);
+            SalesOrder order = ownedOrder(request);
             String key = bounded(request.get("idempotency_key"), "", 128);
             String token = bounded(request.get("preview_token"), "", 64);
             String reason = bounded(request.get("reason"), "", 60);
@@ -169,7 +175,7 @@ public class MysqlBusinessService implements BusinessService {
             }
             String tokenHash = sha256(token);
             String requestHash = sha256(frame(tokenHash, reason, notes));
-            RefundApplicationEntity existing = applicationMapper.selectByIdempotencyKey(key);
+            RefundApplication existing = applicationMapper.selectByIdempotencyKey(key);
             if (existing != null) {
                 ensureSameRequest(existing, requestHash, order.orderId);
                 application = existing;
@@ -178,7 +184,7 @@ public class MysqlBusinessService implements BusinessService {
                     application = refundTransaction.submit(CUSTOMER_ID, order.orderId, tokenHash,
                             reason, notes, key, requestHash);
                 } catch (DuplicateKeyException race) {
-                    RefundApplicationEntity raced = applicationMapper.selectByIdempotencyKey(key);
+                    RefundApplication raced = applicationMapper.selectByIdempotencyKey(key);
                     if (raced == null) throw race;
                     ensureSameRequest(raced, requestHash, order.orderId);
                     application = raced;
@@ -220,25 +226,25 @@ public class MysqlBusinessService implements BusinessService {
         return ticketService.updateTicketStatus(ticketId, nextStatus);
     }
 
-    static boolean refundRuleEligible(OrderLogisticsEntity logistics, LocalDateTime now) {
+    static boolean refundRuleEligible(OrderLogistics logistics, LocalDateTime now) {
         return logistics != null && "STALLED".equals(logistics.logisticsStatus)
                 && logistics.lastEventAt != null && !logistics.lastEventAt.isAfter(now)
                 && ChronoUnit.DAYS.between(logistics.lastEventAt, now) >= 3;
     }
 
-    private SalesOrderEntity ownedOrder(Map<String, Object> request) {
+    private SalesOrder ownedOrder(Map<String, Object> request) {
         String customerId = String.valueOf(request.getOrDefault("user_id", ""));
         String orderId = String.valueOf(request.getOrDefault("order_id", ""));
         if (!CUSTOMER_ID.equals(customerId)) {
             throw new IllegalArgumentException("演示用户无权访问该订单");
         }
-        SalesOrderEntity order = orderMapper.selectOwnedOrder(orderId, customerId);
+        SalesOrder order = orderMapper.selectOwnedOrder(orderId, customerId);
         if (order == null) throw new IllegalArgumentException("演示用户无权访问该订单");
         return order;
     }
 
     private void auditOrderQuery(String orderId, String threadId) {
-        SysOperationLogEntity audit = new SysOperationLogEntity();
+        SysOperationLog audit = new SysOperationLog();
         audit.id = UUID.randomUUID().toString();
         audit.customerId = CUSTOMER_ID;
         audit.operationType = "QUERY_ORDER";
@@ -255,13 +261,13 @@ public class MysqlBusinessService implements BusinessService {
         return value.isBlank() ? null : value;
     }
 
-    private void ensureSameRequest(RefundApplicationEntity existing, String requestHash, String orderId) {
+    private void ensureSameRequest(RefundApplication existing, String requestHash, String orderId) {
         if (!existing.requestHash.equals(requestHash) || !existing.orderId.equals(orderId)) {
             throw new IllegalStateException("同一幂等键不能用于不同的退款内容");
         }
     }
 
-    private Map<String, Object> refundView(RefundApplicationEntity application) {
+    private Map<String, Object> refundView(RefundApplication application) {
         return Map.of("ok", true, "simulated", true, "refund_id", application.refundId,
                 "user_id", application.customerId, "order_id", application.orderId,
                 "reason", application.reason, "notes", application.notes,

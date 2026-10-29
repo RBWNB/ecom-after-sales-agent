@@ -13,8 +13,8 @@ import java.time.ZoneOffset;
 import java.util.Map;
 
 import edu.demo.aftersales.dto.RefundPreviewStatus;
-import edu.demo.aftersales.entity.RefundPreviewEntity;
-import edu.demo.aftersales.entity.SalesOrderEntity;
+import edu.demo.aftersales.entity.RefundPreview;
+import edu.demo.aftersales.entity.SalesOrder;
 import edu.demo.aftersales.mapper.OrderLogisticsMapper;
 import edu.demo.aftersales.mapper.RefundApplicationMapper;
 import edu.demo.aftersales.mapper.RefundPreviewMapper;
@@ -23,6 +23,12 @@ import edu.demo.aftersales.mapper.SysOperationLogMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/29
+ * @Description MySQL预检只读逻辑测试，验证归属、到期与消费状态判断。
+ */
 class MysqlPreviewMetadataTest {
     @Test
     void readsUseHashedCredentialAndDoNotConsumeOrUpdatePreview() {
@@ -71,7 +77,7 @@ class MysqlPreviewMetadataTest {
     private static final class Fixture {
         private final RefundPreviewMapper previewMapper = mock(RefundPreviewMapper.class);
         private final SalesOrderMapper orderMapper = mock(SalesOrderMapper.class);
-        private final RefundPreviewEntity preview = new RefundPreviewEntity();
+        private final RefundPreview preview = new RefundPreview();
         private final Map<String, Object> request = Map.of("user_id", "demo-user", "order_id", "OD20261015001",
                 "preview_token", "synthetic-credential");
         private final MysqlBusinessService service = new MysqlBusinessService(orderMapper,
@@ -80,7 +86,7 @@ class MysqlPreviewMetadataTest {
                 mock(MysqlTicketService.class));
 
         private Fixture() {
-            SalesOrderEntity order = new SalesOrderEntity();
+            SalesOrder order = new SalesOrder();
             order.orderId = "OD20261015001";
             order.customerId = "demo-user";
             when(orderMapper.selectOwnedOrder("OD20261015001", "demo-user")).thenReturn(order);
