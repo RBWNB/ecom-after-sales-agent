@@ -1,0 +1,435 @@
+"""Application-service integration against a real, isolated SQLite checkpoint file."""
+from __future__ import annotations
+
+import asyncio
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import httpx
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
+
+from after_sales_agent.conversations import Conversations
+from after_sales_agent.graph import AgentState, build_graph
+from after_sales_agent.models import MockModelAdapter
+from after_sales_agent.planning import PlanStep, TaskPlan
+from after_sales_agent.retention import RetentionWorker
+from after_sales_agent.session_store import SessionStore
+from after_sales_agent.state_contracts import OwnershipDenied, SessionBusy, SessionNotFound, VersionConflict
+
+
+OWNER = "demo-user"
+ORDER = "OD20261015001"
+
+
+class EmptyRetriever:
+    async def search(self, query, top_k=3):
+        return []
+
+
+class Response:
+    def __init__(self, result):
+        self.result = result
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return deepcopy(self.result)
+
+
+class FakeJava:
+    """Records only test payloads; a lost response can follow a simulated commit."""
+
+    def __init__(self):
+        self.requests: list[tuple[str, dict]] = []
+        self.refunds: list[dict] = []
+        self.tokens: set[str] = set()
+        self.preview_reads: list[dict] = []
+        self.submit_timeout = False
+        self.preview_valid = True
+
+    def client(self, *args, **kwargs):
+        fake = self
+
+        class Client:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def post(self, path, json):
+                return await fake.post(path, json)
+
+        return Client()
+
+    async def post(self, path, payload):
+        self.requests.append((path, deepcopy(payload)))
+        if path == "/internal/tools/orders/query":
+            return Response({"ok": True, "order_id": ORDER, "status": "待收货", "item": "无线耳机", "paid_amount": 199})
+        if path == "/internal/tools/logistics/query":
+            return Response({"ok": True, "order_id": ORDER, "status": "STALLED", "stalled_days": 5, "summary": "物流连续5天未更新"})
+        if path == "/internal/tools/refunds/preview":
+            token = f"private-preview-{len(self.tokens) + 1}"
+            self.tokens.add(token)
+            return Response({"ok": True, "eligible": True, "reason": "符合模拟退款条件", "draft": {
+                "order_id": ORDER, "item": "无线耳机", "reason": "物流长时间未更新", "notes": "",
+                "amount": 199, "amount_read_only": True, "preview_token": token,
+            }})
+        if path == "/internal/tools/refunds/submit":
+            self.refunds.append(deepcopy(payload))
+            if self.submit_timeout:
+                raise httpx.ReadTimeout("simulated response lost", request=httpx.Request("POST", "http://fake/refunds"))
+            return Response({"ok": True, "simulated": True, "refund_id": f"RF-{len(self.refunds)}", "amount": 199, "status": "待处理"})
+        if path == "/internal/tools/tickets":
+            return Response({"ok": True, "ticket_id": "TK-1", "status": "待处理", "type": "人工协助"})
+        raise AssertionError(f"Unexpected fake Java path: {path}")
+
+    async def preview_status(self, payload):
+        self.preview_reads.append(deepcopy(payload))
+        if payload["preview_token"] not in self.tokens:
+            raise AssertionError("A private preview token was not preserved")
+        return {"valid": self.preview_valid, "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()}
+
+    def count(self, suffix):
+        return sum(path.endswith(suffix) for path, _ in self.requests)
+
+
+class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.path = Path(self.directory.name) / "checkpoint.sqlite"
+        self.now = datetime(2026, 10, 29, 12, tzinfo=timezone.utc)
+        self.java = FakeJava()
+        self.patch = patch("after_sales_agent.graph.httpx.AsyncClient", new=self.java.client)
+        self.patch.start()
+        self.store = None
+        self.saver_context = None
+        self.service = None
+        await self.open()
+
+    async def asyncTearDown(self):
+        await self.close()
+        self.patch.stop()
+        self.directory.cleanup()
+
+    async def open(self):
+        self.store = SessionStore(self.path, clock=lambda: self.now)
+        await self.store.initialize()
+        self.saver_context = AsyncSqliteSaver.from_conn_string(str(self.path))
+        self.saver = await self.saver_context.__aenter__()
+        self.graph = build_graph(MockModelAdapter(), self.saver, faq_retriever=EmptyRetriever(), session_store=self.store)
+        self.service = Conversations(self.store, self.graph, preview_status=self.java.preview_status)
+        # A real saver holds its lock while alist yields: initialization must
+        # release that generator before asking graph.aget_state for each thread.
+        await asyncio.wait_for(self.service.initialize(self.saver), timeout=3)
+
+    async def close(self):
+        if self.service is not None:
+            await self.service.close()
+            self.service = None
+        if self.saver_context is not None:
+            await self.saver_context.__aexit__(None, None, None)
+            self.saver_context = None
+        if self.store is not None:
+            await self.store.close()
+            self.store = None
+
+    async def drain(self, stream):
+        async def collect():
+            events = [event async for event in stream]
+            # Wait for the producer's final cleanup, in addition to its final
+            # queued event, before making the next simulated user request.
+            jobs = list(self.service.jobs.values())
+            if jobs:
+                await asyncio.gather(*jobs)
+            return events
+
+        return await asyncio.wait_for(collect(), timeout=5)
+
+    async def create(self):
+        return (await self.service.create(OWNER, ORDER))["thread_id"]
+
+    async def chat(self, thread, message="我要申请退款", **kwargs):
+        return await self.drain(await self.service.chat(message=message, thread_id=thread, owner=OWNER, order=ORDER, **kwargs))
+
+    async def detail(self, thread):
+        return await self.service.detail(thread, OWNER, ORDER)
+
+    def assert_public(self, value):
+        encoded = json.dumps(value, ensure_ascii=False)
+        self.assertNotIn("preview_token", encoded)
+        self.assertNotIn("idempotency_key", encoded)
+        self.assertNotIn("private-preview-", encoded)
+
+    async def test_create_refund_history_stable_approval_confirm_once_and_duplicate_rejected(self):
+        thread = await self.create()
+        stream = await self.chat(thread)
+        before = await self.detail(thread)
+        again = await self.detail(thread)
+        self.assertEqual(before["task_status"], "WAITING_APPROVAL")
+        self.assertEqual(before["messages"][0]["text"], "我要申请退款")
+        self.assertEqual(before["approval"]["approval_id"], again["approval"]["approval_id"])
+        approval_events = [event for event in stream if event["type"] == "approval_required"]
+        self.assertTrue(approval_events)
+        self.assertEqual(approval_events[-1]["approval_id"], before["approval"]["approval_id"])
+        self.assertEqual(before["approval"]["validity"], "valid")
+        self.assert_public({"stream": stream, "detail": before})
+        result = await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+            action="confirm", reason="用户编辑后的原因", notes="用户补充说明",
+            version=before["session"]["state_version"], approval_id=before["approval"]["approval_id"]))
+        after = await self.detail(thread)
+        self.assertEqual(self.java.count("/submit"), 1)
+        self.assertEqual(self.java.refunds[0]["reason"], "用户编辑后的原因")
+        self.assertEqual(self.java.refunds[0]["notes"], "用户补充说明")
+        self.assertIsNone(after["approval"])
+        self.assertTrue(any("RF-1" in message["text"] for message in after["messages"] if message["role"] == "assistant"))
+        self.assertNotIn("申请尚未提交", after["messages"][-1]["text"])
+        self.assertEqual(after["messages"][0]["text"], "我要申请退款")
+        self.assert_public({"events": result, "detail": after})
+        with self.assertRaises((SessionBusy, VersionConflict)):
+            await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+                action="confirm", approval_id=before["approval"]["approval_id"])
+        self.assertEqual(self.java.count("/submit"), 1)
+
+    async def test_get_and_list_do_not_execute_business_tools_or_renew_activity(self):
+        thread = await self.create()
+        await self.chat(thread)
+        requests = len(self.java.requests)
+        before = await self.store.get_session(thread)
+        self.now += timedelta(days=1)
+        for _ in range(2):
+            self.assertEqual((await self.detail(thread))["approval"]["validity"], "valid")
+            self.assertEqual(len((await self.service.listing(OWNER, ORDER))["items"]), 1)
+        self.assertEqual(len(self.java.requests), requests)
+        after = await self.store.get_session(thread)
+        self.assertEqual(after["last_activity_at"], before["last_activity_at"])
+        self.assertEqual(after["version"], before["version"])
+
+    async def test_clarification_reply_continues_original_task_and_wrong_question_is_rejected(self):
+        thread = await self.create()
+        await self.chat(thread, "帮我处理一下")
+        before = await self.detail(thread)
+        first_state = (await self.graph.aget_state(self.service.config(thread))).values
+        self.assertEqual(before["task_status"], "WAITING_USER")
+        self.assertTrue(before["question"]["question_id"])
+        with self.assertRaises(VersionConflict):
+            await self.service.chat(message="帮我查物流", thread_id=thread, owner=OWNER, order=ORDER, question_id="stale-question")
+        self.assertEqual(self.java.requests, [])
+        await self.chat(thread, "帮我查物流", question_id=before["question"]["question_id"])
+        after = await self.detail(thread)
+        second_state = (await self.graph.aget_state(self.service.config(thread))).values
+        self.assertEqual(second_state["task_id"], first_state["task_id"])
+        self.assertNotEqual(second_state["turn_id"], first_state["turn_id"])
+        self.assertEqual(second_state["task_goal"], first_state["task_goal"])
+        self.assertEqual(second_state["execution_budget"]["tool_calls"], 2)
+        self.assertIsNone(after["question"])
+        self.assertEqual([message["text"] for message in after["messages"] if message["role"] == "user"], ["帮我处理一下", "帮我查物流"])
+        self.assertEqual(self.java.count("/preview"), 0)
+
+    async def test_unknown_write_survives_restart_and_new_turn_cannot_reissue_preview_or_key(self):
+        thread = await self.create()
+        await self.chat(thread)
+        approval = (await self.detail(thread))["approval"]
+        self.java.submit_timeout = True
+        await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+            action="confirm", approval_id=approval["approval_id"]))
+        before = await self.detail(thread)
+        original = (await self.store.get_unresolved(thread, group="refund"))[0]
+        self.assertEqual(before["task_status"], "UNKNOWN")
+        self.assertEqual(original["status"], "UNKNOWN")
+        self.assertEqual(self.java.count("/submit"), 1)
+        self.assertTrue(any("未确认" in message["text"] for message in before["messages"] if message["role"] == "assistant"))
+        previews = self.java.count("/preview")
+        calls = len(self.java.requests)
+        await self.close()
+        await self.open()
+        self.assertEqual(len(self.java.requests), calls)
+        restored = await self.detail(thread)
+        self.assertEqual(restored["unresolved_operation"]["status"], "UNKNOWN")
+        await self.chat(thread, "我要再次申请退款")
+        self.assertEqual(self.java.count("/preview"), previews)
+        self.assertEqual(self.java.count("/submit"), 1)
+        kept = (await self.store.get_unresolved(thread, group="refund"))[0]
+        self.assertEqual(kept["idempotency_key"], original["idempotency_key"])
+        self.assertEqual(kept["payload"], original["payload"])
+        self.assert_public(await self.detail(thread))
+
+    async def test_unknown_thread_and_wrong_owner_or_order_are_rejected_without_graph_execution(self):
+        thread = await self.create()
+        with self.assertRaises(SessionNotFound):
+            await self.detail("unknown-thread")
+        with self.assertRaises(SessionNotFound):
+            await self.chat("unknown-thread")
+        with self.assertRaises(OwnershipDenied):
+            await self.service.detail(thread, "other-user", ORDER)
+        with self.assertRaises(OwnershipDenied):
+            await self.service.detail(thread, OWNER, "other-order")
+        self.assertEqual((await self.service.listing("other-user", ORDER))["items"], [])
+        self.assertEqual(self.java.requests, [])
+        self.assertFalse((await self.graph.aget_state(self.service.config(thread))).values)
+
+    async def test_expired_preview_can_be_cancelled_without_submit(self):
+        thread = await self.create()
+        await self.chat(thread)
+        self.java.preview_valid = False
+        before = await self.detail(thread)
+        self.assertEqual(before["approval"]["validity"], "expired")
+        with self.assertRaises(SessionBusy):
+            await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+                action="confirm", approval_id=before["approval"]["approval_id"])
+        await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+            action="cancel", approval_id=before["approval"]["approval_id"]))
+        self.assertEqual(self.java.count("/submit"), 0)
+        self.assertIsNone((await self.detail(thread))["approval"])
+
+    async def test_checkpoint_interrupt_repairs_missing_directory_form_before_cleanup(self):
+        thread = await self.create()
+        await self.chat(thread)
+        original = await self.detail(thread)
+        # Simulate both crash windows: checkpoint exists but the directory form
+        # was never saved, or resume cleared it before Command was accepted.
+        await self.store.update_session(thread, status="RUNNING", pending_approval=None)
+        calls = len(self.java.requests)
+        self.now += timedelta(days=31)
+        await self.close()
+        await self.open()
+        restored = await self.detail(thread)
+        self.assertEqual(restored["approval"]["approval_id"], original["approval"]["approval_id"])
+        self.assertEqual(restored["task_status"], "WAITING_APPROVAL")
+        self.assertEqual(len(self.java.requests), calls)
+        worker = RetentionWorker(self.store, self.saver)
+        self.assertEqual((await worker.sweep())["deleted"], 0)
+        await self.service.initialize(self.saver)
+        self.assertEqual((await self.detail(thread))["approval"]["approval_id"], original["approval"]["approval_id"])
+        await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+            action="cancel", approval_id=restored["approval"]["approval_id"]))
+        self.assertEqual(self.java.count("/submit"), 0)
+
+    async def test_adapter_semantic_plan_drives_tools_and_guard_adds_refund_dependencies(self):
+        class SemanticAdapter(MockModelAdapter):
+            calls = 0
+
+            async def plan(adapter, messages, feedback=None):
+                adapter.calls += 1
+                return TaskPlan(goal="模拟语义识别结果", intent="refund",
+                                steps=[PlanStep(tool="refund_preview")])
+
+        adapter = SemanticAdapter()
+        self.graph = build_graph(adapter, self.saver, faq_retriever=EmptyRetriever(), session_store=self.store)
+        self.service.graph = self.graph
+        thread = await self.create()
+        events = await self.chat(thread, "测试语义意图甲")
+        self.assertEqual(adapter.calls, 1)
+        self.assertEqual([path for path, _ in self.java.requests], [
+            "/internal/tools/orders/query", "/internal/tools/logistics/query", "/internal/tools/refunds/preview"])
+        self.assertTrue((await self.detail(thread))["approval"])
+        self.assertTrue(any(event["type"] == "plan_validated" for event in events))
+        self.assertEqual(self.java.count("/submit"), 0)
+
+    async def test_unauthorized_model_write_plan_is_rejected_with_bounded_correction(self):
+        for tool in ("create_ticket", "submit_refund"):
+            class UnsafeAdapter(MockModelAdapter):
+                calls = 0
+
+                async def plan(adapter, messages, feedback=None):
+                    adapter.calls += 1
+                    return TaskPlan(goal="不可信模型提案", intent="general", steps=[PlanStep(tool=tool)])
+
+            adapter = UnsafeAdapter()
+            self.graph = build_graph(adapter, self.saver, faq_retriever=EmptyRetriever(), session_store=self.store)
+            self.service.graph = self.graph
+            thread = await self.create()
+            await self.chat(thread, "测试语义意图乙")
+            self.assertEqual(adapter.calls, 2)
+            self.assertEqual(self.java.requests, [])
+            self.assertEqual((await self.detail(thread))["task_status"], "WAITING_USER")
+
+    async def make_legacy_pending(self, thread, turn_id):
+        builder = StateGraph(AgentState)
+
+        async def old_approval(state):
+            decision = interrupt({"kind": "refund_confirmation", "refund_draft": {"amount": 199}})
+            return {"approval_decision": decision}
+
+        builder.add_node("approval", old_approval)
+        builder.add_node("submit_refund", lambda state: {})
+        builder.add_edge(START, "approval")
+        builder.add_edge("approval", "submit_refund")
+        builder.add_edge("submit_refund", END)
+        legacy = builder.compile(checkpointer=self.saver)
+        token = f"legacy-private-preview-{thread}"
+        self.java.tokens.add(token)
+        facts = {
+            "query_order": {"ok": True, "order_id": ORDER, "paid_amount": 199, "status": "待收货"},
+            "query_logistics": {"ok": True, "order_id": ORDER, "status": "STALLED", "summary": "停滞5天"},
+            "refund_preview": {"ok": True, "eligible": True, "draft": {"amount": 199}},
+        }
+        messages = [HumanMessage(content="我要申请退款")]
+        for tool, result in facts.items():
+            messages.extend([AIMessage(content="", tool_calls=[{"name": tool, "args": {}, "id": "old-" + tool, "type": "tool_call"}]), ToolMessage(content=json.dumps(result), name=tool, tool_call_id="old-" + tool)])
+        values = {"messages": messages, "events": [], "user_id": OWNER, "order_id": ORDER,
+            "thread_id": thread, "pending_approval": True, "refund_draft": {"amount": 199,
+                "reason": "旧原因", "notes": "", "preview_token": token}, "tool_call_queue": [],
+            "required_business_tools": list(facts), "business_check_status": "completed", "business_facts": facts,
+            "faq_support_status": "not_checked", "final_answer": "", "turn_count": 0}
+        if turn_id is not None:
+            values["turn_id"] = turn_id
+        await legacy.ainvoke(values, config=self.service.config(thread))
+
+    async def test_successful_query_does_not_trigger_failure_only_handoff(self):
+        thread = await self.create()
+        events = await self.chat(thread, "请帮我查物流，查不到就转人工")
+        self.assertEqual(self.java.count("/tickets"), 0)
+        self.assertTrue(any(event.get("reason_code") == "human_condition_not_triggered" for event in events))
+
+    async def test_confirmed_write_projection_gap_is_repaired_once_without_replay(self):
+        session = await self.service.create(OWNER, ORDER)
+        thread = session["thread_id"]
+        stream = await self.service.chat(message="你好", thread_id=thread, owner=OWNER, order=ORDER)
+        await self.drain(stream)
+        await self.store.begin_operation(thread, operation_id="committed-before-crash", task_id="known-task",
+            tool="submit_refund", group="refund", payload={"idempotency_key": "known-key", "preview_token": "private"},
+            idempotency_key="known-key")
+        await self.store.finish_operation(thread, "committed-before-crash", status="SUCCEEDED",
+            result={"ok": True, "refund_id": "RF-KNOWN", "amount": 199, "simulated": True})
+        before_calls = len(self.java.requests)
+        await self.service.initialize(self.saver)
+        first = await self.detail(thread)
+        await self.service.initialize(self.saver)
+        second = await self.detail(thread)
+        recovered = [event for event in second["events"] if event.get("result", {}).get("refund_id") == "RF-KNOWN"]
+        self.assertEqual(len(recovered), 1)
+        self.assertEqual(first["next_sequence"], second["next_sequence"])
+        self.assertEqual(len(self.java.requests), before_calls)
+        self.assert_public(second)
+
+    async def test_actual_legacy_checkpoints_keep_approval_and_original_operation_keys(self):
+        for thread, old_turn in (("legacy-with-turn", "original-turn"), ("legacy-no-turn", None)):
+            with self.subTest(thread=thread):
+                await self.make_legacy_pending(thread, old_turn)
+                await asyncio.wait_for(self.service.initialize(self.saver), timeout=3)
+                before = await self.detail(thread)
+                self.assertEqual(before["session"]["schema_version"], 1)
+                self.assertTrue(before["approval"]["approval_id"])
+                self.assertEqual(before["approval"]["validity"], "valid")
+                await asyncio.wait_for(self.service.initialize(self.saver), timeout=3)
+                self.assertEqual((await self.detail(thread))["approval"]["approval_id"], before["approval"]["approval_id"])
+                await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+                    action="confirm", approval_id=before["approval"]["approval_id"]))
+                expected = f"{thread}:{old_turn}:refund" if old_turn else f"{thread}:refund"
+                self.assertEqual(self.java.refunds[-1]["idempotency_key"], expected)
+                self.assertEqual(self.java.count("/preview"), 0)
+                self.assert_public(await self.detail(thread))
+
+
+if __name__ == "__main__":
+    unittest.main()

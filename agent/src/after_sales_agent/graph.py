@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import operator
 import os
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Annotated, Any, TypedDict
@@ -10,7 +11,7 @@ from typing import Annotated, Any, TypedDict
 import httpx
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import Command, interrupt
+from langgraph.types import Command, Overwrite, interrupt
 
 from after_sales_agent.business_routing import resolve_business_plan
 from after_sales_agent.call_logging import call_context
@@ -18,9 +19,25 @@ from after_sales_agent.evidence import EvidenceCandidate
 from after_sales_agent.evidence_graph import build_evidence_check_graph
 from after_sales_agent.models import ModelAdapter, TOOLS, system_message
 from after_sales_agent.rag import FAQRetriever, create_faq_retriever
+from after_sales_agent.execution import bounded, execute, failure, execution_window, remaining_seconds
+from after_sales_agent.memory import build_model_context, compact, safe_value
+from after_sales_agent.planning import TaskPlan, deterministic_plan, validate_plan
+from after_sales_agent.tool_registry import REGISTRY
 
 
 class AgentState(TypedDict, total=False):
+    schema_version: int
+    task_id: str
+    task_goal: str
+    planning_query: str
+    task_plan: dict[str, Any]
+    planner_adjustments: int
+    execution_budget: dict[str, Any]
+    memory_summary: dict[str, Any]
+    pending_question: dict[str, Any] | None
+    private_operations: dict[str, Any]
+    task_status: str
+    approval_id: str
     messages: Annotated[list[Any], operator.add]
     events: Annotated[list[dict[str, Any]], operator.add]
     user_id: str
@@ -156,6 +173,7 @@ def build_graph(
     adapter: ModelAdapter,
     checkpointer: Any,
     faq_retriever: FAQRetriever | None = None,
+    session_store: Any = None,
 ):
     java_api = os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/")
     retriever = faq_retriever or create_faq_retriever()
@@ -167,50 +185,95 @@ def build_graph(
             response.raise_for_status()
             return response.json()
 
+    async def memory_node(state: AgentState) -> dict[str, Any]:
+        messages, summary = compact(state.get("messages", []), state.get("memory_summary"))
+        return {"messages": Overwrite(messages), "memory_summary": summary, "schema_version": 2}
+
+    async def propose_plan(state: AgentState, *, adjust=False):
+        query = state.get("planning_query") or next(
+            (str(item.content) for item in reversed(state.get("messages", [])) if isinstance(item, HumanMessage)), "")
+        feedback = None
+        adjustments = state.get("planner_adjustments", 0)
+        events = []
+        while True:
+            try:
+                planning_messages = list(state.get("messages", []))
+                last_human = next((index for index in range(len(planning_messages) - 1, -1, -1)
+                                   if isinstance(planning_messages[index], HumanMessage)), None)
+                if last_human is not None:
+                    planning_messages[last_human] = planning_messages[last_human].model_copy(update={"content": query})
+                context = build_model_context(
+                    "当前任务目标：" + query + "。本轮工具结果：" + json.dumps(
+                        safe_value(_current_turn_tool_results(state.get("messages", []))), ensure_ascii=False),
+                    planning_messages, summary=state.get("memory_summary"), tools=REGISTRY.model_tools())
+                plan = await bounded(adapter.plan(context, feedback)) if hasattr(adapter, "plan") else deterministic_plan(query)
+                if not isinstance(plan, TaskPlan):
+                    plan = TaskPlan.model_validate(plan)
+                plan, corrections = validate_plan(plan, query)
+                events.append(_event("plan_adjusted" if adjust or feedback else "plan_created",
+                    goal=plan.goal, intent=plan.intent, steps=[{"tool": step.tool} for step in plan.steps],
+                    provider=adapter.provider, model=adapter.model,
+                    summary="根据执行结果调整受控计划" if adjust else "模型提出结构化任务计划"))
+                events.append(_event("plan_validated", corrections=corrections,
+                                     summary="代码守卫已核验授权、白名单与依赖"))
+                return plan, adjustments, events
+            except Exception as error:
+                if adjustments >= 1 or remaining_seconds() <= 0:
+                    plan = TaskPlan(goal=query[:500], intent="clarify", question="当前无法可靠规划这次操作，请稍后重新描述诉求。")
+                    events.append(_event("plan_validated", reason_code="plan_unavailable", summary="计划未通过校验，未执行新操作"))
+                    return plan, adjustments, events
+                adjustments += 1
+                feedback = type(error).__name__
+
     async def route_plan_node(state: AgentState) -> dict[str, Any]:
-        latest_user_message = next(
-            (
-                str(message.content)
-                for message in reversed(state.get("messages", []))
-                if isinstance(message, HumanMessage)
-            ),
-            "",
-        )
-        plan = resolve_business_plan(latest_user_message)
-        required_tools = list(plan.required_business_tools)
-        event_payload = {
-            "faq_query_required": plan.faq_query_required,
-            "faq_support_status": plan.faq_support_status,
-            "business_check_required": plan.business_check_required,
-            "required_business_tools": required_tools,
-            "reason_codes": list(plan.business_check_reason_codes),
-        }
-        return {
-            "faq_query_required": plan.faq_query_required,
-            "faq_query": latest_user_message,
-            "faq_candidates": [],
-            "faq_retrieval_error": "",
-            "faq_support_status": plan.faq_support_status,
-            "faq_evidence": [],
-            "unsupported_aspects": [],
-            "business_check_required": plan.business_check_required,
-            "required_business_tools": required_tools,
-            "business_check_reason_codes": list(plan.business_check_reason_codes),
-            "business_check_status": "pending" if required_tools else "not_required",
-            "business_facts": {},
-            "user_requested_human": plan.user_requested_human,
-            "tool_call_queue": [],
-            "events": [
-                _event("route_plan", **event_payload),
-                _event("business_check_planned", **event_payload),
-            ],
-        }
+        plan, adjustments, plan_events = await propose_plan(state)
+        query = state.get("planning_query") or plan.goal
+        required_tools = [step.tool for step in plan.steps]
+        route = resolve_business_plan(query)
+        payload = {"faq_query_required": plan.needs_faq,
+            "faq_support_status": "pending" if plan.needs_faq else "not_checked",
+            "business_check_required": bool(required_tools), "required_business_tools": required_tools,
+            "reason_codes": list(route.business_check_reason_codes)}
+        updates = {"task_plan": plan.model_dump(), "planner_adjustments": adjustments,
+            "faq_query_required": plan.needs_faq, "faq_query": query,
+            "faq_candidates": [], "faq_retrieval_error": "", "faq_evidence": [], "unsupported_aspects": [],
+            "faq_support_status": payload["faq_support_status"], "business_check_required": bool(required_tools),
+            "required_business_tools": required_tools, "business_check_reason_codes": payload["reason_codes"],
+            "business_check_status": "pending" if required_tools else "not_required", "business_facts": {},
+            "user_requested_human": route.user_requested_human, "tool_call_queue": [], "pending_question": None,
+            "events": [*plan_events, _event("route_plan", **payload), _event("business_check_planned", **payload)]}
+        if plan.question:
+            question = {"question_id": str(uuid.uuid4()), "prompt": plan.question, "goal": state.get("task_goal") or plan.goal,
+                        "kind": "human_authorization" if "human_authorization" in plan.missing_fields else "clarification"}
+            updates.update(pending_question=question, task_status="WAITING_USER", final_answer=plan.question,
+                           messages=[AIMessage(content=plan.question)])
+            updates["events"] += [_event("clarification_required", **question),
+                                  _event("assistant_message", content=plan.question, citations=[])]
+        return updates
+
+    async def replan_node(state: AgentState) -> dict[str, Any]:
+        plan, adjustments, events = await propose_plan({**state, "planner_adjustments": 1}, adjust=True)
+        completed = _current_turn_tool_results(state.get("messages", []))
+        original = list(state.get("required_business_tools", []))
+        required = REGISTRY.expand([*original, *(step.tool for step in plan.steps)])
+        if plan.question:
+            question = {"question_id": str(uuid.uuid4()), "prompt": plan.question,
+                        "goal": state.get("task_goal") or plan.goal,
+                        "kind": "human_authorization" if "human_authorization" in plan.missing_fields else "clarification"}
+            return {"task_plan": plan.model_dump(), "planner_adjustments": max(1, adjustments),
+                    "pending_question": question, "task_status": "WAITING_USER", "tool_call_queue": [],
+                    "messages": [AIMessage(content=plan.question)], "final_answer": plan.question,
+                    "events": [*events, _event("clarification_required", **question),
+                               _event("assistant_message", content=plan.question, citations=[])]}
+        return {"task_plan": plan.model_dump(), "planner_adjustments": max(1, adjustments),
+                "required_business_tools": required, "tool_call_queue": [], "events": events,
+                "business_check_status": "failed" if any(not value.get("ok", True) for value in completed.values()) else "pending"}
 
     async def search_faq_node(state: AgentState) -> dict[str, Any]:
         query = state.get("faq_query", "")
         started = _event("search_faq_started", query=query, top_k=3)
         try:
-            candidates = await retriever.search(query, top_k=3)
+            candidates = await bounded(retriever.search(query, top_k=3))
             candidate_payloads = [item.model_dump(mode="json") for item in candidates]
             result_event = _event(
                 "search_faq_result",
@@ -279,12 +342,12 @@ def build_graph(
                 ],
             }
 
-        result = await evidence_graph.ainvoke(
+        result = await bounded(evidence_graph.ainvoke(
             {
                 "query": state.get("faq_query", ""),
                 "candidates": [item.model_dump(mode="json") for item in candidates],
             }
-        )
+        ))
         status = result.get("status", "verification_error")
         decision = result.get("decision") or {}
         candidate_by_id = {item.doc_id: item for item in candidates}
@@ -347,6 +410,11 @@ def build_graph(
         }
 
     async def agent_node(state: AgentState) -> dict[str, Any]:
+        if any(result.get("outcome_unknown") for result in _current_turn_tool_results(state.get("messages", [])).values()):
+            content = "该操作结果尚未确认，需要核查；不会自动重复提交。"
+            return {"messages": [AIMessage(content=content)], "final_answer": content,
+                    "task_status": "WRITE_OUTCOME_UNKNOWN", "tool_call_queue": [],
+                    "events": [_event("assistant_message", content=content, citations=[])]}
         turn_count = state.get("turn_count", 0) + 1
         if turn_count > 12:
             content = "本轮处理步骤达到安全上限，请转人工坐席继续处理。"
@@ -388,11 +456,17 @@ def build_graph(
             "faq_evidence": state.get("faq_evidence", []),
             "unsupported_aspects": state.get("unsupported_aspects", []),
         }
-        model_messages = [
-            SystemMessage(content=system_message(state["user_id"], state["order_id"], route_metadata)),
-            *state.get("messages", []),
-        ]
-        result = await adapter.invoke(model_messages, allowed_tools)
+        try:
+            model_messages = build_model_context(
+                system_message(state["user_id"], state["order_id"], safe_value(route_metadata)),
+                state.get("messages", []), summary=state.get("memory_summary"),
+                private_secrets=(str(state.get("refund_draft", {}).get("preview_token", "")),), tools=allowed_tools)
+            result = await bounded(adapter.invoke(model_messages, allowed_tools))
+        except Exception:
+            content = deterministic_answer(state)
+            return {"messages": [AIMessage(content=content)], "final_answer": content, "tool_call_queue": [],
+                    "events": [_event("assistant_message", content=content, citations=state.get("faq_evidence", []),
+                                      faq_status=state.get("faq_support_status", "not_checked"))]}
         allowed_proposals: dict[str, dict[str, Any]] = {}
         for call in result.message.tool_calls:
             if call.get("name") not in allowed_names or call.get("name") in allowed_proposals:
@@ -464,6 +538,14 @@ def build_graph(
             return {"business_check_status": "not_required"}
 
         results = _current_turn_tool_results(state.get("messages", []))
+        query = state.get("planning_query") or next((str(item.content) for item in reversed(
+            state.get("messages", [])) if isinstance(item, HumanMessage)), "")
+        conditional_human = re.search(r"(?:查不到|查不了|查询失败|查询不成功).{0,8}(?:转人工|人工客服|创建工单|提交工单)", query)
+        reads = [name for name in required if REGISTRY.get(name).effect.value == "read"]
+        human_not_triggered = ("create_ticket" in required and conditional_human and reads
+                               and all(name in results and results[name].get("ok", True) for name in reads))
+        if human_not_triggered:
+            required.remove("create_ticket")
         failed_tools = [
             name for name in required if name in results and not results[name].get("ok", True)
         ]
@@ -499,7 +581,8 @@ def build_graph(
             next_name = missing[0]
             call = {
                 "name": next_name,
-                "args": {},
+                "args": next((step.get("args", {}) for step in state.get("task_plan", {}).get("steps", [])
+                              if step.get("tool") == next_name), {}),
                 "id": f"guard-{uuid.uuid4().hex}",
             }
             ai_call = AIMessage(
@@ -523,9 +606,12 @@ def build_graph(
             }
 
         return {
+            "required_business_tools": required,
             "business_check_status": "completed",
             "business_facts": {name: _public_result(results[name]) for name in required},
             "events": [
+                *([_event("plan_validated", reason_code="human_condition_not_triggered",
+                          summary="查询已成功，未触发仅在查询失败时建单的条件")] if human_not_triggered else []),
                 _event(
                     "business_check_completed",
                     required_business_tools=required,
@@ -535,6 +621,10 @@ def build_graph(
         }
 
     async def business_check_failure_node(state: AgentState) -> dict[str, Any]:
+        if any(result.get("outcome_unknown") for result in state.get("business_facts", {}).values()):
+            content = "该操作结果尚未确认，需要核查；不会自动重复提交。"
+            return {"messages": [AIMessage(content=content)], "final_answer": content,
+                    "task_status": "WRITE_OUTCOME_UNKNOWN", "events": [_event("assistant_message", content=content, citations=[])]}
         failed_tools = [
             name
             for name in state.get("required_business_tools", [])
@@ -597,13 +687,9 @@ def build_graph(
             args.pop("order_id", None)
         event_list = [_event("tool_start", tool=name, summary=f"正在执行 {name}")]
 
-        path_by_tool = {
-            "query_order": "/internal/tools/orders/query",
-            "query_logistics": "/internal/tools/logistics/query",
-            "refund_preview": "/internal/tools/refunds/preview",
-            "create_ticket": "/internal/tools/tickets",
-        }
-        if name not in path_by_tool or name not in state.get("required_business_tools", []):
+        execution_updates: dict[str, Any] = {}
+        registered_names = {item["function"]["name"] for item in REGISTRY.model_tools()}
+        if name not in registered_names or name not in state.get("required_business_tools", []):
             result = {"ok": False, "error": "tool_not_registered", "message": "该工具未注册"}
         else:
             if name == "create_ticket":
@@ -613,10 +699,9 @@ def build_graph(
             if name == "refund_preview":
                 args["reason"] = str((call.get("args") or {}).get("reason", "物流长时间未更新"))[:60]
                 args["notes"] = str((call.get("args") or {}).get("notes", ""))[:200]
-            try:
-                result = await call_java(path_by_tool[name], args)
-            except (httpx.HTTPError, ValueError) as exc:
-                result = {"ok": False, "error": "business_service_error", "message": str(exc)}
+            result, execution_updates, retry_events = await execute(
+                REGISTRY.get(name), args, state=state, call=call_java, store=session_store)
+            event_list.extend(_event(item.pop("type"), **item) for item in retry_events)
 
         tool_message = ToolMessage(
             content=json.dumps(_public_result(result), ensure_ascii=False),
@@ -633,6 +718,7 @@ def build_graph(
             )
         )
         update: dict[str, Any] = {
+            **execution_updates,
             "messages": [tool_message],
             "tool_call_queue": queue,
             "events": event_list,
@@ -655,8 +741,19 @@ def build_graph(
     async def approval_node(state: AgentState) -> dict[str, Any]:
         draft = state.get("refund_draft", {})
         user_draft = {key: value for key, value in draft.items() if key != "preview_token"}
+        approval_id = state.get("approval_id") or "approval-" + _operation_key(state, "refund")
+        if session_store:
+            session = await session_store.get_session(state["thread_id"])
+            existing = session.get("pending_approval")
+            if existing and state.get("schema_version", 1) < 2:
+                approval_id = existing["approval_id"]
+            else:
+                bound = await session_store.bind_approval(state["thread_id"],
+                    binding_key=_operation_key(state, "refund"), draft=draft)
+                approval_id = bound["approval_id"]
         decision = interrupt(
             {
+                "approval_id": approval_id,
                 "kind": "refund_confirmation",
                 "title": "请确认退款申请",
                 "refund_draft": user_draft,
@@ -688,23 +785,22 @@ def build_graph(
             "preview_token": draft.get("preview_token", ""),
             "idempotency_key": _operation_key(state, "refund"),
         }
-        try:
-            result = await call_java("/internal/tools/refunds/submit", payload)
-        except (httpx.HTTPError, ValueError) as exc:
-            result = {"ok": False, "error": "business_service_error", "message": str(exc)}
+        result, execution_updates, _ = await execute(
+            REGISTRY.get("submit_refund"), payload, state=state, call=call_java, store=session_store)
         call_id = f"approval-{state['thread_id']}"
         messages = [
             AIMessage(
                 content="",
-                tool_calls=[{"name": "submit_refund", "args": payload, "id": call_id, "type": "tool_call"}],
+                tool_calls=[{"name": "submit_refund", "args": safe_value(payload), "id": call_id, "type": "tool_call"}],
             ),
             ToolMessage(
-                content=json.dumps(result, ensure_ascii=False),
+                content=json.dumps(_public_result(result), ensure_ascii=False),
                 tool_call_id=call_id,
                 name="submit_refund",
             ),
         ]
         return {
+            **execution_updates,
             "messages": messages,
             "events": [
                 _event(
@@ -742,6 +838,8 @@ def build_graph(
         return run
 
     graph = StateGraph(AgentState)
+    graph.add_node("memory", scoped_node("memory", memory_node))
+    graph.add_node("replan", scoped_node("replan", replan_node))
     graph.add_node("route_plan", scoped_node("route_plan", route_plan_node))
     graph.add_node("search_faq", scoped_node("search_faq", search_faq_node))
     graph.add_node("evidence_check", scoped_node("evidence_check", evidence_check_node))
@@ -752,11 +850,12 @@ def build_graph(
     graph.add_node("approval", scoped_node("approval", approval_node))
     graph.add_node("submit_refund", scoped_node("submit_refund", submit_refund_node))
     graph.add_node("cancel_refund", scoped_node("cancel_refund", cancel_refund_node))
-    graph.add_edge(START, "route_plan")
+    graph.add_edge(START, "memory")
+    graph.add_edge("memory", "route_plan")
     graph.add_conditional_edges(
         "route_plan",
-        lambda state: "search_faq" if state.get("faq_query_required") else "business_guard",
-        {"search_faq": "search_faq", "business_guard": "business_guard"},
+        lambda state: END if state.get("pending_question") else "search_faq" if state.get("faq_query_required") else "business_guard",
+        {"search_faq": "search_faq", "business_guard": "business_guard", END: END},
     )
     graph.add_edge("search_faq", "evidence_check")
     graph.add_edge("evidence_check", "business_guard")
@@ -764,6 +863,10 @@ def build_graph(
     graph.add_conditional_edges(
         "business_guard",
         lambda state: (
+            END if state.get("pending_question") else
+            "replan" if state.get("business_check_status") == "failed"
+            and state.get("planner_adjustments", 0) < 1
+            and not any(item.get("outcome_unknown") for item in state.get("business_facts", {}).values()) else
             "business_check_failure"
             if state.get("business_check_status") == "failed"
             else "approval"
@@ -779,6 +882,7 @@ def build_graph(
         ),
         {
             "business_check_failure": "business_check_failure",
+            "replan": "replan",
             "approval": "approval",
             "tools": "tools",
             "agent": "agent",
@@ -786,6 +890,7 @@ def build_graph(
         },
     )
     graph.add_edge("business_check_failure", END)
+    graph.add_edge("replan", "business_guard")
     graph.add_conditional_edges(
         "tools",
         lambda state: (
@@ -815,6 +920,19 @@ def build_graph(
         {"tools": "tools", "agent": "agent"},
     )
     return graph.compile(checkpointer=checkpointer)
+
+
+def deterministic_answer(state: AgentState) -> str:
+    facts = _current_turn_tool_results(state.get("messages", []))
+    if any(item.get("outcome_unknown") for item in facts.values()):
+        return "该操作结果尚未确认，需要核查；不会自动重复提交。"
+    if facts.get("submit_refund", {}).get("refund_id"):
+        item = facts["submit_refund"]
+        return f"模拟退款申请 {item['refund_id']} 已创建，金额 {item.get('amount')}，状态 {item.get('status', '待处理')}。"
+    if facts.get("cancel_refund", {}).get("cancelled"):
+        return "已取消本次退款确认，未提交退款申请。"
+    lines = [_result_summary(name, item) for name, item in facts.items()]
+    return "；".join(lines) if lines else "本次处理未取得完整结果，请稍后重新描述诉求。"
 
 
 def _result_summary(name: str, result: dict[str, Any]) -> str:
@@ -855,7 +973,7 @@ async def stream_graph(graph: Any, graph_input: Any, config: dict[str, Any]):
         values = getattr(snapshot, "values", {}) or {}
         yield _event("done", interrupted=bool(getattr(snapshot, "tasks", ())))
     except Exception as exc:  # surfaced as an observable event, not a hidden failure
-        yield _event("error", message=f"Agent 执行失败：{type(exc).__name__}: {exc}")
+        yield _event("error", error_code=type(exc).__name__, message="执行中断，请读取会话状态核对结果；不会自动重提写操作。")
 
 
 def has_pending_interrupt(snapshot: Any) -> bool:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -131,6 +132,23 @@ class SessionStoreTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(confirmed["result"], {"ok": True, "eligible": True})
         self.assertTrue((await self.operation(operation="another-preview"))["created"])
 
+    async def test_list_operations_is_a_read_only_private_receipt_listing(self):
+        await self.session()
+        await self.operation(payload={"preview_token": "private-token"})
+        await self.store.finish_operation("one", "preview-one", status="SUCCEEDED", result={"ok": True, "refund_id": "RF-known"})
+        self.now += timedelta(seconds=1)
+        await self.operation(operation="later-preview")
+        await self.store.mark_unknown("one", "later-preview")
+        before = await self.store.get_session("one")
+        self.now += timedelta(days=1)
+        receipts = await self.store.list_operations("one")
+        self.assertEqual([row["operation_id"] for row in receipts], ["preview-one", "later-preview"])
+        self.assertEqual([row["status"] for row in receipts], ["SUCCEEDED", "UNKNOWN"])
+        self.assertEqual(receipts[0]["payload"]["preview_token"], "private-token")
+        after = await self.store.get_session("one")
+        self.assertEqual(before["last_activity_at"], after["last_activity_at"])
+        self.assertEqual(before["version"], after["version"])
+
     async def test_independent_connections_cannot_start_two_unresolved_refund_writes(self):
         await self.session()
         other = SessionStore(self.path, clock=lambda: self.now)
@@ -213,11 +231,11 @@ class SessionStoreTest(unittest.IsolatedAsyncioTestCase):
             await self.store.create_session(owner_id="customer", order_id="order-one", thread_id="one")
         with self.assertRaises(SessionNotFound):
             await self.store.register_legacy("one", {"user_id": "customer", "order_id": "order-one"})
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             self.assertEqual(db.execute("SELECT count(*) FROM app_public_events").fetchone()[0], 0)
 
     async def test_app_schema_never_rewrites_or_deletes_langgraph_tables(self):
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("CREATE TABLE checkpoints(thread_id TEXT PRIMARY KEY,payload TEXT)")
             db.execute("INSERT INTO checkpoints VALUES(?,?)", ("one", "unchanged"))
         await self.session()
@@ -225,7 +243,7 @@ class SessionStoreTest(unittest.IsolatedAsyncioTestCase):
         await self.store.mark_deleting("one")
         await self.store.finalize_delete("one")
         await self.reopen()
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             self.assertEqual(db.execute("SELECT payload FROM checkpoints").fetchone()[0], "unchanged")
 
     async def test_unknown_state_version_is_read_only_and_never_a_cleanup_candidate(self):
@@ -238,7 +256,7 @@ class SessionStoreTest(unittest.IsolatedAsyncioTestCase):
     async def test_new_state_is_version_two_and_future_app_schema_is_rejected(self):
         self.assertEqual((await self.session())["schema_version"], 2)
         await self.store.close()
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("UPDATE app_schema_version SET version=999")
         with self.assertRaisesRegex(StoreError, "unsupported_app_schema_version"):
             await self.store.initialize()

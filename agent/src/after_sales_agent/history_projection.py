@@ -10,7 +10,7 @@ from after_sales_agent.state_contracts import canonical_json
 
 _DRAFT_KEYS = frozenset({"order_id", "item", "amount", "amount_read_only", "reason", "notes", "expires_at", "preview_expires_at", "expired"})
 _RESULT_KEYS = frozenset({
-    "ok", "eligible", "reason", "message", "error", "code", "order_id", "status", "item",
+    "ok", "eligible", "reason", "message", "error", "code", "user_id", "order_id", "status", "item",
     "paid_amount", "amount", "simulated", "refund_id", "ticket_id", "type", "stalled_days",
     "summary", "amount_read_only", "expires_at", "preview_expires_at", "expired",
 })

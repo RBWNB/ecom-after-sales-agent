@@ -387,6 +387,13 @@ class SessionStore:
             await self._session(thread_id)
             return self._operation_dict(await self._operation(thread_id, operation_id))
 
+    async def list_operations(self, thread_id: str) -> list[dict[str, Any]]:
+        """Read private receipts for local projection repair, never for replay."""
+        async with self._db_lock:
+            await self._session(thread_id)
+            rows = await self._all("SELECT * FROM app_operations WHERE thread_id=? ORDER BY created_at,operation_id", (thread_id,))
+            return [self._operation_dict(row) for row in rows]
+
     async def get_unresolved(self, thread_id: str, group: str | None = None) -> list[dict[str, Any]]:
         async with self._db_lock:
             await self._session(thread_id)

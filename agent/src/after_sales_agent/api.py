@@ -1,139 +1,141 @@
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager, suppress
 import json
 import os
-import uuid
-from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
-from langchain_core.messages import HumanMessage
+from fastapi import FastAPI, Query, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+import httpx
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
-from langgraph.types import Command
 from pydantic import BaseModel, Field
 
-from after_sales_agent.call_logging import active_call_logging_from_env, call_context
-from after_sales_agent.graph import build_graph, has_pending_interrupt, stream_graph
+from after_sales_agent.call_logging import active_call_logging_from_env
+from after_sales_agent.conversations import Conversations
+from after_sales_agent.graph import build_graph
 from after_sales_agent.models import create_model_adapter
 from after_sales_agent.rag import create_faq_retriever
+from after_sales_agent.retention import RetentionWorker
+from after_sales_agent.session_store import SessionStore
+from after_sales_agent.state_contracts import InvalidCursor, OwnershipDenied, SessionNotFound, StoreError
+
+THREAD_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.:/-]*$"
 
 
-class ChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=2000)
-    thread_id: str | None = Field(default=None, min_length=1, max_length=80,
-                                  pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:/-]*$")
+class SessionRequest(BaseModel):
     user_id: str = "demo-user"
     order_id: str = "OD20261015001"
 
 
-class ResumeRequest(BaseModel):
-    thread_id: str = Field(min_length=1, max_length=80,
-                           pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:/-]*$")
+class ChatRequest(SessionRequest):
+    message: str = Field(min_length=1, max_length=2000)
+    thread_id: str | None = Field(default=None, min_length=1, max_length=80, pattern=THREAD_PATTERN)
+    state_version: int | None = Field(default=None, ge=1)
+    question_id: str | None = None
+
+
+class ResumeRequest(SessionRequest):
+    thread_id: str = Field(min_length=1, max_length=80, pattern=THREAD_PATTERN)
     action: str = Field(pattern="^(confirm|cancel)$")
     reason: str | None = Field(default=None, max_length=60)
     notes: str | None = Field(default=None, max_length=200)
+    approval_id: str | None = None
+    state_version: int | None = Field(default=None, ge=1)
+    question_id: str | None = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    db_path = Path(os.getenv("AGENT_CHECKPOINT_DB", "./data/agent-checkpoints.sqlite"))
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    saver_context = AsyncSqliteSaver.from_conn_string(str(db_path))
-    saver = await saver_context.__aenter__()
+    path = Path(os.getenv("AGENT_CHECKPOINT_DB", "./data/agent-checkpoints.sqlite"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and not path.with_suffix(path.suffix + ".pre-s2.bak").exists():
+        import sqlite3
+        with sqlite3.connect(path) as source, sqlite3.connect(path.with_suffix(path.suffix + ".pre-s2.bak")) as target:
+            source.backup(target)
+        path.with_suffix(path.suffix + ".pre-s2.bak").chmod(0o600)
+    store = SessionStore(path)
+    await store.initialize()
     try:
-        async with active_call_logging_from_env() as sink:
-            adapter = create_model_adapter()
-            app.state.graph = build_graph(adapter, saver, faq_retriever=create_faq_retriever())
-            app.state.model_provider = adapter.provider
-            app.state.checkpoint_context = saver_context
-            app.state.call_log_sink = sink
-            yield
+        async with AsyncSqliteSaver.from_conn_string(str(path)) as saver:
+            await saver.setup()
+            async with active_call_logging_from_env() as sink:
+                adapter = create_model_adapter()
+                graph = build_graph(adapter, saver, faq_retriever=create_faq_retriever(), session_store=store)
+                java_api = os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/")
+                async def preview_status(payload):
+                    async with httpx.AsyncClient(base_url=java_api, timeout=5) as client:
+                        response = await client.post("/internal/tools/refunds/preview-status", json=payload)
+                        response.raise_for_status()
+                        return response.json()
+                conversations = Conversations(store, graph, preview_status=preview_status)
+                retention = RetentionWorker(store, saver, retention_days=30)
+                await conversations.initialize(saver)
+                await retention.sweep()
+                sweep_task = asyncio.create_task(retention.run_forever())
+                app.state.conversations, app.state.graph = conversations, graph
+                app.state.model_provider, app.state.call_log_sink = adapter.provider, sink
+                app.state.session_store = store
+                try:
+                    yield
+                finally:
+                    sweep_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await sweep_task
+                    await conversations.close()
     finally:
-        await saver_context.__aexit__(None, None, None)
+        await store.close()
 
 
-app = FastAPI(title="After-sales LangGraph Agent", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="After-sales LangGraph Agent", version="0.2.0", lifespan=lifespan)
+
+
+@app.exception_handler(StoreError)
+async def store_error(request: Request, error: StoreError):
+    status = 404 if isinstance(error, (SessionNotFound, OwnershipDenied)) else 400 if isinstance(error, InvalidCursor) else 409
+    messages = {"session_not_found": "会话不存在或已清理", "session_access_denied": "会话不存在或无法访问",
+                "session_version_conflict": "会话或表单已变化，请重新读取状态", "session_busy": "会话正在执行或等待确认，请先读取状态",
+                "write_outcome_unknown": "该操作结果尚未确认，需要核查", "invalid_cursor": "分页位置无效"}
+    return JSONResponse(status_code=status, content={"detail": messages.get(error.code, "当前操作无法完成，请读取会话状态"), "code": error.code})
 
 
 @app.get("/health")
-async def health() -> dict[str, str]:
+async def health():
     return {"status": "ok", "model_provider": getattr(app.state, "model_provider", "starting")}
 
 
-def _sse(event: dict[str, Any]) -> str:
-    return "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
+@app.post("/agent/sessions")
+async def create_session(request: SessionRequest):
+    return await app.state.conversations.create(request.user_id, request.order_id)
+
+
+@app.get("/agent/sessions")
+async def list_sessions(user_id: str, order_id: str, cursor: str | None = None, limit: int = Query(default=20, ge=1, le=100)):
+    return await app.state.conversations.listing(user_id, order_id, cursor=cursor, limit=limit)
+
+
+@app.get("/agent/sessions/{thread_id}")
+async def session_detail(thread_id: str, user_id: str, order_id: str,
+                         after_sequence: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=200)):
+    return await app.state.conversations.detail(thread_id, user_id, order_id, after_sequence=after_sequence, limit=limit)
+
+
+def stream(events):
+    async def generate():
+        async for event in events:
+            yield "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
+    return StreamingResponse(generate(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
 
 @app.post("/agent/chat/stream")
-async def chat_stream(request: ChatRequest) -> StreamingResponse:
-    graph = getattr(app.state, "graph", None)
-    if graph is None:
-        raise HTTPException(status_code=503, detail="Agent 尚未就绪")
-    thread_id = request.thread_id or str(uuid.uuid4())
-    turn_id = str(uuid.uuid4())
-    config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 30}
-    snapshot = await graph.aget_state(config)
-    if has_pending_interrupt(snapshot):
-        raise HTTPException(status_code=409, detail="请先确认或取消当前待处理退款表单")
-    graph_input = {
-        "messages": [HumanMessage(content=request.message)],
-        "events": [],
-        "user_id": request.user_id,
-        "order_id": request.order_id,
-        "thread_id": thread_id,
-        "turn_id": turn_id,
-        "tool_call_queue": [],
-        "faq_query_required": False,
-        "faq_query": "",
-        "faq_candidates": [],
-        "faq_retrieval_error": "",
-        "faq_support_status": "not_checked",
-        "faq_evidence": [],
-        "unsupported_aspects": [],
-        "business_check_required": False,
-        "required_business_tools": [],
-        "business_check_reason_codes": [],
-        "business_check_status": "not_required",
-        "business_facts": {},
-        "user_requested_human": False,
-        "pending_approval": False,
-        "refund_draft": {},
-        "approval_decision": {},
-        "final_answer": "",
-        "turn_count": 0,
-    }
-
-    async def generate():
-        with call_context(agent_thread_id=thread_id, turn_id=turn_id):
-            async for event in stream_graph(graph, graph_input, config):
-                yield _sse(event)
-
-    return StreamingResponse(generate(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+async def chat_stream(request: ChatRequest):
+    return stream(await app.state.conversations.chat(message=request.message, thread_id=request.thread_id,
+        owner=request.user_id, order=request.order_id, version=request.state_version, question_id=request.question_id))
 
 
 @app.post("/agent/resume")
-async def resume(request: ResumeRequest) -> StreamingResponse:
-    graph = getattr(app.state, "graph", None)
-    if graph is None:
-        raise HTTPException(status_code=503, detail="Agent 尚未就绪")
-    config = {"configurable": {"thread_id": request.thread_id}, "recursion_limit": 30}
-    try:
-        snapshot = await graph.aget_state(config)
-    except Exception as exc:
-        raise HTTPException(status_code=404, detail="找不到待恢复的会话状态") from exc
-    if not has_pending_interrupt(snapshot):
-        raise HTTPException(status_code=409, detail="当前会话没有等待确认的任务")
-    turn_id = str(uuid.uuid4())
-    decision = {"action": request.action}
-    if request.action == "confirm":
-        decision.update({"reason": request.reason or "物流长时间未更新", "notes": request.notes or ""})
-    command = Command(resume=decision)
-
-    async def generate():
-        with call_context(agent_thread_id=request.thread_id, turn_id=turn_id):
-            async for event in stream_graph(graph, command, config):
-                yield _sse(event)
-
-    return StreamingResponse(generate(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+async def resume(request: ResumeRequest):
+    return stream(await app.state.conversations.resume(thread_id=request.thread_id,
+        owner=request.user_id, order=request.order_id, action=request.action,
+        reason=request.reason, notes=request.notes, version=request.state_version, approval_id=request.approval_id))

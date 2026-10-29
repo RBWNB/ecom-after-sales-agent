@@ -38,10 +38,79 @@ _HUMAN_ACTIONS = (
     "转人工", "转接人工", "请转人工", "人工客服", "找人工", "我要人工", "需要人工",
     "请人工联系", "联系人工", "让人工处理", "我要人工处理", "人工跟进", "创建工单",
     "提交工单", "转给客服", "转交客服", "找客服", "客服介入",
+    "创建投诉工单", "提交投诉工单", "创建售后工单", "提交售后工单",
 )
+_HUMAN_ACTION = re.compile("|".join(re.escape(item) for item in sorted(_HUMAN_ACTIONS, key=len, reverse=True)))
+_QUOTED_TEXT = re.compile(
+    r"```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|“[^”]*(?:”|$)|「[^」]*(?:」|$)|『[^』]*(?:』|$)"
+    r'|《[^》]*(?:》|$)|"[^"]*(?:"|$)|\'[^\']*(?:\'|$)'
+)
+_HUMAN_CLAUSE = re.compile(r"[，,。.!！?？；;\n]+|但是|不过|然而|但|还是|改为|改成|然后|接着|后来")
+_REPORTED_REQUEST = re.compile(
+    r"(?:他|她|他们|别人|有人|朋友|同事|商家|卖家|客服|坐席|机器人|系统|页面|网页|faq|政策|文档|教程)"
+    r".{0,6}?(?:说|建议|提议|让我|叫我|要求我|提醒|提示|推荐|写着|显示|表示|问我)"
+)
+_HISTORICAL_REQUEST = re.compile(r"(?:之前|此前|昨天|上次|原来|曾经|刚才).{0,8}(?:说|提过|想|要|打算)")
+_NEGATIVE_REQUEST = re.compile(
+    r"不要|不用|(?<!特)别|不需要|无需|不必|暂不|先不|暂时不|不想|不愿|不希望|不打算|取消"
+    r"|没有要求|没要求|没有让|没让|没说要|不是(?:想|要|让|请|要求)?|不$"
+)
+_REQUEST_WITHDRAWAL = re.compile(
+    r"^(?:我|那|这次|这个|先|暂时|现在|请|就)*(?:不用|不要|不需要|不必|无需|暂不|先不|别|拒绝|取消|算了|免了|没有同意)"
+    r"(?:了|吧|啦|谢谢)?$"
+)
+_INFORMATIONAL_REQUEST = re.compile(r"如何|怎么|什么意思|是什么意思|什么是|规则|政策|流程|收费|费用|按钮|选项|功能|例子|示例|引用|转述")
+_DIRECT_REQUEST_PREFIX = re.compile(
+    r"(?:请|麻烦|劳烦|帮我|为我|替我|给我|我(?:要|需要|希望|同意|决定|选择|要求)|我想(?:要|请|让))"
+    r"(?:你|马上|直接|立即|先|继续|帮我|为我|替我|给我|让|安排|一下|尽快)*$"
+)
+_EXPLICIT_SELF_REQUEST = re.compile(r"我(?:明确)?(?:要求|决定|选择|同意)|我的请求是|明确要求")
 _CURRENT_DELAY = re.compile(
     r"(?:停滞|卡住|卡了|未更新).{0,8}(?:\d+|[一二两三四五六七八九十]+)\s*天(?:了|啦)"
 )
+
+
+def user_requested_human(query: str) -> bool:
+    """Recognize current, unquoted requests, with the latest explicit clause winning.
+
+    This is a conservative authorization gate, not a general semantic classifier.
+    Quoted examples, third-party suggestions and ordinary complaints never grant
+    permission; complex or implicit phrasing can be clarified by the planner.
+    """
+    unquoted = _QUOTED_TEXT.sub("", query.lower())
+    text = re.sub(r"[^\S\n]+", "", unquoted)
+    authorized = False
+    reported_introduction = False
+    for clause in filter(None, _HUMAN_CLAUSE.split(text)):
+        matches = list(_HUMAN_ACTION.finditer(clause))
+        reported = bool(_REPORTED_REQUEST.search(clause) or _HISTORICAL_REQUEST.search(clause))
+        if reported:
+            # Also protect a following bare clause in “客服说，转人工即可”.
+            reported_introduction = not matches
+            continue
+        if reported_introduction:
+            if not _EXPLICIT_SELF_REQUEST.search(clause):
+                continue
+            reported_introduction = False
+        if not matches:
+            if _REQUEST_WITHDRAWAL.fullmatch(clause):
+                authorized = False
+            continue
+        if re.search(r"如果|假如|倘若|万一|要是", clause):
+            continue
+        for match in matches:
+            prefix, suffix = clause[:match.start()], clause[match.end():]
+            # “别忘了转人工” is a reminder, rather than a refusal of handoff.
+            prefix = re.sub(r"(?:别|不要)忘(?:记|了)?", "", prefix)
+            if _NEGATIVE_REQUEST.search(prefix) or re.match(
+                r"^(?:就|先|暂时)?(?:不用|不要|不需要|不必|算了|免了|取消)", suffix
+            ):
+                authorized = False
+            elif _INFORMATIONAL_REQUEST.search(clause) and not _DIRECT_REQUEST_PREFIX.search(prefix):
+                continue
+            else:
+                authorized = True
+    return authorized
 
 
 @dataclass(frozen=True)
@@ -62,7 +131,7 @@ def resolve_business_plan(query: str) -> BusinessRoutePlan:
     """
     text = re.sub(r"\s+", "", query).lower()
     has_personal_reference = any(term in text for term in _PERSONAL_REFERENCES)
-    explicit_human_request = any(term in text for term in _HUMAN_ACTIONS)
+    explicit_human_request = user_requested_human(query)
 
     faq_query_required = any(term in text for term in _POLICY_TERMS)
     current_order_query = any(term in text for term in _CURRENT_ORDER_FACTS)

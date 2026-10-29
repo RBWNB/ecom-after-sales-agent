@@ -46,54 +46,11 @@ class ModelAdapter(Protocol):
     ) -> ModelResult: ...
 
 
-TOOLS: list[dict[str, Any]] = [
-    {
-        "type": "function",
-        "function": {
-            "name": "query_order",
-            "description": "查询当前登录用户的演示订单。需要先确认订单事实。",
-            "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "query_logistics",
-            "description": "查询当前演示订单的物流轨迹。",
-            "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "refund_preview",
-            "description": "按 Java 业务规则预检退款资格和金额，生成待用户确认的退款表单；此工具不会提交退款。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "reason": {"type": "string", "description": "退款原因"},
-                    "notes": {"type": "string", "description": "补充说明"},
-                },
-                "required": ["reason", "notes"],
-                "additionalProperties": False,
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "create_ticket",
-            "description": "用户明确投诉或需要人工跟进时创建待处理工单。",
-            "parameters": {
-                "type": "object",
-                "properties": {"issue_type": {"type": "string", "enum": ["投诉", "人工协助"]}},
-                "required": ["issue_type"],
-                "additionalProperties": False,
-            },
-        },
-    },
-]
+from after_sales_agent.tool_registry import REGISTRY
+from after_sales_agent.planning import PLAN_PROMPT, TaskPlan, deterministic_plan
+from after_sales_agent.memory import build_model_context
 
+TOOLS: list[dict[str, Any]] = REGISTRY.model_tools()
 
 SYSTEM_TEMPLATE = """你是电商售后客服 Agent，不能编造订单、物流或退款业务事实。
 当前可信演示上下文：用户 ID={user_id}，订单号={order_id}。只能操作该用户的演示订单。
@@ -159,6 +116,30 @@ class QwenPlusAdapter:
         timer.finish(usage=usage)
         return result
 
+    async def plan(self, messages: list[BaseMessage], feedback: str | None = None) -> TaskPlan:
+        prompt = PLAN_PROMPT + "\nJSON schema:" + json.dumps(TaskPlan.model_json_schema(), ensure_ascii=False)
+        prompt += "\n注册工具目录:" + json.dumps(REGISTRY.model_tools(), ensure_ascii=False)
+        if feedback:
+            prompt += "\n上次计划校验错误码:" + feedback
+        timer = CallTimer(provider=self.provider, model_name=self.model, call_type="AGENT_CHAT")
+        usage = {}
+        try:
+            context = build_model_context(
+                prompt + "\n" + "\n".join(str(item.content) for item in messages if isinstance(item, SystemMessage)),
+                [item for item in messages if not isinstance(item, SystemMessage)])
+            result = await self._client.with_structured_output(
+                TaskPlan, method="json_mode", include_raw=True
+            ).ainvoke(context)
+            usage = dict(getattr(result.get("raw"), "usage_metadata", None) or {})
+            plan = result.get("parsed")
+            if not isinstance(plan, TaskPlan):
+                raise ValueError("invalid_plan_schema")
+        except BaseException as error:
+            timer.finish(usage=usage, error=error)
+            raise
+        timer.finish(usage=usage)
+        return plan
+
     async def check_evidence(
         self, query: str, candidates: list[EvidenceCandidate]
     ) -> EvidenceModelResult:
@@ -207,6 +188,14 @@ class MockModelAdapter:
     provider = "mock"
     model = "mock-after-sales-v1"
     capabilities = ModelCapabilities(tool_calling=True, streaming=False, structured_output=False)
+
+    async def plan(self, messages: list[BaseMessage], feedback: str | None = None) -> TaskPlan:
+        query = next((str(item.content) for item in reversed(messages) if isinstance(item, HumanMessage)), "")
+        plan = deterministic_plan(query)
+        if not plan.steps and not plan.needs_faq and not any(word in query for word in ("你好", "谢谢", "再见")):
+            plan.intent = "clarify"
+            plan.question = "你希望查询订单、物流，还是办理退款预检或请求人工协助？"
+        return plan
 
     async def invoke(self, messages: list[BaseMessage], tools: list[dict[str, Any]]) -> ModelResult:
         last_human_index = max(
@@ -260,7 +249,7 @@ class MockModelAdapter:
                 elif tool_message.name == "refund_preview":
                     if data.get("eligible"):
                         amount = data.get("draft", {}).get("amount", "待确认")
-                        summaries.append(f"退款预检符合条件，待确认金额 ¥{amount}；申请尚未提交。")
+                        summaries.append(f"Java 退款预检已通过，核定金额 ¥{amount}。")
                     else:
                         summaries.append(f"退款预检未通过：{data.get('reason', 'Java 规则未返回符合条件')}。")
                 elif tool_message.name == "submit_refund":
