@@ -9,6 +9,7 @@ import java.util.NoSuchElementException;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import edu.demo.aftersales.dto.RefundPreviewStatus;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
@@ -114,7 +115,8 @@ public class DemoBusinessService implements BusinessService {
         String reason = boundedText(request.get("reason"), "物流长时间未更新", 60);
         String notes = boundedText(request.get("notes"), "", 200);
         String previewToken = UUID.randomUUID().toString();
-        refundPreviews.put(previewToken, new RefundPreview(USER_ID, ORDER_ID, Instant.now().plusSeconds(300)));
+        Instant expiresAt = Instant.now().plusSeconds(300);
+        refundPreviews.put(previewToken, new RefundPreview(USER_ID, ORDER_ID, expiresAt));
         return Map.of(
                 "ok", true,
                 "eligible", true,
@@ -127,9 +129,23 @@ public class DemoBusinessService implements BusinessService {
                         "amount", PAID_AMOUNT,
                         "amount_read_only", true,
                         "preview_token", previewToken,
+                        "expires_at", expiresAt.toString(),
                         "rule", "物流停滞满 3 天可申请，退款金额按已支付金额计算"
                 )
         );
+    }
+
+    @Override
+    public RefundPreviewStatus previewRefundStatus(Map<String, Object> request) {
+        assertOwnedOrder(request);
+        String token = boundedText(request.get("preview_token"), "", 64);
+        if (token.isBlank()) throw new IllegalArgumentException("缺少退款预检凭据");
+        RefundPreview preview = refundPreviews.get(token);
+        if (preview == null || !USER_ID.equals(preview.userId()) || !ORDER_ID.equals(preview.orderId())) {
+            return new RefundPreviewStatus(true, false, false, null, "NOT_FOUND");
+        }
+        boolean valid = preview.expiresAt().isAfter(Instant.now());
+        return new RefundPreviewStatus(true, true, valid, preview.expiresAt(), valid ? "ELIGIBLE" : "EXPIRED");
     }
 
     public Map<String, Object> submitRefund(Map<String, Object> request) {

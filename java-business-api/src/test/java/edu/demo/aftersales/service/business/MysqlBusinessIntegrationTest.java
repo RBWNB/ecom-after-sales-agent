@@ -239,6 +239,39 @@ class MysqlBusinessIntegrationTest {
         }
     }
 
+    @Test
+    void previewStatusIsReadOnlyAndDerivesExpiryWithoutChangingStoredLifecycle() {
+        String threadId = "metadata-" + UUID.randomUUID();
+        Map<String, Object> context = Map.of("user_id", "demo-user", "order_id", "OD20261015001",
+                "agent_thread_id", threadId);
+        try {
+            Map<String, Object> preview = post("/internal/tools/refunds/preview", context);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> draft = (Map<String, Object>) preview.get("draft");
+            Map<String, Object> statusRequest = new HashMap<>(context);
+            statusRequest.put("preview_token", draft.get("preview_token"));
+            Map<String, Object> available = post("/internal/tools/refunds/preview-status", statusRequest);
+            assertThat(available.get("exists")).isEqualTo(true);
+            assertThat(available.get("valid")).isEqualTo(true);
+            assertThat(Instant.parse(String.valueOf(available.get("expires_at"))))
+                    .isEqualTo(Instant.parse(String.valueOf(draft.get("expires_at"))));
+            assertThat(available).doesNotContainKey("preview_token").doesNotContainKey("token_hash");
+
+            jdbc.update("UPDATE refund_preview SET expires_at = UTC_TIMESTAMP(6) - INTERVAL 1 MINUTE "
+                    + "WHERE agent_thread_id = ?", threadId);
+            Map<String, Object> expired = post("/internal/tools/refunds/preview-status", statusRequest);
+            assertThat(expired.get("exists")).isEqualTo(true);
+            assertThat(expired.get("valid")).isEqualTo(false);
+            assertThat(expired.get("preview_status")).isEqualTo("EXPIRED");
+            assertThat(jdbc.queryForObject("SELECT preview_status FROM refund_preview "
+                    + "WHERE agent_thread_id = ?", String.class, threadId)).isEqualTo("ELIGIBLE");
+            assertThat(count("SELECT COUNT(*) FROM refund_preview WHERE agent_thread_id = ?", threadId)).isEqualTo(1);
+            assertThat(count("SELECT COUNT(*) FROM refund_application WHERE agent_thread_id = ?", threadId)).isZero();
+        } finally {
+            jdbc.update("DELETE FROM refund_preview WHERE agent_thread_id = ?", threadId);
+        }
+    }
+
     private Map<String, Object> post(String path, Object body) {
         @SuppressWarnings("unchecked")
         Map<String, Object> result = client.post().uri(path).bodyValue(body)

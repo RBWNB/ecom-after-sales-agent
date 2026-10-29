@@ -34,6 +34,7 @@ public class AgentProxyController {
         if (request.get("thread_id") instanceof String threadId && !threadId.isBlank()) {
             payload.put("thread_id", threadId);
         }
+        copyFields(request, payload, "question_id", "state_version");
         return stream("/agent/chat/stream", payload, response);
     }
 
@@ -43,10 +44,19 @@ public class AgentProxyController {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("thread_id", request.get("thread_id"));
         payload.put("action", request.get("action"));
+        payload.put("user_id", DEMO_USER_ID);
+        payload.put("order_id", DEMO_ORDER_ID);
+        copyFields(request, payload, "approval_id", "state_version", "question_id");
         if (request.get("reason") instanceof String reason) payload.put("reason", reason);
         if (request.get("notes") instanceof String notes) payload.put("notes", notes);
         // The client cannot pass an amount or alter identity/order context.
         return stream("/agent/resume", payload, response);
+    }
+
+    private static void copyFields(Map<String, Object> request, Map<String, Object> payload, String... names) {
+        for (String name : names) {
+            if (request.containsKey(name)) payload.put(name, request.get(name));
+        }
     }
 
     private Flux<DataBuffer> stream(String path, Map<String, Object> payload, ServerHttpResponse proxyResponse) {

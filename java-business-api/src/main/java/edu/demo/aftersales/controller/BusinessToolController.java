@@ -2,6 +2,7 @@ package edu.demo.aftersales.controller;
 
 import java.util.Map;
 
+import edu.demo.aftersales.dto.RefundPreviewStatus;
 import edu.demo.aftersales.service.BusinessService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -42,6 +43,11 @@ public class BusinessToolController {
     @PostMapping("/refunds/submit")
     public Mono<Map<String, Object>> submitRefund(@RequestBody Map<String, Object> request) {
         return Mono.fromCallable(() -> businessService.submitRefund(request)).subscribeOn(jdbcBlockingScheduler);
+    }
+
+    @PostMapping("/refunds/preview-status")
+    public Mono<RefundPreviewStatus> previewRefundStatus(@RequestBody Map<String, Object> request) {
+        return Mono.fromCallable(() -> businessService.previewRefundStatus(request)).subscribeOn(jdbcBlockingScheduler);
     }
 
     @PostMapping("/tickets")

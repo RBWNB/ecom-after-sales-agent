@@ -17,6 +17,7 @@ import java.util.UUID;
 
 import edu.demo.aftersales.entity.OrderLogisticsEntity;
 import edu.demo.aftersales.entity.RefundApplicationEntity;
+import edu.demo.aftersales.dto.RefundPreviewStatus;
 import edu.demo.aftersales.entity.RefundPreviewEntity;
 import edu.demo.aftersales.entity.SalesOrderEntity;
 import edu.demo.aftersales.entity.SysOperationLogEntity;
@@ -132,7 +133,26 @@ public class MysqlBusinessService implements BusinessService {
                 "draft", Map.of("order_id", order.orderId, "item", order.itemName,
                         "reason", reason, "notes", notes, "amount", order.paidAmount,
                         "amount_read_only", true, "preview_token", token,
+                        "expires_at", preview.expiresAt.toInstant(ZoneOffset.UTC).toString(),
                         "rule", "物流停滞满 3 天可申请，退款金额按已支付金额计算"));
+    }
+
+    @Override
+    public RefundPreviewStatus previewRefundStatus(Map<String, Object> request) {
+        SalesOrderEntity order = ownedOrder(request);
+        String token = bounded(request.get("preview_token"), "", 64);
+        if (token.isBlank()) throw new IllegalArgumentException("缺少退款预检凭据");
+        RefundPreviewEntity preview = previewMapper.selectByTokenHash(sha256(token));
+        if (preview == null || !CUSTOMER_ID.equals(preview.customerId) || !order.orderId.equals(preview.orderId)) {
+            return new RefundPreviewStatus(true, false, false, null, "NOT_FOUND");
+        }
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        boolean expired = preview.expiresAt != null && !preview.expiresAt.isAfter(now);
+        boolean valid = Boolean.TRUE.equals(preview.eligible) && "ELIGIBLE".equals(preview.previewStatus)
+                && preview.expiresAt != null && !expired;
+        String status = "ELIGIBLE".equals(preview.previewStatus) && expired ? "EXPIRED" : preview.previewStatus;
+        return new RefundPreviewStatus(true, true, valid,
+                preview.expiresAt == null ? null : preview.expiresAt.toInstant(ZoneOffset.UTC), status);
     }
 
     @Override

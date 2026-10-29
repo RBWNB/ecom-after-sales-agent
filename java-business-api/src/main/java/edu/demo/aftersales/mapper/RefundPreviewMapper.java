@@ -9,6 +9,9 @@ import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface RefundPreviewMapper extends BaseMapper<RefundPreviewEntity> {
+    @Select("SELECT * FROM refund_preview WHERE token_hash = #{tokenHash}")
+    RefundPreviewEntity selectByTokenHash(@Param("tokenHash") String tokenHash);
+
     @Select("SELECT * FROM refund_preview WHERE token_hash = #{tokenHash} FOR UPDATE")
     RefundPreviewEntity selectByTokenHashForUpdate(@Param("tokenHash") String tokenHash);
 
