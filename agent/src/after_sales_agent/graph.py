@@ -1,0 +1,862 @@
+from __future__ import annotations
+
+import json
+import operator
+import os
+import uuid
+from datetime import datetime, timezone
+from typing import Annotated, Any, TypedDict
+
+import httpx
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+from after_sales_agent.business_routing import resolve_business_plan
+from after_sales_agent.call_logging import call_context
+from after_sales_agent.evidence import EvidenceCandidate
+from after_sales_agent.evidence_graph import build_evidence_check_graph
+from after_sales_agent.models import ModelAdapter, TOOLS, system_message
+from after_sales_agent.rag import FAQRetriever, create_faq_retriever
+
+
+class AgentState(TypedDict, total=False):
+    messages: Annotated[list[Any], operator.add]
+    events: Annotated[list[dict[str, Any]], operator.add]
+    user_id: str
+    order_id: str
+    thread_id: str
+    turn_id: str
+    tool_call_queue: list[dict[str, Any]]
+    faq_query_required: bool
+    faq_query: str
+    faq_candidates: list[dict[str, Any]]
+    faq_retrieval_error: str
+    faq_support_status: str
+    faq_evidence: list[dict[str, Any]]
+    unsupported_aspects: list[str]
+    business_check_required: bool
+    required_business_tools: list[str]
+    business_check_reason_codes: list[str]
+    business_check_status: str
+    business_facts: dict[str, Any]
+    user_requested_human: bool
+    pending_approval: bool
+    refund_draft: dict[str, Any]
+    approval_decision: dict[str, Any]
+    final_answer: str
+    turn_count: int
+
+
+def _event(event_type: str, **payload: Any) -> dict[str, Any]:
+    return {
+        "type": event_type,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        **payload,
+    }
+
+
+def _tool_results(messages: list[Any]) -> dict[str, dict[str, Any]]:
+    results: dict[str, dict[str, Any]] = {}
+    for message in messages:
+        if not isinstance(message, ToolMessage) or not message.name:
+            continue
+        try:
+            results[message.name] = json.loads(str(message.content))
+        except json.JSONDecodeError:
+            continue
+    return results
+
+
+def _current_turn_messages(messages: list[Any]) -> list[Any]:
+    for index in range(len(messages) - 1, -1, -1):
+        if isinstance(messages[index], HumanMessage):
+            return messages[index:]
+    return messages
+
+
+def _current_turn_tool_results(messages: list[Any]) -> dict[str, dict[str, Any]]:
+    return _tool_results(_current_turn_messages(messages))
+
+
+def _public_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Keep internal pre-approval tokens inside the graph/checkpoint only."""
+    redacted = dict(result)
+    redacted.pop("preview_token", None)
+    if isinstance(redacted.get("draft"), dict):
+        redacted["draft"] = {
+            key: value for key, value in redacted["draft"].items() if key != "preview_token"
+        }
+    return redacted
+
+
+def _ticket_summary(state: AgentState) -> dict[str, str]:
+    results = _current_turn_tool_results(state.get("messages", []))
+    order = results.get("query_order", {}) if results.get("query_order", {}).get("ok", True) else {}
+    logistics = results.get("query_logistics", {}) if results.get("query_logistics", {}).get("ok", True) else {}
+    refund = results.get("refund_preview", {}) if results.get("refund_preview", {}).get("ok", True) else {}
+    submitted_refund = results.get("submit_refund", {}) if results.get("submit_refund", {}).get("ok", True) else {}
+    user_request = next(
+        (
+            str(message.content)
+            for message in reversed(state.get("messages", []))
+            if isinstance(message, HumanMessage)
+        ),
+        "售后问题需要人工跟进",
+    )
+    completed_actions = []
+    if order:
+        completed_actions.append("已查询订单")
+    if logistics:
+        completed_actions.append("已查询物流")
+    if refund:
+        completed_actions.append("已完成退款规则预检")
+    if submitted_refund.get("ok"):
+        completed_actions.append("已提交模拟退款申请")
+    if not completed_actions:
+        completed_actions.append("已记录用户售后诉求")
+    facts = "；".join(
+        value
+        for value in (
+            f"订单 {order.get('order_id')} / {order.get('status')}" if order else "",
+            f"物流：{logistics.get('summary')}" if logistics else "",
+            f"退款预检：{'符合条件' if refund.get('eligible') else refund.get('reason', '未执行')}" if refund else "",
+        )
+        if value
+    )
+    failed_checks = [
+        label for name, label in (
+            ("query_order", "订单查询未完成"),
+            ("query_logistics", "物流查询未完成"),
+            ("refund_preview", "退款预检未完成"),
+        ) if name in results and not results[name].get("ok", True)
+    ]
+    unresolved = [*failed_checks, "坐席待受理并核查客户诉求；如涉及物流，需继续确认包裹状态"]
+    return {
+        "customer_goal": user_request,
+        "facts": facts or "尚未取得经核实的订单或物流事实",
+        "completed_actions": "；".join(completed_actions),
+        "unresolved_issues": "；".join(unresolved),
+        "next_action": (
+            "联系物流核实包裹位置，并按退款规则继续处理"
+            if logistics
+            else "根据工单事实核实问题并联系用户"
+        ),
+    }
+
+
+def _operation_key(state: AgentState, action: str) -> str:
+    # The graph state's turn ID survives node replay and refund HITL resume.
+    # Old checkpoints have no turn_id, so retain their original key semantics.
+    turn_id = state.get("turn_id")
+    return f"{state['thread_id']}:{turn_id}:{action}" if turn_id else f"{state['thread_id']}:{action}"
+
+
+def build_graph(
+    adapter: ModelAdapter,
+    checkpointer: Any,
+    faq_retriever: FAQRetriever | None = None,
+):
+    java_api = os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/")
+    retriever = faq_retriever or create_faq_retriever()
+    evidence_graph = build_evidence_check_graph(adapter)
+
+    async def call_java(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        async with httpx.AsyncClient(base_url=java_api, timeout=15) as client:
+            response = await client.post(path, json=payload)
+            response.raise_for_status()
+            return response.json()
+
+    async def route_plan_node(state: AgentState) -> dict[str, Any]:
+        latest_user_message = next(
+            (
+                str(message.content)
+                for message in reversed(state.get("messages", []))
+                if isinstance(message, HumanMessage)
+            ),
+            "",
+        )
+        plan = resolve_business_plan(latest_user_message)
+        required_tools = list(plan.required_business_tools)
+        event_payload = {
+            "faq_query_required": plan.faq_query_required,
+            "faq_support_status": plan.faq_support_status,
+            "business_check_required": plan.business_check_required,
+            "required_business_tools": required_tools,
+            "reason_codes": list(plan.business_check_reason_codes),
+        }
+        return {
+            "faq_query_required": plan.faq_query_required,
+            "faq_query": latest_user_message,
+            "faq_candidates": [],
+            "faq_retrieval_error": "",
+            "faq_support_status": plan.faq_support_status,
+            "faq_evidence": [],
+            "unsupported_aspects": [],
+            "business_check_required": plan.business_check_required,
+            "required_business_tools": required_tools,
+            "business_check_reason_codes": list(plan.business_check_reason_codes),
+            "business_check_status": "pending" if required_tools else "not_required",
+            "business_facts": {},
+            "user_requested_human": plan.user_requested_human,
+            "tool_call_queue": [],
+            "events": [
+                _event("route_plan", **event_payload),
+                _event("business_check_planned", **event_payload),
+            ],
+        }
+
+    async def search_faq_node(state: AgentState) -> dict[str, Any]:
+        query = state.get("faq_query", "")
+        started = _event("search_faq_started", query=query, top_k=3)
+        try:
+            candidates = await retriever.search(query, top_k=3)
+            candidate_payloads = [item.model_dump(mode="json") for item in candidates]
+            result_event = _event(
+                "search_faq_result",
+                status="retrieved" if candidates else "empty",
+                candidate_count=len(candidates),
+                candidates=[
+                    {
+                        "doc_id": item.doc_id,
+                        "title": item.title,
+                        "version": item.version,
+                        "source": item.source,
+                        "distance": round(item.distance, 4),
+                    }
+                    for item in candidates
+                ],
+                summary=(
+                    f"检索到 {len(candidates)} 条已审核候选 FAQ"
+                    if candidates
+                    else "没有检索到已审核的 FAQ 候选"
+                ),
+            )
+            return {
+                "faq_candidates": candidate_payloads,
+                "faq_retrieval_error": "",
+                "events": [started, result_event],
+            }
+        except Exception as exc:
+            error_type = type(exc).__name__
+            return {
+                "faq_candidates": [],
+                "faq_retrieval_error": error_type,
+                "events": [
+                    started,
+                    _event(
+                        "search_faq_result",
+                        status="error",
+                        candidate_count=0,
+                        candidates=[],
+                        error_type=error_type,
+                        summary="FAQ 检索暂不可用；不会使用未经检索的政策来源",
+                    ),
+                ],
+            }
+
+    async def evidence_check_node(state: AgentState) -> dict[str, Any]:
+        candidates = [
+            EvidenceCandidate.model_validate(candidate)
+            for candidate in state.get("faq_candidates", [])
+        ]
+        if state.get("faq_retrieval_error"):
+            return {
+                "faq_support_status": "verification_error",
+                "faq_evidence": [],
+                "unsupported_aspects": [],
+                "events": [
+                    _event(
+                        "evidence_check_result",
+                        status="verification_error",
+                        validated=False,
+                        candidate_ids=[],
+                        evidence_ids=[],
+                        evidence=[],
+                        unsupported_aspects=[],
+                        summary="FAQ 检索失败，未执行证据放行",
+                    )
+                ],
+            }
+
+        result = await evidence_graph.ainvoke(
+            {
+                "query": state.get("faq_query", ""),
+                "candidates": [item.model_dump(mode="json") for item in candidates],
+            }
+        )
+        status = result.get("status", "verification_error")
+        decision = result.get("decision") or {}
+        candidate_by_id = {item.doc_id: item for item in candidates}
+        verified: list[dict[str, Any]] = []
+        if status in ("supported", "partial"):
+            for item in decision.get("evidence", []):
+                candidate = candidate_by_id.get(str(item.get("doc_id", "")))
+                quote = str(item.get("quote", ""))
+                if candidate is None or not quote or quote not in candidate.text:
+                    continue
+                verified.append(
+                    {
+                        "doc_id": candidate.doc_id,
+                        "title": candidate.title,
+                        "version": candidate.version,
+                        "source": candidate.source,
+                        "quote": quote,
+                    }
+                )
+        if status in ("supported", "partial") and not verified:
+            status = "verification_error"
+
+        unsupported = list(decision.get("unsupported_aspects") or [])
+        child_events = list(result.get("events") or [])
+        if child_events:
+            event = dict(child_events[-1])
+            event.update(
+                {
+                    "status": status,
+                    "validated": status != "verification_error",
+                    "evidence": verified,
+                    "unsupported_aspects": unsupported,
+                    "summary": (
+                        "候选来源支持用户询问的政策点"
+                        if status == "supported"
+                        else "来源提供了直接有用的政策事实，但仍有未覆盖点"
+                        if status == "partial"
+                        else "候选来源未提供充分依据"
+                        if status == "unsupported"
+                        else "证据引用校验失败或模型核验不可用；不会按有依据放行"
+                    ),
+                }
+            )
+        else:
+            event = _event(
+                "evidence_check_result",
+                status=status,
+                validated=status != "verification_error",
+                candidate_ids=[item.doc_id for item in candidates],
+                evidence_ids=[item["doc_id"] for item in verified],
+                evidence=verified,
+                unsupported_aspects=unsupported,
+                summary="证据核验完成",
+            )
+        return {
+            "faq_support_status": status,
+            "faq_evidence": verified,
+            "unsupported_aspects": unsupported,
+            "events": [event],
+        }
+
+    async def agent_node(state: AgentState) -> dict[str, Any]:
+        turn_count = state.get("turn_count", 0) + 1
+        if turn_count > 12:
+            content = "本轮处理步骤达到安全上限，请转人工坐席继续处理。"
+            return {
+                "messages": [AIMessage(content=content)],
+                "tool_call_queue": [],
+                "final_answer": content,
+                "turn_count": turn_count,
+                "events": [
+                    _event(
+                        "assistant_message",
+                        content=content,
+                        faq_status=state.get("faq_support_status", "not_checked"),
+                        citations=state.get("faq_evidence", []),
+                    )
+                ],
+            }
+
+        current_status = state.get("business_check_status", "not_required")
+        current_results = _current_turn_tool_results(state.get("messages", []))
+        completed_tools = set(current_results)
+        allowed_names = (
+            set(state.get("required_business_tools", [])) - completed_tools
+            if current_status == "pending"
+            else set()
+        )
+        allowed_tools = [
+            tool
+            for tool in TOOLS
+            if tool.get("function", {}).get("name") in allowed_names
+        ]
+        route_metadata = {
+            "faq_query_required": state.get("faq_query_required", False),
+            "faq_support_status": state.get("faq_support_status", "not_checked"),
+            "business_check_required": state.get("business_check_required", False),
+            "required_business_tools": state.get("required_business_tools", []),
+            "business_check_status": current_status,
+            "business_facts": state.get("business_facts", {}),
+            "faq_evidence": state.get("faq_evidence", []),
+            "unsupported_aspects": state.get("unsupported_aspects", []),
+        }
+        model_messages = [
+            SystemMessage(content=system_message(state["user_id"], state["order_id"], route_metadata)),
+            *state.get("messages", []),
+        ]
+        result = await adapter.invoke(model_messages, allowed_tools)
+        allowed_proposals: dict[str, dict[str, Any]] = {}
+        for call in result.message.tool_calls:
+            if call.get("name") not in allowed_names or call.get("name") in allowed_proposals:
+                continue
+            allowed_proposals[call["name"]] = {
+                "name": call["name"],
+                "args": call.get("args", {}),
+                "id": call.get("id") or f"model-{uuid.uuid4().hex}",
+            }
+        if current_status == "pending":
+            # The model may suggest tool arguments, but it cannot omit a required
+            # Java check or change the dependency order chosen by application code.
+            tool_calls = []
+            for name in state.get("required_business_tools", []):
+                if name in completed_tools:
+                    continue
+                tool_calls.append(
+                    allowed_proposals.get(name)
+                    or {"name": name, "args": {}, "id": f"guard-{uuid.uuid4().hex}"}
+                )
+            message = AIMessage(
+                content="",
+                tool_calls=[
+                    {"name": call["name"], "args": call["args"], "id": call["id"], "type": "tool_call"}
+                    for call in tool_calls
+                ],
+            )
+            answer_content = ""
+        else:
+            # Tools are unavailable to the answer node after the application-side
+            # gate has completed. The gate already executed all authorized tools.
+            tool_calls = []
+            answer_content = str(result.message.content or "")
+            message = AIMessage(content=answer_content)
+        capabilities = result.capabilities
+        model_event = _event(
+            "model_step",
+            provider=result.provider,
+            model=result.model,
+            tool_calling=capabilities.tool_calling,
+            usage=result.usage,
+            finish_reason=result.finish_reason,
+            action="提出必需工具计划" if tool_calls else "生成答复",
+            proposed_tools=[call["name"] for call in allowed_proposals.values()],
+        )
+        return {
+            "messages": [message],
+            "tool_call_queue": tool_calls,
+            "final_answer": answer_content,
+            "turn_count": turn_count,
+            "events": [model_event]
+            + (
+                [
+                    _event(
+                        "assistant_message",
+                        content=answer_content,
+                        faq_status=state.get("faq_support_status", "not_checked"),
+                        citations=state.get("faq_evidence", []),
+                    )
+                ]
+                if answer_content
+                else []
+            ),
+        }
+
+    async def business_guard_node(state: AgentState) -> dict[str, Any]:
+        required = list(state.get("required_business_tools", []))
+        if not required:
+            return {"business_check_status": "not_required"}
+
+        results = _current_turn_tool_results(state.get("messages", []))
+        failed_tools = [
+            name for name in required if name in results and not results[name].get("ok", True)
+        ]
+        human_ticket_pending = (
+            state.get("user_requested_human", False)
+            and "create_ticket" in required
+            and "create_ticket" not in results
+        )
+        if failed_tools and not human_ticket_pending:
+            return {
+                "business_check_status": "failed",
+                "business_facts": {name: _public_result(results[name]) for name in required if name in results},
+                "tool_call_queue": [],
+                "events": [
+                    _event(
+                        "business_check_failed",
+                        required_business_tools=required,
+                        failed_tools=failed_tools,
+                        reason_codes=state.get("business_check_reason_codes", []),
+                    )
+                ],
+            }
+
+        missing = [name for name in required if name not in results]
+        if missing:
+            queue = list(state.get("tool_call_queue", []))
+            queued_names = {call.get("name") for call in queue}
+            missing_queued = [name for name in missing if name in queued_names]
+            if queue and missing_queued:
+                # agent_node creates the complete ordered batch. Do not reorder it
+                # here: all tool_call IDs belong to one valid assistant message.
+                return {"business_check_status": "pending"}
+            next_name = missing[0]
+            call = {
+                "name": next_name,
+                "args": {},
+                "id": f"guard-{uuid.uuid4().hex}",
+            }
+            ai_call = AIMessage(
+                content="",
+                tool_calls=[
+                    {"name": next_name, "args": {}, "id": call["id"], "type": "tool_call"}
+                ],
+            )
+            remaining_queue = [item for item in queue if item.get("name") not in missing]
+            return {
+                "messages": [ai_call],
+                "tool_call_queue": [call, *remaining_queue],
+                "business_check_status": "pending",
+                "events": [
+                    _event(
+                        "business_check_tool_scheduled",
+                        tool=next_name,
+                        summary=f"代码侧守卫补齐必需工具 {next_name}",
+                    )
+                ],
+            }
+
+        return {
+            "business_check_status": "completed",
+            "business_facts": {name: _public_result(results[name]) for name in required},
+            "events": [
+                _event(
+                    "business_check_completed",
+                    required_business_tools=required,
+                    reason_codes=state.get("business_check_reason_codes", []),
+                )
+            ],
+        }
+
+    async def business_check_failure_node(state: AgentState) -> dict[str, Any]:
+        failed_tools = [
+            name
+            for name in state.get("required_business_tools", [])
+            if name not in state.get("business_facts", {})
+            or not state.get("business_facts", {}).get(name, {}).get("ok", True)
+        ]
+        faq_status = state.get("faq_support_status", "not_checked")
+        citations = state.get("faq_evidence", [])
+        content = ""
+        if faq_status in ("supported", "partial") and citations:
+            content = "依据当前虚构演示政策：" + "；".join(
+                f"《{item['title']}》：“{item['quote']}”" for item in citations
+            )
+            if faq_status == "partial" and state.get("unsupported_aspects"):
+                content += "来源未说明：" + "、".join(state["unsupported_aspects"]) + "。"
+            content += " "
+        elif faq_status == "unsupported":
+            content = "已审核的演示政策知识库没有提供足以回答该问题的直接依据，我不能补充未经核实的规则。"
+        elif faq_status == "verification_error":
+            content = "当前无法完成 FAQ 来源检索或证据核验，因此我不能确认相关政策细节。"
+
+        ticket = state.get("business_facts", {}).get("create_ticket", {})
+        if ticket.get("ok") and ticket.get("ticket_id"):
+            content += (
+                f"已按你的要求创建人工工单 {ticket['ticket_id']}，状态：{ticket.get('status', '待处理')}。"
+                "当前订单、物流或退款核验未能完成，坐席需继续核实；我不能给出本订单的个案结论。"
+            )
+        elif "create_ticket" in failed_tools:
+            content += "人工工单暂时未能提交成功，因此没有生成工单编号。你可以稍后重试，或使用人工客服入口继续处理。"
+        else:
+            content += "当前订单、物流或退款核验未能从业务系统成功完成，因此我不能给出本订单的个案结论。你可以稍后重试；如需人工协助，请明确选择转人工。"
+        return {
+            "messages": [AIMessage(content=content)],
+            "final_answer": content,
+            "events": [
+                _event(
+                    "assistant_message",
+                    content=content,
+                    faq_status=state.get("faq_support_status", "not_checked"),
+                    citations=state.get("faq_evidence", []),
+                )
+            ],
+        }
+
+    async def tools_node(state: AgentState) -> dict[str, Any]:
+        queue = list(state.get("tool_call_queue", []))
+        if not queue:
+            return {"tool_call_queue": []}
+        call = queue.pop(0)
+        name = call["name"]
+        args = dict(call.get("args") or {})
+        # The authenticated demo context is authoritative; model arguments cannot switch identity/order.
+        args["user_id"] = state["user_id"]
+        args["order_id"] = state["order_id"]
+        args["agent_thread_id"] = state["thread_id"]
+        if name == "create_ticket" and not _current_turn_tool_results(
+            state.get("messages", [])
+        ).get("query_order", {}).get("ok", True):
+            # An unverified order must not be attached to the human ticket.
+            args.pop("order_id", None)
+        event_list = [_event("tool_start", tool=name, summary=f"正在执行 {name}")]
+
+        path_by_tool = {
+            "query_order": "/internal/tools/orders/query",
+            "query_logistics": "/internal/tools/logistics/query",
+            "refund_preview": "/internal/tools/refunds/preview",
+            "create_ticket": "/internal/tools/tickets",
+        }
+        if name not in path_by_tool or name not in state.get("required_business_tools", []):
+            result = {"ok": False, "error": "tool_not_registered", "message": "该工具未注册"}
+        else:
+            if name == "create_ticket":
+                args.update(_ticket_summary(state))
+                args["issue_type"] = (call.get("args") or {}).get("issue_type", "人工协助")
+                args["idempotency_key"] = _operation_key(state, "ticket")
+            if name == "refund_preview":
+                args["reason"] = str((call.get("args") or {}).get("reason", "物流长时间未更新"))[:60]
+                args["notes"] = str((call.get("args") or {}).get("notes", ""))[:200]
+            try:
+                result = await call_java(path_by_tool[name], args)
+            except (httpx.HTTPError, ValueError) as exc:
+                result = {"ok": False, "error": "business_service_error", "message": str(exc)}
+
+        tool_message = ToolMessage(
+            content=json.dumps(_public_result(result), ensure_ascii=False),
+            tool_call_id=call["id"],
+            name=name,
+        )
+        event_list.append(
+            _event(
+                "tool_result",
+                tool=name,
+                ok=result.get("ok", True),
+                summary=_result_summary(name, result),
+                result=_public_result(result),
+            )
+        )
+        update: dict[str, Any] = {
+            "messages": [tool_message],
+            "tool_call_queue": queue,
+            "events": event_list,
+        }
+        if name == "refund_preview":
+            event_list.append(
+                _event(
+                    "rule_result",
+                    rule="退款资格预检",
+                    eligible=bool(result.get("eligible")),
+                    summary=result.get("reason", "Java 业务规则已返回校验结果"),
+                )
+            )
+            update["events"] = event_list
+            if result.get("eligible"):
+                update["refund_draft"] = result.get("draft", {})
+                update["pending_approval"] = True
+        return update
+
+    async def approval_node(state: AgentState) -> dict[str, Any]:
+        draft = state.get("refund_draft", {})
+        user_draft = {key: value for key, value in draft.items() if key != "preview_token"}
+        decision = interrupt(
+            {
+                "kind": "refund_confirmation",
+                "title": "请确认退款申请",
+                "refund_draft": user_draft,
+                "editable_fields": ["reason", "notes"],
+                "read_only_fields": ["amount"],
+            }
+        )
+        return {
+            "approval_decision": decision,
+            "pending_approval": False,
+            "events": [
+                _event(
+                    "approval_decision",
+                    action=decision.get("action", "cancel"),
+                    summary="用户已确认退款申请" if decision.get("action") == "confirm" else "用户取消了退款申请",
+                )
+            ],
+        }
+
+    async def submit_refund_node(state: AgentState) -> dict[str, Any]:
+        decision = state.get("approval_decision", {})
+        draft = state.get("refund_draft", {})
+        payload = {
+            "user_id": state["user_id"],
+            "order_id": state["order_id"],
+            "agent_thread_id": state["thread_id"],
+            "reason": str(decision.get("reason", draft.get("reason", "物流长时间未更新")))[:60],
+            "notes": str(decision.get("notes", draft.get("notes", "")))[:200],
+            "preview_token": draft.get("preview_token", ""),
+            "idempotency_key": _operation_key(state, "refund"),
+        }
+        try:
+            result = await call_java("/internal/tools/refunds/submit", payload)
+        except (httpx.HTTPError, ValueError) as exc:
+            result = {"ok": False, "error": "business_service_error", "message": str(exc)}
+        call_id = f"approval-{state['thread_id']}"
+        messages = [
+            AIMessage(
+                content="",
+                tool_calls=[{"name": "submit_refund", "args": payload, "id": call_id, "type": "tool_call"}],
+            ),
+            ToolMessage(
+                content=json.dumps(result, ensure_ascii=False),
+                tool_call_id=call_id,
+                name="submit_refund",
+            ),
+        ]
+        return {
+            "messages": messages,
+            "events": [
+                _event(
+                    "tool_result",
+                    tool="submit_refund",
+                    ok=result.get("ok", False),
+                    summary=_result_summary("submit_refund", result),
+                    result=result,
+                )
+            ],
+        }
+
+    async def cancel_refund_node(state: AgentState) -> dict[str, Any]:
+        call_id = f"cancel-{state['thread_id']}"
+        return {
+            "messages": [
+                AIMessage(
+                    content="",
+                    tool_calls=[{"name": "cancel_refund", "args": {}, "id": call_id, "type": "tool_call"}],
+                ),
+                ToolMessage(
+                    content=json.dumps({"ok": True, "cancelled": True}, ensure_ascii=False),
+                    tool_call_id=call_id,
+                    name="cancel_refund",
+                ),
+            ],
+            "events": [_event("refund_cancelled", summary="未写入退款申请")],
+        }
+
+    def scoped_node(name: str, node: Any):
+        async def run(state: AgentState) -> dict[str, Any]:
+            with call_context(node_name=name):
+                return await node(state)
+
+        return run
+
+    graph = StateGraph(AgentState)
+    graph.add_node("route_plan", scoped_node("route_plan", route_plan_node))
+    graph.add_node("search_faq", scoped_node("search_faq", search_faq_node))
+    graph.add_node("evidence_check", scoped_node("evidence_check", evidence_check_node))
+    graph.add_node("agent", scoped_node("agent", agent_node))
+    graph.add_node("business_guard", scoped_node("business_guard", business_guard_node))
+    graph.add_node("business_check_failure", scoped_node("business_check_failure", business_check_failure_node))
+    graph.add_node("tools", scoped_node("tools", tools_node))
+    graph.add_node("approval", scoped_node("approval", approval_node))
+    graph.add_node("submit_refund", scoped_node("submit_refund", submit_refund_node))
+    graph.add_node("cancel_refund", scoped_node("cancel_refund", cancel_refund_node))
+    graph.add_edge(START, "route_plan")
+    graph.add_conditional_edges(
+        "route_plan",
+        lambda state: "search_faq" if state.get("faq_query_required") else "business_guard",
+        {"search_faq": "search_faq", "business_guard": "business_guard"},
+    )
+    graph.add_edge("search_faq", "evidence_check")
+    graph.add_edge("evidence_check", "business_guard")
+    graph.add_edge("agent", "business_guard")
+    graph.add_conditional_edges(
+        "business_guard",
+        lambda state: (
+            "business_check_failure"
+            if state.get("business_check_status") == "failed"
+            else "approval"
+            if state.get("pending_approval")
+            and state.get("business_check_status") != "pending"
+            else "tools"
+            if state.get("tool_call_queue")
+            else "tools"
+            if state.get("business_check_status") == "pending"
+            else "agent"
+            if state.get("business_check_status") in ("completed", "not_required") and not state.get("final_answer")
+            else END
+        ),
+        {
+            "business_check_failure": "business_check_failure",
+            "approval": "approval",
+            "tools": "tools",
+            "agent": "agent",
+            END: END,
+        },
+    )
+    graph.add_edge("business_check_failure", END)
+    graph.add_conditional_edges(
+        "tools",
+        lambda state: (
+            "business_guard"
+            if state.get("business_check_status") == "pending"
+            else "approval"
+            if state.get("pending_approval")
+            else "tools"
+            if state.get("tool_call_queue")
+            else "agent"
+        ),
+        {"business_guard": "business_guard", "approval": "approval", "tools": "tools", "agent": "agent"},
+    )
+    graph.add_conditional_edges(
+        "approval",
+        lambda state: "submit_refund" if state.get("approval_decision", {}).get("action") == "confirm" else "cancel_refund",
+        {"submit_refund": "submit_refund", "cancel_refund": "cancel_refund"},
+    )
+    graph.add_conditional_edges(
+        "submit_refund",
+        lambda state: "tools" if state.get("tool_call_queue") else "agent",
+        {"tools": "tools", "agent": "agent"},
+    )
+    graph.add_conditional_edges(
+        "cancel_refund",
+        lambda state: "tools" if state.get("tool_call_queue") else "agent",
+        {"tools": "tools", "agent": "agent"},
+    )
+    return graph.compile(checkpointer=checkpointer)
+
+
+def _result_summary(name: str, result: dict[str, Any]) -> str:
+    if not result.get("ok", True):
+        return result.get("message", "业务工具调用失败")
+    if name == "query_order":
+        return f"订单 {result.get('order_id')}：{result.get('status')}，应付金额 ¥{result.get('paid_amount')}"
+    if name == "query_logistics":
+        return result.get("summary", "物流信息已查询")
+    if name == "refund_preview":
+        return result.get("reason", "退款规则预检完成")
+    if name == "submit_refund":
+        return f"模拟退款申请 {result.get('refund_id')}，金额 ¥{result.get('amount')}"
+    if name == "create_ticket":
+        return f"工单 {result.get('ticket_id')} 已进入 {result.get('status')} 队列"
+    return "工具执行完成"
+
+
+async def stream_graph(graph: Any, graph_input: Any, config: dict[str, Any]):
+    yield _event("agent_started", thread_id=config["configurable"]["thread_id"])
+    try:
+        async for update in graph.astream(graph_input, config=config, stream_mode="updates"):
+            for node_name, state_delta in update.items():
+                if not isinstance(state_delta, dict):
+                    continue
+                for item in state_delta.get("events", []):
+                    yield item
+                for interrupt_item in state_delta.get("__interrupt__", []):
+                    value = getattr(interrupt_item, "value", None)
+                    if value:
+                        yield _event("approval_required", **value)
+        snapshot = await graph.aget_state(config)
+        for task in getattr(snapshot, "tasks", ()):
+            for interrupt_item in getattr(task, "interrupts", ()):
+                value = getattr(interrupt_item, "value", None)
+                if value:
+                    yield _event("approval_required", **value)
+        values = getattr(snapshot, "values", {}) or {}
+        yield _event("done", interrupted=bool(getattr(snapshot, "tasks", ())))
+    except Exception as exc:  # surfaced as an observable event, not a hidden failure
+        yield _event("error", message=f"Agent 执行失败：{type(exc).__name__}: {exc}")
+
+
+def has_pending_interrupt(snapshot: Any) -> bool:
+    return any(getattr(task, "interrupts", ()) for task in getattr(snapshot, "tasks", ()))

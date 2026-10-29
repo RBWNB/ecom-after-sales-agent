@@ -1,0 +1,67 @@
+package edu.demo.aftersales.service.business;
+
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.NoSuchElementException;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import edu.demo.aftersales.entity.SysOperationLogEntity;
+import edu.demo.aftersales.mapper.SysOperationLogMapper;
+import org.springframework.context.annotation.Profile;
+import org.springframework.dao.DataAccessException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Appends a sanitized failure after the business transaction has rolled back. */
+@Service
+@Profile("business-mysql")
+public class FailedBusinessAudit {
+    private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9_.:/-]{1,80}");
+
+    private final SysOperationLogMapper auditMapper;
+
+    public FailedBusinessAudit(SysOperationLogMapper auditMapper) {
+        this.auditMapper = auditMapper;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void record(String operationType, String bizType, String bizId,
+                       String agentThreadId, RuntimeException failure) {
+        String code = failureCode(failure);
+        SysOperationLogEntity audit = new SysOperationLogEntity();
+        audit.id = UUID.randomUUID().toString();
+        audit.customerId = MysqlTicketService.DEMO_CUSTOMER_ID;
+        audit.operationType = operationType;
+        audit.bizType = bizType;
+        audit.bizId = safeIdentifier(bizId);
+        audit.result = "FAILED";
+        // A failed attempt must not reserve the business idempotency key. A later
+        // successful retry still needs to insert its SUCCESS row under that key.
+        audit.requestId = "failure-" + UUID.randomUUID();
+        audit.agentThreadId = safeIdentifier(agentThreadId);
+        audit.failCode = code;
+        audit.failReason = switch (code) {
+            case "VALIDATION_REJECTED" -> "业务请求未通过校验";
+            case "NOT_FOUND" -> "业务记录不存在";
+            case "BUSINESS_CONFLICT" -> "业务状态或请求内容冲突";
+            case "PERSISTENCE_ERROR" -> "业务数据写入失败";
+            default -> "业务操作未完成";
+        };
+        audit.createdAt = LocalDateTime.now(ZoneOffset.UTC);
+        auditMapper.insert(audit);
+    }
+
+    private String failureCode(RuntimeException failure) {
+        if (failure instanceof NoSuchElementException) return "NOT_FOUND";
+        if (failure instanceof IllegalArgumentException) return "VALIDATION_REJECTED";
+        if (failure instanceof IllegalStateException) return "BUSINESS_CONFLICT";
+        if (failure instanceof DataAccessException) return "PERSISTENCE_ERROR";
+        return "OPERATION_ERROR";
+    }
+
+    private String safeIdentifier(String value) {
+        return value != null && IDENTIFIER.matcher(value).matches() ? value : null;
+    }
+}

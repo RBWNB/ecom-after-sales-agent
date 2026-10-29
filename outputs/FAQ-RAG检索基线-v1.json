@@ -1,0 +1,1027 @@
+{
+  "model": "text-embedding-v4",
+  "dimension": 1024,
+  "chroma_version": "1.5.9",
+  "collection_count": 6,
+  "case_count": 50,
+  "positive_count": 30,
+  "positive_top1_accuracy": 0.9667,
+  "positive_hit_at_3": 1.0,
+  "positive_mrr": 0.9833,
+  "top1_distance_ranges": {
+    "matched": [
+      0.1672,
+      0.4591
+    ],
+    "ambiguous": [
+      0.2243,
+      0.3909
+    ],
+    "no_match": [
+      0.3584,
+      0.6196
+    ]
+  },
+  "rows": [
+    {
+      "id": "P001",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-001",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.2813
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.3888
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4138
+        }
+      ]
+    },
+    {
+      "id": "P002",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-001",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.2691
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.353
+        },
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.4622
+        }
+      ]
+    },
+    {
+      "id": "P003",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-001",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.3061
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.3325
+        },
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.4253
+        }
+      ]
+    },
+    {
+      "id": "P004",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-001",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.3877
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.5606
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.5656
+        }
+      ]
+    },
+    {
+      "id": "P005",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-001",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.2331
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.2729
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4119
+        }
+      ]
+    },
+    {
+      "id": "P006",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-002",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.2548
+        },
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.4534
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.4553
+        }
+      ]
+    },
+    {
+      "id": "P007",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-002",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.23
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.3776
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4488
+        }
+      ]
+    },
+    {
+      "id": "P008",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-002",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.1866
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.3653
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4313
+        }
+      ]
+    },
+    {
+      "id": "P009",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-002",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.1672
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.4029
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4082
+        }
+      ]
+    },
+    {
+      "id": "P010",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-002",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.3264
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.3854
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4442
+        }
+      ]
+    },
+    {
+      "id": "P011",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-003",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.2216
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.4182
+        },
+        {
+          "faq_id": "FAQ-DEMO-006",
+          "distance": 0.4213
+        }
+      ]
+    },
+    {
+      "id": "P012",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-003",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.2692
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.4427
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.4481
+        }
+      ]
+    },
+    {
+      "id": "P013",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-003",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.3335
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.4538
+        },
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.4783
+        }
+      ]
+    },
+    {
+      "id": "P014",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-003",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.239
+        },
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.4637
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.4826
+        }
+      ]
+    },
+    {
+      "id": "P015",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-003",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.2331
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.4177
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.4675
+        }
+      ]
+    },
+    {
+      "id": "P016",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-004",
+      "rank": 2,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-006",
+          "distance": 0.3467
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.3573
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.5588
+        }
+      ]
+    },
+    {
+      "id": "P017",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-004",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.3408
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4428
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.5189
+        }
+      ]
+    },
+    {
+      "id": "P018",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-004",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.3322
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.3788
+        },
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.4364
+        }
+      ]
+    },
+    {
+      "id": "P019",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-004",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.4591
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.5092
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.5354
+        }
+      ]
+    },
+    {
+      "id": "P020",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-004",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.3228
+        },
+        {
+          "faq_id": "FAQ-DEMO-006",
+          "distance": 0.4401
+        },
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.4516
+        }
+      ]
+    },
+    {
+      "id": "P021",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-005",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.175
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4519
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.4801
+        }
+      ]
+    },
+    {
+      "id": "P022",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-005",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.2344
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.2856
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.406
+        }
+      ]
+    },
+    {
+      "id": "P023",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-005",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.2329
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4251
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.4469
+        }
+      ]
+    },
+    {
+      "id": "P024",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-005",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.2568
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.39
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.3917
+        }
+      ]
+    },
+    {
+      "id": "P025",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-005",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.247
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.3399
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.4308
+        }
+      ]
+    },
+    {
+      "id": "P026",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-006",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-006",
+          "distance": 0.2387
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.3886
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.4338
+        }
+      ]
+    },
+    {
+      "id": "P027",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-006",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-006",
+          "distance": 0.1717
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.3389
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.5344
+        }
+      ]
+    },
+    {
+      "id": "P028",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-006",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-006",
+          "distance": 0.183
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.2853
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4703
+        }
+      ]
+    },
+    {
+      "id": "P029",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-006",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-006",
+          "distance": 0.2421
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.3992
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.441
+        }
+      ]
+    },
+    {
+      "id": "P030",
+      "expected_gate": "matched",
+      "expected_faq": "FAQ-DEMO-006",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-006",
+          "distance": 0.3218
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.3948
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.497
+        }
+      ]
+    },
+    {
+      "id": "N001",
+      "expected_gate": "ambiguous",
+      "expected_faq": "FAQ-DEMO-002",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.2999
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.3536
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4211
+        }
+      ]
+    },
+    {
+      "id": "N002",
+      "expected_gate": "ambiguous",
+      "expected_faq": "FAQ-DEMO-002",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.2243
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.3457
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4171
+        }
+      ]
+    },
+    {
+      "id": "N003",
+      "expected_gate": "ambiguous",
+      "expected_faq": "FAQ-DEMO-002",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.345
+        },
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.4262
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.4511
+        }
+      ]
+    },
+    {
+      "id": "N004",
+      "expected_gate": "ambiguous",
+      "expected_faq": "FAQ-DEMO-002",
+      "rank": 2,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.334
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.3464
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.3612
+        }
+      ]
+    },
+    {
+      "id": "N005",
+      "expected_gate": "ambiguous",
+      "expected_faq": "FAQ-DEMO-002",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.3221
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4077
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.4407
+        }
+      ]
+    },
+    {
+      "id": "N006",
+      "expected_gate": "ambiguous",
+      "expected_faq": "FAQ-DEMO-003",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.3419
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.4386
+        },
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.4757
+        }
+      ]
+    },
+    {
+      "id": "N007",
+      "expected_gate": "ambiguous",
+      "expected_faq": "FAQ-DEMO-005",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.2692
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4137
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.487
+        }
+      ]
+    },
+    {
+      "id": "N008",
+      "expected_gate": "ambiguous",
+      "expected_faq": "FAQ-DEMO-005",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.3641
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.439
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.4956
+        }
+      ]
+    },
+    {
+      "id": "N009",
+      "expected_gate": "ambiguous",
+      "expected_faq": "FAQ-DEMO-006",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-006",
+          "distance": 0.3001
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.4158
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.5726
+        }
+      ]
+    },
+    {
+      "id": "N010",
+      "expected_gate": "ambiguous",
+      "expected_faq": "FAQ-DEMO-006",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-006",
+          "distance": 0.3909
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.5131
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.5838
+        }
+      ]
+    },
+    {
+      "id": "N011",
+      "expected_gate": "ambiguous",
+      "expected_faq": "FAQ-DEMO-006",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-006",
+          "distance": 0.309
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.3157
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.3851
+        }
+      ]
+    },
+    {
+      "id": "N012",
+      "expected_gate": "ambiguous",
+      "expected_faq": "FAQ-DEMO-005",
+      "rank": 1,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-005",
+          "distance": 0.2861
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.4818
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4854
+        }
+      ]
+    },
+    {
+      "id": "N013",
+      "expected_gate": "no_match",
+      "expected_faq": null,
+      "rank": null,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.3584
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.4169
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.441
+        }
+      ]
+    },
+    {
+      "id": "N014",
+      "expected_gate": "no_match",
+      "expected_faq": null,
+      "rank": null,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4366
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.4789
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.5144
+        }
+      ]
+    },
+    {
+      "id": "N015",
+      "expected_gate": "no_match",
+      "expected_faq": null,
+      "rank": null,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.4733
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.4819
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4999
+        }
+      ]
+    },
+    {
+      "id": "N016",
+      "expected_gate": "no_match",
+      "expected_faq": null,
+      "rank": null,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.3689
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.4289
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.4421
+        }
+      ]
+    },
+    {
+      "id": "N017",
+      "expected_gate": "no_match",
+      "expected_faq": null,
+      "rank": null,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.5813
+        },
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.611
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.6344
+        }
+      ]
+    },
+    {
+      "id": "N018",
+      "expected_gate": "no_match",
+      "expected_faq": null,
+      "rank": null,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.4728
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.4771
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.5032
+        }
+      ]
+    },
+    {
+      "id": "N019",
+      "expected_gate": "no_match",
+      "expected_faq": null,
+      "rank": null,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.6196
+        },
+        {
+          "faq_id": "FAQ-DEMO-003",
+          "distance": 0.6392
+        },
+        {
+          "faq_id": "FAQ-DEMO-006",
+          "distance": 0.6419
+        }
+      ]
+    },
+    {
+      "id": "N020",
+      "expected_gate": "no_match",
+      "expected_faq": null,
+      "rank": null,
+      "top3": [
+        {
+          "faq_id": "FAQ-DEMO-004",
+          "distance": 0.5873
+        },
+        {
+          "faq_id": "FAQ-DEMO-001",
+          "distance": 0.5948
+        },
+        {
+          "faq_id": "FAQ-DEMO-002",
+          "distance": 0.6326
+        }
+      ]
+    }
+  ]
+}

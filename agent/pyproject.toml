@@ -1,0 +1,16 @@
+[project]
+name = "after-sales-agent"
+version = "0.1.0"
+requires-python = "==3.13.16"
+dependencies = [
+  "fastapi==0.143.1",
+  "uvicorn[standard]==0.52.0",
+  "httpx==0.28.1",
+  "langgraph==1.2.15",
+  "langgraph-checkpoint-sqlite==3.1.2",
+  "langchain-openai==1.7.1",
+  "chromadb==1.5.9",
+]
+
+[tool.uv]
+package = false

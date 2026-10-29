@@ -1,0 +1,17 @@
+server:
+  port: 8080
+  address: 127.0.0.1
+spring:
+  application:
+    name: after-sales-business-api
+  datasource:
+    url: ${MYSQL_JDBC_URL:jdbc:mysql://127.0.0.1:3307/after_sales_demo?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC}
+    username: ${MYSQL_USER:after_sales_app}
+    password: ${MYSQL_PASSWORD:local-smoke-password}
+    hikari:
+      initialization-fail-timeout: -1
+      minimum-idle: 0
+  flyway:
+    enabled: false
+agent:
+  base-url: ${PYTHON_AGENT_URL:http://127.0.0.1:8000}
