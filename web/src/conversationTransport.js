@@ -121,7 +121,7 @@ function fields(source, names) {
 }
 
 export function publicCitation(value) {
-  return fields(value, ['doc_id', 'title', 'version', 'quote', 'source', 'distance'])
+  return fields(value, ['doc_id', 'title', 'version', 'content_version', 'content_hash', 'synthetic', 'index_fingerprint', 'quote', 'source', 'distance'])
 }
 
 export function publicDraft(value) {

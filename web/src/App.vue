@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { canConfirmApproval, eventTimeLabel } from './conversationTransport.js'
 import { useConversations } from './useConversations.js'
+import FaqMaintenance from './FaqMaintenance.vue'
 
 const conversations = useConversations({ onError: message => ElMessage.error(message) })
 const {
@@ -210,6 +211,7 @@ async function advanceTicket() {
       <button :class="{ active: activeView === 'tickets' }" @click="openTickets">
         坐席工单<span v-if="openTicketCount" class="nav-count">{{ openTicketCount }}</span>
       </button>
+      <button :class="{ active: activeView === 'faqs' }" @click="activeView = 'faqs'">FAQ 维护</button>
     </nav>
       <div class="topbar-meta">
         <el-tag type="success" effect="light" round>模拟业务数据</el-tag>
@@ -267,7 +269,7 @@ async function advanceTicket() {
               <span v-if="message.faqStatus && message.faqStatus !== 'not_checked'" class="message-status" :class="message.faqStatus">政策来源：{{ faqStatusLabel(message.faqStatus) }}</span>
               <div v-if="message.citations?.length" class="citation-list">
                 <div v-for="citation in message.citations" :key="`${citation.doc_id}-${citation.quote}`" class="citation-card">
-                  <div class="citation-heading"><strong>{{ citation.title }}</strong><span>{{ citation.version }}</span></div>
+                  <div class="citation-heading"><strong>{{ citation.title }}<em v-if="citation.synthetic" class="citation-demo">演示政策</em></strong><span>{{ citation.version }}<template v-if="citation.content_version"> · 内容版本 {{ citation.content_version }}</template></span></div>
                   <blockquote>{{ citation.quote }}</blockquote>
                   <small>{{ citation.source }} · {{ citation.doc_id }}</small>
                 </div>
@@ -339,7 +341,7 @@ async function advanceTicket() {
       </aside>
     </section>
 
-  <section v-else class="tickets-layout">
+  <section v-else-if="activeView === 'tickets'" class="tickets-layout">
     <aside class="panel ticket-queue">
       <div class="panel-heading ticket-queue-heading">
         <div><h1>坐席待办</h1><p>{{ openTicketCount }} 项待处理或处理中</p></div>
@@ -385,6 +387,8 @@ async function advanceTicket() {
       </div>
     </section>
   </section>
+
+  <KeepAlive><FaqMaintenance v-if="activeView === 'faqs'" /></KeepAlive>
 
     <footer class="page-footer"><span>毕业设计最小验证原型</span><span>前端 → Java 业务 API → Python LangGraph → Java 业务工具</span></footer>
   </main>
