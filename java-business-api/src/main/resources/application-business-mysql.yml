@@ -5,3 +5,10 @@ spring:
 mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
+faq:
+  index:
+    sync-enabled: ${FAQ_INDEX_SYNC_ENABLED:false}
+    model: ${FAQ_EMBEDDING_MODEL:text-embedding-v4}
+    dimension: ${FAQ_EMBEDDING_DIMENSION:1024}
+    collection: ${FAQ_COLLECTION_NAME:after_sales_faq_managed_v1}
+    poll-ms: 1000

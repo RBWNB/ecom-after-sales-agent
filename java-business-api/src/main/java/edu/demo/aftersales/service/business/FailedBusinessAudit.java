@@ -34,10 +34,20 @@ public class FailedBusinessAudit {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void record(String operationType, String bizType, String bizId,
                        String agentThreadId, RuntimeException failure) {
+        recordForActor(MysqlTicketService.DEMO_CUSTOMER_ID, operationType, bizType, bizId, agentThreadId, failure);
+    }
+
+    /** FAQ maintenance has a distinct trusted demo actor; existing business callers retain their identity. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordForActor(String actorId, String operationType, String bizType, String bizId,
+                               String agentThreadId, RuntimeException failure) {
+        if (!MysqlTicketService.DEMO_CUSTOMER_ID.equals(actorId) && !"demo-maintainer".equals(actorId)) {
+            throw new IllegalArgumentException("Unknown audit actor");
+        }
         String code = failureCode(failure);
         SysOperationLog audit = new SysOperationLog();
         audit.id = UUID.randomUUID().toString();
-        audit.customerId = MysqlTicketService.DEMO_CUSTOMER_ID;
+        audit.customerId = actorId;
         audit.operationType = operationType;
         audit.bizType = bizType;
         audit.bizId = safeIdentifier(bizId);
