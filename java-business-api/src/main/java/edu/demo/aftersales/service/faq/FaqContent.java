@@ -14,6 +14,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.demo.aftersales.dto.FaqModels.Draft;
 import org.springframework.stereotype.Component;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description 校验并规范化FAQ创建内容，生成跨语言一致的正文摘要和幂等请求摘要。
+ */
 @Component
 public class FaqContent {
     private static final Set<String> CREATE_FIELDS = Set.of("request_id", "title", "category", "questions",

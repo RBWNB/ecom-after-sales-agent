@@ -17,7 +17,12 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import reactor.core.scheduler.Scheduler;
 
-/** One bounded scanner. The source table is the only durable task queue. */
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description 在专用阻塞线程有界扫描源表同步任务，驱动索引同步及结果确认。
+ */
 @Component
 @Profile("business-mysql")
 @EnableScheduling

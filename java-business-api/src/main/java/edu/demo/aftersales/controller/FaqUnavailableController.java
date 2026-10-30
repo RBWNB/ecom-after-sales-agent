@@ -7,6 +7,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description 在未启用MySQL业务模式时明确返回FAQ维护功能不可用。
+ */
 @RestController
 @Profile("!business-mysql")
 public class FaqUnavailableController {

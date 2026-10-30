@@ -29,6 +29,7 @@ def answer_delta(content=QUOTE, citations=None, status="supported"):
 
 
 class PublicationTests(unittest.IsolatedAsyncioTestCase):
+    """核对来源失效时政策答复与记忆同步撤销，保留已确认业务事实。"""
     async def test_admitted_snapshot_keeps_version_and_marks_memory(self):
         calls = []
         async def valid(citations):
@@ -87,6 +88,7 @@ class PublicationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SourceRetriever:
+    """图级发布测试的来源检索替身，返回可控FAQ候选。"""
     def __init__(self):
         self.deleted = False
         self.checked = 0
@@ -104,6 +106,7 @@ class SourceRetriever:
 
 
 class AnswerAdapter(MockModelAdapter):
+    """图级发布测试的答复适配器，用于构造带FAQ证据的受控响应。"""
     def __init__(self, retriever):
         self.retriever = retriever
         self.delete_during_answer = False
@@ -124,6 +127,7 @@ class AnswerAdapter(MockModelAdapter):
 
 
 class GraphPublicationTests(unittest.IsolatedAsyncioTestCase):
+    """核对FAQ最终发布复核与LangGraph业务流程及退款确认的协作边界。"""
     def setup_graph(self):
         self.retriever = SourceRetriever()
         self.adapter = AnswerAdapter(self.retriever)

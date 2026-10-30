@@ -20,6 +20,12 @@ import edu.demo.aftersales.dto.FaqModels.Claim;
 import org.junit.jupiter.api.Test;
 import reactor.core.scheduler.Schedulers;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description 同步扫描器测试，验证禁用保护、领取顺序、回执匹配和结果未知处理。
+ */
 class FaqSyncWorkerTest {
     private final FaqTransaction transaction = mock(FaqTransaction.class);
     private final FaqSyncClient client = mock(FaqSyncClient.class);

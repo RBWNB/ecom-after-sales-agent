@@ -15,12 +15,14 @@ from after_sales_agent.faq_contracts import (
 
 
 class FAQSyncError(FAQContractError):
+    """索引同步受控异常，将稳定错误码关联到安全HTTP状态。"""
     def __init__(self, code: str, status_code: int = 409):
         super().__init__(code)
         self.status_code = status_code
 
 
 class DashScopeDocumentEmbedder:
+    """FAQ文档向量适配器，按需调用既定百炼Embedding并归一化外部错误。"""
     async def embed_documents(self, documents: list[str]) -> list[list[float]]:
         # Import lazily: the offline corpus parser also imports RAG defaults.
         from after_sales_agent.faq_index import embed_documents
@@ -50,6 +52,7 @@ async def blocking_write(function, *args):
 
 
 class FaqIndexSynchronizer:
+    """按FAQ串行执行幂等索引更新和删除，写入前复核Java目标且取消不提前释放写锁。"""
     def __init__(self, path: str | Path, authority=None, embedder=None, *,
                  config: IndexConfig | None = None, enabled: bool | None = None):
         self.path = str(path)

@@ -9,6 +9,12 @@ import java.util.Map;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description FAQ内容规范化测试，验证显式确认、字段限制及跨语言摘要一致性。
+ */
 class FaqContentTest {
     private final FaqContent content = new FaqContent(new ObjectMapper());
 

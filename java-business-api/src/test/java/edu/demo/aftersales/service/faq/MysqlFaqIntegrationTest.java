@@ -26,7 +26,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
-/** Requires the explicitly selected, disposable S3 test schema. No provider calls. */
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description 在显式选择的S3独立测试库验证FAQ幂等、删除、同步恢复、事务及并发一致性，不调用模型。
+ */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "faq.index.sync-enabled=false")
 @AutoConfigureWebTestClient

@@ -12,6 +12,7 @@ POLICY = "旧演示政策：运费由用户承担。"
 
 
 class LegacyFAQMemoryTests(unittest.TestCase):
+    """核对缺少S3标记的旧会话仅作为历史线索，不恢复已失效政策的当前效力。"""
     def test_matching_old_event_marks_policy_without_changing_public_text(self):
         old = AIMessage(content=POLICY, id="old-answer", additional_kwargs={"other": "kept"})
         result = mark_policy_history([HumanMessage(content="运费？"), old], [

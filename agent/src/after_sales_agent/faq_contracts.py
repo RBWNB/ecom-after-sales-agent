@@ -32,6 +32,7 @@ def content_hash(source: dict[str, Any]) -> str:
 
 @dataclass(frozen=True)
 class IndexConfig:
+    """受管FAQ索引的模型、维度和集合配置，用于生成目标指纹及集合元数据。"""
     model: str = EMBEDDING_MODEL
     dimension: int = EMBEDDING_DIMENSION
     collection: str = DEFAULT_COLLECTION
@@ -53,13 +54,14 @@ class IndexConfig:
 
 
 class FAQContractError(RuntimeError):
+    """FAQ来源契约异常，仅向调用方传递稳定错误码。"""
     def __init__(self, code: str = "FAQ_SOURCE_INVALID") -> None:
         self.code = code
         super().__init__(code)
 
 
 class FAQSource(BaseModel):
-    """A Java-owned immutable source snapshot. Operational metadata may evolve."""
+    """Java权威源的不可变正文快照；运行同步元数据可随目标状态演进。"""
     model_config = ConfigDict(extra="ignore", strict=True)
     faq_id: str = Field(min_length=1, max_length=80)
     title: str
@@ -111,6 +113,7 @@ class FAQSource(BaseModel):
 
 
 class FaqSyncRequest(BaseModel):
+    """索引同步请求契约，绑定原操作、版本、动作、正文摘要及目标指纹。"""
     model_config = ConfigDict(extra="forbid", strict=True)
     operation_id: str = Field(min_length=1, max_length=512)
     faq_id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.-]+$")
@@ -121,7 +124,7 @@ class FaqSyncRequest(BaseModel):
 
 
 class JavaFAQAuthority:
-    """HTTP access only: Python never reads the business database directly."""
+    """通过HTTP读取和核验Java权威源；Python不直接访问业务数据库。"""
     def __init__(self, base_url: str | None = None, *, transport=None):
         self.base_url = (base_url or os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080")).rstrip("/")
         self.transport = transport

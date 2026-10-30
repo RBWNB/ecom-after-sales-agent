@@ -16,7 +16,12 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Short synchronous transactions. External index/HTTP calls never enter this bean. */
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description 以短事务管理FAQ源记录、同步领取与确认及业务审计，事务内不调用外部索引。
+ */
 @Service
 @Profile("business-mysql")
 public class FaqTransaction {

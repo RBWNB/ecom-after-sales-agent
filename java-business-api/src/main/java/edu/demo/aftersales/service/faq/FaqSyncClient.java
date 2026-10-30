@@ -11,7 +11,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
-/** Called only on jdbc-blocking after the claim transaction has committed. */
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description 在同步领取事务提交后调用Python索引接口，将外部失败转换为受控错误。
+ */
 @Component
 @Profile("business-mysql")
 public class FaqSyncClient {
@@ -39,6 +44,7 @@ public class FaqSyncClient {
         }
     }
 
+    /** 索引同步受控错误，区分永久拒绝与需要核查的未知结果。 */
     public static class SyncFailure extends RuntimeException {
         private final String code;
         private final boolean permanent;

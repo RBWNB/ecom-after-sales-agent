@@ -15,6 +15,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import reactor.core.scheduler.Schedulers;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description FAQ接口契约测试，验证内存模式禁用提示及专用JDBC线程调度。
+ */
 class FaqControllerTest {
     @Test
     void maintenanceUnavailableIsExplicitInMemoryMode() {

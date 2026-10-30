@@ -15,7 +15,12 @@ import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 
-/** Service-to-service authority endpoints; they are never model tools. */
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description 提供服务间FAQ权威源查询、候选核验和演示源初始化接口，不作为模型工具。
+ */
 @RestController
 @Profile("business-mysql")
 @RequestMapping("/internal/faqs")

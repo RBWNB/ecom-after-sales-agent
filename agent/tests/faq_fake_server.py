@@ -26,6 +26,7 @@ from after_sales_agent.rag import ChromaFAQRetriever
 
 
 class FakeEmbedder:
+    """仅供隔离验收的确定性向量替身，可注入失败并统计调用，不连接真实模型。"""
     def __init__(self):
         self.fail = False
         self.document_calls = 0
@@ -55,6 +56,7 @@ class FakeEmbedder:
 
 
 class FakeEvidenceAdapter(MockModelAdapter):
+    """仅验证FAQ证据链路接线的替身适配器，不代表真实模型语义核验效果。"""
     provider = "fake"
     model = "fake-faq-acceptance"
 
@@ -75,6 +77,7 @@ api.create_faq_retriever = lambda: ChromaFAQRetriever(path, embedder, config=con
 
 
 class AcceptanceSynchronizer(FaqIndexSynchronizer):
+    """为隔离验收注入共享Fake向量器并显式启用同步的测试专用同步器。"""
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs, embedder=embedder, enabled=True)
 

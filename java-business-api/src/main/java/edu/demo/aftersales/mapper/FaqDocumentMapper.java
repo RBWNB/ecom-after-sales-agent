@@ -9,6 +9,12 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description FAQ源记录数据访问接口，提供锁行查询、租约领取及带版本条件的同步状态更新。
+ */
 @Mapper
 public interface FaqDocumentMapper extends BaseMapper<FaqDocument> {
     @Select("SELECT * FROM faq_document WHERE faq_id = #{id} FOR UPDATE")

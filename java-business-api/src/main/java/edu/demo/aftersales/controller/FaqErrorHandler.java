@@ -8,6 +8,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description 将FAQ校验、缺失、冲突和存储异常映射为统一HTTP错误响应。
+ */
 @RestControllerAdvice(assignableTypes = {FaqController.class, InternalFaqController.class})
 public class FaqErrorHandler {
     @ExceptionHandler(IllegalArgumentException.class)

@@ -43,6 +43,7 @@ def citation_for(source):
 
 
 class FakeAuthority:
+    """受管FAQ测试的Java权威源替身，提供可控来源和删除状态。"""
     def __init__(self, sources):
         self.sources = {s["faq_id"]: deepcopy(s) for s in sources}
         self.error = None
@@ -78,6 +79,7 @@ class FakeAuthority:
 
 
 class FakeEmbedder:
+    """索引同步测试的可控向量替身，用于观察重试、失败和并发写入。"""
     def __init__(self, dimension=4):
         self.dimension = dimension
         self.calls = 0
@@ -97,6 +99,7 @@ class FakeEmbedder:
 
 
 class FAQSyncTests(unittest.IsolatedAsyncioTestCase):
+    """使用隔离Chroma和替身依赖核对同步幂等、目标校验、删除及取消写入边界。"""
     async def asyncSetUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.path = Path(self.directory.name) / "index"

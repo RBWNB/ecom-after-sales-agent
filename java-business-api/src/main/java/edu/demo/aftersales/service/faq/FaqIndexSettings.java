@@ -4,6 +4,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description 校验FAQ索引配置，提供同步开关及模型、维度和集合共同确定的索引指纹。
+ */
 @Component
 @Profile("business-mysql")
 public class FaqIndexSettings {

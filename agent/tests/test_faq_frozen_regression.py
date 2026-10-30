@@ -12,6 +12,7 @@ from after_sales_agent.faq_index import read_approved_demo_faqs
 
 
 class FrozenFAQRegressionTests(unittest.TestCase):
+    """核对已使用50题的来源ID、版本和原文兼容性，不重新评测模型语义效果。"""
     def test_fifty_frozen_candidate_sets_still_resolve_to_exact_source_versions(self):
         root = Path(__file__).resolve().parents[2]
         baseline = json.loads((root / "outputs/FAQ-RAG检索基线-v1.json").read_text())

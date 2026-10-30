@@ -6,7 +6,12 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 
-/** Immutable FAQ content and the durable state of its derived index. */
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description FAQ权威源记录实体，保存不可变正文、逻辑删除信息及派生索引的持久同步状态。
+ */
 @TableName("faq_document")
 public class FaqDocument {
     @TableId(value = "faq_id", type = IdType.INPUT)

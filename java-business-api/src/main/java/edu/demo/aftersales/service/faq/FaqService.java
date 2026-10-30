@@ -21,6 +21,12 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description 编排FAQ维护与同步重试，投影安全响应并按权威源状态核验候选可用性。
+ */
 @Service
 @Profile("business-mysql")
 public class FaqService {

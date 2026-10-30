@@ -16,6 +16,12 @@ import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/10/30
+ * @Description 提供FAQ新增、查询、删除和同步重试接口，将同步业务操作调度到专用JDBC线程。
+ */
 @RestController
 @Profile("business-mysql")
 @RequestMapping("/api/faqs")
