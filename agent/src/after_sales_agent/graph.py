@@ -17,10 +17,11 @@ from after_sales_agent.business_routing import resolve_business_plan
 from after_sales_agent.call_logging import call_context
 from after_sales_agent.evidence import EvidenceCandidate
 from after_sales_agent.evidence_graph import build_evidence_check_graph
+from after_sales_agent.faq_publication import guard_policy_answer
 from after_sales_agent.models import ModelAdapter, TOOLS, system_message
 from after_sales_agent.rag import FAQRetriever, create_faq_retriever
 from after_sales_agent.execution import bounded, execute, failure, execution_window, remaining_seconds
-from after_sales_agent.memory import build_model_context, compact, safe_value
+from after_sales_agent.memory import build_model_context, compact, mark_policy_history, safe_value
 from after_sales_agent.planning import TaskPlan, deterministic_plan, validate_plan
 from after_sales_agent.tool_registry import REGISTRY
 
@@ -186,7 +187,9 @@ def build_graph(
             return response.json()
 
     async def memory_node(state: AgentState) -> dict[str, Any]:
-        messages, summary = compact(state.get("messages", []), state.get("memory_summary"))
+        history = mark_policy_history(state.get("messages", []), state.get("events", []),
+                                      legacy=True, has_evidence=bool(state.get("faq_evidence")))
+        messages, summary = compact(history, state.get("memory_summary"))
         return {"messages": Overwrite(messages), "memory_summary": summary, "schema_version": 2}
 
     async def propose_plan(state: AgentState, *, adjust=False):
@@ -365,6 +368,10 @@ def build_graph(
                         "version": candidate.version,
                         "source": candidate.source,
                         "quote": quote,
+                        "content_version": candidate.content_version,
+                        "content_hash": candidate.content_hash,
+                        "index_fingerprint": candidate.index_fingerprint,
+                        "synthetic": candidate.synthetic,
                     }
                 )
         if status in ("supported", "partial") and not verified:
@@ -833,7 +840,13 @@ def build_graph(
     def scoped_node(name: str, node: Any):
         async def run(state: AgentState) -> dict[str, Any]:
             with call_context(node_name=name):
-                return await node(state)
+                delta = await node(state)
+                effective = {**state, **delta}
+                # Message fields use a reducer, so summaries must include the
+                # original Java receipts as well as this node's new messages.
+                effective["messages"] = [*state.get("messages", []), *delta.get("messages", [])] if isinstance(delta.get("messages", []), list) else state.get("messages", [])
+                summary = deterministic_answer(effective) if _current_turn_tool_results(effective["messages"]) else ""
+                return await guard_policy_answer(effective, delta, getattr(retriever, "revalidate", None), summary)
 
         return run
 

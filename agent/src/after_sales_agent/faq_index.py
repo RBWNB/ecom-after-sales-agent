@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import argparse
+import json
 import os
 import re
 from pathlib import Path
@@ -9,6 +11,7 @@ from typing import Any
 import httpx
 
 from after_sales_agent.call_logging import CallTimer, active_call_logging_from_env
+from after_sales_agent.faq_contracts import FAQContractError, FAQSource, IndexConfig, JavaFAQAuthority
 from after_sales_agent.rag import (
     DEFAULT_COLLECTION,
     EMBEDDING_API_URL,
@@ -51,6 +54,8 @@ def read_approved_demo_faqs() -> list[dict[str, Any]]:
                     "title": title,
                     "source_text": answer,
                     "category": category,
+                    "questions": questions,
+                    "tags": tags,
                     "source_name": CORPUS_PATH.name,
                     "source_location": f"{CORPUS_PATH.name}#{doc_id}",
                     "version": "demo-policy-v0.1",
@@ -106,51 +111,103 @@ async def embed_documents(
     return vectors
 
 
-async def _build_index() -> None:
-    api_key = os.getenv("DASHSCOPE_API_KEY")
-    if not api_key:
-        raise RuntimeError("请先在环境变量中设置 DASHSCOPE_API_KEY")
+async def read_managed_sources(authority) -> list[FAQSource]:
+    sources, seen, offset = [], set(), 0
+    while True:
+        page = await authority.listing(offset=offset, limit=100)
+        for item in page["items"]:
+            source = FAQSource.checked(item)
+            if source.faq_id in seen:
+                raise FAQContractError("FAQ_SOURCE_PAGE_CHANGED")
+            seen.add(source.faq_id)
+            sources.append(source)
+        next_offset = page.get("next_offset")
+        if next_offset is None:
+            break
+        if not isinstance(next_offset, int) or next_offset <= offset:
+            raise FAQContractError("FAQ_SOURCE_PAGE_INVALID")
+        offset = next_offset
+    return sources
 
-    import chromadb
-    from chromadb.config import Settings
 
-    faqs = read_approved_demo_faqs()
-    async with httpx.AsyncClient(timeout=60) as http:
-        vectors = await embed_documents(http, [item["document"] for item in faqs], api_key)
+async def check_managed_index(path: str | Path, config: IndexConfig, authority) -> dict[str, Any]:
+    """Read-only reconciliation; never turns missing vectors into source records."""
+    from after_sales_agent.faq_sync import FaqIndexSynchronizer, blocking_write
+    worker = FaqIndexSynchronizer(path, authority=authority, config=config, enabled=False)
+    sources = await read_managed_sources(authority)
+    expected = {source.faq_id: source for source in sources if not source.deleted and source.active}
 
-    store_path = Path(os.getenv("FAQ_CHROMA_PATH", PROJECT_ROOT / "work" / "rag-eval" / "chroma"))
-    collection_name = os.getenv("FAQ_COLLECTION_NAME", DEFAULT_COLLECTION)
-    client = chromadb.PersistentClient(
-        path=str(store_path),
-        settings=Settings(anonymized_telemetry=False),
-    )
-    try:
-        client.get_collection(collection_name)
-    except chromadb.errors.NotFoundError:
-        pass
-    else:
-        client.delete_collection(collection_name)
-    collection = client.create_collection(
-        name=collection_name,
-        metadata={
-            "hnsw:space": "cosine",
-            "embedding_model": os.getenv("FAQ_EMBEDDING_MODEL", EMBEDDING_MODEL),
-            "embedding_dimension": int(os.getenv("FAQ_EMBEDDING_DIMENSION", str(EMBEDDING_DIMENSION))),
-            "synthetic": True,
-        },
-    )
-    collection.add(
-        ids=[item["id"] for item in faqs],
-        embeddings=vectors,
-        documents=[item["document"] for item in faqs],
-        metadatas=[item["metadata"] for item in faqs],
-    )
-    print(f"已重建 {collection_name}：{collection.count()} 条演示 FAQ，目录 {store_path}")
+    def check():
+        collection = worker._collection()
+        if collection is None:
+            raise FAQContractError("FAQ_INDEX_MISSING")
+        records = collection.get(include=["metadatas", "documents"])
+        if set(records["ids"]) != set(expected):
+            raise FAQContractError("FAQ_INDEX_SOURCE_SET_MISMATCH")
+        for faq_id, metadata, document in zip(records["ids"], records["metadatas"], records["documents"]):
+            source = expected[faq_id].model_copy(update={"index_fingerprint": config.fingerprint})
+            if document != source.document() or any((metadata or {}).get(k) != v for k, v in source.metadata().items()):
+                raise FAQContractError("FAQ_INDEX_RECORD_INVALID")
+        return {"count": len(expected), "index_fingerprint": config.fingerprint,
+                "sources": {key: value.content_hash for key, value in sorted(expected.items())}}
+    return await blocking_write(check)
+
+
+async def rebuild_managed_index(path: str | Path, config: IndexConfig, authority, embedder) -> dict[str, Any]:
+    """Build into a new, explicit staging directory; never deletes a collection."""
+    from after_sales_agent.faq_sync import FaqIndexSynchronizer, blocking_write
+    target = Path(path).resolve()
+    live = Path(os.getenv("FAQ_CHROMA_PATH", PROJECT_ROOT / "work" / "faq-index" / "chroma")).resolve()
+    if target == live or target.exists() or config.collection in (
+            os.getenv("FAQ_COLLECTION_NAME", DEFAULT_COLLECTION), "after_sales_faq_demo_v01"):
+        raise FAQContractError("FAQ_REBUILD_TARGET_NOT_ISOLATED")
+    sources = await read_managed_sources(authority)
+    snapshot = {s.faq_id: (s.desired_revision, s.content_hash, s.deleted) for s in sources}
+    worker = FaqIndexSynchronizer(target, authority=authority, embedder=embedder, config=config, enabled=True)
+    # Creating an empty staging collection is necessary for a legitimately empty source set.
+    await blocking_write(lambda: worker._collection(create=True))
+    for source in sources:
+        if source.deleted or not source.active:
+            continue
+        vectors = await embedder.embed_documents([source.document()])
+        if len(vectors) != 1 or not isinstance(vectors[0], list) or len(vectors[0]) != config.dimension:
+            raise FAQContractError("FAQ_EMBEDDING_DIMENSION_MISMATCH")
+        current = FAQSource.checked(await authority.source(source.faq_id))
+        if (current.desired_revision, current.content_hash, current.deleted) != snapshot[source.faq_id]:
+            raise FAQContractError("FAQ_SOURCE_CHANGED_DURING_REBUILD")
+        staged = source.model_copy(update={"index_fingerprint": config.fingerprint})
+        await blocking_write(worker._upsert, staged, vectors[0])
+    current_sources = await read_managed_sources(authority)
+    if {s.faq_id: (s.desired_revision, s.content_hash, s.deleted) for s in current_sources} != snapshot:
+        raise FAQContractError("FAQ_SOURCE_CHANGED_DURING_REBUILD")
+    result = await check_managed_index(target, config, authority)
+    (target / "rebuild-manifest.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    return result
 
 
 async def main() -> None:
+    parser = argparse.ArgumentParser(description="从Java权威源核对或构建隔离FAQ索引；不会删除既有集合")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("check", "rebuild"):
+        command = commands.add_parser(name)
+        command.add_argument("--path", required=True, help="显式索引目录；rebuild必须是尚不存在的隔离目录")
+        command.add_argument("--collection", required=True, help="显式集合名；rebuild不得使用当前或旧演示集合名")
+        if name == "rebuild":
+            command.add_argument("--confirm-paid-embedding", action="store_true",
+                                 help="明确知悉本命令会调用真实Embedding并可能计费")
+    args = parser.parse_args()
+    config = IndexConfig.from_env()
+    config = IndexConfig(config.model, config.dimension, args.collection)
+    authority = JavaFAQAuthority()
     async with active_call_logging_from_env() as sink:
-        await _build_index()
+        if args.command == "check":
+            result = await check_managed_index(args.path, config, authority)
+        else:
+            if not args.confirm_paid_embedding:
+                parser.error("rebuild需要显式--confirm-paid-embedding；未发起付费调用")
+            from after_sales_agent.faq_sync import DashScopeDocumentEmbedder
+            result = await rebuild_managed_index(args.path, config, authority, DashScopeDocumentEmbedder())
+        print(json.dumps(result, ensure_ascii=False))
         if sink.enabled:
             print(f"Embedding 调用日志对账：{await sink.flush()}")
 

@@ -14,7 +14,8 @@ _RESULT_KEYS = frozenset({
     "paid_amount", "amount", "simulated", "refund_id", "ticket_id", "type", "stalled_days",
     "summary", "amount_read_only", "expires_at", "preview_expires_at", "expired",
 })
-_CITATION_KEYS = frozenset({"doc_id", "title", "version", "source", "quote", "distance"})
+_CITATION_KEYS = frozenset({"doc_id", "title", "version", "source", "quote", "distance",
+                            "content_version", "content_hash", "index_fingerprint", "synthetic"})
 _EVENT_KEYS: dict[str, frozenset[str]] = {
     "user_message": frozenset({"content", "message_id"}),
     "assistant_message": frozenset({"content", "message_id", "faq_status", "citations"}),

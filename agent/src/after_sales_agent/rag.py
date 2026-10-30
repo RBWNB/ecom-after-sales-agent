@@ -4,18 +4,16 @@ import asyncio
 import os
 import re
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 
 from after_sales_agent.call_logging import CallTimer
 from after_sales_agent.evidence import EvidenceCandidate
-
-
-EMBEDDING_MODEL = "text-embedding-v4"
-EMBEDDING_DIMENSION = 1024
-EMBEDDING_API_URL = "https://dashscope.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding"
-DEFAULT_COLLECTION = "after_sales_faq_demo_v01"
+from after_sales_agent.faq_contracts import (
+    DEFAULT_COLLECTION, EMBEDDING_API_URL, EMBEDDING_DIMENSION, EMBEDDING_MODEL,
+    FAQContractError, FAQSource, IndexConfig, JavaFAQAuthority, citation_reference,
+)
 
 
 class FAQRetriever(Protocol):
@@ -86,27 +84,45 @@ class DashScopeQueryEmbedder:
 
 
 class ChromaFAQRetriever:
-    """Retrieve only active, reviewed FAQ chunks from the local demo collection."""
+    """Chroma proposes IDs; Java supplies the currently eligible source snapshots."""
 
-    def __init__(self, path: str | Path, embedder: DashScopeQueryEmbedder | None = None):
+    def __init__(self, path: str | Path, embedder: DashScopeQueryEmbedder | None = None,
+                 *, authority=None, config: IndexConfig | None = None):
         self.path = str(path)
         self.embedder = embedder or DashScopeQueryEmbedder()
+        self.authority = authority or JavaFAQAuthority()
+        self.config = config or IndexConfig.from_env()
 
-    async def search(self, query: str, top_k: int = 3) -> list[EvidenceCandidate]:
+    def _collection(self):
         import chromadb
         from chromadb.config import Settings
+        client = chromadb.PersistentClient(path=self.path, settings=Settings(anonymized_telemetry=False))
+        collection = client.get_collection(self.config.collection)
+        if (collection.metadata or {}).get("index_fingerprint") != self.config.fingerprint:
+            raise FAQContractError("FAQ_INDEX_CONFIG_MISMATCH")
+        return collection
 
+    @staticmethod
+    def _checked_source(item: dict[str, Any], references: dict[str, dict[str, Any]], fingerprint: str) -> FAQSource:
+        source = FAQSource.checked(item, expected_fingerprint=fingerprint)
+        if source.reference() != references.get(source.faq_id):
+            raise FAQContractError("FAQ_VALIDATION_MISMATCH")
+        if source.deleted or not source.active or source.sync_state != "READY":
+            raise FAQContractError("FAQ_SOURCE_NOT_ELIGIBLE")
+        return source
+
+    async def search(self, query: str, top_k: int = 3) -> list[EvidenceCandidate]:
+        # Check storage before the potentially billable query embedding.
+        collection = await asyncio.to_thread(self._collection)
+        count = await asyncio.to_thread(collection.count)
+        if count == 0:
+            # Still probe authority: an unavailable source service is not no evidence.
+            await self.authority.validate([])
+            return []
         vector = await self.embedder.embed_query(query)
-        client = chromadb.PersistentClient(
-            path=self.path,
-            settings=Settings(anonymized_telemetry=False),
-        )
-        collection = client.get_collection(
-            os.getenv("FAQ_COLLECTION_NAME", DEFAULT_COLLECTION)
-        )
-        result = collection.query(
+        result = await asyncio.to_thread(collection.query,
             query_embeddings=[vector],
-            n_results=max(1, min(top_k, 10)),
+            n_results=min(10, count),
             where={
                 "$and": [
                     {"review_status": {"$eq": "approved"}},
@@ -117,41 +133,62 @@ class ChromaFAQRetriever:
         )
 
         ids = (result.get("ids") or [[]])[0]
-        documents = (result.get("documents") or [[]])[0]
         metadatas = (result.get("metadatas") or [[]])[0]
         distances = (result.get("distances") or [[]])[0]
-        candidates: list[EvidenceCandidate] = []
-        for doc_id, document, metadata, distance in zip(ids, documents, metadatas, distances):
-            if not document or not metadata:
-                continue
-            source_text = metadata.get("source_text")
-            if not source_text:
-                answer_match = re.search(
-                    r"(?:^|\n)答复：(.+?)(?=\n标签：|$)",
-                    str(document),
-                    flags=re.DOTALL,
-                )
-                source_text = answer_match.group(1).strip() if answer_match else ""
-            if not source_text:
-                continue
-            candidates.append(
-                EvidenceCandidate(
-                    doc_id=str(metadata.get("doc_id") or doc_id),
-                    title=str(metadata.get("title") or doc_id),
-                    version=str(metadata.get("version") or "unknown"),
-                    source=str(
-                        metadata.get("source_location")
-                        or metadata.get("source_name")
-                        or doc_id
-                    ),
-                    text=str(source_text),
-                    distance=float(distance),
-                )
-            )
-        return candidates
+        references, distances_by_id = {}, {}
+        for record_id, metadata, distance in zip(ids, metadatas, distances):
+            if not isinstance(metadata, dict) or metadata.get("doc_id") != record_id:
+                raise FAQContractError("FAQ_INDEX_RECORD_INVALID")
+            reference = citation_reference({**metadata, "doc_id": record_id})
+            if reference is None or reference["index_fingerprint"] != self.config.fingerprint:
+                raise FAQContractError("FAQ_INDEX_RECORD_INVALID")
+            if record_id in references:
+                raise FAQContractError("FAQ_DUPLICATE_CANDIDATE")
+            references[record_id] = reference
+            distances_by_id[record_id] = float(distance)
+        sources = await self.authority.validate(list(references.values()))
+        checked = {}
+        for item in sources:
+            source = self._checked_source(item, references, self.config.fingerprint)
+            if source.faq_id in checked:
+                raise FAQContractError("FAQ_DUPLICATE_CANDIDATE")
+            checked[source.faq_id] = source
+        candidates = []
+        for record_id in references:
+            source = checked.get(record_id)
+            if source:
+                candidates.append(EvidenceCandidate(doc_id=source.faq_id, title=source.title,
+                    version=source.version, source=source.source_location, text=source.answer,
+                    distance=distances_by_id[record_id], content_version=source.content_version,
+                    content_hash=source.content_hash, index_fingerprint=source.index_fingerprint,
+                    synthetic=source.synthetic))
+        return candidates[:max(1, min(top_k, 3))]
+
+    async def revalidate(self, citations: list[dict[str, Any]]) -> bool:
+        if not citations:
+            return True
+        references = {}
+        for citation in citations:
+            reference = citation_reference(citation)
+            if reference is None or reference["index_fingerprint"] != self.config.fingerprint:
+                return False
+            previous = references.get(reference["faq_id"])
+            if previous is not None and previous != reference:
+                return False
+            references[reference["faq_id"]] = reference
+        sources = await self.authority.validate(list(references.values()))
+        checked = {}
+        for item in sources:
+            source = self._checked_source(item, references, self.config.fingerprint)
+            if source.faq_id in checked:
+                raise FAQContractError("FAQ_DUPLICATE_CANDIDATE")
+            checked[source.faq_id] = source
+        return len(checked) == len(references) and all(
+            isinstance(item.get("quote"), str) and bool(item["quote"])
+            and item["quote"] in checked[item["doc_id"]].answer for item in citations)
 
 
 def create_faq_retriever() -> FAQRetriever:
     project_root = Path(__file__).resolve().parents[3]
-    store_path = Path(os.getenv("FAQ_CHROMA_PATH", project_root / "work" / "rag-eval" / "chroma"))
+    store_path = Path(os.getenv("FAQ_CHROMA_PATH", project_root / "work" / "faq-index" / "chroma"))
     return ChromaFAQRetriever(store_path)

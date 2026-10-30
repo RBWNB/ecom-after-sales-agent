@@ -14,7 +14,7 @@ from after_sales_agent.call_logging import call_context
 from after_sales_agent.execution import execution_window
 from after_sales_agent.graph import has_pending_interrupt, stream_graph
 from after_sales_agent.history_projection import project_approval, project_operation
-from after_sales_agent.memory import safe_value
+from after_sales_agent.memory import mark_policy_history, safe_value
 from after_sales_agent.state_contracts import (
     OwnershipDenied, SessionBusy, SessionNotFound, StoreError, VersionConflict,
 )
@@ -219,7 +219,11 @@ class Conversations:
             # A direct reply to the saved authorization question is explicit task-local consent.
             if continuing and question.get("kind") == "human_authorization" and message.strip() in ("是", "是的", "好", "好的", "需要", "确认"):
                 query = query + "。用户本次明确请求：请转人工。"
-            graph_input = {"schema_version": 2, "messages": [HumanMessage(content=message)],
+            # S2 checkpoints have no per-answer source marker. Tag their old
+            # final answers before replacing the last turn's event buffer.
+            history = mark_policy_history(values.get("messages", []), values.get("events", []),
+                                          legacy=True, has_evidence=bool(values.get("faq_evidence")))
+            graph_input = {"schema_version": 2, "messages": Overwrite([*history, HumanMessage(content=message)]),
                 "events": Overwrite([]), "user_id": owner, "order_id": order, "thread_id": thread_id,
                 "turn_id": turn_id, "task_id": task_id, "task_goal": question.get("goal", query) if continuing else query,
                 "planning_query": query, "planner_adjustments": values.get("planner_adjustments", 0) if continuing else 0,

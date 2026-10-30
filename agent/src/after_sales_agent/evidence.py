@@ -18,6 +18,10 @@ class EvidenceCandidate(BaseModel):
     source: str
     text: str
     distance: float
+    content_version: int | None = None
+    content_hash: str | None = None
+    index_fingerprint: str | None = None
+    synthetic: bool | None = None
 
 
 class EvidenceQuote(BaseModel):
@@ -95,6 +99,8 @@ def validate_evidence_decision(
 ) -> list[str]:
     candidate_by_id = {candidate.doc_id: candidate for candidate in candidates}
     errors: list[str] = []
+    if len(candidate_by_id) != len(candidates):
+        errors.append("duplicate_candidate_doc_id")
 
     if decision.status in ("supported", "partial") and not decision.evidence:
         errors.append("supported_or_partial_requires_evidence")

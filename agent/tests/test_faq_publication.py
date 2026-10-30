@@ -1,0 +1,183 @@
+"""Policy deletion must revoke answers without losing confirmed business facts."""
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.types import Command
+
+from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, EvidenceModelResult, EvidenceQuote
+from after_sales_agent.faq_publication import guard_policy_answer
+from after_sales_agent.graph import build_graph
+from after_sales_agent.history_projection import project_public_event
+from after_sales_agent.memory import build_model_context
+from after_sales_agent.models import MockModelAdapter
+
+
+QUOTE = "虚构测试政策：寄回运费由演示用户先行承担。"
+CITATION = {"doc_id": "FAQ-TEST-1", "title": "测试运费", "version": "test-policy-v1",
+    "source": "测试材料#运费", "quote": QUOTE, "content_version": 1,
+    "content_hash": "a" * 64, "index_fingerprint": "test-index", "synthetic": True}
+
+
+def answer_delta(content=QUOTE, citations=None, status="supported"):
+    return {"messages": [AIMessage(content=content)], "final_answer": content,
+        "events": [{"type": "assistant_message", "content": content, "faq_status": status,
+                    "citations": [dict(CITATION)] if citations is None else citations}]}
+
+
+class PublicationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_admitted_snapshot_keeps_version_and_marks_memory(self):
+        calls = []
+        async def valid(citations):
+            calls.append(citations)
+            return True
+        result = await guard_policy_answer({}, answer_delta(), valid)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result["messages"][0].content, result["final_answer"])
+        self.assertEqual(result["events"][0]["content"], result["final_answer"])
+        self.assertTrue(result["messages"][0].additional_kwargs["faq_snapshot"])
+        self.assertEqual(project_public_event(result["events"][0])["citations"][0], CITATION)
+        # A deletion after the last admission does not mutate this old snapshot.
+        old = result["messages"][0]
+        context = build_model_context("任务", [HumanMessage(content="上轮问题"), old,
+                                                HumanMessage(content="现在还能这样办吗？")])
+        self.assertNotIn(QUOTE, "".join(str(message.content) for message in context))
+        self.assertIn(QUOTE, old.content)
+
+    async def test_revocation_preserves_success_receipt_and_replaces_every_projection(self):
+        async def deleted(_):
+            return False
+        receipt = "模拟退款申请 RF-1 已创建，金额 199，状态 待处理。"
+        result = await guard_policy_answer({}, answer_delta(), deleted, receipt)
+        self.assertIn(receipt, result["final_answer"])
+        self.assertNotIn(QUOTE, result["final_answer"])
+        self.assertEqual(result["messages"][0].content, result["events"][0]["content"])
+        self.assertEqual(result["events"][0]["citations"], [])
+        self.assertEqual(result["faq_evidence"], [])
+        self.assertEqual(result["faq_support_status"], "verification_error")
+
+    async def test_authority_failure_does_not_leak_exception_or_pass_old_policy(self):
+        async def broken(_):
+            raise RuntimeError("private database credentials")
+        result = await guard_policy_answer({}, answer_delta(), broken)
+        self.assertNotIn("credentials", str(result))
+        self.assertNotIn(QUOTE, result["final_answer"])
+        self.assertEqual(result["events"][0]["faq_status"], "verification_error")
+
+    async def test_legacy_citation_never_receives_new_approval(self):
+        async def should_not_call(_):
+            self.fail("Missing hash must not be sent as current evidence")
+        result = await guard_policy_answer({}, answer_delta(citations=[{"doc_id": "FAQ-OLD", "quote": QUOTE}]), should_not_call)
+        self.assertEqual(result["events"][0]["citations"], [])
+
+    async def test_model_cannot_repeat_old_answer_without_current_evidence(self):
+        result = await guard_policy_answer({"faq_query_required": True},
+            answer_delta(citations=[], status="unsupported"), None, "订单 OD-1：待收货")
+        self.assertNotIn(QUOTE, result["final_answer"])
+        self.assertIn("订单 OD-1", result["final_answer"])
+
+    async def test_nonpolicy_unknown_write_message_is_not_changed(self):
+        delta = {"messages": [AIMessage(content="结果未知")], "final_answer": "结果未知",
+                 "events": [{"type": "assistant_message", "content": "结果未知", "citations": []}]}
+        result = await guard_policy_answer({"faq_query_required": True}, delta, None)
+        self.assertEqual(result["final_answer"], "结果未知")
+
+
+class SourceRetriever:
+    def __init__(self):
+        self.deleted = False
+        self.checked = 0
+
+    async def search(self, query, top_k=3):
+        if self.deleted:
+            return []
+        return [EvidenceCandidate(doc_id=CITATION["doc_id"], title=CITATION["title"],
+            version=CITATION["version"], source=CITATION["source"], text=QUOTE, distance=0,
+            **{key: CITATION[key] for key in ("content_version", "content_hash", "index_fingerprint", "synthetic")})]
+
+    async def revalidate(self, citations):
+        self.checked += 1
+        return not self.deleted
+
+
+class AnswerAdapter(MockModelAdapter):
+    def __init__(self, retriever):
+        self.retriever = retriever
+        self.delete_during_answer = False
+        self.contexts = []
+
+    async def check_evidence(self, query, candidates):
+        return EvidenceModelResult(EvidenceDecision(status="supported",
+            evidence=[EvidenceQuote(doc_id=candidates[0].doc_id, quote=QUOTE)]), "fake", "fake", {})
+
+    async def invoke(self, messages, tools):
+        self.contexts.append(messages)
+        result = await super().invoke(messages, tools)
+        if self.delete_during_answer:
+            self.retriever.deleted = True
+        # An intentionally unsafe model tests the application boundary.
+        return type(result)(message=AIMessage(content=QUOTE), provider=result.provider,
+            model=result.model, capabilities=result.capabilities, usage={}, finish_reason="stop")
+
+
+class GraphPublicationTests(unittest.IsolatedAsyncioTestCase):
+    def setup_graph(self):
+        self.retriever = SourceRetriever()
+        self.adapter = AnswerAdapter(self.retriever)
+        self.graph = build_graph(self.adapter, MemorySaver(), faq_retriever=self.retriever)
+        self.config = {"configurable": {"thread_id": "faq-publication"}, "recursion_limit": 60}
+
+    async def ask(self):
+        return await self.graph.ainvoke({"messages": [HumanMessage(content="退货运费谁承担？")],
+            "user_id": "demo-user", "order_id": "OD20261015001", "thread_id": "faq-publication",
+            "turn_id": "turn-1", "task_id": "task-1", "final_answer": "", "turn_count": 0}, self.config)
+
+    async def test_delete_during_model_generation_rewrites_checkpoint_and_stream_event(self):
+        self.setup_graph()
+        self.adapter.delete_during_answer = True
+        result = await self.ask()
+        self.assertEqual(self.retriever.checked, 1)
+        self.assertNotIn(QUOTE, result["final_answer"])
+        self.assertEqual(result["messages"][-1].content, result["final_answer"])
+        self.assertEqual(result["events"][-1]["content"], result["final_answer"])
+        self.assertEqual(result["events"][-1]["citations"], [])
+
+    async def test_new_round_after_delete_does_not_inherit_historical_policy(self):
+        self.setup_graph()
+        first = await self.ask()
+        self.assertIn(QUOTE, first["final_answer"])
+        self.retriever.deleted = True
+        second = await self.ask()
+        self.assertNotIn(QUOTE, second["final_answer"])
+        self.assertEqual(second["events"][-1]["faq_status"], "unsupported")
+        # Historical raw answer is retained by checkpoint/public history, but
+        # current model input contains only its explicit historical marker.
+        self.assertNotIn(QUOTE, "".join(str(message.content) for message in self.adapter.contexts[-1]))
+
+    async def test_duplicate_candidate_id_is_not_silently_overwritten(self):
+        from after_sales_agent.evidence import validate_evidence_decision
+        self.setup_graph()
+        candidate = (await self.retriever.search("运费"))[0]
+        errors = validate_evidence_decision(EvidenceDecision(status="unsupported"), [candidate, candidate])
+        self.assertIn("duplicate_candidate_doc_id", errors)
+
+    async def test_delete_during_hitl_keeps_confirmed_refund_and_does_not_resubmit(self):
+        from test_conversations import FakeJava
+        java = FakeJava()
+        self.setup_graph()
+        with patch("after_sales_agent.graph.httpx.AsyncClient", new=java.client):
+            first = await self.graph.ainvoke({"messages": [HumanMessage(content="我要申请退款")],
+                "user_id": "demo-user", "order_id": "OD20261015001", "thread_id": "faq-publication",
+                "turn_id": "refund-turn", "task_id": "refund-task", "final_answer": "", "turn_count": 0}, self.config)
+            self.assertTrue(first.get("__interrupt__"))
+            self.retriever.deleted = True
+            result = await self.graph.ainvoke(Command(resume={"action": "confirm", "reason": "物流停滞", "notes": ""}), self.config)
+        self.assertEqual(java.count("/refunds/submit"), 1)
+        self.assertIn("RF-1", result["final_answer"])
+        self.assertNotIn(QUOTE, result["final_answer"])
+        answer = next(event for event in reversed(result["events"]) if event["type"] == "assistant_message")
+        self.assertEqual(answer["citations"], [])
+        self.assertEqual(result["messages"][-1].content, result["final_answer"])

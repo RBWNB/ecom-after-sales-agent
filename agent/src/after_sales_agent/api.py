@@ -17,6 +17,8 @@ from after_sales_agent.conversations import Conversations
 from after_sales_agent.graph import build_graph
 from after_sales_agent.models import create_model_adapter
 from after_sales_agent.rag import create_faq_retriever
+from after_sales_agent.faq_contracts import FAQContractError, FaqSyncRequest
+from after_sales_agent.faq_sync import FaqIndexSynchronizer
 from after_sales_agent.retention import RetentionWorker
 from after_sales_agent.session_store import SessionStore
 from after_sales_agent.state_contracts import InvalidCursor, OwnershipDenied, SessionNotFound, StoreError
@@ -62,7 +64,10 @@ async def lifespan(app: FastAPI):
             await saver.setup()
             async with active_call_logging_from_env() as sink:
                 adapter = create_model_adapter()
-                graph = build_graph(adapter, saver, faq_retriever=create_faq_retriever(), session_store=store)
+                retriever = create_faq_retriever()
+                app.state.faq_sync = FaqIndexSynchronizer(retriever.path, authority=retriever.authority,
+                                                        config=retriever.config)
+                graph = build_graph(adapter, saver, faq_retriever=retriever, session_store=store)
                 java_api = os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/")
                 async def preview_status(payload):
                     async with httpx.AsyncClient(base_url=java_api, timeout=5) as client:
@@ -103,6 +108,26 @@ async def store_error(request: Request, error: StoreError):
 @app.get("/health")
 async def health():
     return {"status": "ok", "model_provider": getattr(app.state, "model_provider", "starting")}
+
+
+@app.exception_handler(FAQContractError)
+async def faq_contract_error(request: Request, error: FAQContractError):
+    return JSONResponse(status_code=getattr(error, "status_code", 409),
+                        content={"ok": False, "code": error.code, "message": "FAQ索引同步未完成，请核对源记录与配置"})
+
+
+@app.post("/internal/faq-index/sync")
+async def sync_faq_index(request: FaqSyncRequest):
+    try:
+        return await app.state.faq_sync.sync(request)
+    except FAQContractError:
+        raise
+    except httpx.HTTPError:
+        return JSONResponse(status_code=503, content={"ok": False, "code": "FAQ_AUTHORITY_UNAVAILABLE",
+                                                     "message": "FAQ权威源暂不可核对"})
+    except Exception:
+        return JSONResponse(status_code=503, content={"ok": False, "code": "FAQ_INDEX_SYNC_FAILED",
+                                                     "message": "FAQ索引同步未完成，请按原目标核对或重试"})
 
 
 @app.post("/agent/sessions")
