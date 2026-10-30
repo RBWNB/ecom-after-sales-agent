@@ -1,6 +1,6 @@
 # 项目交接：文件与完成状态清单
 
-盘点及S2实施更新日期：2026-10-29。正式项目根目录：
+盘点及S3规划更新日期：2026-10-30。正式项目根目录：
 
 `/Users/flnyxx/projects/hybird/ecom-after-sales-agent`
 
@@ -12,18 +12,18 @@
 
 ## 1. 可维护的项目文件
 
-原始交接清单为103个文件；S1/S2增量后当前维护131个文件（含本报告索引与S2_REPORT）。排除SQLite、依赖/构建/缓存、私密配置和 `work/s1/` 本地验证资产；这些本地资产不计入源码文件数。
+原始交接清单为103个文件；S1/S2增量及S3_PLAN新增后当前维护132个文件（含本报告索引、S2_REPORT及S3_PLAN）。排除SQLite、依赖/构建/缓存、私密配置和 `work/s1/` 本地验证资产；这些本地资产不计入源码文件数。
 
 ### 根目录与运行配置
 
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
 | [.env.mysql.example](../.env.mysql.example) | MySQL本地配置示例（非实际私密配置） | 已存在；示例密码仅本地演示 |
-| [.gitignore](../.gitignore) | 现有依赖、work、密钥和生成物排除规则 | 已存在；根目录尚无.git |
+| [.gitignore](../.gitignore) | 现有依赖、work、密钥和生成物排除规则 | 已存在；正式根已建立私有单仓库 |
 | [.nvmrc](../.nvmrc) | Node24.19.0开发版本 | 已锁定 |
 | [.python-version](../.python-version) | Python3.13.16开发版本 | 已锁定 |
-| [AGENTS.md](../AGENTS.md) | Codex长期开发约束、阅读顺序和验证边界 | S1更新正式根路径及已授权范围 |
-| [PLANS.md](../PLANS.md) | S0—S7依赖计划、交付和验收 | S1已完成；S2实现/Mock验收落地、真实模型未验收；其余阶段仍为建议 |
+| [AGENTS.md](../AGENTS.md) | Codex长期开发约束、阅读顺序和验证边界 | 已同步S3确认方向及待实施边界 |
+| [PLANS.md](../PLANS.md) | S0—S7依赖计划、交付和验收 | S1已完成；S2实现/Mock验收落地；S3方向确认、计划待实施；真实模型未验收 |
 | [README.md](../README.md) | 安装、运行、API、模式与文档导航 | 沿用既有入口；S1复现状态见S1_REPORT |
 | [compose.mysql.yml](../compose.mysql.yml) | mysql:8.4.13、3307回环端口、健康检查和数据卷 | 本机容器已验证；只有MySQL服务 |
 
@@ -37,6 +37,7 @@
 | [docs/PROJECT_BRIEF.md](../docs/PROJECT_BRIEF.md) | 项目目标、已确认MVP、材料差异与进度 | 本轮整理 |
 | [docs/S1_REPORT.md](../docs/S1_REPORT.md) | S1迁移、锁定环境、数据保护、验证结果与边界 | S1新增；记录本轮实际通过项、诊断与未覆盖边界 |
 | [docs/S2_PLAN.md](../docs/S2_PLAN.md) | U07/U08具体实施切片、状态/工具/历史/30天清理设计与验收矩阵 | 已按用户授权实施；结果见S2_REPORT |
+| [docs/S3_PLAN.md](../docs/S3_PLAN.md) | C26—C28下FAQ权威源、同步恢复、删除及引用契约、实施切片和验收矩阵 | 仅计划，待用户确认实施；无新增业务实现或付费验收 |
 
 ### 原始讨论、契约与评测资料
 
@@ -84,7 +85,7 @@
 | [agent/src/after_sales_agent/graph.py](../agent/src/after_sales_agent/graph.py) | 主图、工具守卫/执行、事件、退款HITL和工单摘要 | S2规划/守卫、私有凭据隔离、记忆与HITL回归通过；真实模型未验收 |
 | [agent/src/after_sales_agent/models.py](../agent/src/after_sales_agent/models.py) | ModelAdapter、Qwen/Mock、结构化规划与注册工具投影 | 已接入；真实Qwen规划未验收 |
 | [agent/src/after_sales_agent/rag.py](../agent/src/after_sales_agent/rag.py) | FAQRetriever、DashScope查询向量、Chroma Top-3 | 已接主图；当前真实UI链路待复测 |
-| [agent/tests/test_human_handoff_after_failed_lookup.py](../agent/tests/test_human_handoff_after_failed_lookup.py) | 查询失败后人工、同会话新操作/退款键回归 | 纳入本轮64项Python回归通过 |
+| [agent/tests/test_human_handoff_after_failed_lookup.py](../agent/tests/test_human_handoff_after_failed_lookup.py) | 查询失败后人工、同会话新操作/退款键回归 | 纳入S2记录的64项Python回归通过 |
 | [agent/uv.lock](../agent/uv.lock) | uv解析锁及包来源/文件哈希 | 已存在；不自行重解析升级 |
 
 ### Java构建、接口与服务
@@ -203,7 +204,7 @@
 | [web/src/conversationTransport.js](../web/src/conversationTransport.js) | API/SSE传输、白名单、稳定ID与审批有效性 | 已实现；对应验证见S2_REPORT |
 | [web/src/useConversations.js](../web/src/useConversations.js) | 会话目录/选择、分页、恢复、命令与流状态 | 已实现；对应验证见S2_REPORT |
 | [web/tests/conversations.test.mjs](../web/tests/conversations.test.mjs) | 19项前端历史、隔离、流/审批恢复契约 | 已实现；对应验证见S2_REPORT |
-| [docs/S2_REPORT.md](../docs/S2_REPORT.md) | S2实现、实际验证、仓库与未验收边界 | 本轮实际证据与限制 |
+| [docs/S2_REPORT.md](../docs/S2_REPORT.md) | S2实现、实际验证、仓库与未验收边界 | S2实际证据与限制 |
 
 ## 2. 本地数据、私密配置与生成目录
 
@@ -235,7 +236,7 @@ MySQL原数据保存在Docker管理的既有Compose卷中，逻辑卷名为 `aft
 
 ### 2.1 正式根目录本地资产（S1环境与后续核对）
 
-以下是本地生成物，不计入第1节的131项可维护文件；环境/验证目录已被忽略，IDE配置另行注明。私密配置和备份只供本机使用，不应复制到公开交付物。列入本表本身不代表某项安装或测试成功。
+以下是本地生成物，不计入第1节的132项可维护文件；环境/验证目录已被忽略，IDE配置另行注明。私密配置和备份只供本机使用，不应复制到公开交付物。列入本表本身不代表某项安装或测试成功。
 
 | 路径/对象 | 用途 | 状态与处理 |
 |---|---|---|
@@ -328,7 +329,7 @@ work被忽略；保留它用于追溯，不把临时脚本当正式入口。以�
 
 ## 6. 当前缺失的交付物（不是本次自动创建的需求）
 
-已确认但尚无对应文件：FAQ新增/查看/删除页面与管理API、确定后的知识源/索引同步契约、整系统指标报告。S2工具注册、结构化规划/有限调整已有实现，真实模型效果仍未验收。
+已确认但尚无对应实现：FAQ新增/查看/删除页面、权威源表、管理API及索引同步恢复。知识源、删除生效及同步方向已按C26—C28确认，具体契约和验收见[S3_PLAN](S3_PLAN.md)，计划仍待实施确认。整系统指标报告尚缺；S2工具注册、结构化规划/有限调整已有实现，真实模型效果仍未验收。
 
 C22—C24范围已在S2实现，实际验证见S2_REPORT。用户/坐席账号及权限、跨用户历史后台/接管、完整Dockerfiles/Compose、CI和跨会话长期记忆仍未完全确定。未发现对应文件不等于取消材料要求，见U01/U07/U08/U11。
 
@@ -350,5 +351,7 @@ S1已完成授权范围：103文件初始一致迁入正式根，保留旧目录
 
 S1修改正式启动/验证脚本、README、忽略规则及交接文档，以支持新根环境、运行时/端口/就绪检查和独立数据库配置。业务Java/Python/Vue源码、SQL迁移、锁文件、正式测试源码和数据集样本行未作开发修改。环境生成物和本地私密配置不属于源码迁入数量；真实模型/Embedding付费评测及U项定稿不包含在本次S1授权中。
 
-S2规划时新增S2_PLAN形成105项；随后用户授权实施，当前131项。实际实现、契约测试、两模式/浏览器结果及真实模型未验收边界见S2_REPORT；未运行付费调用。
+S2规划时新增S2_PLAN形成105项；随后用户授权实施，S2结束时131项。实际实现、契约测试、两模式/浏览器结果及真实模型未验收边界见S2_REPORT；未运行付费调用。
+
+2026-10-30用户认可U03推荐方向后新增S3_PLAN，当前132项；同步本文件及导航/决策基线。本轮只整理计划，没有创建表、业务模块/API/页面，未运行服务、业务测试、迁移、清理、正式索引或付费调用。S2测试记录仍是对应阶段的历史证据。
 
