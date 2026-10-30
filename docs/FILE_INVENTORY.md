@@ -1,6 +1,6 @@
 # 项目交接：文件与完成状态清单
 
-盘点及S3规划更新日期：2026-10-30。正式项目根目录：
+盘点及S3实施更新日期：2026-10-30。正式项目根目录：
 
 `/Users/flnyxx/projects/hybird/ecom-after-sales-agent`
 
@@ -8,11 +8,11 @@
 
 第1节链接与未专门注明的源码路径均相对正式根目录；第2—5节中明确标记为历史的本地资产仍位于旧来源目录，不代表已整目录复制。依赖库、缓存和编译输出按目录归类，不作为业务实现逐一列出；私密配置和原始数据库备份不公开。
 
-“已实现”只说明有相应原型源码；未标注S1的“验证通过”均指交接前记录。**S1环境重建与现状复现已完成，实际结果与证据统一见[S1_REPORT](S1_REPORT.md)。** S1未修改业务Java/Python/Vue源码、SQL迁移或锁文件，未运行付费模型/Embedding评测。所有未确认范围见[DECISIONS](DECISIONS.md)。已建立私有GitHub单仓库；S2实现/验证另见[S2_REPORT](S2_REPORT.md)，文件存在、提交与测试通过仍分别核对。
+“已实现”说明存在对应源码，不自动等于完整验收；本清单保留的原型、S1、S2验证均标明阶段，不能冒充S3新结果。**S1环境重建与现状复现见[S1_REPORT](S1_REPORT.md)，S2实现及Mock验证见[S2_REPORT](S2_REPORT.md)，S3当前实现和分层证据见[S3_REPORT](S3_REPORT.md)。** S3本轮使用Fake Embedding/核验、真实隔离Chroma与独立MySQL，不运行付费模型。所有未确认范围见[DECISIONS](DECISIONS.md)。文件存在、Git提交与实际测试通过分别核对。
 
 ## 1. 可维护的项目文件
 
-原始交接清单为103个文件；S1/S2增量及S3_PLAN新增后当前维护132个文件（含本报告索引、S2_REPORT及S3_PLAN）。排除SQLite、依赖/构建/缓存、私密配置和 `work/s1/` 本地验证资产；这些本地资产不计入源码文件数。
+原始交接清单为103个文件；S1/S2与S3规划后为132个文件，S3新增18个Java源/测试/迁移、8个Python模块/验收文件、2个脚本、4个Vue模块/测试及S3_REPORT后，当前维护165个文件。数量按Git维护文件及本轮待纳入源文件实算；排除SQLite、依赖/构建/缓存、私密配置和`work/`本地验证资产。
 
 ### 根目录与运行配置
 
@@ -22,9 +22,9 @@
 | [.gitignore](../.gitignore) | 现有依赖、work、密钥和生成物排除规则 | 已存在；正式根已建立私有单仓库 |
 | [.nvmrc](../.nvmrc) | Node24.19.0开发版本 | 已锁定 |
 | [.python-version](../.python-version) | Python3.13.16开发版本 | 已锁定 |
-| [AGENTS.md](../AGENTS.md) | Codex长期开发约束、阅读顺序和验证边界 | 已同步S3确认方向及待实施边界 |
-| [PLANS.md](../PLANS.md) | S0—S7依赖计划、交付和验收 | S1已完成；S2实现/Mock验收落地；S3方向确认、计划待实施；真实模型未验收 |
-| [README.md](../README.md) | 安装、运行、API、模式与文档导航 | 沿用既有入口；S1复现状态见S1_REPORT |
+| [AGENTS.md](../AGENTS.md) | Codex长期开发约束、阅读顺序和验证边界 | S3按用户授权增量实施，真实模型/公开部署边界继续保留 |
+| [PLANS.md](../PLANS.md) | S0—S7依赖计划、交付和验收 | S1/S2工程基线保留，S3实施与分层结果见S3_REPORT；真实模型未验收 |
+| [README.md](../README.md) | 安装、运行、API、模式与文档导航 | S3补FAQ维护、同步开关、种子初始化及隔离恢复说明 |
 | [compose.mysql.yml](../compose.mysql.yml) | mysql:8.4.13、3307回环端口、健康检查和数据卷 | 本机容器已验证；只有MySQL服务 |
 
 ### 交接文档
@@ -37,7 +37,8 @@
 | [docs/PROJECT_BRIEF.md](../docs/PROJECT_BRIEF.md) | 项目目标、已确认MVP、材料差异与进度 | 本轮整理 |
 | [docs/S1_REPORT.md](../docs/S1_REPORT.md) | S1迁移、锁定环境、数据保护、验证结果与边界 | S1新增；记录本轮实际通过项、诊断与未覆盖边界 |
 | [docs/S2_PLAN.md](../docs/S2_PLAN.md) | U07/U08具体实施切片、状态/工具/历史/30天清理设计与验收矩阵 | 已按用户授权实施；结果见S2_REPORT |
-| [docs/S3_PLAN.md](../docs/S3_PLAN.md) | C26—C28下FAQ权威源、同步恢复、删除及引用契约、实施切片和验收矩阵 | 仅计划，待用户确认实施；无新增业务实现或付费验收 |
+| [docs/S3_PLAN.md](../docs/S3_PLAN.md) | C26—C28下FAQ权威源、同步恢复、删除及引用契约、实施切片和验收矩阵 | 用户确认后实施；计划不是测试结果，实际边界见S3_REPORT |
+| [docs/S3_REPORT.md](../docs/S3_REPORT.md) | S3实现、迁移、故障/集成验证与未覆盖边界 | 记录当前源码的新验证，区分Fake/真实存储与未验收的真实模型 |
 
 ### 原始讨论、契约与评测资料
 
@@ -54,7 +55,7 @@
 | [outputs/FAQ-RAG证据门控评测集-v1.md](../outputs/FAQ-RAG证据门控评测集-v1.md) | 30正+20负的原始检索标注 | 历史数据保留；不再直接映射为FAQ支持等级 |
 | [outputs/FAQ-RAG证据门控评测集-v2.md](../outputs/FAQ-RAG证据门控评测集-v2.md) | 同50题的独立FAQ支持度/Java需求标注 | 当前校准/回归标签；非独立盲测 |
 | [outputs/数据库概念模型与表关系草案-v1.md](../outputs/数据库概念模型与表关系草案-v1.md) | 概念模型、候选比较、物理字段和落地记录 | 已完善；当前看第11/12节，前段草案标识已纠正 |
-| [outputs/模拟电商售后政策语料-草案.md](../outputs/模拟电商售后政策语料-草案.md) | demo-policy-v0.1，六条演示FAQ源 | 用户确认暂用；全部虚构，可后续替换 |
+| [outputs/模拟电商售后政策语料-草案.md](../outputs/模拟电商售后政策语料-草案.md) | demo-policy-v0.1，六条演示FAQ来源档案 | 全部虚构；S3受控初始化保留原ID/正文，在线权威由Java/MySQL维护 |
 | [outputs/毕业设计-设计讨论与技术选型记录.md](../outputs/毕业设计-设计讨论与技术选型记录.md) | 全部讨论的历史来源与本轮交接记录 | 持续维护；旧轮次不是当前决策表 |
 | [outputs/聊天界面原型与执行事件映射-v1.md](../outputs/聊天界面原型与执行事件映射-v1.md) | 界面/事件/通信边界和原型验证 | 已生成并补当前状态说明 |
 
@@ -72,19 +73,19 @@
 
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
-| [agent/.env.example](../agent/.env.example) | Mock/Qwen、百炼端点、Embedding与Chroma配置模板 | 已存在；不含实际API Key |
+| [agent/.env.example](../agent/.env.example) | Mock/Qwen、百炼端点、Embedding、受管Chroma及同步开关模板 | S3默认关闭同步、隔离受管集合；不含实际API Key |
 | [agent/pyproject.toml](../agent/pyproject.toml) | Python项目元数据和直接依赖固定版本 | 已锁定；uv配置为virtual/package=false |
 | [agent/requirements.lock](../agent/requirements.lock) | Python直接/传递依赖版本清单 | 已存在；既有安装验证 |
 | [agent/src/after_sales_agent/__init__.py](../agent/src/after_sales_agent/__init__.py) | Python包入口标记 | 已存在 |
-| [agent/src/after_sales_agent/api.py](../agent/src/after_sales_agent/api.py) | FastAPI、生命周期、SSE、SQLite与HITL恢复 | S2生命周期/会话代理/归属与恢复已实现；仍为演示身份 |
+| [agent/src/after_sales_agent/api.py](../agent/src/after_sales_agent/api.py) | FastAPI、生命周期、SSE、SQLite与HITL恢复、内部FAQ索引同步 | S3注册同步器和安全错误协议；仍为演示身份，无完整鉴权 |
 | [agent/src/after_sales_agent/business_routing.py](../agent/src/after_sales_agent/business_routing.py) | 保守识别Java必检需求与当前明确人工授权 | 与模型TaskPlan共同受守卫控制；含糊诉求追问 |
 | [agent/src/after_sales_agent/call_logging.py](../agent/src/after_sales_agent/call_logging.py) | CallTimer、有界队列、批量重试、排空/对账 | 原型已实现；合成跨服务投递通过 |
-| [agent/src/after_sales_agent/evidence.py](../agent/src/after_sales_agent/evidence.py) | 证据schema、提示词、来源ID/精确引用校验 | 已实现；历史真实Qwen核验评测通过 |
+| [agent/src/after_sales_agent/evidence.py](../agent/src/after_sales_agent/evidence.py) | 证据schema、提示词、来源ID/精确引用校验 | S3绑定内容版本/hash/索引指纹/演示标识并拒绝重复候选ID；真实语义评测仍为历史记录 |
 | [agent/src/after_sales_agent/evidence_graph.py](../agent/src/after_sales_agent/evidence_graph.py) | 独立LangGraph证据核验子图与安全降级 | 已接主图；历史独立评测通过 |
-| [agent/src/after_sales_agent/faq_index.py](../agent/src/after_sales_agent/faq_index.py) | 从演示Markdown生成向量并重建collection | 命令已实现；不是FAQ管理后台 |
-| [agent/src/after_sales_agent/graph.py](../agent/src/after_sales_agent/graph.py) | 主图、工具守卫/执行、事件、退款HITL和工单摘要 | S2规划/守卫、私有凭据隔离、记忆与HITL回归通过；真实模型未验收 |
+| [agent/src/after_sales_agent/faq_index.py](../agent/src/after_sales_agent/faq_index.py) | Java权威源读取、索引只读核对与显式隔离重建，保留Markdown种子解析 | S3不再默认删除既有集合；新目录/集合恢复可用Fake验证，真实Embedding须明确授权 |
+| [agent/src/after_sales_agent/graph.py](../agent/src/after_sales_agent/graph.py) | 主图、工具守卫/执行、事件、退款HITL和工单摘要 | S3统一答复出口复核来源，失效时同步改写公开事件/记忆并保留Java结果；真实模型未验收 |
 | [agent/src/after_sales_agent/models.py](../agent/src/after_sales_agent/models.py) | ModelAdapter、Qwen/Mock、结构化规划与注册工具投影 | 已接入；真实Qwen规划未验收 |
-| [agent/src/after_sales_agent/rag.py](../agent/src/after_sales_agent/rag.py) | FAQRetriever、DashScope查询向量、Chroma Top-3 | 已接主图；当前真实UI链路待复测 |
+| [agent/src/after_sales_agent/rag.py](../agent/src/after_sales_agent/rag.py) | 有界Chroma候选、Java有效性校验、权威正文构造及输出前复核 | S3在最多10候选中保留至多3条有效源；Java/索引故障不伪报unsupported，真实模型链路未验收 |
 | [agent/tests/test_human_handoff_after_failed_lookup.py](../agent/tests/test_human_handoff_after_failed_lookup.py) | 查询失败后人工、同会话新操作/退款键回归 | 纳入S2记录的64项Python回归通过 |
 | [agent/uv.lock](../agent/uv.lock) | uv解析锁及包来源/文件哈希 | 已存在；不自行重解析升级 |
 
@@ -108,7 +109,7 @@
 
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
-| [java-business-api/src/main/java/edu/demo/aftersales/service/business/FailedBusinessAudit.java](../java-business-api/src/main/java/edu/demo/aftersales/service/business/FailedBusinessAudit.java) | 独立事务失败审计与安全错误码 | 原型已实现；业务集成路径验证 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/business/FailedBusinessAudit.java](../java-business-api/src/main/java/edu/demo/aftersales/service/business/FailedBusinessAudit.java) | 独立事务失败审计与安全错误码 | S3复用并补FAQ维护失败审计；不据此扩大其他未决业务审计范围 |
 | [java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlBusinessService.java](../java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlBusinessService.java) | MySQL订单/物流、合格退款预检、提交与工单委托 | 原型已实现；业务集成路径验证 |
 | [java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlRefundTransaction.java](../java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlRefundTransaction.java) | 确认时锁行复验、申请/消费预检/成功审计事务 | 原型已实现；业务集成路径验证 |
 | [java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlTicketService.java](../java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlTicketService.java) | 工单参数/幂等重试、JSON组装与UI投影 | 原型已实现；业务集成路径验证 |
@@ -152,7 +153,7 @@
 
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
-| [java-business-api/src/main/resources/application-business-mysql.yml](../java-business-api/src/main/resources/application-business-mysql.yml) | 启用Flyway和MyBatis映射 | 已在本机业务集成模式验证 |
+| [java-business-api/src/main/resources/application-business-mysql.yml](../java-business-api/src/main/resources/application-business-mysql.yml) | 启用Flyway/MyBatis及FAQ目标索引、同步预算/开关 | S3默认关闭真实同步；独立库验证V1—V5 |
 | [java-business-api/src/main/resources/application-persistence-smoke.yml](../java-business-api/src/main/resources/application-persistence-smoke.yml) | 独立smoke profile配置 | 已在smoke集成验证 |
 | [java-business-api/src/main/resources/application.yml](../java-business-api/src/main/resources/application.yml) | 本机端口、数据源、Flyway默认关闭、Agent地址 | 已存在；默认配置不是生产凭据方案 |
 | [java-business-api/src/main/resources/db/migration/V1__create_persistence_smoke_schema.sql](../java-business-api/src/main/resources/db/migration/V1__create_persistence_smoke_schema.sql) | 客户/订单/预检/申请/审计五表 | 已迁移；业务模式也复用，勿按smoke名删除 |
@@ -170,19 +171,19 @@
 | [web/index.html](../web/index.html) | Vite HTML入口 | 原型已存在 |
 | [web/package-lock.json](../web/package-lock.json) | npm依赖锁 | 已存在；既有生产构建通过 |
 | [web/package.json](../web/package.json) | Vue/ElementPlus/Vite依赖、脚本和Node约束 | 已锁定 |
-| [web/src/App.vue](../web/src/App.vue) | 聊天、SSE、历史、来源、HITL、时间线、坐席工单 | S2历史与恢复已实现；FAQ维护页缺失 |
+| [web/src/App.vue](../web/src/App.vue) | 聊天、SSE、历史、来源、HITL、时间线、坐席工单与FAQ入口 | S3接入FAQ维护页及版本/演示来源展示；浏览器具体已检场景以S3_REPORT为准 |
 | [web/src/main.js](../web/src/main.js) | Vue入口、ElementPlus组件按需注册 | 原型已实现 |
-| [web/src/style.css](../web/src/style.css) | 聊天/工单/来源卡/时间线与响应式样式 | 已有浏览器与构建验证；窄屏收起按钮未实现 |
+| [web/src/style.css](../web/src/style.css) | 聊天/工单/来源卡/时间线、FAQ维护与响应式样式 | S3构建通过；不把构建当全部视口/浏览器验收 |
 | [web/vite.config.js](../web/vite.config.js) | Vue插件及/api到Java8080代理 | 已实现开发配置 |
 
 ### S2新增模块与验收资产
 
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
-| [agent/src/after_sales_agent/conversations.py](../agent/src/after_sales_agent/conversations.py) | 命令互斥、版本归属、历史与启动恢复 | 已实现；对应验证见S2_REPORT |
+| [agent/src/after_sales_agent/conversations.py](../agent/src/after_sales_agent/conversations.py) | 命令互斥、版本归属、历史与启动恢复 | S2基线继续回归；S3在新轮覆盖事件前标记旧政策历史，公开原文保留 |
 | [agent/src/after_sales_agent/execution.py](../agent/src/after_sales_agent/execution.py) | deadline/调用预算、只读重试、出站留证/UNKNOWN | 已实现；对应验证见S2_REPORT |
-| [agent/src/after_sales_agent/history_projection.py](../agent/src/after_sales_agent/history_projection.py) | 公开历史/事件/结果/审批白名单投影 | 已实现；对应验证见S2_REPORT |
-| [agent/src/after_sales_agent/memory.py](../agent/src/after_sales_agent/memory.py) | 完整轮裁剪、限长历史摘要与模型脱敏预算 | 已实现；对应验证见S2_REPORT |
+| [agent/src/after_sales_agent/history_projection.py](../agent/src/after_sales_agent/history_projection.py) | 公开历史/事件/结果/审批白名单投影 | S3扩展引用版本/hash/指纹/演示字段，兼容旧历史，不公开私有操作 |
+| [agent/src/after_sales_agent/memory.py](../agent/src/after_sales_agent/memory.py) | 完整轮裁剪、限长历史摘要与模型脱敏预算 | S3新增旧政策历史标记及模型上下文隔离，保留显式非政策标记，公开原文不改写 |
 | [agent/src/after_sales_agent/planning.py](../agent/src/after_sales_agent/planning.py) | TaskPlan/PlanStep、规划提示与代码校验 | 已实现；对应验证见S2_REPORT |
 | [agent/src/after_sales_agent/retention.py](../agent/src/after_sales_agent/retention.py) | 30天候选复查、分步删除及后台扫描 | 已实现；对应验证见S2_REPORT |
 | [agent/src/after_sales_agent/session_store.py](../agent/src/after_sales_agent/session_store.py) | SQLite会话目录、事件/审批/私有操作与清理事务 | 已实现；对应验证见S2_REPORT |
@@ -201,10 +202,49 @@
 | [java-business-api/src/test/java/edu/demo/aftersales/controller/BusinessPreviewStatusControllerTest.java](../java-business-api/src/test/java/edu/demo/aftersales/controller/BusinessPreviewStatusControllerTest.java) | 只读预检控制器的JDBC线程调度 | 已实现；对应验证见S2_REPORT |
 | [java-business-api/src/test/java/edu/demo/aftersales/service/RefundPreviewMetadataTest.java](../java-business-api/src/test/java/edu/demo/aftersales/service/RefundPreviewMetadataTest.java) | 内存预检到期/只读/消费/归属元数据 | 已实现；对应验证见S2_REPORT |
 | [java-business-api/src/test/java/edu/demo/aftersales/service/business/MysqlPreviewMetadataTest.java](../java-business-api/src/test/java/edu/demo/aftersales/service/business/MysqlPreviewMetadataTest.java) | MySQL预检只读查询、到期/归属判断 | 已实现；对应验证见S2_REPORT |
-| [web/src/conversationTransport.js](../web/src/conversationTransport.js) | API/SSE传输、白名单、稳定ID与审批有效性 | 已实现；对应验证见S2_REPORT |
+| [web/src/conversationTransport.js](../web/src/conversationTransport.js) | API/SSE传输、白名单、稳定ID与审批有效性 | S3保留新增引用元数据；原会话/审批隔离契约继续回归 |
 | [web/src/useConversations.js](../web/src/useConversations.js) | 会话目录/选择、分页、恢复、命令与流状态 | 已实现；对应验证见S2_REPORT |
 | [web/tests/conversations.test.mjs](../web/tests/conversations.test.mjs) | 19项前端历史、隔离、流/审批恢复契约 | 已实现；对应验证见S2_REPORT |
 | [docs/S2_REPORT.md](../docs/S2_REPORT.md) | S2实现、实际验证、仓库与未验收边界 | S2实际证据与限制 |
+
+### S3新增实现与验收入口
+
+下列32个源/测试/迁移/脚本是S3新增项，另有上节交接文档中的S3_REPORT一项。S3当前通过Python100项、Java36项（24单元/契约＋旧5项和新7项数据库集成，均0跳过）、前端33项及1587模块构建，Fake跨服务7项；实际命令与边界统一见S3_REPORT。浏览器和进程重启仅按报告中实际完成的场景记载，不由自动测试结果推断。
+
+| 路径 | 用途 | 完成/验证状态 |
+|---|---|---|
+| [java-business-api/src/main/resources/db/migration/V5__create_faq_document.sql](../java-business-api/src/main/resources/db/migration/V5__create_faq_document.sql) | FAQ不可变正文、创建幂等、墓碑及持久同步状态单表 | S3独立库追加迁移；V1—V4不改写 |
+| [java-business-api/src/main/java/edu/demo/aftersales/entity/FaqDocument.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/FaqDocument.java) | FAQ权威源记录与同步元数据实体 | 已接Java/MySQL源服务，不将Chroma作为正文权威 |
+| [java-business-api/src/main/java/edu/demo/aftersales/mapper/FaqDocumentMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/FaqDocumentMapper.java) | 锁行、创建键查询、同步领取/条件回执/失败及目标换代SQL | S3数据库集成覆盖幂等、旧ACK、预算和换代 |
+| [java-business-api/src/main/java/edu/demo/aftersales/dto/FaqModels.java](../java-business-api/src/main/java/edu/demo/aftersales/dto/FaqModels.java) | 受控创建/种子、候选校验等HTTP契约 | snake_case接口；浏览器不能指定内部源/同步状态 |
+| [java-business-api/src/main/java/edu/demo/aftersales/controller/FaqController.java](../java-business-api/src/main/java/edu/demo/aftersales/controller/FaqController.java) | FAQ新增、分页查看、逻辑删除与原目标同步重试 | business-mysql下经jdbc-blocking执行，读取无向量化副作用 |
+| [java-business-api/src/main/java/edu/demo/aftersales/controller/InternalFaqController.java](../java-business-api/src/main/java/edu/demo/aftersales/controller/InternalFaqController.java) | 内部源读取、有效候选批量校验及受控六条种子初始化 | Python经HTTP调用；演示接口不等于完整服务鉴权 |
+| [java-business-api/src/main/java/edu/demo/aftersales/controller/FaqUnavailableController.java](../java-business-api/src/main/java/edu/demo/aftersales/controller/FaqUnavailableController.java) | 非MySQL模式的FAQ不可用响应 | 明确503，不切换另一份可写权威正文 |
+| [java-business-api/src/main/java/edu/demo/aftersales/controller/FaqErrorHandler.java](../java-business-api/src/main/java/edu/demo/aftersales/controller/FaqErrorHandler.java) | FAQ参数、冲突、缺失及不可用错误映射 | 安全摘要，不透传数据库异常或请求正文 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/faq/FaqContent.java](../java-business-api/src/main/java/edu/demo/aftersales/service/faq/FaqContent.java) | 规范化、跨语言内容哈希、不可变源与创建摘要 | 覆盖换行/Unicode空白与黄金哈希，保持六条旧来源版本 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/faq/FaqIndexSettings.java](../java-business-api/src/main/java/edu/demo/aftersales/service/faq/FaqIndexSettings.java) | 索引指纹、默认关闭的同步及预算配置 | 不混用Embedding型号/维度/集合代次 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/faq/FaqService.java](../java-business-api/src/main/java/edu/demo/aftersales/service/faq/FaqService.java) | FAQ创建/查看/删除/重试及权威有效性投影 | Java判定有效源，创建幂等与删除不可逆 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/faq/FaqTransaction.java](../java-business-api/src/main/java/edu/demo/aftersales/service/faq/FaqTransaction.java) | FAQ源与审计事务、领取/ACK/失败/换代条件更新 | 外部HTTP不进入源事务；旧任务不能复活删除 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/faq/FaqSyncClient.java](../java-business-api/src/main/java/edu/demo/aftersales/service/faq/FaqSyncClient.java) | Java→Python固定同步标识请求和安全错误分类 | 超时保留确认未完成，不宣称确定未写入 |
+| [java-business-api/src/main/java/edu/demo/aftersales/service/faq/FaqSyncWorker.java](../java-business-api/src/main/java/edu/demo/aftersales/service/faq/FaqSyncWorker.java) | 单扫描器、持久有限尝试、到期领取恢复及关闭 | 同目标默认最多3次派发，手动重试原revision |
+| [java-business-api/src/test/java/edu/demo/aftersales/controller/FaqControllerTest.java](../java-business-api/src/test/java/edu/demo/aftersales/controller/FaqControllerTest.java) | FAQ维护/内部接口、模式不可用与调度契约 | 纳入S3本轮Java新测试结果 |
+| [java-business-api/src/test/java/edu/demo/aftersales/service/faq/FaqContentTest.java](../java-business-api/src/test/java/edu/demo/aftersales/service/faq/FaqContentTest.java) | 规范化、哈希、字段边界及创建内容契约 | 不依赖数据库或付费模型 |
+| [java-business-api/src/test/java/edu/demo/aftersales/service/faq/FaqSyncWorkerTest.java](../java-business-api/src/test/java/edu/demo/aftersales/service/faq/FaqSyncWorkerTest.java) | 同步开关、完整回执、超时/永久错误和过期派发边界 | Fake客户端故障注入，不调用真实Embedding |
+| [java-business-api/src/test/java/edu/demo/aftersales/service/faq/MysqlFaqIntegrationTest.java](../java-business-api/src/test/java/edu/demo/aftersales/service/faq/MysqlFaqIntegrationTest.java) | FAQ持久化/并发幂等、墓碑、租约/重启、旧回执及回滚 | S3独立库7项通过、0跳过 |
+| [agent/src/after_sales_agent/faq_contracts.py](../agent/src/after_sales_agent/faq_contracts.py) | 源/hash/索引指纹契约、Java权威HTTP客户端与旧引用识别 | 与Java黄金规范一致，Python不直连MySQL |
+| [agent/src/after_sales_agent/faq_sync.py](../agent/src/after_sales_agent/faq_sync.py) | 每FAQ锁、固定目标增量UPSERT/DELETE、实际向量核对及取消保护 | Fake Embedding＋真实临时Chroma覆盖迟到/丢ACK/线程写入竞态 |
+| [agent/src/after_sales_agent/faq_publication.py](../agent/src/after_sales_agent/faq_publication.py) | 答复入checkpoint/SSE前的最后来源准入与失效改写 | 保留Java成功/取消/UNKNOWN结果，公开答复与后续记忆一致 |
+| [agent/tests/faq_fake_server.py](../agent/tests/faq_fake_server.py) | 单独验收进程注入Fake文档/查询向量与证据适配器 | 仅测试入口；不把Fake provider暴露为产品能力或真实日志 |
+| [agent/tests/test_faq_index_sync.py](../agent/tests/test_faq_index_sync.py) | 增量协议、真实临时Chroma、删除/取消竞态、权威召回及隔离恢复 | 纳入S3 Python测试，无Key/付费调用 |
+| [agent/tests/test_faq_publication.py](../agent/tests/test_faq_publication.py) | 输出前删除、业务回执保留、HITL续接与全部投影一致性 | Fake模型故意复述旧政策，验证应用守卫而非模型自律 |
+| [agent/tests/test_faq_frozen_regression.py](../agent/tests/test_faq_frozen_regression.py) | 六条源与50题冻结候选/引用的离线兼容回归 | 不改标签，不将离线检查计为真实语义准确率 |
+| [agent/tests/test_legacy_faq_memory.py](../agent/tests/test_legacy_faq_memory.py) | S2无标记历史、间接续问、旧事件缺口及工具配对回归 | 旧政策只隔离模型输入，用户历史原文保留 |
+| [scripts/seed_demo_faq.py](../scripts/seed_demo_faq.py) | 经Java受控初始化六条演示源，保持ID/版本/正文 | 显式确认，只创建幂等，不复活删除墓碑，不调用Embedding |
+| [scripts/verify_faq_s3.py](../scripts/verify_faq_s3.py) | 新增/引用/删除/失败/原目标重试的跨服务验收 | 真实Java/MySQL/Chroma＋Fake适配器7项通过，报告为白名单摘要 |
+| [web/src/FaqMaintenance.vue](../web/src/FaqMaintenance.vue) | 最简FAQ新增/列表/详情/删除、来源与同步状态/重试 | 仅调用Java，不提供编辑、启停或独立审核流 |
+| [web/src/faqTransport.js](../web/src/faqTransport.js) | FAQ字段白名单、创建稳定键、HTTP/安全错误与状态标签 | 同步/删除状态与超时未知分开呈现 |
+| [web/src/useFaqMaintenance.js](../web/src/useFaqMaintenance.js) | 维护页状态、轮询、并发选择隔离、重复动作保护与恢复 | 与会话/HITL状态分离，网络重试保留原创建键 |
+| [web/tests/faqs.test.mjs](../web/tests/faqs.test.mjs) | FAQ传输、状态、创建幂等、删除与迟到响应等界面契约 | 与既有会话测试共33项通过；不是全部浏览器交互证明 |
 
 ## 2. 本地数据、私密配置与生成目录
 
@@ -236,7 +276,7 @@ MySQL原数据保存在Docker管理的既有Compose卷中，逻辑卷名为 `aft
 
 ### 2.1 正式根目录本地资产（S1环境与后续核对）
 
-以下是本地生成物，不计入第1节的132项可维护文件；环境/验证目录已被忽略，IDE配置另行注明。私密配置和备份只供本机使用，不应复制到公开交付物。列入本表本身不代表某项安装或测试成功。
+以下是本地生成物，不计入第1节的165项可维护文件；环境/验证目录已被忽略，IDE配置另行注明。私密配置和备份只供本机使用，不应复制到公开交付物。列入本表本身不代表某项安装或测试成功。
 
 | 路径/对象 | 用途 | 状态与处理 |
 |---|---|---|
@@ -265,6 +305,15 @@ MySQL原数据保存在Docker管理的既有Compose卷中，逻辑卷名为 `aft
 - `work/s2/python-tests.log`、`web-tests.log`、`web-build.log`、`java-{business,smoke}.log`：实际测试日志。
 - `work/s2/cross-service-*.json`、`final-restart-*.json`、`browser-acceptance.json`、`database-audit.json`：仅白名单的合成验收摘要；结果与局限见S2_REPORT。
 - `work/s2/`辅助脚本及文档核对记录：本机验收资产，不作为跨机器运行前提。旧S1证据与原数据库备份保留。
+
+### 2.3 S3隔离验证资产
+
+- `.env.mysql.s3`、`after_sales_s3_verify`：沿用既有容器/数据卷中的S3独立测试配置和数据库；配置被忽略，默认`.env.mysql`仍是需保留的原演示库。V5在独立库追加，不自动迁移原演示库。
+- `work/s3/`下SQLite、备份、受管Chroma及隔离重建目录：均为本轮本地验收状态，含会话或派生索引，不提交Git；不替代MySQL权威正文，不扫描旧来源或S1/S2数据。
+- `work/s3/python-tests.log`、`java-tests.log`、`java-faq-tests.log`、`web-tests.log`、`web-build.log`：本轮实际测试/构建输出；分层通过数及覆盖边界见S3_REPORT，不与S1/S2次数相加冒充新结果。
+- `work/s3/cross-service.json`：7项Java/MySQL/Python/Chroma跨服务白名单摘要；Fake文档/查询向量及证据适配器，不能作为真实Qwen或计费日志完整性证明。
+- `work/s3/original-database-before.json`及本轮后续对账摘要：原演示库保护证据；仅按S3_REPORT实际前后核对结果报告，不因文件存在宣称数据未变。
+- `work/s3/`服务日志、浏览器/重启摘要和辅助脚本：保持本地，浏览器及进程重启只列实际完成场景；不公开原始SSE、用户正文、凭据或数据库。
 
 ## 3. 本地实验脚本与结果
 
@@ -315,7 +364,7 @@ work被忽略；保留它用于追溯，不把临时脚本当正式入口。以�
 
 ## 5. 已有测试报告与验证证据
 
-下表保留旧来源目录中的历史证据，不能冒充正式根S1复测。S1已完成新根验证，具体通过/失败/跳过数见[S1_REPORT](S1_REPORT.md)。S2实际结果见S2_REPORT；计划验收矩阵本身不是运行结果。
+下表保留旧来源目录中的历史证据，不能冒充正式根新复测。S1、S2、S3的实际通过/失败/跳过数分别见[S1_REPORT](S1_REPORT.md)、[S2_REPORT](S2_REPORT.md)、[S3_REPORT](S3_REPORT.md)；计划验收矩阵本身不是运行结果。
 
 | 路径/来源 | 能证明的既有结果 | 不能据此宣称 |
 |---|---|---|
@@ -329,7 +378,7 @@ work被忽略；保留它用于追溯，不把临时脚本当正式入口。以�
 
 ## 6. 当前缺失的交付物（不是本次自动创建的需求）
 
-已确认但尚无对应实现：FAQ新增/查看/删除页面、权威源表、管理API及索引同步恢复。知识源、删除生效及同步方向已按C26—C28确认，具体契约和验收见[S3_PLAN](S3_PLAN.md)，计划仍待实施确认。整系统指标报告尚缺；S2工具注册、结构化规划/有限调整已有实现，真实模型效果仍未验收。
+FAQ新增/查看/删除页面、MySQL权威源、管理API、持久同步恢复、引用和删除门控已按用户确认的[S3_PLAN](S3_PLAN.md)增量实现，当前覆盖及未完成验收见[S3_REPORT](S3_REPORT.md)。仍缺真实Qwen规划、真实RAG全链路和真实模型日志完整对账的新证据，以及整系统指标报告；Fake/真实存储闭环不等于模型效果或毕业指标验收。
 
 C22—C24范围已在S2实现，实际验证见S2_REPORT。用户/坐席账号及权限、跨用户历史后台/接管、完整Dockerfiles/Compose、CI和跨会话长期记忆仍未完全确定。未发现对应文件不等于取消材料要求，见U01/U07/U08/U11。
 
@@ -353,5 +402,7 @@ S1修改正式启动/验证脚本、README、忽略规则及交接文档，以�
 
 S2规划时新增S2_PLAN形成105项；随后用户授权实施，S2结束时131项。实际实现、契约测试、两模式/浏览器结果及真实模型未验收边界见S2_REPORT；未运行付费调用。
 
-2026-10-30用户认可U03推荐方向后新增S3_PLAN，当前132项；同步本文件及导航/决策基线。本轮只整理计划，没有创建表、业务模块/API/页面，未运行服务、业务测试、迁移、清理、正式索引或付费调用。S2测试记录仍是对应阶段的历史证据。
+2026-10-30用户认可U03推荐方向后新增S3_PLAN，当时132项；该次只整理计划，未创建业务实现或运行付费调用。随后用户明确回复“可以开始执行”，才按计划增量开发S3；两次授权与对应证据分开记载。
+
+S3新增33项（含S3_REPORT），合计165项：Java源/迁移/测试18项，Python模块及验收文件8项，正式脚本2项，Vue模块/测试4项，报告1项。已有API/检索/主图/历史/记忆/界面、同步配置与交接文档按实现更新。V1—V4及依赖版本/锁文件保留；测试使用S3独立MySQL和临时/隔离Chroma，不改写旧实验。实际通过记录见S3_REPORT，本轮未运行真实Qwen/Embedding或付费索引重建。
 

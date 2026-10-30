@@ -17,11 +17,14 @@
 | [S1验收](docs/S1_REPORT.md) | 新根迁入、环境重建、本轮验证证据及后续确认边界 |
 | [S2实施计划](docs/S2_PLAN.md) | 受控规划、会话记忆、历史列表及闲置30天清理的契约与切片 |
 | [S2验收](docs/S2_REPORT.md) | 当前实现、自动/浏览器验证与真实Qwen未验收边界 |
-| [S3实施计划](docs/S3_PLAN.md) | 已确认U03方向下的FAQ维护、权威源、同步恢复及删除契约；待实施确认 |
+| [S3实施计划](docs/S3_PLAN.md) | 已获实施授权的FAQ维护、权威源、同步恢复及删除契约与验收矩阵 |
+| [S3验收](docs/S3_REPORT.md) | 当前实现、独立库/Fake/浏览器/重启证据及真实模型未验收边界 |
 
-本页保留运行说明，`outputs/` 保留详细讨论和实验来源。S2已接入模型结构化计划、代码守卫、统一工具执行与有界只读重试；Mock/Fake验证不等于真实Qwen规划能力验收；FAQ 简化维护页是已确认但未实现的 MVP 内容。完整需求与原型能力的差异以交接文档明确列示。
+本页保留运行说明，`outputs/` 保留详细讨论和实验来源。S2已接入模型结构化计划、代码守卫、统一工具执行与有界只读重试；Mock/Fake验证不等于真实Qwen规划能力验收。S3增量接入FAQ维护页、MySQL权威源与索引同步；实际验证结果按本阶段报告记录，不能沿用S2测试计数充当新结果。完整需求与原型能力的差异以交接文档明确列示。
 
-2026-10-30用户认可U03推荐方案（C26—C28）：由Java/MySQL保存FAQ权威正文及持久同步状态，Python异步增量维护Chroma；保留演示标识和维护者明确确认，删除先使权威源失效、再清理向量，引用使用经核对的版本快照。当前仅完成设计与[S3计划](docs/S3_PLAN.md)，尚无新增表/API/页面，实施仍待确认；本轮未重跑业务测试、迁移、清理、重建索引或调用付费模型。
+2026-10-30用户认可U03推荐方案（C26—C28），随后明确“可以开始执行”[S3计划](docs/S3_PLAN.md)：由Java/MySQL保存FAQ权威正文及持久同步状态，Python异步增量维护Chroma；保留演示标识和维护者明确确认，删除先使权威源失效、再清理向量，引用使用经核对的版本快照。实施与离线验证已获授权，真实Qwen/Embedding及正式索引重建仍需按明确授权范围执行。
+
+S3工程实现及无付费验收已完成：Python100项、Java36项（含12项独立数据库，0跳过）、前端33项及构建通过；Fake跨服务、实际页面和同状态服务重启通过。具体场景与未覆盖边界见[S3报告](docs/S3_REPORT.md)，不据此宣称真实Qwen/RAG或日志完整对账通过。
 
 ## 原型能力与验证边界
 
@@ -32,10 +35,10 @@
 - 退款预检通过后，LangGraph 使用 SQLite checkpoint 中断；用户能编辑退款原因和补充说明、查看只读金额，再确认或取消。
 - 确认后 Java 重新校验规则并以幂等键创建模拟申请；取消不写入退款申请。
 - Java 代理 Python SSE 事件到 Vue，界面展示 FAQ 检索、证据等级与引用、工具调用、规则检查和 HITL 决定。
-- FAQ 使用 ChromaDB 检索已审核的演示政策；Qwen Plus 独立判断 FAQ 证据支持等级。应用侧校验引用 ID 和精确原文后，才向答复与界面透传来源。
+- FAQ维护只提供新增、查看、删除及同步恢复。Java保存不可变正文、来源/版本和删除墓碑；Chroma只提供派生候选，候选与输出前均向Java核对有效性，引用ID/版本/哈希与原文绑定。Qwen Plus仍独立判断证据支持等级，不能替代业务许可。
 - 默认使用确定性 MockModelAdapter，便于无密钥运行业务图流程；Mock 的证据核验 fail-closed。`AGENT_MODEL_PROVIDER` 只选择聊天/核验适配器，FAQ Embedding 仍是独立的 DashScope 调用。即使聊天为 Mock，配置有效百炼密钥后检索仍可能产生 Embedding 费用；无密钥时 FAQ 路径返回 `verification_error`，不代表政策不支持。
 
-Java 业务默认保留无数据库的内存演示；启用 `business-mysql` profile 后，订单/物流查询、退款预检与模拟申请、工单及操作审计写入 MySQL。LangGraph 会话状态继续写入 `agent/data/agent-checkpoints.sqlite`，ChromaDB 保存 FAQ 向量。FAQ 维护后台尚未实现。
+Java业务默认保留无数据库的内存演示；启用`business-mysql`后，业务记录和FAQ权威源写入MySQL。内存模式的FAQ维护接口明确返回503，不把本地Markdown或旧向量当成第二份在线权威。LangGraph会话状态继续写入`agent/data/agent-checkpoints.sqlite`，Chroma保存可重建的FAQ派生索引。
 
 ## 当前代码锁定的版本
 
@@ -91,7 +94,7 @@ Java 业务默认保留无数据库的内存演示；启用 `business-mysql` pro
    test -f agent/.env || cp agent/.env.example agent/.env
    ```
 
-   S1 只复现 Mock 流程：在 `agent/.env` 中保留 `AGENT_MODEL_PROVIDER=mock` 与空的 `DASHSCOPE_API_KEY`，并确保启动终端没有另行注入真实密钥。聊天 Mock 不会禁用独立 Embedding；本阶段不建索引、不运行真实模型评测。启动脚本会加载该本地文件。
+   无付费调用的业务演示保留`AGENT_MODEL_PROVIDER=mock`、空的`DASHSCOPE_API_KEY`和`FAQ_INDEX_SYNC_ENABLED=false`，并确保启动终端没有另行注入真实密钥。聊天Mock不禁用独立查询Embedding；关闭同步只阻止自动文档向量化，不是整个系统的费用开关。启动脚本会加载该本地文件，并把共享配置传给Java和Python。
 
    当前本机的依赖已在新根重建；新终端可先执行 `export PATH="$PWD/work/tooling/node-v24.19.0-darwin-arm64/bin:$PATH"` 激活本轮Node，再启动服务。Python由新根 `agent/.venv` 调用新根独立运行时；该本机路径不作为其他机器的安装前提。现有本地配置已保留，不要用模板覆盖。
 
@@ -105,22 +108,55 @@ Java 业务默认保留无数据库的内存演示；启用 `business-mysql` pro
 
 4. 打开 `http://127.0.0.1:5173`，可试订单/物流、退款确认/取消，以及明确请求“转人工”。Mock 只证明图流程；FAQ 为 `verification_error` 时应显示核验不可用，不能算真实 RAG 验收。
 
-真实 FAQ/Qwen 的配置与建索引留待另行授权。届时配置本地百炼 Key；聊天/核验选择 `qwen`，索引使用既定的 `text-embedding-v4` / 1024 维。以下命令会联网、可能计费，并删除重建选定的演示 collection，不属于本次 S1：
-
-   ```bash
-   cd agent
-   set -a
-   source .env
-   set +a
-   PYTHONPATH=src .venv/bin/python -m after_sales_agent.faq_index
-   cd ..
-   ```
+真实FAQ/Qwen调用仍按明确授权范围执行。S3改为Java权威源和增量同步，原先不带子命令的整集合删除重建入口已撤下；源初始化、同步开关和隔离恢复见下节。
 
 脚本把日志写入 `work/`，按 Ctrl+C 会停止本轮启动的进程及其 Maven/npm 子进程；MySQL 容器与数据卷保留。也可以分别启动：
 
 - Java API：`cd java-business-api && MAVEN_USER_HOME=../work/cache/maven-home ./mvnw -Dmaven.repo.local=../work/cache/m2 spring-boot:run`
 - Python Agent：`cd agent && PYTHONPATH=src .venv/bin/python -m uvicorn after_sales_agent.api:app --host 127.0.0.1 --port 8000`
 - Vue：`cd web && npm run dev`
+
+## FAQ维护与索引恢复
+
+页面的“FAQ维护”入口用于新增、查看、删除演示内容。新增须明确确认内容与来源；“已保存、待索引”不等于已经可用，只有匹配当前版本的同步完成后才参与回答。删除在Java事务提交时先使来源失效，再清理派生向量；清理失败仍不供新的检索使用。生成中的答复输出前复核，已通过最后复核的请求按原来源快照结束，历史引用继续保留。
+
+受管集合默认`after_sales_faq_managed_v1`，与旧`after_sales_faq_demo_v01`隔离。Python默认目录为`work/faq-index/chroma`；模板中的相对路径`../work/faq-index/chroma`以`agent/`为工作目录。实际运行配置中的`FAQ_CHROMA_PATH`、Java/Python共同使用的Embedding型号、维度和集合名必须一致。不要覆盖已有真实`.env`或扫描旧目录来自动搬迁数据。
+
+`FAQ_INDEX_SYNC_ENABLED=false`是Java扫描器和Python写索引接口的默认值；普通启动不会因为已有FAQ源记录就自动调用文档Embedding。需要真实新增/重试同步时，在获准后明确为**两个进程**启用该项并重启；单独启动服务时须分别传入相同配置。开启后会对待同步记录和有限重试调用既定`text-embedding-v4`/1024维，可能计费。即使开关关闭，配置有效Key后发起FAQ查询仍可能产生查询Embedding费用。
+
+首次初始化六条固定演示源时，先把Java连接到选定的演示/独立测试库，并保持同步关闭，再从仓库根执行：
+
+```bash
+PYTHONPATH=agent/src agent/.venv/bin/python scripts/seed_demo_faq.py \
+  --java-url http://127.0.0.1:8080 --confirm-demo-seed
+```
+
+该脚本只通过Java写入`FAQ-DEMO-001`—`006`的权威源，保留`demo-policy-v0.1`和Markdown来源定位；不调用模型、不创建/重建向量索引。重复执行使用固定创建标识，不覆盖不同内容，也不复活已删除条目。若另行开启扫描器，它可能随后处理新保存的源，因此初始化时应明确核对开关。
+
+源已保存但同步失败时，页面显示安全原因，可刷新状态并重试原记录；超时显示“结果待核对”，不宣称Python确定未写入。后台同目标最多自动派发3次，手动重试开启新的有限周期，沿用原目标，不重新创建FAQ。删除记录的重试只做清理，不恢复正文。FAQ列表/详情读取不触发同步或模型调用。
+
+索引丢失或配置变更时，先核对权威源与显式目标目录。以下`check`不调用Embedding、不修改MySQL源，也不把向量反向当作源记录：
+
+```bash
+JAVA_BUSINESS_API=http://127.0.0.1:8080 PYTHONPATH=agent/src \
+  agent/.venv/bin/python -m after_sales_agent.faq_index check \
+  --path "$PWD/work/faq-index/chroma" --collection after_sales_faq_managed_v1
+```
+
+命令需使用与目标服务一致的模型/维度配置；没有自动加载`agent/.env`。源、集合、指纹或记录不一致会非零退出，不能把缺索引当成政策不支持。单个物理向量丢失时，可通过Java的`POST /api/faqs/{id}/sync-retry`受控重检原记录；同步开关关闭时只进入待处理，不会直接派发。即使原记录标为READY，显式请求重检仍会核对实际索引。
+
+全量恢复使用**尚不存在的新目录和新集合**，不能指定当前目录、当前集合或旧演示集合。下列命令会发起真实文档Embedding，可能计费，只在明确获准后执行；`--confirm-paid-embedding`是独立于同步开关的费用确认，不能用`FAQ_INDEX_SYNC_ENABLED=false`推断该命令不会收费：
+
+```bash
+JAVA_BUSINESS_API=http://127.0.0.1:8080 PYTHONPATH=agent/src \
+  agent/.venv/bin/python -m after_sales_agent.faq_index rebuild \
+  --path "$PWD/work/faq-index/recovery-01" --collection after_sales_faq_recovery_01 \
+  --confirm-paid-embedding
+```
+
+执行前载入已获授权的本地Key和既定模型配置，不输出密钥；`recovery-01`仅是新目标示例，已存在时必须另选未使用的目标。构建从Java读取当前源和墓碑，检查构建期间的源变化，生成`rebuild-manifest.json`，不删除任何既有集合。完成后可对同一新目标运行`check`核对。
+
+切换时先暂停服务并核对manifest，再把Python目录及Java/Python集合、模型/维度配置一起切到该目标；重新启动后逐条显式调用`sync-retry`确认新的目标回执。已有相同不可变内容的重建向量可复用，仍需核对revision/元数据。普通扫描器只处理当前配置已指向的任务，**改变fingerprint不会自动把整库旧记录改成新目标并重新向量化**；未显式恢复的旧目标记录不会被当作当前有效来源。切换及恢复完成前，FAQ可能明确不可用，不提供在线无中断发布保证。
 
 ## 核心 API
 
@@ -130,6 +166,10 @@ Java 业务默认保留无数据库的内存演示；启用 `business-mysql` pro
 | Web → Java | `GET /api/agent/sessions/{thread_id}` | 只读历史/审批/任务状态，after_sequence/limit分页 |
 | Web → Java | `POST /api/agent/chat` | 提交消息，返回 SSE |
 | Web → Java | `POST /api/agent/resume` | 确认或取消退款 HITL |
+| Web → Java | `POST/GET /api/faqs`；`GET/DELETE /api/faqs/{id}` | 新增、列表、详情及逻辑删除演示FAQ；仅MySQL模式 |
+| Web → Java | `POST /api/faqs/{id}/sync-retry` | 核对/重试原索引目标，不编辑或恢复已删除内容 |
+| Java → Python | `POST /internal/faq-index/sync` | 版本/哈希/索引指纹绑定的增量写入或清理 |
+| Python → Java | `GET /internal/faqs/{id}/source`；`POST /internal/faqs/validate` | 读取权威源与批量核验有效候选/输出引用 |
 | Java → Python | `POST /agent/chat/stream` | 启动 LangGraph |
 | Java → Python | `POST /agent/resume` | 按 `thread_id` 恢复图状态 |
 | Python → Java | `POST /internal/tools/orders/query` | 查询演示订单 |
@@ -154,7 +194,7 @@ Java 业务默认保留无数据库的内存演示；启用 `business-mysql` pro
 
 ## MySQL 业务模式
 
-`business-mysql` profile 使用 MySQL 8.4.13、MyBatis-Plus 3.5.17 和 Flyway `V1`—`V4`，共九张表。工单 `context_snapshot` 是带 `schema_version` 的 JSON；Java 将其投影为当前坐席界面的四个摘要字段。退款确认在一个事务里重新校验订单、物流停滞规则、预检令牌和金额，再写申请、消费预检和成功审计。同步 JDBC 均调度到 `jdbc-blocking` 线程池。
+`business-mysql`使用MySQL 8.4.13、MyBatis-Plus 3.5.17和Flyway。代码包含追加迁移`V5__create_faq_document.sql`，在原九表之外新增FAQ源表；启动时Flyway会针对所选库应用待执行迁移，不改V1—V4。工单`context_snapshot`仍是带`schema_version`的JSON；退款提交继续在事务中复验并原子写入，同步JDBC均调度到`jdbc-blocking`。S3验证应显式选择独立测试库配置，勿把默认`.env.mysql`指向的原演示库用于会写入/清理的测试。
 
 1. 准备本地 MySQL 配置：
 

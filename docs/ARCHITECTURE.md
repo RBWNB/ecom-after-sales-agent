@@ -2,11 +2,11 @@
 
 整理日期：2026-10-30。以下区分**用户确认的方向/选型**和**当前代码锁定的版本/实现细节**，不是重新选择技术栈，也未进行新一轮联网版本查询。历史来源见 [讨论记录](../outputs/毕业设计-设计讨论与技术选型记录.md)，决策状态见 [DECISIONS](DECISIONS.md)。
 
-正式实施根目录现为 `ecom-after-sales-agent`；S1按源文件摘要一致迁入，S2已增量开发业务源码；依赖锁和V1—V4保持原基线。S1环境入口、独立验证数据库和复现证据见[S1报告](S1_REPORT.md)。
+正式实施根目录现为 `ecom-after-sales-agent`；S1按源文件摘要一致迁入，S2/S3增量开发；依赖锁和V1—V4保持原基线，S3追加V5。S1环境入口和历史复现证据见[S1报告](S1_REPORT.md)。
 
 2026-10-29按C22—C25授权完成S2实现及Mock验证；下文描述当前代码，实际验收和真实模型未覆盖边界见[S2报告](S2_REPORT.md)，完整工程契约见[S2计划](S2_PLAN.md)。
 
-2026-10-30用户认可U03推荐方案（C26—C28）：FAQ权威源转由Java/MySQL维护，Python异步增量索引，删除由Java先失效并采用已确认的在途快照口径。该设计尚未实现；[S3计划](S3_PLAN.md)为待实施确认的工程方案。本轮未修改业务代码、执行迁移或开展新的业务/模型验证。
+2026-10-30用户先确认U03方向（C26—C28），再以“可以开始执行”授权[S3计划](S3_PLAN.md)，中断后要求从断点继续（C29）。FAQ权威源/API、异步索引恢复、维护页和删除复核已有实现及Fake验证。V5仅在S3独立库执行，原演示库不迁移/测试；实际验证与尚未覆盖项目见[S3报告](S3_REPORT.md)，未调用付费模型。
 
 ## 1. 技术栈及选择理由
 
@@ -42,28 +42,32 @@
 
 ~~~mermaid
 flowchart LR
-    UI[Vue：聊天 / HITL / 时间线 / 坐席] -->|HTTP POST，SSE 回传| J[Java 接口层：WebFlux]
+    UI[Vue：聊天 / HITL / 时间线 / 坐席 / FAQ维护] -->|HTTP，聊天SSE回传| J[Java 接口层：WebFlux]
     J -->|HTTP，SSE 代理| A[Python 接口：FastAPI]
     A --> G[LangGraph 编排与业务守卫]
     G --> M[模型适配层：Qwen / Mock]
     M --> Q[百炼 Qwen Plus]
     G -->|工具 HTTP| B[Java 业务规则与事务]
     J -->|工单 REST| B
-    B -->|阻塞池内 JDBC / MyBatis-Plus| DB[(MySQL 业务 / 审计 / 调用日志)]
+    B -->|阻塞池内 JDBC / MyBatis-Plus| DB[(MySQL 业务 / FAQ源 / 审计 / 调用日志)]
     G --> R[RAG 检索与证据核验]
     R --> E[Embedding V4 / 1024]
     R --> C[(Chroma 派生索引)]
+    R -->|候选及答复前来源校验| B
+    B --> F[源事务外持久同步扫描器]
+    F -->|HTTP增量同步| A
+    A -->|按FAQ串行写入| C
     G --> S[(SQLite checkpoint)]
     M --> L[Python 有界日志队列]
     E --> L
     L -->|后台批量 HTTP| B
 ~~~
 
-- **接口服务层**：Vue 只调用 Java；Java 代理 Agent SSE，提供业务与坐席接口。Python 提供图运行和恢复入口。
+- **接口服务层**：Vue只调用Java；Java代理Agent SSE，提供业务、坐席及FAQ维护接口。Python提供图运行/恢复和仅供服务间调用的派生索引同步入口，维护动作不进入模型工具目录。
 - **业务规则层**：Java 是订单归属、业务事实、退款资格/金额、幂等与业务事务的权威端。Python 里的守卫约束调用流程，不复制最终业务判定权。
 - **Agent 编排层**：维护图状态、拆分 FAQ 与业务事实需求、调用允许工具、检查结果、进入 HITL 和组织答复。
 - **模型适配层**：包装 provider/model、消息、工具调用、能力声明、usage、结束原因及异常，降低图对供应商的依赖。当前公共类型仍含 LangChain AIMessage，不是完全脱离 LangChain 的自定义消息协议。
-- **RAG 子系统**：源文件是政策依据；向量索引是可重建派生物。证据核验独立于最终答复，也独立于 Java 业务许可。
+- **RAG子系统**：Java/MySQL保存在线权威政策正文，Markdown为种子来源档案；向量索引是可重建派生物。候选与输出前均核对Java来源快照，证据支持度仍独立于Java业务许可。
 - **部署层**：当前为本机单进程 Python、Java 服务、Vite 和本地 MySQL 容器，未完成全栈容器化。
 
 ## 3. 当前 Agent 流程及目标差距
@@ -121,6 +125,8 @@ Qwen适配器通过结构化输出生成TaskPlan；Mock仍按确定性规则生�
 | Web→Java | POST /api/agent/resume | thread_id、approval_id、state_version、confirm/cancel；确认仅reason/notes |
 | Web→Java | GET /api/tickets | 获取演示用户工单 |
 | Web→Java | PATCH /api/tickets/{ticketId}/status | 推进状态，重复当前状态幂等 |
+| Web→Java | POST/GET /api/faqs；GET/DELETE /api/faqs/{id} | 新增、分页查看/详情、逻辑删除；创建返回202，不代表已生效 |
+| Web→Java | POST /api/faqs/{id}/sync-retry | 原目标有限重试/核对；目标指纹切换须显式请求，不恢复已删除内容 |
 | Java→Python | POST/GET /agent/sessions；GET /agent/sessions/{thread_id} | Java覆盖身份/订单，Python核对目录归属 |
 | Java→Python | POST /agent/chat/stream | 注入固定 demo-user / OD20261015001 后运行图 |
 | Java→Python | POST /agent/resume | 恢复 checkpoint |
@@ -133,6 +139,10 @@ Qwen适配器通过结构化输出生成TaskPlan；Mock仍按确定性规则生�
 | Python→Java | POST /internal/tools/tickets | 幂等建单 |
 | Python→Java | POST /internal/telemetry/llm-calls/batch | MySQL 模式下接收 1—50 条调用元数据 |
 | 评测→Java | GET /internal/telemetry/llm-calls/count?turn_id=... | 按 UUID 轮次核对入库数 |
+| 初始化→Java | POST /internal/faqs/seed | 仅固定六条演示ID的显式幂等初始化，不覆盖正文或复活墓碑 |
+| Python→Java | GET /internal/faqs；GET /internal/faqs/{id}/source | 分页读取全部权威源/墓碑及当前单条同步目标 |
+| Python→Java | POST /internal/faqs/validate | 批量核对版本/hash/目标指纹及有效状态，返回权威来源快照 |
+| Java→Python | POST /internal/faq-index/sync | 带固定操作标识的UPSERT/DELETE，完整匹配回执后确认同步 |
 
 Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生 EventSource GET。用户命令与恢复是 HTTP，事件/最终答复通过同一响应流返回。现在传输节点事件和最终文本，未接入模型 token 增量。未来实时坐席聊天若纳入范围，可再设计 WebSocket；当前没有该通道。
 
@@ -148,9 +158,9 @@ Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生
 |---|---|---|
 | 订单/物流/退款/工单/业务审计/AI 调用元数据 | MySQL after_sales_demo | Java 负责读写 |
 | 图状态/会话历史/HITL/未决操作 | SQLite | LangGraph与应用自管表分工；含私有状态，公开接口只返回安全投影 |
-| FAQ/政策来源与向量 | 当前 Markdown + Chroma | 当前源文件保留正文，Chroma 可重建；C26已确认Java/MySQL权威源及异步增量同步方向，源表和维护功能尚未实现 |
+| FAQ/政策正文与派生索引 | 所选MySQL的faq_document＋Chroma | Java/MySQL为在线权威源，Python经HTTP取源及核验；Markdown保留来源档案，Chroma可重建 |
 
-MySQL 已有九张表，来自 Flyway V1—V4；V1 虽名为 smoke，部分表已被正式 business-mysql 模式复用，不能删除重建或随意修改已执行迁移。
+原演示库仍为Flyway V1—V4九表；S3独立库`after_sales_s3_verify`已执行追加V5，为下列十表。V1虽名为smoke，部分表被正式business-mysql模式复用，不能删除重建或修改已执行迁移。
 
 | 表 | 用途与核心关系 |
 |---|---|
@@ -163,6 +173,7 @@ MySQL 已有九张表，来自 Flyway V1—V4；V1 虽名为 smoke，部分表�
 | ticket_status_history | 工单 FK；初始历史及每次有效状态变更 |
 | sys_operation_log | 多态 biz_type/biz_id 和会话关联，不设置业务强外键 |
 | ai_llm_call_log | call_id 唯一、turn_id 索引及会话/模型/状态索引，不设置跨存储外键 |
+| faq_document | 稳定ID、不可变正文/来源及内容hash、创建幂等唯一键、删除墓碑、目标/确认revision、索引指纹与持久同步租约/预算 |
 
 InnoDB、utf8mb4/utf8mb4_0900_ai_ci；UTC DATETIME(6)，UI 按本地时区展示；金额用 Java BigDecimal / SQL DECIMAL。状态代码由 Java 验证并映射中文，不用 MySQL ENUM。
 
@@ -174,11 +185,14 @@ InnoDB、utf8mb4/utf8mb4_0900_ai_ci；UTC DATETIME(6)，UI 按本地时区展示
 
 **审计**：成功退款/建单/状态变更和业务写入同事务；对应失败另起事务追加，失败审计不能掩盖原业务错误。当前还记录成功订单查询；物流查询、退款预检及所有查询失败尚未完整审计。IP 留空，不用模拟 IP 冒充真实值。
 
+**FAQ**：创建源记录和成功审计、删除墓碑/新目标revision和成功审计分别同事务；失败审计另起事务且不覆盖原异常。维护者为`demo-maintainer`，与既有业务演示客户`demo-user`分开；不是完整账号权限。源正文不编辑，删除不物理清理。Java短事务领取/确认同步，HTTP和Embedding在事务外执行，旧ACK受当前revision/hash/目标指纹/租约令牌条件更新约束。
+
 ### 运行 profile 与 JDBC 调度
 
 - 默认：DemoBusinessService 内存模式，重启会丢业务记录；仍可作为无数据库验证入口。
 - S1在原MySQL容器中新建 `after_sales_s1_verify` 独立验证库，原演示库保留；通过本地 `MYSQL_ENV_FILE=.env.mysql.s1` 选择连接。三个MySQL脚本在Compose前解析配置中的 `COMPOSE_PROJECT_NAME`，避免更换项目根时误用新数据卷。示例配置供新环境初始化，现有卷必须沿用匹配的本地凭据。
 - `business-mysql`：MysqlBusinessService、MySQL 工单、AI 日志接口和 Flyway。
+- S3使用本地`.env.mysql.s3`选择独立库，验证V5及FAQ功能；默认`.env.mysql`仍指原演示库，不作为本阶段验证目标。FAQ维护在非business-mysql模式明确返回503。
 - `persistence-smoke`：保留的独立数据库验证切片，规则标识 PERSISTENCE-SMOKE-1 不是完整退款规则。
 - 控制器把同步服务调用包装成 Mono.fromCallable 并 subscribeOn(jdbcBlockingScheduler)；scheduler 当前为 newBoundedElastic(8,1000,"jdbc-blocking")。
 - 同一事务内所有 JDBC 操作留在一个同步线程、独立事务 bean 内，不能在事务内部拆成跨线程响应式调用。
@@ -187,7 +201,7 @@ InnoDB、utf8mb4/utf8mb4_0900_ai_ci；UTC DATETIME(6)，UI 按本地时区展示
 
 ## 7. RAG 与证据门控
 
-当前六条虚构 FAQ 按一问一答切片；标题、分类、常见问法、答复、标签参与索引，cosine Top-3，只过滤 review_status=approved 且 active=true。metadata 保存来源、FAQ ID、版本和 synthetic 标识；正式文档的生效日期、长文切片与版本发布系统尚未实现。
+受管FAQ由Java权威源记录提供，六条旧演示FAQ通过显式种子脚本导入，保留原ID/版本及逐字正文。仍按一问一答切片，标题、分类、常见问法、答复、标签参与索引；Chroma在有界候选窗口内检索，再经Java权威校验形成至多3条有效候选。来源版本`version`与记录内容版`content_version=1`分开，删除同步revision不冒充正文版本。正式政策生效日期、长文切片和复杂版本发布未实现。
 
 `AGENT_MODEL_PROVIDER=mock` 只替换聊天/核验适配器，不禁用DashScope查询Embedding。S1显式使用空API Key验证FAQ的 `verification_error` 降级，未复制旧Chroma、未建索引或发起付费调用。聊天provider、Embedding和业务存储模式须分别记录。
 
@@ -201,17 +215,17 @@ InnoDB、utf8mb4/utf8mb4_0900_ai_ci；UTC DATETIME(6)，UI 按本地时区展示
 
 FAQ 状态与 Java 必检字段相互独立。当前没有固定距离放行阈值，也没有已选混合检索/重排服务。替换 Embedding 型号或维度必须重建索引，不能混用向量空间。
 
-FAQ 新增/查看/删除管理界面仍未实现。当前 faq_index 命令从Markdown解析六条演示FAQ，把version/review_status/active/synthetic写入固定元数据，并删除重建整个演示collection；在线检索尚未向Java核对权威有效性。现有连续子串校验只证明摘录存在于本轮候选，不证明来源在答复输出时仍有效。
-
-### S3已确认方向（未实现）
+### S3已实现的维护与一致性
 
 - **权威源与维护边界**：按C26，Java在MySQL单张FAQ源表保存不可变正文、来源及版本、演示标识和持久同步状态；维护依赖business-mysql。现有Markdown保留来源档案，不能与在线源形成两个可写权威副本；Chroma仍是可重建派生物。
 - **最小认可与生效**：按C27，维护者明确确认内容可用于演示回答后保存为待索引；完成向量写入并由Java核对回执后才可用。维护者确认不宣称独立审核。本阶段仍只新增、查看、删除，不加入编辑、批量导入、复杂审核流、启停按钮或账号权限后台。
-- **同步与恢复**：Java先在事务中保存源记录和待同步状态，事务提交后调用Python增量写入/清理；不得在数据库事务内等待Embedding。同步绑定FAQ ID、同步序号、内容哈希及索引配置指纹，同标识同内容可幂等重试，旧回执不能覆盖较新的删除；HTTP超时不能当作确定未执行。有限重试和重启扫描未完成状态是已确认方向，具体字段/API/预算见S3计划的工程建议。
+- **同步与恢复**：Java先在事务中保存源记录/待同步状态，提交后调用Python增量写入/清理。同步绑定FAQ ID、revision、内容哈希及索引指纹，同标识同内容幂等；HTTP超时保留确认未完成，旧ACK不能覆盖删除。当前每轮最多3次派发，90秒租约、60秒HTTP等待，有限失败后可手动原目标重试；这些是工程默认，不是用户逐参数指定。扫描只领取当前指纹，配置变化不会自动retarget整库；显式retry/受控恢复才更换目标，墓碑始终保留。
 - **权威有效性与引用**：候选经Java检查有效状态、版本及哈希后，使用权威正文构造证据；无法核验时按verification_error处理。模型仅选择本轮候选ID和摘录，版本/来源/哈希由代码绑定，不由模型生成。
 - **删除与在途口径**：按C28，删除由Java事务先提交失效/墓碑，再异步清理向量。删除提交后开始的新检索必须排除该条目；在途答复输出前复核，已通过最后复核的请求按原快照结束。历史对话保留当时版本和摘录，新轮次不据此沿用失效政策；不承诺删除回执后撤回所有在途或已发送内容。
+- **输出与历史**：`faq_publication.py`统一在答复节点返回前校验，失效时同时改写本轮公开答复、引用和后续模型记忆，保留已核实Java业务结果且不重跑动作。政策历史在模型投影中隔离；旧checkpoint缺S3标记时采用保守投影，原公开历史保留。
+- **初始化与重建**：`scripts/seed_demo_faq.py`显式幂等初始化；`faq_index.py`仅从Java读取源，在明确指定的隔离目录/新集合重建，不删除当前受管集合或从Chroma恢复唯一正文。旧Markdown/实验集合不自动清理；同步默认关闭，缺权威服务、索引或指纹不符时安全关闭政策回答。
 
-上述为用户认可的设计方向，不能加入第5节“已实现接口”或九表实现清单。具体迁移、模块、故障验收和未覆盖边界见[S3计划](S3_PLAN.md)；编码、迁移、数据操作、正式索引和付费调用仍受各自授权边界约束。
+上述工程实现已通过单元/故障注入及Fake跨服务检查；真实Qwen/Embedding全链路和日志完整对账仍未验收。实际证据、浏览器与重启进度见[S3报告](S3_REPORT.md)，具体契约及切片见[S3计划](S3_PLAN.md)。
 
 ## 8. AI 调用观测与评测
 
