@@ -1,6 +1,6 @@
 # Codex 项目开发上下文
 
-本文件适用于当前项目目录及子目录。最近整理：2026-10-30。正式项目根目录：`/Users/flnyxx/projects/hybird/ecom-after-sales-agent`。原型及讨论来源保留在 `/Users/flnyxx/Documents/Codex/2026-10-15/java-python-langgraph-agent`，后续在正式根目录增量开发。路径只是当前本机位置，不要硬编码到业务代码。
+本文件适用于当前项目目录及子目录。最近整理：2026-10-31。正式项目根目录：`/Users/flnyxx/projects/hybird/ecom-after-sales-agent`。原型及讨论来源保留在 `/Users/flnyxx/Documents/Codex/2026-10-15/java-python-langgraph-agent`，后续在正式根目录增量开发。路径只是当前本机位置，不要硬编码到业务代码。
 
 ## 1. 先读什么
 
@@ -15,6 +15,7 @@
 9. [docs/S2_REPORT.md](docs/S2_REPORT.md)：S2实现、Mock/故障注入/浏览器证据及真实模型未验收边界。
 10. [docs/S3_PLAN.md](docs/S3_PLAN.md)：C26—C29授权下的FAQ维护、源记录、同步恢复与删除契约；代码及Fake验证已落地，实际证据和未覆盖边界见S3_REPORT。
 11. [docs/S3_REPORT.md](docs/S3_REPORT.md)：S3实施、独立库/Fake验证及真实模型未验收边界。
+12. [docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md](docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md)：S2/S3小规模真实工程联调计划；场景、独立环境、调用上限和证据要求均待配置/预算确认，本轮不执行。
 
 详细来源按需读取，避免每次加载整个历史：
 
@@ -36,6 +37,7 @@
 - 用户于2026-10-28批准S1：迁入正式根目录、重建锁定环境、复现内存/MySQL闭环并运行已有验证。保留旧目录和原数据；U项未逐项确认，不因S1授权自动定稿。真实模型/Embedding付费评测不属于本次S1。
 - 用户于2026-10-29确认C22—C24：模型结构化规划、代码守卫、只读有界重试；写入自动恢复另列；会话内记忆/恢复加入当前身份历史列表，闲置30天自动清理并保护活动/HITL/未知写入。用户随后明确要求开始S2，当前实现与验证见S2_REPORT；其余U项按各自依赖确认。
 - 用户于2026-10-30认可U03推荐方案（C26—C28），随后明确“可以开始执行”，中断后要求“请从断点继续”（C29）：按S3_PLAN增量实施与验证。Java/MySQL单表保存FAQ权威正文及持久同步状态，Python异步增量更新Chroma；删除先事务失效，候选和输出前核对权威来源。授权不含付费模型、原演示库迁移/测试、旧数据清理或其他U项定稿；实际结果见S3_REPORT。
+- 用户随后要求先制定S2/S3小规模真实工程联调计划（C30）：提出5—8个场景、独立环境、调用次数上限、停止条件与证据要求；本轮只做规划，不执行付费调用、不迁移原演示库、不复用S3 Fake索引，也不进行S6正式效果评测。配置、预算和执行前门禁仍待确认，不把计划建议当付费授权。
 - 用户要求单仓库维护Java/Python/Vue。私有远端RBWNB/ecom-after-sales-agent；每次逻辑更新验证、检查敏感路径后提交/推送Conventional Commits，不提交.env、SQLite、work或依赖/构建产物。
 
 ### 编码命名与注释规范（新增代码必须遵守）
