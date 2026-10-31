@@ -1,0 +1,329 @@
+"""真实适配器与SDK走本地MockTransport，证明预算接线而非真实模型能力。"""
+from __future__ import annotations
+
+import json
+import asyncio
+from contextlib import asynccontextmanager
+import os
+from pathlib import Path
+from types import SimpleNamespace
+import tempfile
+import unittest
+from unittest.mock import patch
+import uuid
+
+import httpx
+from langchain_core.messages import HumanMessage
+
+from after_sales_agent.call_logging import AICallLogSink, call_context, set_active_call_log_sink
+from after_sales_agent.live_budget import BudgetError, BudgetLedger
+from after_sales_agent.live_config import make_manifest
+from after_sales_agent.live_evidence import EvidenceError
+from after_sales_agent.live_runtime import AcceptanceError, AcceptanceRuntime, SupplierTransport
+
+
+class LocalSink(AICallLogSink):
+    """测试专用同进程入库替身；保留真实publish/计数，绝不连接Java或外网。"""
+
+    def __init__(self):
+        super().__init__(enabled=True, java_api="http://127.0.0.1:1")
+        self.rows = []
+
+    async def flush(self, timeout_seconds=30):
+        while not self._queue.empty():
+            item = self._queue.get_nowait()
+            self.rows.append(item)
+            self._accepted += 1
+            self._delivered_by_turn[item["turn_id"]] += 1
+            self._queue.task_done()
+        return self.snapshot()
+
+    async def reconcile_turn(self, turn_id, timeout_seconds=0):
+        await self.flush()
+        count = sum(item["turn_id"] == turn_id for item in self.rows)
+        return {"turn_id": turn_id, "expected": self._expected_by_turn[turn_id],
+                "delivered": self._delivered_by_turn[turn_id], "database_count": count,
+                "dropped": 0, "undelivered": 0, "reconciled": True}
+
+
+class LiveRuntimeTest(unittest.IsolatedAsyncioTestCase):
+    """隔离账本/真实异步SDK的接线测试，不使用Key或网络。"""
+
+    async def asyncSetUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.manifest = make_manifest(self.root)
+        self.manifest["approvals"]["approved_source_hashes"] = ["a" * 64, "b" * 64]
+        # Deliberately keep offline artifacts outside the future real RUN path.
+        self.manifest["paths"]["evidence_root"] = str(Path(self.manifest["runtime_root"]) / "evidence")
+        self.ledger = BudgetLedger(Path(self.manifest["self_test_root"]) / "budget.sqlite", self.manifest["run_id"])
+        self.requests = []
+        self.fail_first = False
+
+        def respond(request):
+            self.requests.append(request)
+            if self.fail_first and len(self.requests) == 1:
+                return httpx.Response(429, json={"error": {"message": "offline-rate-limit", "type": "rate_limit"}},
+                                      headers={"retry-after-ms": "1"})
+            body = json.loads(request.content)
+            if "embeddings" in str(request.url):
+                return httpx.Response(200, json={"output": {"embeddings": [
+                    {"text_index": 0, "embedding": [0.1] * 1024}]}, "usage": {"total_tokens": 3}})
+            content = (json.dumps({"goal": "离线规划", "intent": "order", "steps": []}, ensure_ascii=False)
+                       if body.get("response_format") else "离线SDK答复")
+            return httpx.Response(200, json={"id": "chatcmpl-offline", "object": "chat.completion",
+                "created": 1, "model": "qwen-plus", "choices": [{"index": 0, "message": {
+                    "role": "assistant", "content": content}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 4, "total_tokens": 9}})
+
+        self.runtime = AcceptanceRuntime(self.manifest, self.ledger, offline=True,
+                                         transport=httpx.MockTransport(respond))
+        self.sink = LocalSink()
+        self.runtime.collector.attach(self.sink)
+        set_active_call_log_sink(self.sink)
+        self.environment = patch.dict(os.environ, {"DASHSCOPE_API_KEY": "offline-unusable-key",
+            "QWEN_MODEL": "qwen-plus", "DASHSCOPE_BASE_URL": self.manifest["model"]["base_url"],
+            "DASHSCOPE_EMBEDDING_URL": self.manifest["model"]["embedding_url"]}, clear=True)
+        self.environment.start()
+
+    async def asyncTearDown(self):
+        self.environment.stop()
+        set_active_call_log_sink(None)
+        self.runtime.collector.detach()
+        for client in self.runtime._clients:
+            if not client.is_closed:
+                await client.aclose()
+        for client in self.runtime._sync_clients:
+            client.close()
+        self.ledger.close()
+        self.directory.cleanup()
+
+    async def test_real_async_sdk_retry_counts_two_http_attempts_and_one_adapter_log(self):
+        self.fail_first = True
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        adapter = self.runtime.create_model_adapter()
+        with call_context(turn_id=str(uuid.uuid4()), node_name="agent"):
+            result = await adapter.invoke([HumanMessage(content="合成请求")], [])
+        self.assertEqual(result.message.content, "离线SDK答复")
+        self.assertEqual(len(self.requests), 2)
+        receipt = self.ledger.records()[0]
+        self.assertEqual(receipt["http_attempts"], 2)
+        for request in self.requests:
+            body = json.loads(request.content)
+            self.assertEqual(body.get("max_tokens", body.get("max_completion_tokens")), 1536)
+        report = await self.runtime.collector.checkpoint(scene="L1", required_types=["AGENT_CHAT"], min_nodes={"agent": 1})
+        self.assertEqual(report["expected_invocations"], 1)
+        self.assertEqual(self.sink.rows[0]["call_id"], receipt["call_id"])
+
+    async def test_structured_planning_uses_the_same_gated_sdk_client(self):
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        adapter = self.runtime.create_model_adapter()
+        with call_context(turn_id=str(uuid.uuid4()), node_name="route_plan"):
+            plan = await adapter.plan([HumanMessage(content="查订单")])
+        self.assertEqual(plan.intent, "order")
+        report = await self.runtime.collector.checkpoint(scene="L1", min_nodes={"route_plan": 1})
+        self.assertTrue(report["nonzero_adapter_evidence"])
+
+    async def test_scene_limit_rejects_before_sdk_or_network_and_creates_no_fake_log(self):
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        adapter = self.runtime.create_model_adapter()
+        for _ in range(3):
+            with call_context(turn_id=str(uuid.uuid4()), node_name="agent"):
+                await adapter.invoke([HumanMessage(content="合成请求")], [])
+        with call_context(turn_id=str(uuid.uuid4()), node_name="agent"):
+            with self.assertRaises(BudgetError):
+                await adapter.invoke([HumanMessage(content="不得派发")], [])
+        self.assertEqual(len(self.requests), 3)
+        self.assertEqual(self.sink.snapshot()["expected"], 3)
+
+    async def test_supplier_transport_blocks_unbound_or_wrong_endpoint_requests(self):
+        client = self.runtime._client(timeout=1)
+        with self.assertRaises(AcceptanceError):
+            await client.post(self.runtime._endpoint(), json={})
+        self.assertEqual(self.requests, [])
+        with self.assertRaises(AcceptanceError):
+            await client.post("https://example.invalid/chat", json={})
+        self.assertTrue(self.ledger.snapshot()["halted"])
+        self.assertEqual(self.requests, [])
+
+    async def test_document_phase_and_query_use_real_embedding_adapters_and_distinct_call_ids(self):
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        self.ledger.complete_scene("L1")  # Fixture setup, not an acceptance pass.
+        self.ledger.begin_scene("L2", self.runtime.segment)
+        source = SimpleNamespace(content_hash="a" * 64)
+        inner = SimpleNamespace()
+        async def current(request):
+            return source
+        async def sync(request):
+            if not getattr(inner, "complete", False):
+                await inner.embedder.embed_documents(["合成短文档"])
+                inner.complete = True
+            return {"ok": True}
+        inner._current, inner.sync = current, sync
+        synchronizer = self.runtime.prepare_synchronizer(inner)
+        request = {"operation_id": "same-safe-operation", "faq_id": "FAQ-DEMO-002", "revision": 1,
+                   "action": "UPSERT", "content_hash": "a" * 64, "index_fingerprint": self.manifest["index"]["fingerprint"]}
+        await synchronizer.sync(request)
+        await synchronizer.sync(request)
+        retriever = self.runtime.prepare_retriever(SimpleNamespace())
+        with call_context(turn_id=str(uuid.uuid4()), node_name="search_faq"):
+            vector = await retriever.embedder.embed_query("合成查询")
+        self.assertEqual(len(vector), 1024)
+        self.assertEqual(len(self.requests), 2)
+        report = await self.runtime.collector.checkpoint(scene="L2", required_types=["INDEX_EMBEDDING", "QUERY_EMBEDDING"])
+        self.assertEqual(len({record["call_id"] for record in report["records"]}), 2)
+        phases = self.ledger.phase_records(self.runtime.segment)
+        self.assertEqual(len(phases), 1)
+        self.assertEqual(report["records"][0]["turn_id"], phases[0]["turn_id"])
+
+    async def test_runtime_fails_closed_without_explicit_approval_or_offline_transport(self):
+        with self.assertRaises(ValueError):
+            AcceptanceRuntime(self.manifest, self.ledger)
+        with self.assertRaises(AcceptanceError):
+            AcceptanceRuntime(self.manifest, self.ledger, offline=True)
+        with self.assertRaises(AcceptanceError):
+            self.runtime.verify_environment()
+        self.assertEqual(self.requests, [])
+
+    async def test_missing_log_halts_next_scene_instead_of_treating_empty_sink_as_proof(self):
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        with call_context(turn_id=str(uuid.uuid4()), node_name="agent"):
+            await self.runtime.invoke("AGENT_CHAT", lambda: self._empty_adapter())
+        with self.assertRaises(EvidenceError):
+            await self.runtime.complete_scene("L1")
+        self.assertTrue(self.ledger.snapshot()["halted"])
+
+    async def _empty_adapter(self):
+        return None
+
+    async def test_final_adapter_error_blocks_graph_level_followup_dispatch(self):
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        async def fail():
+            raise httpx.ConnectError("synthetic offline failure")
+        with call_context(turn_id=str(uuid.uuid4()), node_name="route_plan"):
+            with self.assertRaises(httpx.ConnectError):
+                await self.runtime.invoke("AGENT_CHAT", fail)
+            with self.assertRaises(BudgetError):
+                await self.runtime.invoke("AGENT_CHAT", self._empty_adapter)
+        self.assertTrue(self.ledger.snapshot()["halted"])
+        self.assertEqual(len(self.ledger.records()), 1)
+
+    async def test_authority_read_inflight_prevents_scene_close_or_restart(self):
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        self.ledger.complete_scene("L1")
+        self.ledger.begin_scene("L2", self.runtime.segment)
+        entered, release = asyncio.Event(), asyncio.Event()
+        async def current(request):
+            entered.set()
+            await release.wait()
+            return SimpleNamespace(content_hash="a" * 64)
+        async def sync(request):
+            return {"ok": True}
+        wrapper = self.runtime.prepare_synchronizer(SimpleNamespace(_current=current, sync=sync))
+        task = asyncio.create_task(wrapper.sync({"operation_id": "pending", "faq_id": "FAQ-DEMO-002",
+            "revision": 1, "action": "DELETE", "content_hash": "a" * 64,
+            "index_fingerprint": self.manifest["index"]["fingerprint"]}))
+        await entered.wait()
+        with self.assertRaises(AcceptanceError):
+            await self.runtime.complete_scene("L2")
+        self.runtime.stopping = True
+        release.set()
+        with self.assertRaises(AcceptanceError):
+            await task
+        self.assertEqual(self.ledger.phase_records(), [])
+
+    async def test_approved_hash_cannot_be_reused_for_a_third_source_id(self):
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        self.ledger.complete_scene("L1")
+        self.ledger.begin_scene("L2", self.runtime.segment)
+        self.ledger.phase_turn("1" * 64, segment=self.runtime.segment, faq_id="FAQ-DEMO-002",
+                               revision=1, content_hash="a" * 64)
+        with self.assertRaises(BudgetError):
+            self.ledger.phase_turn("2" * 64, segment=self.runtime.segment, faq_id="FAQ-COPY",
+                                   revision=1, content_hash="a" * 64)
+        self.assertTrue(self.ledger.snapshot()["halted"])
+
+    async def test_actual_api_lifespan_binds_same_sink_and_uses_offline_paths(self):
+        from after_sales_agent import api
+        values = {"AGENT_MODEL_PROVIDER": "qwen", "QWEN_MODEL": "qwen-plus",
+            "JAVA_BUSINESS_API": self.manifest["services"]["java_url"],
+            "AGENT_CHECKPOINT_DB": self.runtime.execution_paths["checkpoint_db"],
+            "FAQ_CHROMA_PATH": self.runtime.execution_paths["chroma"],
+            "FAQ_COLLECTION_NAME": self.manifest["index"]["collection"],
+            "FAQ_EMBEDDING_MODEL": "text-embedding-v4", "FAQ_EMBEDDING_DIMENSION": "1024",
+            "AI_CALL_LOG_ENABLED": "true", "FAQ_INDEX_SYNC_ENABLED": "false"}
+        @asynccontextmanager
+        async def local_logging():
+            yield self.sink
+        api.app.state.acceptance_runtime = self.runtime
+        try:
+            with patch.dict(os.environ, values), patch.object(api, "active_call_logging_from_env", local_logging):
+                async with api.lifespan(api.app):
+                    self.assertIs(api.app.state.call_log_sink, self.sink)
+                    self.assertEqual((await api.health())["model_provider"], "alibaba_model_studio")
+                    self.assertEqual(self.requests, [])
+            self.assertTrue(self.ledger.snapshot()["segments"][0]["sealed"])
+            self.assertFalse(Path(self.manifest["runtime_root"]).exists())
+        finally:
+            del api.app.state.acceptance_runtime
+
+    async def test_quiescing_and_admission_protect_java_waiting_jobs(self):
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        with self.runtime.admit():
+            with self.assertRaises(AcceptanceError):
+                await self.runtime.complete_scene("L1")
+        self.runtime.app = SimpleNamespace(state=SimpleNamespace(conversations=SimpleNamespace(jobs={"waiting": object()})))
+        with self.assertRaises(AcceptanceError):
+            await self.runtime.complete_scene("L1")
+        self.runtime.app.state.conversations.jobs.clear()
+        self.runtime.quiescing = True
+        from after_sales_agent.state_contracts import SessionBusy
+        with self.assertRaises(SessionBusy):
+            with self.runtime.admit():
+                self.fail("a new command must not enter a checkpoint")
+
+    async def test_full_scene_cannot_be_completed_with_zero_call_phase(self):
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        with self.assertRaises(AcceptanceError):
+            await self.runtime.complete_scene("L1", allow_zero=True)
+
+    async def test_budget_stop_still_admits_original_hitl_cancel_but_not_new_chat(self):
+        from after_sales_agent.state_contracts import SessionBusy
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        self.ledger.halt("supplier_failure")
+        with self.runtime.admit(allow_cancel=True):
+            self.assertEqual(self.runtime.admissions, 1)
+        with self.assertRaises(SessionBusy):
+            with self.runtime.admit():
+                self.fail("a stopped run must reject new chat")
+
+    async def test_l4_restart_aggregates_sealed_old_evidence_without_mixing_new_sink_counts(self):
+        app = SimpleNamespace(state=SimpleNamespace(conversations=SimpleNamespace(jobs={})))
+        for scene in ("L1", "L2", "L3"):
+            self.ledger.begin_scene(scene, self.runtime.segment)
+            self.ledger.complete_scene(scene)  # Advance fixture only, not a scenario result.
+        self.ledger.begin_scene("L4", self.runtime.segment)
+        first_segment = self.runtime.segment
+        async with self.runtime.lifecycle(app, self.sink):
+            adapter = self.runtime.create_model_adapter()
+            with call_context(turn_id=str(uuid.uuid4()), node_name="route_plan"):
+                await adapter.plan([HumanMessage(content="查订单")])
+            retriever = self.runtime.prepare_retriever(SimpleNamespace())
+            with call_context(turn_id=str(uuid.uuid4()), node_name="search_faq"):
+                await retriever.embedder.embed_query("合成查询")
+        second = AcceptanceRuntime(self.manifest, self.ledger, offline=True, transport=self.runtime.transport)
+        next_sink = LocalSink()
+        set_active_call_log_sink(next_sink)
+        self.ledger.begin_scene("L4", second.segment)
+        async with second.lifecycle(app, next_sink):
+            with call_context(turn_id=str(uuid.uuid4()), node_name="agent"):
+                await second.create_model_adapter().invoke([HumanMessage(content="合成确认后答复")], [])
+            report = await second.complete_scene("L4")
+            self.assertEqual(report["expected_invocations"], 3)
+            self.assertEqual(set(report["segments"]), {first_segment, second.segment})
+            self.assertEqual(report["snapshot"]["expected"], 1)
+            self.assertEqual(report["turns"][0]["database_count"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

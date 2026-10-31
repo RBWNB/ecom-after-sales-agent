@@ -67,14 +67,24 @@ SYSTEM_TEMPLATE = """你是电商售后客服 Agent，不能编造订单、物�
 
 
 class QwenPlusAdapter:
+    """既定Qwen异步适配器；可由受控验收入口注入出站客户端与输出限额。"""
     provider = "alibaba_model_studio"
     capabilities = ModelCapabilities(tool_calling=True, streaming=True, structured_output=True)
 
-    def __init__(self) -> None:
+    def __init__(self, *, http_async_client=None, http_client=None, max_output_tokens=None, api_key=None) -> None:
         self.model = os.getenv("QWEN_MODEL", "qwen-plus")
-        api_key = os.getenv("DASHSCOPE_API_KEY")
+        api_key = os.getenv("DASHSCOPE_API_KEY") if api_key is None else api_key
         if not api_key:
             raise RuntimeError("AGENT_MODEL_PROVIDER=qwen 需要本机设置 DASHSCOPE_API_KEY 环境变量")
+        options = {}
+        if http_async_client is not None:
+            options["http_async_client"] = http_async_client
+        if http_client is not None:
+            options["http_client"] = http_client
+        if max_output_tokens is not None:
+            if isinstance(max_output_tokens, bool) or not isinstance(max_output_tokens, int) or max_output_tokens <= 0:
+                raise ValueError("invalid_output_token_limit")
+            options["max_tokens"] = max_output_tokens
         self._client = ChatOpenAI(
             model=self.model,
             api_key=api_key,
@@ -84,6 +94,7 @@ class QwenPlusAdapter:
             temperature=0,
             max_retries=1,
             timeout=30,
+            **options,
         )
         self._evidence_model = self._client.with_structured_output(
             EvidenceDecision,

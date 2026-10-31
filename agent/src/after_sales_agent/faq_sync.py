@@ -23,6 +23,10 @@ class FAQSyncError(FAQContractError):
 
 class DashScopeDocumentEmbedder:
     """FAQ文档向量适配器，按需调用既定百炼Embedding并归一化外部错误。"""
+
+    def __init__(self, *, client_factory=None):
+        self.client_factory = client_factory or httpx.AsyncClient
+
     async def embed_documents(self, documents: list[str]) -> list[list[float]]:
         # Import lazily: the offline corpus parser also imports RAG defaults.
         from after_sales_agent.faq_index import embed_documents
@@ -30,7 +34,7 @@ class DashScopeDocumentEmbedder:
         if not api_key:
             raise FAQSyncError("FAQ_EMBEDDING_NOT_CONFIGURED", 503)
         try:
-            async with httpx.AsyncClient(timeout=60) as client:
+            async with self.client_factory(timeout=60) as client:
                 return await embed_documents(client, documents, api_key)
         except httpx.HTTPStatusError as exc:
             permanent = 400 <= exc.response.status_code < 500 and exc.response.status_code not in (408, 429)

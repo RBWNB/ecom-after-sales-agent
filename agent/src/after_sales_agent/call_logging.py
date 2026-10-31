@@ -28,9 +28,11 @@ _BATCH_PATH = "/internal/telemetry/llm-calls/batch"
 
 @dataclass(frozen=True)
 class CallContext:
+    """绑定请求和节点元数据；受控验收可预分配调用ID，普通运行仍自动生成。"""
     agent_thread_id: str | None = None
     turn_id: str | None = None
     node_name: str | None = None
+    call_id: str | None = None
 
 
 _call_context: ContextVar[CallContext] = ContextVar("ai_call_context", default=CallContext())
@@ -45,6 +47,11 @@ def call_context(**fields: str | None) -> Iterator[None]:
         yield
     finally:
         _call_context.reset(token)
+
+
+def get_call_context() -> CallContext:
+    """只读取得当前异步上下文的安全关联标识，不含模型输入或凭据。"""
+    return _call_context.get()
 
 
 def set_active_call_log_sink(sink: AICallLogSink | None) -> None:
@@ -131,7 +138,7 @@ class CallTimer:
                 input_tokens = _token_count(usage, "total_tokens")
         sink.publish(
             {
-                "call_id": str(uuid.uuid4()),
+                "call_id": context.call_id or str(uuid.uuid4()),
                 "agent_thread_id": context.agent_thread_id,
                 "turn_id": context.turn_id,
                 "node_name": context.node_name,

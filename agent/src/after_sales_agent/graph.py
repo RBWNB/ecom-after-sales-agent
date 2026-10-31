@@ -175,13 +175,15 @@ def build_graph(
     checkpointer: Any,
     faq_retriever: FAQRetriever | None = None,
     session_store: Any = None,
+    business_client_factory: Any = None,
 ):
     java_api = os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/")
     retriever = faq_retriever or create_faq_retriever()
     evidence_graph = build_evidence_check_graph(adapter)
 
     async def call_java(path: str, payload: dict[str, Any]) -> dict[str, Any]:
-        async with httpx.AsyncClient(base_url=java_api, timeout=15) as client:
+        client_factory = business_client_factory or httpx.AsyncClient
+        async with client_factory(base_url=java_api, timeout=15) as client:
             response = await client.post(path, json=payload)
             response.raise_for_status()
             return response.json()

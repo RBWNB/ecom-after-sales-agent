@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, nullcontext, suppress
 import json
 import os
 from pathlib import Path
@@ -50,6 +50,9 @@ class ResumeRequest(SessionRequest):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    runtime = getattr(app.state, "acceptance_runtime", None)
+    if runtime is not None:
+        runtime.verify_environment()
     path = Path(os.getenv("AGENT_CHECKPOINT_DB", "./data/agent-checkpoints.sqlite"))
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and not path.with_suffix(path.suffix + ".pre-s2.bak").exists():
@@ -63,32 +66,39 @@ async def lifespan(app: FastAPI):
         async with AsyncSqliteSaver.from_conn_string(str(path)) as saver:
             await saver.setup()
             async with active_call_logging_from_env() as sink:
-                adapter = create_model_adapter()
-                retriever = create_faq_retriever()
-                app.state.faq_sync = FaqIndexSynchronizer(retriever.path, authority=retriever.authority,
-                                                        config=retriever.config)
-                graph = build_graph(adapter, saver, faq_retriever=retriever, session_store=store)
-                java_api = os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/")
-                async def preview_status(payload):
-                    async with httpx.AsyncClient(base_url=java_api, timeout=5) as client:
-                        response = await client.post("/internal/tools/refunds/preview-status", json=payload)
-                        response.raise_for_status()
-                        return response.json()
-                conversations = Conversations(store, graph, preview_status=preview_status)
-                retention = RetentionWorker(store, saver, retention_days=30)
-                await conversations.initialize(saver)
-                await retention.sweep()
-                sweep_task = asyncio.create_task(retention.run_forever())
-                app.state.conversations, app.state.graph = conversations, graph
-                app.state.model_provider, app.state.call_log_sink = adapter.provider, sink
-                app.state.session_store = store
-                try:
-                    yield
-                finally:
-                    sweep_task.cancel()
-                    with suppress(asyncio.CancelledError):
-                        await sweep_task
-                    await conversations.close()
+                async with (runtime.lifecycle(app, sink) if runtime else nullcontext()):
+                    adapter = runtime.create_model_adapter() if runtime else create_model_adapter()
+                    retriever = create_faq_retriever()
+                    if runtime:
+                        retriever = runtime.prepare_retriever(retriever)
+                    app.state.faq_sync = FaqIndexSynchronizer(retriever.path, authority=retriever.authority,
+                                                            config=retriever.config)
+                    if runtime:
+                        app.state.faq_sync = runtime.prepare_synchronizer(app.state.faq_sync)
+                    options = {"business_client_factory": runtime.business_client} if runtime else {}
+                    graph = build_graph(adapter, saver, faq_retriever=retriever, session_store=store, **options)
+                    java_api = os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/")
+                    async def preview_status(payload):
+                        client_factory = runtime.business_client if runtime else httpx.AsyncClient
+                        async with client_factory(base_url=java_api, timeout=5) as client:
+                            response = await client.post("/internal/tools/refunds/preview-status", json=payload)
+                            response.raise_for_status()
+                            return response.json()
+                    conversations = Conversations(store, graph, preview_status=preview_status)
+                    retention = RetentionWorker(store, saver, retention_days=30)
+                    await conversations.initialize(saver)
+                    await retention.sweep()
+                    sweep_task = asyncio.create_task(retention.run_forever())
+                    app.state.conversations, app.state.graph = conversations, graph
+                    app.state.model_provider, app.state.call_log_sink = adapter.provider, sink
+                    app.state.session_store = store
+                    try:
+                        yield
+                    finally:
+                        sweep_task.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await sweep_task
+                        await conversations.close()
     finally:
         await store.close()
 
@@ -107,7 +117,11 @@ async def store_error(request: Request, error: StoreError):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "model_provider": getattr(app.state, "model_provider", "starting")}
+    result = {"status": "ok", "model_provider": getattr(app.state, "model_provider", "starting")}
+    runtime = getattr(app.state, "acceptance_runtime", None)
+    if runtime is not None:
+        result["acceptance_mode"] = "offline-preparation" if runtime.offline else "live-acceptance"
+    return result
 
 
 @app.exception_handler(FAQContractError)
@@ -155,12 +169,16 @@ def stream(events):
 
 @app.post("/agent/chat/stream")
 async def chat_stream(request: ChatRequest):
-    return stream(await app.state.conversations.chat(message=request.message, thread_id=request.thread_id,
-        owner=request.user_id, order=request.order_id, version=request.state_version, question_id=request.question_id))
+    runtime = getattr(app.state, "acceptance_runtime", None)
+    with (runtime.admit() if runtime else nullcontext()):
+        return stream(await app.state.conversations.chat(message=request.message, thread_id=request.thread_id,
+            owner=request.user_id, order=request.order_id, version=request.state_version, question_id=request.question_id))
 
 
 @app.post("/agent/resume")
 async def resume(request: ResumeRequest):
-    return stream(await app.state.conversations.resume(thread_id=request.thread_id,
-        owner=request.user_id, order=request.order_id, action=request.action,
-        reason=request.reason, notes=request.notes, version=request.state_version, approval_id=request.approval_id))
+    runtime = getattr(app.state, "acceptance_runtime", None)
+    with (runtime.admit(allow_cancel=request.action == "cancel") if runtime else nullcontext()):
+        return stream(await app.state.conversations.resume(thread_id=request.thread_id,
+            owner=request.user_id, order=request.order_id, action=request.action,
+            reason=request.reason, notes=request.notes, version=request.state_version, approval_id=request.approval_id))

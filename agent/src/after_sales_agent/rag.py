@@ -29,6 +29,9 @@ class EmbeddingProviderError(RuntimeError):
 class DashScopeQueryEmbedder:
     """Query-only adapter for the selected Model Studio embedding model."""
 
+    def __init__(self, *, client_factory=None):
+        self.client_factory = client_factory or httpx.AsyncClient
+
     async def embed_query(self, query: str) -> list[float]:
         api_key = os.getenv("DASHSCOPE_API_KEY")
         if not api_key:
@@ -46,7 +49,7 @@ class DashScopeQueryEmbedder:
         timer = CallTimer(provider="alibaba_model_studio", model_name=model, call_type="QUERY_EMBEDDING")
         usage: dict[str, object] = {}
         try:
-            async with httpx.AsyncClient(timeout=45) as client:
+            async with self.client_factory(timeout=45) as client:
                 response = await client.post(
                     os.getenv("DASHSCOPE_EMBEDDING_URL", EMBEDDING_API_URL),
                     json=payload,
