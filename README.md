@@ -20,6 +20,7 @@
 | [S3实施计划](docs/S3_PLAN.md) | 已获实施授权的FAQ维护、权威源、同步恢复及删除契约与验收矩阵 |
 | [S3验收](docs/S3_REPORT.md) | 当前实现、独立库/Fake/浏览器/重启证据及真实模型未验收边界 |
 | [S2/S3真实联调计划](docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md) | 小规模真实工程链路补证据；配置与预算待确认，本轮仅计划 |
+| [真实联调无付费准备](docs/S2_S3_LIVE_PREPARATION_REPORT.md) | 专用启动/预算/证据工具、182项离线回归及执行前待确认项 |
 
 本页保留运行说明，`outputs/` 保留详细讨论和实验来源。S2已接入模型结构化计划、代码守卫、统一工具执行与有界只读重试；Mock/Fake验证不等于真实Qwen规划能力验收。S3增量接入FAQ维护页、MySQL权威源与索引同步；实际验证结果按本阶段报告记录，不能沿用S2测试计数充当新结果。完整需求与原型能力的差异以交接文档明确列示。
 
@@ -266,3 +267,17 @@ S2实际通过Python64项、Java单元12项及MySQL集成5项、前端19项与�
 ## 当前限制与下一切片
 
 真实 Qwen Plus 与 DashScope Embedding 调用需要本地百炼账号、可用区域和 API key；若未配置，FAQ 检索/证据核验会安全失败关闭。`business-mysql` 可选业务模式已跑通，但尚未做并发压力、真实模型调用日志对账或单轮 SSE 响应时间基准。`ai_llm_call_log.duration_ms` 是单次外部模型调用耗时，不能直接证明开题中的“单次对话平均响应时间≤3 秒”；该指标需要从请求入口到 SSE 完成另行测量。
+
+## 小规模真实联调：先无付费准备
+
+C31已授权的准备实现及Python182项离线验证见[准备报告](docs/S2_S3_LIVE_PREPARATION_REPORT.md)。生成草案和只读检查可以从根目录执行：
+
+~~~bash
+agent/.venv/bin/python scripts/prepare_live_acceptance.py
+agent/.venv/bin/python scripts/prepare_live_acceptance.py --check /absolute/path/to/manifest.json
+agent/.venv/bin/python scripts/run_live_acceptance.py --manifest /absolute/path/to/manifest.json
+~~~
+
+将占位路径替换为生成的manifest。prepare只写work/live-preparation中的未授权草案/空凭据模板，不读/source旧.env，不创建真实库/索引或启动服务；run脚本默认也只检查。真实分支须单独的serve/付费确认开关、完整审批、干净并冻结的HEAD及显式独立数据库环境；普通run-demo入口不会自动启用验收控制。
+
+工具提供调用/HTTP尝试硬限，不提供实时人民币硬封顶；账户/区域、Key来源、7场景与受控写入、费率和预算仍待确认。每个日志checkpoint只说明调用/日志条件满足，业务/来源/浏览器断言另行核对。C31没有授权执行真实供应商请求或S6评测。

@@ -237,3 +237,13 @@ Python CallTimer 记录 AGENT_CHAT、EVIDENCE_CHECK、QUERY_EMBEDDING、INDEX_EM
 
 日志 duration_ms 不是整轮时延。当前没有常驻完整请求到 SSE 结束的指标采集，也没有准确费用结算表；真实费用还取决于账号/地区/费率/缓存和重试统计口径。
 
+
+## 9. 显式真实验收控制（C31无付费准备）
+
+`live_config/live_budget/live_evidence/live_runtime/live_launcher/live_faults`提供独立验收工具。正常api生命周期没有runtime时仍用原模型/检索/同步工厂；只有显式受控入口绑定runtime后才注入预算transport、1536输出限额与同sink证据。CallContext可选call_id默认仍自动生成，不改变普通日志口径。
+
+预算记录使用独立本地SQLite，属于本批验收证据，不是新增业务数据库或日志持久outbox。适配器及供应商HTTP尝试分别出站前扣额，SDK一次重试累计；旧段必须导出并封存，新段不能清零。索引phase使用UUID关联目标，L4跨重启只汇总旧段已保存证据，不混算新sink与旧数据库计数。
+
+场景完成要求非零调用类型/节点及HTTP证据；关闭新命令受理后检查会话job和同步活动。L7故障仅精确替换两次物流只读请求，其余Java路径保留。HITL取消和只读状态不以供应商预算耗尽为由丢失。
+
+本轮182项离线回归通过，真实供应商/MySQL对账及七场景未执行；金额硬封顶不在实现保证内，当前调用上限是工程默认而非付费授权。使用和边界见[准备报告](S2_S3_LIVE_PREPARATION_REPORT.md)。

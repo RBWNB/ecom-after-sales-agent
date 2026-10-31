@@ -12,7 +12,7 @@
 
 ## 1. 可维护的项目文件
 
-原始交接清单为103个文件；S1/S2与S3规划后为132个文件，S3新增18个Java源/测试/迁移、8个Python模块/验收文件、2个脚本、4个Vue模块/测试及S3_REPORT后为165项；本轮新增S2_S3_LIVE_ACCEPTANCE_PLAN，当前维护166个文件。数量按Git维护文件及本轮待纳入文档实算；排除SQLite、依赖/构建/缓存、私密配置和`work/`本地验证资产。
+原始交接清单为103个文件；S1/S2与S3规划后为132个文件，S3新增18个Java源/测试/迁移、8个Python模块/验收文件、2个脚本、4个Vue模块/测试及S3_REPORT后为165项；计划编制时新增S2_S3_LIVE_ACCEPTANCE_PLAN为166项；C31新增无付费准备后，当前维护181个文件（含C31新增15项准备代码/测试/报告）。数量按Git维护文件及本轮待纳入文档实算；排除SQLite、依赖/构建/缓存、私密配置和`work/`本地验证资产。
 
 ### 根目录与运行配置
 
@@ -39,7 +39,7 @@
 | [docs/S2_PLAN.md](../docs/S2_PLAN.md) | U07/U08具体实施切片、状态/工具/历史/30天清理设计与验收矩阵 | 已按用户授权实施；结果见S2_REPORT |
 | [docs/S3_PLAN.md](../docs/S3_PLAN.md) | C26—C28下FAQ权威源、同步恢复、删除及引用契约、实施切片和验收矩阵 | 用户确认后实施；计划不是测试结果，实际边界见S3_REPORT |
 | [docs/S3_REPORT.md](../docs/S3_REPORT.md) | S3实现、迁移、故障/集成验证与未覆盖边界 | 记录当前源码的新验证，区分Fake/真实存储与未验收的真实模型 |
-| [docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md](../docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md) | S2/S3小规模真实工程联调场景、隔离环境、调用上限、停止条件和证据要求 | 仅规划，配置/预算及执行前门禁待确认；不是S6正式评测或付费执行授权 |
+| [docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md](../docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md) | S2/S3小规模真实工程联调场景、隔离环境、调用上限、停止条件和证据要求 | 真实场景与预算待确认；第四节准备按C31实现，见LIVE_PREPARATION_REPORT；不是付费授权 |
 
 ### 原始讨论、契约与评测资料
 
@@ -247,6 +247,26 @@
 | [web/src/useFaqMaintenance.js](../web/src/useFaqMaintenance.js) | 维护页状态、轮询、并发选择隔离、重复动作保护与恢复 | 与会话/HITL状态分离，网络重试保留原创建键 |
 | [web/tests/faqs.test.mjs](../web/tests/faqs.test.mjs) | FAQ传输、状态、创建幂等、删除与迟到响应等界面契约 | 与既有会话测试共33项通过；不是全部浏览器交互证明 |
 
+### C31新增的无付费验收准备
+
+| 路径 | 用途 | 完成/验证状态 |
+|---|---|---|
+| [agent/src/after_sales_agent/live_budget.py](../agent/src/after_sales_agent/live_budget.py) | 独立SQLite出站配额、进程段封存、phase/故障记录与安全导出 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+| [agent/src/after_sales_agent/live_config.py](../agent/src/after_sales_agent/live_config.py) | 全新隔离manifest、空凭据模板及执行审批/干净HEAD验证 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+| [agent/src/after_sales_agent/live_evidence.py](../agent/src/after_sales_agent/live_evidence.py) | 实际app同sink观察、独立账本逐笔/逐turn对账与停止 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+| [agent/src/after_sales_agent/live_faults.py](../agent/src/after_sales_agent/live_faults.py) | L7精确物流只读503注入与持久两次边界 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+| [agent/src/after_sales_agent/live_launcher.py](../agent/src/after_sales_agent/live_launcher.py) | 默认只检查的受控Python入口与同进程stdin场景控制 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+| [agent/src/after_sales_agent/live_runtime.py](../agent/src/after_sales_agent/live_runtime.py) | 显式预算/SDK接线、索引hash关联、工作互斥及跨段证据 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+| [agent/tests/test_live_budget.py](../agent/tests/test_live_budget.py) | 配额并发、重启/封存、HTTP尝试与原操作关联回归 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+| [agent/tests/test_live_config.py](../agent/tests/test_live_config.py) | 隔离配置、审批/金额声明、冻结及脏工作树拒绝 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+| [agent/tests/test_live_evidence.py](../agent/tests/test_live_evidence.py) | 同sink、缺失/重复/丢弃、入库/分段和安全导出回归 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+| [agent/tests/test_live_faults.py](../agent/tests/test_live_faults.py) | 精确故障匹配、其他路径委托及跨重启次数验证 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+| [agent/tests/test_live_launcher.py](../agent/tests/test_live_launcher.py) | 默认零调用检查及付费开关/审批前置拒绝 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+| [agent/tests/test_live_runtime.py](../agent/tests/test_live_runtime.py) | 真实异步SDK+本地transport、API生命周期/互斥与跨段恢复 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+| [docs/S2_S3_LIVE_PREPARATION_REPORT.md](../docs/S2_S3_LIVE_PREPARATION_REPORT.md) | C31无付费准备、离线证据与执行前待确认边界 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+| [scripts/prepare_live_acceptance.py](../scripts/prepare_live_acceptance.py) | 仅生成未授权草案/空凭据模板及只读结构检查 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+| [scripts/run_live_acceptance.py](../scripts/run_live_acceptance.py) | 默认只检查；真实分支须独立审批与付费开关的入口 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+
 ## 2. 本地数据、私密配置与生成目录
 
 以下保留旧来源目录的历史本地资产分类。S1没有整体复制旧虚拟环境、依赖库、缓存、checkpoint或实验运行时；新根当前产生的资产另见第2.1节。不基于文件存在推断数据有效、服务在线或代码版本一致。
@@ -407,5 +427,7 @@ S2规划时新增S2_PLAN形成105项；随后用户授权实施，S2结束时131
 
 S3新增33项（含S3_REPORT），合计165项：Java源/迁移/测试18项，Python模块及验收文件8项，正式脚本2项，Vue模块/测试4项，报告1项。已有API/检索/主图/历史/记忆/界面、同步配置与交接文档按实现更新。V1—V4及依赖版本/锁文件保留；测试使用S3独立MySQL和临时/隔离Chroma，不改写旧实验。实际通过记录见S3_REPORT，本轮未运行真实Qwen/Embedding或付费索引重建。
 
-2026-10-30按C30新增S2_S3_LIVE_ACCEPTANCE_PLAN后为166项；本轮只读核对真实模型、索引和日志入口并整理工程联调计划，没有修改业务代码、运行应用测试/服务、执行迁移或付费调用。S2/S3历史测试计数不冒充当前HEAD的新测试结果，配置与预算建议仍待用户确认。
+2026-10-30按C30新增S2_S3_LIVE_ACCEPTANCE_PLAN后为166项；计划编制轮次只读核对并整理工程联调计划，当时没有修改业务代码、运行应用测试/服务、执行迁移或付费调用。S2/S3历史测试计数不冒充当前HEAD的新测试结果，配置与预算建议仍待用户确认。
 
+
+C31在2026-10-31新增上述15项准备模块、测试与报告，当前181项。Python182项离线通过，Key/数据库/供应商/常驻服务均未实际调用。work/live-preparation中的未授权manifest、空凭据模板和离线日志被忽略；work/live-smoke只在草案登记，真实目录未创建。既有S1/S2/S3证据和依赖/迁移保留。

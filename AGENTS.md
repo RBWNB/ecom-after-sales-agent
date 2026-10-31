@@ -15,7 +15,8 @@
 9. [docs/S2_REPORT.md](docs/S2_REPORT.md)：S2实现、Mock/故障注入/浏览器证据及真实模型未验收边界。
 10. [docs/S3_PLAN.md](docs/S3_PLAN.md)：C26—C29授权下的FAQ维护、源记录、同步恢复与删除契约；代码及Fake验证已落地，实际证据和未覆盖边界见S3_REPORT。
 11. [docs/S3_REPORT.md](docs/S3_REPORT.md)：S3实施、独立库/Fake验证及真实模型未验收边界。
-12. [docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md](docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md)：S2/S3小规模真实工程联调计划；场景、独立环境、调用上限和证据要求均待配置/预算确认，本轮不执行。
+12. [docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md](docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md)：S2/S3小规模真实工程联调计划；场景和预算仍待确认；第四节无付费准备按C31实现，真实调用未执行。
+13. [docs/S2_S3_LIVE_PREPARATION_REPORT.md](docs/S2_S3_LIVE_PREPARATION_REPORT.md)：持久预算、同进程证据、受控入口和182项离线回归；不是实时人民币硬限或真实能力验收。
 
 详细来源按需读取，避免每次加载整个历史：
 
@@ -38,6 +39,7 @@
 - 用户于2026-10-29确认C22—C24：模型结构化规划、代码守卫、只读有界重试；写入自动恢复另列；会话内记忆/恢复加入当前身份历史列表，闲置30天自动清理并保护活动/HITL/未知写入。用户随后明确要求开始S2，当前实现与验证见S2_REPORT；其余U项按各自依赖确认。
 - 用户于2026-10-30认可U03推荐方案（C26—C28），随后明确“可以开始执行”，中断后要求“请从断点继续”（C29）：按S3_PLAN增量实施与验证。Java/MySQL单表保存FAQ权威正文及持久同步状态，Python异步增量更新Chroma；删除先事务失效，候选和输出前核对权威来源。授权不含付费模型、原演示库迁移/测试、旧数据清理或其他U项定稿；实际结果见S3_REPORT。
 - 用户随后要求先制定S2/S3小规模真实工程联调计划（C30）：提出5—8个场景、独立环境、调用次数上限、停止条件与证据要求；本轮只做规划，不执行付费调用、不迁移原演示库、不复用S3 Fake索引，也不进行S6正式效果评测。配置、预算和执行前门禁仍待确认，不把计划建议当付费授权。
+- 用户于2026-10-31在明确“先无付费准备、配置预算确认后才真实调用”后回复“进行吧”（C31）：授权实现计划第四节准备工具与离线验证。预算数值为工程默认，账户/Key、费用/写入范围及真正执行仍待确认；不迁移原演示库、不复用S3 Fake索引、不进入S4或S6。结果见LIVE_PREPARATION_REPORT。
 - 用户要求单仓库维护Java/Python/Vue。私有远端RBWNB/ecom-after-sales-agent；每次逻辑更新验证、检查敏感路径后提交/推送Conventional Commits，不提交.env、SQLite、work或依赖/构建产物。
 
 ### 编码命名与注释规范（新增代码必须遵守）
@@ -122,6 +124,7 @@ npm --prefix web run build
 - 正式证据评测入口 `scripts/evaluate_evidence_v2.py`；AI_CALL_LOG_ENABLED=true且Java业务MySQL模式可用。旧20题已使用，只能直接作为回归集。
 - 文档任务检查链接、路径和状态一致性即可；代码任务按变化风险运行有关测试/构建，避免无目的重复或扩测。
 - S2实测：Python64项、Java单元12项/数据库5项、前端19项及构建通过；Mock两模式各8项、MySQL重启和Safari核心历史/HITL交互通过。证据见S2_REPORT；真实Qwen/日志对账/整轮指标未验收。S2独立库配置为本机.env.mysql.s2，勿指向原演示库。
+- 无付费准备本轮Python182项通过（含原S3的100项），供应商/Java计数均使用本地替身；新增live_*与两个显式脚本仅为受控验收工具。普通服务默认无runtime；prepare/check不读Key或启动服务。真实分支仍需独立审批及开关，当前未执行，详情见S2_S3_LIVE_PREPARATION_REPORT。
 - S3已记录Python100项、Java36项（新FAQ19项含12单元/契约和7数据库，旧17项）、前端33项及1587模块构建通过；Fake跨服务7项、实际浏览器新增/引用/删除/重试及同状态服务重启通过。详细场景见S3_REPORT，不把替身验证写成真实模型能力。S3独立库为after_sales_s3_verify，本机配置.env.mysql.s3，原演示库不执行本阶段迁移/测试。
 - S1新根实测：MySQL业务3项、smoke1项、Python图2项、Web构建、内存/MySQL各8项跨服务及MySQL模式重启恢复通过；原演示库逻辑导出未变。完整证据见S1_REPORT；真实模型/MySQL/日志/时延仍待后续验收。
 
