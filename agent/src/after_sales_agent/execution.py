@@ -13,6 +13,8 @@ import httpx
 from pydantic import ValidationError
 
 from after_sales_agent.tool_registry import Effect, ToolSpec
+from after_sales_agent.business_routing import user_requested_refund_check
+from langchain_core.messages import HumanMessage
 
 _deadline: ContextVar[float | None] = ContextVar("execution_deadline", default=None)
 
@@ -71,6 +73,12 @@ def _validate_result(spec: ToolSpec, result: Any):
 async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, Any],
                   call: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]],
                   store: Any = None) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    if spec.authorization == "refund_intent":
+        # Re-evaluate the user text, never a cached plan or model-built goal.
+        query = state.get("planning_query") or next((str(m.content) for m in reversed(
+            state.get("messages", [])) if isinstance(m, HumanMessage)), "")
+        if not user_requested_refund_check(query):
+            return failure("refund_request_not_authorized"), {}, []
     budget = dict(state.get("execution_budget") or {})
     attempts = dict(budget.get("attempts") or {})
     events: list[dict[str, Any]] = []

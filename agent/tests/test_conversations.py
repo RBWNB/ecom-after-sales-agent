@@ -316,6 +316,7 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_adapter_semantic_plan_drives_tools_and_guard_adds_refund_dependencies(self):
         class SemanticAdapter(MockModelAdapter):
+            """Test-only semantic planner; original user permission is still required."""
             calls = 0
 
             async def plan(adapter, messages, feedback=None):
@@ -327,13 +328,37 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.graph = build_graph(adapter, self.saver, faq_retriever=EmptyRetriever(), session_store=self.store)
         self.service.graph = self.graph
         thread = await self.create()
-        events = await self.chat(thread, "测试语义意图甲")
+        events = await self.chat(thread, "我要申请退款")
         self.assertEqual(adapter.calls, 1)
         self.assertEqual([path for path, _ in self.java.requests], [
             "/internal/tools/orders/query", "/internal/tools/logistics/query", "/internal/tools/refunds/preview"])
         self.assertTrue((await self.detail(thread))["approval"])
         self.assertTrue(any(event["type"] == "plan_validated" for event in events))
         self.assertEqual(self.java.count("/submit"), 0)
+
+    async def test_policy_refund_misclassification_finishes_with_citations_and_no_java_calls(self):
+        from test_refund_authorization import PolicyAdapter, PolicyRetriever
+        for intent, steps in (("refund", []), ("refund", ["refund_preview"]),
+                              ("refund", ["query_order", "query_logistics", "refund_preview"]),
+                              ("policy", ["refund_preview"]), ("general", ["refund_preview"])):
+            with self.subTest(intent=intent, steps=steps):
+                adapter = PolicyAdapter(intent, steps)
+                self.service.graph = build_graph(adapter, self.saver, faq_retriever=PolicyRetriever(),
+                                                 session_store=self.store)
+                thread = await self.create()
+                events = await self.chat(thread, "确认模拟退款后会真实转账吗？")
+                detail = await self.detail(thread)
+                self.assertEqual(self.java.requests, [])
+                self.assertIsNone(detail["approval"])
+                self.assertEqual(detail["task_status"], "IDLE")
+                answer = next(e for e in events if e["type"] == "assistant_message")
+                self.assertTrue(answer["citations"])
+                self.assertIn("不会", answer["content"])
+                proposal = next(e for e in events if e["type"] == "plan_proposed")
+                self.assertEqual(proposal["plan"]["intent"], intent)
+                validated = next(e for e in events if e["type"] == "plan_created")
+                self.assertEqual(validated["intent"], "policy")
+                self.assertEqual(validated["steps"], [])
 
     async def test_unauthorized_model_write_plan_is_rejected_with_bounded_correction(self):
         for tool in ("create_ticket", "submit_refund"):

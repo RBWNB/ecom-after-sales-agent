@@ -282,3 +282,5 @@ agent/.venv/bin/python scripts/run_live_acceptance.py --manifest /absolute/path/
 将占位路径替换为生成的manifest。prepare只写work/live-preparation中的未授权草案/空凭据模板，不读/source旧.env，不创建真实库/索引或启动服务；run脚本默认也只检查。真实分支须单独的serve/付费确认开关、完整审批、干净并冻结的HEAD及显式独立数据库环境；普通run-demo入口不会自动启用验收控制。
 
 C32确认7场景及独立库受控写入，C33要求总费用不超过10元；C34给定dashscope.aliyuncs.com（官方北京接入）且仅授权从agent/.env读取DASHSCOPE_API_KEY。受控入口已补每HTTP最坏费用预留、成功usage最高费率结算上界及未知停派发；不足下一次预留时提前停止，不靠延迟账单硬停，也不控制同Key其他进程。235项离线回归通过，公式和边界见准备报告第5节。每个日志checkpoint仅证明日志前提，业务/来源/浏览器断言仍独立核对，不自动进入S6。
+
+L2政策误触预检已按[修改计划](docs/L2_REFUND_GUARD_FIX_PLAN.md)修复并通过243项Python离线回归；真实Qwen补验尚未执行，原真实失败报告保持。

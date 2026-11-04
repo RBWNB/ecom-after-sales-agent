@@ -113,6 +113,44 @@ def user_requested_human(query: str) -> bool:
     return authorized
 
 
+def user_requested_refund_check(query: str) -> bool:
+    """Conservative current-user permission for a case preview, never model intent.
+
+    Quotes/reports/hypotheticals cannot grant permission. Unrecognized phrasing
+    remains a clarification rather than an inferred refund operation.
+    """
+    text = re.sub(r"[^\S\n]+", "", _QUOTED_TEXT.sub("", query.lower()))
+    authorized = False
+    reported_introduction = False
+    for clause in filter(None, re.split(_HUMAN_CLAUSE.pattern + r"|并且|并|同时", text)):
+        if _REPORTED_REQUEST.search(clause) or _HISTORICAL_REQUEST.search(clause):
+            reported_introduction = True
+            continue
+        if reported_introduction:
+            if not _EXPLICIT_SELF_REQUEST.search(clause):
+                continue
+            reported_introduction = False
+        action = any(term in clause for term in _REFUND_ACTIONS)
+        personal = any(term in clause for term in _PERSONAL_REFERENCES)
+        eligibility = personal and any(term in clause for term in (
+            *_REFUND_ELIGIBILITY_QUESTIONS, "退款资格", "退款预检", "退款金额"))
+        delay = bool(_CURRENT_DELAY.search(clause)) and "退款" in clause
+        if "退款" in clause and _NEGATIVE_REQUEST.search(clause):
+            authorized = False
+            continue
+        if not (action or eligibility or delay):
+            if _REQUEST_WITHDRAWAL.fullmatch(clause):
+                authorized = False
+            continue
+        if _NEGATIVE_REQUEST.search(clause):
+            authorized = False
+            continue
+        if re.search(r"如果|假如|倘若|万一|要是|如何|怎么|什么意思|是什么|规则|政策|流程|例子|示例|转述", clause):
+            continue
+        authorized = True
+    return authorized
+
+
 @dataclass(frozen=True)
 class BusinessRoutePlan:
     faq_query_required: bool
@@ -138,15 +176,7 @@ def resolve_business_plan(query: str) -> BusinessRoutePlan:
     current_logistics_query = any(term in text for term in _CURRENT_LOGISTICS_FACTS)
     current_delay = bool(_CURRENT_DELAY.search(text))
 
-    explicit_refund_action = any(term in text for term in _REFUND_ACTIONS)
-    personal_refund_eligibility = has_personal_reference and any(
-        term in text
-        for term in (*_REFUND_ELIGIBILITY_QUESTIONS, "退款资格", "退款预检", "退款金额")
-    )
-    personal_delay_refund = current_delay and "退款" in text
-    refund_preview_required = (
-        explicit_refund_action or personal_refund_eligibility or personal_delay_refund
-    )
+    refund_preview_required = user_requested_refund_check(query)
 
     required: set[str] = set()
     reasons: list[str] = []

@@ -22,7 +22,7 @@ from after_sales_agent.models import ModelAdapter, TOOLS, system_message
 from after_sales_agent.rag import FAQRetriever, create_faq_retriever
 from after_sales_agent.execution import bounded, execute, failure, execution_window, remaining_seconds
 from after_sales_agent.memory import build_model_context, compact, mark_policy_history, safe_value
-from after_sales_agent.planning import TaskPlan, deterministic_plan, validate_plan
+from after_sales_agent.planning import PlanStep, TaskPlan, deterministic_plan, validate_plan
 from after_sales_agent.tool_registry import REGISTRY
 
 
@@ -170,6 +170,12 @@ def _operation_key(state: AgentState, action: str) -> str:
     return f"{state['thread_id']}:{turn_id}:{action}" if turn_id else f"{state['thread_id']}:{action}"
 
 
+def _planning_query(state: AgentState) -> str:
+    """Use code-owned current input, including legacy checkpoints, never model goal."""
+    return state.get("planning_query") or next((str(item.content) for item in reversed(
+        state.get("messages", [])) if isinstance(item, HumanMessage)), "")
+
+
 def build_graph(
     adapter: ModelAdapter,
     checkpointer: Any,
@@ -195,8 +201,7 @@ def build_graph(
         return {"messages": Overwrite(messages), "memory_summary": summary, "schema_version": 2}
 
     async def propose_plan(state: AgentState, *, adjust=False):
-        query = state.get("planning_query") or next(
-            (str(item.content) for item in reversed(state.get("messages", [])) if isinstance(item, HumanMessage)), "")
+        query = _planning_query(state)
         feedback = None
         adjustments = state.get("planner_adjustments", 0)
         events = []
@@ -214,11 +219,14 @@ def build_graph(
                 plan = await bounded(adapter.plan(context, feedback)) if hasattr(adapter, "plan") else deterministic_plan(query)
                 if not isinstance(plan, TaskPlan):
                     plan = TaskPlan.model_validate(plan)
+                events.append(_event("plan_proposed", plan={"intent": plan.intent,
+                    "steps": [{"tool": step.tool} for step in plan.steps]},
+                    summary="模型原始工具提议（尚未通过守卫）"))
                 plan, corrections = validate_plan(plan, query)
                 events.append(_event("plan_adjusted" if adjust or feedback else "plan_created",
                     goal=plan.goal, intent=plan.intent, steps=[{"tool": step.tool} for step in plan.steps],
                     provider=adapter.provider, model=adapter.model,
-                    summary="根据执行结果调整受控计划" if adjust else "模型提出结构化任务计划"))
+                    summary="根据执行结果调整受控计划" if adjust else "守卫校验后的执行计划"))
                 events.append(_event("plan_validated", corrections=corrections,
                                      summary="代码守卫已核验授权、白名单与依赖"))
                 return plan, adjustments, events
@@ -232,7 +240,7 @@ def build_graph(
 
     async def route_plan_node(state: AgentState) -> dict[str, Any]:
         plan, adjustments, plan_events = await propose_plan(state)
-        query = state.get("planning_query") or plan.goal
+        query = _planning_query(state)
         required_tools = [step.tool for step in plan.steps]
         route = resolve_business_plan(query)
         payload = {"faq_query_required": plan.needs_faq,
@@ -260,7 +268,12 @@ def build_graph(
         plan, adjustments, events = await propose_plan({**state, "planner_adjustments": 1}, adjust=True)
         completed = _current_turn_tool_results(state.get("messages", []))
         original = list(state.get("required_business_tools", []))
-        required = REGISTRY.expand([*original, *(step.tool for step in plan.steps)])
+        combined = plan.model_copy(update={"steps": [
+            *[step for step in plan.steps],
+            *[PlanStep(tool=name)
+              for name in original if name not in {s.tool for s in plan.steps}]]})
+        combined, _ = validate_plan(combined, _planning_query(state))
+        required = [step.tool for step in combined.steps]
         if plan.question:
             question = {"question_id": str(uuid.uuid4()), "prompt": plan.question,
                         "goal": state.get("task_goal") or plan.goal,

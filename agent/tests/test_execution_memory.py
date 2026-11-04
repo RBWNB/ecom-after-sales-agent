@@ -23,7 +23,7 @@ class ExecutionContractTest(unittest.IsolatedAsyncioTestCase):
         await self.store.initialize()
         await self.store.create_session(owner_id="demo-user", order_id="order-one", thread_id="thread-one")
         self.state = {"thread_id": "thread-one", "task_id": "task-one", "turn_id": "turn-one",
-                      "execution_budget": {}, "private_operations": {}}
+                      "execution_budget": {}, "private_operations": {}, "planning_query": "我要申请退款"}
 
     async def asyncTearDown(self):
         await self.store.close()

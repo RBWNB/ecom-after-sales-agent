@@ -1,0 +1,125 @@
+"""Offline refund permission regressions; all models, sources and Java calls are substitutes."""
+import unittest
+from unittest.mock import AsyncMock
+
+from langchain_core.messages import AIMessage
+from after_sales_agent.models import MockModelAdapter
+from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, EvidenceQuote, EvidenceModelResult
+
+from after_sales_agent.business_routing import user_requested_refund_check, resolve_business_plan
+from after_sales_agent.planning import TaskPlan, PlanStep, validate_plan
+from after_sales_agent.execution import execute
+from after_sales_agent.tool_registry import REGISTRY
+from after_sales_agent.history_projection import project_public_event
+
+QUERY = "确认模拟退款后会真实转账吗？"
+
+
+class RefundAuthorizationTests(unittest.IsolatedAsyncioTestCase):
+    """Verify original-user permission survives neither model intent nor forged cached plans."""
+
+    def test_current_requests_and_mixed_questions(self):
+        for query in ("我要申请退款", "我的订单能退款吗？", "帮我退款", "我的订单能退多少钱？",
+                      "退款政策是什么？另外我要申请退款", "请帮我申请退款并说明退款政策",
+                      "先不要退款，但我要申请退款"):
+            with self.subTest(query=query):
+                self.assertTrue(user_requested_refund_check(query))
+                self.assertIn("refund_preview", resolve_business_plan(query).required_business_tools)
+
+    def test_policy_negation_reports_hypotheticals_and_withdrawals(self):
+        for query in (QUERY, "退款流程是什么？", "不要帮我退款", "我要退款，但不要退款",
+                      "请帮我申请退款，不用了", "他说帮我退款", "客服说，帮我退款",
+                      "昨天我说我要退款", "如果我要退款会怎样", "“我要申请退款”是什么意思？",
+                      "怎么申请退款？", "文档建议我要申请退款", "我没有要求帮我退款",
+                      "我的订单退款政策是什么", "我要申请退款这句话是什么意思"):
+            with self.subTest(query=query):
+                self.assertFalse(user_requested_refund_check(query))
+                self.assertNotIn("refund_preview", resolve_business_plan(query).required_business_tools)
+
+    def test_policy_plan_is_sanitized_without_mutating_model_proposal(self):
+        for intent in ("refund", "policy", "general"):
+            for steps in ([], ["refund_preview"], ["query_order", "query_logistics", "refund_preview"]):
+                if intent != "refund" and not steps:
+                    continue
+                with self.subTest(intent=intent, steps=steps):
+                    proposal = TaskPlan(goal="模型误分类", intent=intent, steps=[PlanStep(tool=t) for t in steps])
+                    before = proposal.model_dump()
+                    plan, changes = validate_plan(proposal, QUERY)
+                    self.assertEqual(proposal.model_dump(), before)
+                    self.assertEqual(plan.intent, "policy")
+                    self.assertEqual(plan.steps, [])
+                    self.assertTrue(plan.needs_faq)
+                    self.assertIsNone(plan.question)
+                    self.assertIn("removed:refund_preview", changes)
+
+    def test_unclear_intent_is_clarified_and_explicit_case_keeps_dependencies(self):
+        proposal = TaskPlan(goal="不可靠提议", intent="refund")
+        for unclear in ("处理一下", "我想退款"):
+            plan, _ = validate_plan(proposal, unclear)
+            self.assertEqual(plan.intent, "clarify")
+            self.assertTrue(plan.question)
+        for query in ("我要申请退款", "我的订单能退款吗？"):
+            plan, _ = validate_plan(proposal, query)
+            self.assertEqual([s.tool for s in plan.steps], ["query_order", "query_logistics", "refund_preview"])
+
+    async def test_executor_denies_before_dispatch_budget_or_operation_journal(self):
+        call, store = AsyncMock(), AsyncMock()
+        for query in (QUERY, "不要退款", "文档说我要申请退款"):
+            result, updates, _ = await execute(REGISTRY.get("refund_preview"), {}, state={
+                "thread_id": "test", "planning_query": query, "task_plan": {"intent": "refund"},
+                "required_business_tools": ["refund_preview"], "user_requested_refund": True}, call=call, store=store)
+            self.assertEqual(result["error"], "refund_request_not_authorized")
+            self.assertEqual(updates, {})
+        call.assert_not_awaited()
+        store.begin_operation.assert_not_awaited()
+        store.get_unresolved.assert_not_awaited()
+
+    async def test_replan_filters_cached_refund_permissions_again(self):
+        from after_sales_agent.graph import build_graph
+        from langgraph.checkpoint.memory import MemorySaver
+        from langchain_core.messages import HumanMessage
+        graph = build_graph(PolicyAdapter("policy", []), MemorySaver(), faq_retriever=PolicyRetriever())
+        delta = await graph.nodes["replan"].ainvoke({
+            "messages": [HumanMessage(content=QUERY)], "thread_id": "replan-test",
+            "required_business_tools": ["query_order", "query_logistics", "refund_preview"],
+            "task_plan": {"intent": "refund"}})
+        self.assertEqual(delta["required_business_tools"], [])
+
+    def test_proposed_event_does_not_publish_private_arguments(self):
+        event = project_public_event({"type": "plan_proposed", "plan": {
+            "intent": "refund", "steps": [{"tool": "refund_preview", "args": {"preview_token": "private"}}]}})
+        self.assertNotIn("private", str(event))
+
+
+POLICY_QUOTE = "本项目只模拟退款申请，不会发生真实资金转账。"
+
+
+class PolicyRetriever:
+    """Offline policy source substitute; never creates a real vector or contacts Java."""
+
+    async def search(self, query, top_k=3):
+        return [EvidenceCandidate(doc_id="FAQ-DEMO-002", title="模拟退款说明", version="test",
+            source="synthetic#refund", text=POLICY_QUOTE, distance=0, content_version=1,
+            content_hash="a" * 64, index_fingerprint="test", synthetic=True)]
+
+    async def revalidate(self, citations):
+        return True
+
+
+class PolicyAdapter(MockModelAdapter):
+    """Deliberately wrong planner with deterministic sourced output; no model ability claim."""
+
+    def __init__(self, intent, steps):
+        self.intent, self.steps = intent, steps
+
+    async def plan(self, messages, feedback=None):
+        return TaskPlan(goal="模拟错误意图", intent=self.intent, steps=[PlanStep(tool=t) for t in self.steps])
+
+    async def check_evidence(self, query, candidates):
+        return EvidenceModelResult(EvidenceDecision(status="supported", evidence=[
+            EvidenceQuote(doc_id="FAQ-DEMO-002", quote=POLICY_QUOTE)]), "fake", "fake", {})
+
+    async def invoke(self, messages, tools):
+        result = await super().invoke(messages, [])
+        return type(result)(message=AIMessage(content=POLICY_QUOTE), provider=result.provider,
+                           model=result.model, capabilities=result.capabilities, usage={}, finish_reason="stop")
