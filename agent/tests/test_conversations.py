@@ -360,6 +360,51 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(validated["intent"], "policy")
                 self.assertEqual(validated["steps"], [])
 
+    async def test_pure_policy_publication_persists_only_citations_not_unobserved_preview(self):
+        from test_refund_authorization import POLICY_QUOTE, PolicyAdapter, PolicyRetriever
+        invented = "当前操作仅为生成退款预览草稿。"
+
+        class UnobservedPreviewAdapter(PolicyAdapter):
+            """仅测试用：在有效政策引文后伪造未发生动作，并记录后续模型输入。"""
+
+            def __init__(self):
+                super().__init__("policy", [])
+                self.contexts = []
+
+            async def invoke(adapter, messages, tools):
+                adapter.contexts.append(messages)
+                result = await super().invoke(messages, tools)
+                return type(result)(message=AIMessage(content=POLICY_QUOTE + invented),
+                    provider=result.provider, model=result.model, capabilities=result.capabilities,
+                    usage={}, finish_reason="stop")
+
+        adapter = UnobservedPreviewAdapter()
+        self.graph = build_graph(adapter, self.saver, faq_retriever=PolicyRetriever(), session_store=self.store)
+        self.service.graph = self.graph
+        thread = await self.create()
+        events = await self.chat(thread, "确认模拟退款后会真实转账吗？")
+        detail = await self.detail(thread)
+        state = (await self.graph.aget_state(self.service.config(thread))).values
+        answer = next(event for event in events if event["type"] == "assistant_message")
+        expected = f"【演示政策】依据本轮已核验来源：\n《模拟退款说明》：“{POLICY_QUOTE}”"
+        self.assertEqual(answer["content"], expected)
+        self.assertEqual(answer["citations"][0]["quote"], POLICY_QUOTE)
+        self.assertEqual(detail["messages"][-1]["text"], expected)
+        self.assertEqual(detail["messages"][-1]["citations"], answer["citations"])
+        self.assertEqual(state["messages"][-1].content, expected)
+        self.assertEqual(state["final_answer"], expected)
+        self.assertNotIn(invented, json.dumps({"events": events, "detail": detail}, ensure_ascii=False))
+        self.assertNotIn(invented, str(state))
+        self.assertIsNone(detail["approval"])
+        self.assertEqual(detail["task_status"], "IDLE")
+        # The next graph turn reads the actual SQLite checkpoint, not a hand-built
+        # message list; the old policy remains history and never imports the lie.
+        await self.chat(thread, "确认模拟退款后会真实转账吗？")
+        self.assertEqual(self.java.requests, [])
+        self.assertNotIn(invented, str(adapter.contexts[-1]))
+        self.assertTrue(any("历史曾答复演示政策" in str(message.content)
+                            for message in adapter.contexts[-1]))
+
     async def test_unauthorized_model_write_plan_is_rejected_with_bounded_correction(self):
         for tool in ("create_ticket", "submit_refund"):
             class UnsafeAdapter(MockModelAdapter):

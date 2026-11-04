@@ -255,3 +255,5 @@ C34后增加`live_cost`和账本金额表：冻结官方北京qwen-plus非思考
 C35后已在business_routing/planning/execution/graph落实退款预检原始诉求门禁：模型intent/goal/步骤不授予权限，执行前再验；重规划合并后重新净化。plan_proposed只公开原意图及工具名，plan_created为守卫后步骤，不暴露args。旧状态回退最近用户消息，243项离线通过；真实补验未执行，见[L2修复结果](L2_REFUND_GUARD_FIX_PLAN.md)。
 
 C36受控续验增加live_budget_carry：只读封存且费用结清的前代预算，经字节SHA冻结累计金额/全局次数和祖先链，当前段仅核本批日志。单父唯一后继通过独立O_EXCL登记防分叉，原账本不写；launcher和runtime双重校验。全Python256项离线通过，响应模型只导出白名单可得值，缺失留空。
+
+C36真实补验发现纯政策虽无业务调用，模型仍可能附不存在的预检陈述。因此无本轮业务动作/事实、无HITL/未知写入的纯政策答复只发布复核后的标题/quote及partial缺口，统一修正事件/记忆；混合结果保留原路径。全Python264项离线。预算可继承有真实规划/答复HTTP证据且完成封存的L1，单独标来源，不复制日志或继承失败L2。

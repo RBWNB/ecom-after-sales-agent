@@ -148,9 +148,36 @@ def read_previous_budget(path: str | Path, sha256: str) -> dict[str, Any]:
             run_id = _uuid(run["run_id"])
             if run_id in {item["run_id"] for item in ancestry}:
                 raise BudgetError("previous_budget_cycle")
+            completed_scenes = []
+            scene_evidence = {}
+            l1 = db.execute("SELECT state FROM live_budget_scenes WHERE scene='L1'").fetchone()
+            if l1 is not None and l1["state"] == "COMPLETE":
+                calls = [dict(row) for row in db.execute(
+                    "SELECT i.node,COUNT(a.attempt_id) AS http FROM live_budget_invocations i "
+                    "JOIN live_budget_segments s ON s.segment=i.segment "
+                    "LEFT JOIN live_budget_attempts a ON a.invocation_id=i.invocation_id "
+                    "WHERE i.scene='L1' AND i.kind='AGENT_CHAT' AND i.entered_at IS NOT NULL "
+                    "AND i.state='FINISHED' AND s.sealed=1 GROUP BY i.invocation_id")]
+                if (calls and all(item["http"] > 0 for item in calls)
+                        and {"route_plan", "agent"}.issubset({item["node"] for item in calls})):
+                    scene_evidence["L1"] = {"run_id": run_id, "sha256": sha256,
+                        "entered": len(calls), "http_attempts": sum(item["http"] for item in calls)}
+                else:
+                    inherited_scene = (db.execute("SELECT * FROM live_budget_inherited_scenes WHERE scene='L1'").fetchone()
+                        if "live_budget_inherited_scenes" in tables else None)
+                    previous_evidence = (previous or {}).get("completed_scene_evidence", {}).get("L1")
+                    if (calls or inherited_scene is None or not previous_evidence
+                            or "L1" not in (previous or {}).get("completed_scenes", [])
+                            or inherited_scene["source_run_id"] != previous["run_id"]
+                            or inherited_scene["source_sha256"] != previous["sha256"]
+                            or json.loads(inherited_scene["evidence_json"]) != previous_evidence):
+                        raise BudgetError("inherited_scene_evidence_missing")
+                    scene_evidence["L1"] = previous_evidence
+                completed_scenes.append("L1")
             return {"run_id": run_id, "sha256": sha256,
                 "limits_json": run["limits_json"], "adapter_reserved": reserved, "http_attempts": http,
                 "committed_upper_micros": cost,
+                "completed_scenes": completed_scenes, "completed_scene_evidence": scene_evidence,
                 "money_policy": {key: money[key] for key in ("limit_micros", "qwen_attempt_micros", "embedding_attempt_micros", "policy_sha256")},
                 "ancestry": [*ancestry, {"run_id": run_id, "sha256": sha256}]}
     except BudgetError:
@@ -339,7 +366,11 @@ class BudgetLedger:
         with self._transaction() as db:
             existing = self._carry(db)
             if existing is not None:
-                if existing != summary:
+                comparable = dict(summary)
+                for field in ("completed_scenes", "completed_scene_evidence"):
+                    if field not in existing:
+                        comparable.pop(field, None)
+                if existing != comparable:
                     self._deny(db, "previous_budget_changed", halt=True)
                 try:
                     _claim_successor(Path(path), summary, self.run_id)
@@ -359,6 +390,13 @@ class BudgetLedger:
             except BudgetError as error:
                 self._deny(db, error.code, halt=True)
             db.execute("INSERT INTO live_budget_carry VALUES(1,?,?)", (encoded, _now()))
+            if "L1" in summary.get("completed_scenes", []):
+                if self._count(db, "SELECT COUNT(*) FROM live_budget_scenes"):
+                    self._deny(db, "inherited_scene_after_start", halt=True)
+                db.execute("INSERT INTO live_budget_scenes VALUES('L1','COMPLETE',?,?)", (_now(), _now()))
+                db.execute("INSERT INTO live_budget_inherited_scenes VALUES('L1',?,?,?,?)",
+                    (summary["run_id"], summary["sha256"],
+                     json.dumps(summary["completed_scene_evidence"]["L1"], sort_keys=True, separators=(",", ":")), _now()))
 
     def _money_snapshot(self, db) -> dict[str, Any] | None:
         policy = db.execute("SELECT * FROM live_budget_money WHERE singleton=1").fetchone()
@@ -666,6 +704,9 @@ class BudgetLedger:
             total_http, qwen_http = sum(cumulative_http.values()), sum(cumulative_http[kind] for kind in _QWEN)
             return {"run_id": self.run_id, "schema_version": 1, "limits": asdict(self.limits),
                     "money": self._money_snapshot(db), "carry_in": carry,
+                    "inherited_scenes": [{"scene": row["scene"], "source_run_id": row["source_run_id"],
+                        "source_sha256": row["source_sha256"], "evidence": json.loads(row["evidence_json"]),
+                        "inherited": True} for row in db.execute("SELECT * FROM live_budget_inherited_scenes ORDER BY scene")],
                     "cumulative_adapter_reserved": cumulative_reserved, "cumulative_http_attempts": cumulative_http,
                     "cumulative_total_http_attempts": total_http,
                     "halted": run["halt_code"] is not None, "halt_code": run["halt_code"],
@@ -691,6 +732,7 @@ class BudgetLedger:
 
 
 _SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS live_budget_inherited_scenes(scene TEXT PRIMARY KEY REFERENCES live_budget_scenes(scene),source_run_id TEXT NOT NULL,source_sha256 TEXT NOT NULL,evidence_json TEXT NOT NULL,created_at TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS live_budget_carry(singleton INTEGER PRIMARY KEY CHECK(singleton=1),summary_json TEXT NOT NULL,created_at TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS live_budget_run(singleton INTEGER PRIMARY KEY CHECK(singleton=1),schema_version INTEGER NOT NULL,run_id TEXT NOT NULL,limits_json TEXT NOT NULL,halt_code TEXT,current_scene TEXT,created_at TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS live_budget_segments(segment TEXT PRIMARY KEY,created_at TEXT NOT NULL,sealed INTEGER NOT NULL CHECK(sealed IN (0,1)),sealed_at TEXT)",

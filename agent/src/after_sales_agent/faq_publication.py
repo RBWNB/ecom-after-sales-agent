@@ -5,7 +5,38 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+
+def _pure_policy_turn(state: dict[str, Any], business_summary: str) -> bool:
+    """Limit quote-only publication to a round with no business work to preserve.
+
+    A receipt or unresolved approval/write takes precedence over route flags.
+    Historical receipts before the current user message do not make a new
+    policy question into a business action.
+    """
+    if (not state.get("faq_query_required") or business_summary
+            or state.get("business_check_required") or state.get("required_business_tools")
+            or state.get("business_facts") or state.get("tool_call_queue")
+            or state.get("pending_approval") or state.get("refund_draft")
+            or state.get("approval_decision") or state.get("task_status") == "UNKNOWN"):
+        return False
+    if any(operation.get("status") in ("IN_FLIGHT", "UNKNOWN")
+           for operation in state.get("private_operations", {}).values()):
+        return False
+    messages = state.get("messages", [])
+    start = next((index for index in range(len(messages) - 1, -1, -1)
+                  if isinstance(messages[index], HumanMessage)), 0)
+    return not any(isinstance(message, ToolMessage) for message in messages[start:])
+
+
+def _quoted_policy_answer(citations: list[dict[str, Any]], state: dict[str, Any], status: str) -> str:
+    """Render admitted source data without endorsing the model's extra prose."""
+    content = "【演示政策】依据本轮已核验来源：\n" + "\n".join(
+        f"《{item['title']}》：“{item['quote']}”" for item in citations)
+    if status == "partial" and state.get("unsupported_aspects"):
+        content += "\n来源未覆盖：" + "、".join(state["unsupported_aspects"]) + "。"
+    return content
 
 
 async def guard_policy_answer(
@@ -14,11 +45,13 @@ async def guard_policy_answer(
     revalidate: Callable[[list[dict[str, Any]]], Awaitable[bool]] | None,
     business_summary: str = "",
 ) -> dict[str, Any]:
-    """Keep the public answer and next-turn memory identical on source revocation.
+    """Keep the public answer and next-turn memory within admitted policy evidence.
 
     Already published search/evidence events remain historical observations. A
     successful final check admits an immutable snapshot; deletion after that
-    point does not recall the answer. There is no business action in this gate.
+    point does not recall the answer. Pure policy answers quote that snapshot
+    instead of publishing model-added actions. This gate performs no business
+    action and does not rewrite observed business/approval outcomes.
     """
     events = delta.get("events", [])
     answers = [event for event in events if event.get("type") == "assistant_message"]
@@ -48,7 +81,9 @@ async def guard_policy_answer(
                 valid = False
             if valid:
                 snapshot = True
-                content = "【演示政策】" + old_content
+                content = (_quoted_policy_answer(citations, state, status)
+                    if status in ("supported", "partial") and _pure_policy_turn(state, business_summary)
+                    else "【演示政策】" + old_content)
             else:
                 content = "本轮演示政策来源已失效、发生变化或暂不可核验，不能继续作为当前政策依据。"
                 status, citations, revoked = "verification_error", [], True

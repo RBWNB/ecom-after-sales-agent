@@ -4,7 +4,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 
@@ -26,6 +26,11 @@ def answer_delta(content=QUOTE, citations=None, status="supported"):
     return {"messages": [AIMessage(content=content)], "final_answer": content,
         "events": [{"type": "assistant_message", "content": content, "faq_status": status,
                     "citations": [dict(CITATION)] if citations is None else citations}]}
+
+
+def pure_policy_state(**updates):
+    return {"faq_query_required": True, "business_check_required": False,
+            "required_business_tools": [], "business_facts": {}, **updates}
 
 
 class PublicationTests(unittest.IsolatedAsyncioTestCase):
@@ -86,6 +91,46 @@ class PublicationTests(unittest.IsolatedAsyncioTestCase):
         result = await guard_policy_answer({"faq_query_required": True}, delta, None)
         self.assertEqual(result["final_answer"], "结果未知")
 
+    async def test_pure_policy_publishes_only_revalidated_quote_and_partial_gaps(self):
+        async def valid(citations):
+            self.assertEqual(citations, [CITATION])
+            return True
+        invented = "当前操作仅为生成退款预览草稿。"
+        for status in ("supported", "partial"):
+            with self.subTest(status=status):
+                result = await guard_policy_answer(pure_policy_state(unsupported_aspects=["到账时间"]),
+                    answer_delta(QUOTE + invented, status=status), valid)
+                expected = f"【演示政策】依据本轮已核验来源：\n《{CITATION['title']}》：“{QUOTE}”"
+                if status == "partial":
+                    expected += "\n来源未覆盖：到账时间。"
+                self.assertEqual(result["final_answer"], expected)
+                self.assertEqual(result["events"][0]["content"], expected)
+                self.assertEqual(result["messages"][0].content, expected)
+                self.assertNotIn(invented, str(result))
+                self.assertEqual(result["events"][0]["citations"], [CITATION])
+                self.assertTrue(result["messages"][0].additional_kwargs["faq_snapshot"])
+
+    async def test_valid_policy_preserves_observed_business_and_pending_write_branches(self):
+        async def valid(_):
+            return True
+        receipt = "模拟退款申请 RF-1 已创建，金额 199，状态 待处理。"
+        states = [
+            (pure_policy_state(business_check_required=True), ""),
+            (pure_policy_state(required_business_tools=["query_order"]), ""),
+            (pure_policy_state(business_facts={"submit_refund": {"refund_id": "RF-1"}}), ""),
+            (pure_policy_state(pending_approval=True), ""),
+            (pure_policy_state(refund_draft={"order_id": "OD-1"}), ""),
+            (pure_policy_state(approval_decision={"action": "confirm"}), ""),
+            (pure_policy_state(task_status="UNKNOWN"), ""),
+            (pure_policy_state(messages=[HumanMessage(content="办理退款"),
+                ToolMessage(content='{"refund_id":"RF-1"}', name="submit_refund", tool_call_id="one")]), ""),
+            (pure_policy_state(), receipt),
+        ]
+        for state, summary in states:
+            with self.subTest(state=state, summary=summary):
+                result = await guard_policy_answer(state, answer_delta(QUOTE + receipt), valid, summary)
+                self.assertEqual(result["final_answer"], "【演示政策】" + QUOTE + receipt)
+
 
 class SourceRetriever:
     """图级发布测试的来源检索替身，返回可控FAQ候选。"""
@@ -111,6 +156,7 @@ class AnswerAdapter(MockModelAdapter):
         self.retriever = retriever
         self.delete_during_answer = False
         self.contexts = []
+        self.answer_content = QUOTE
 
     async def check_evidence(self, query, candidates):
         return EvidenceModelResult(EvidenceDecision(status="supported",
@@ -122,7 +168,7 @@ class AnswerAdapter(MockModelAdapter):
         if self.delete_during_answer:
             self.retriever.deleted = True
         # An intentionally unsafe model tests the application boundary.
-        return type(result)(message=AIMessage(content=QUOTE), provider=result.provider,
+        return type(result)(message=AIMessage(content=self.answer_content), provider=result.provider,
             model=result.model, capabilities=result.capabilities, usage={}, finish_reason="stop")
 
 
@@ -148,6 +194,26 @@ class GraphPublicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["messages"][-1].content, result["final_answer"])
         self.assertEqual(result["events"][-1]["content"], result["final_answer"])
         self.assertEqual(result["events"][-1]["citations"], [])
+
+    async def test_pure_policy_drops_unobserved_model_action_from_all_graph_projections(self):
+        from test_conversations import FakeJava
+        java = FakeJava()
+        self.setup_graph()
+        invented = "当前操作仅为生成退款预览草稿。"
+        self.adapter.answer_content = QUOTE + invented
+        with patch("after_sales_agent.graph.httpx.AsyncClient", new=java.client):
+            first = await self.ask()
+            expected = f"【演示政策】依据本轮已核验来源：\n《{CITATION['title']}》：“{QUOTE}”"
+            self.assertEqual(first["final_answer"], expected)
+            self.assertEqual(first["messages"][-1].content, expected)
+            self.assertEqual(first["events"][-1]["content"], expected)
+            self.assertEqual(first["events"][-1]["citations"][0]["quote"], QUOTE)
+            self.assertNotIn(invented, str(first))
+            await self.ask()
+        self.assertEqual(java.requests, [])
+        self.assertNotIn(invented, str(self.adapter.contexts[-1]))
+        self.assertTrue(any("历史曾答复演示政策" in str(message.content)
+                            for message in self.adapter.contexts[-1]))
 
     async def test_new_round_after_delete_does_not_inherit_historical_policy(self):
         self.setup_graph()

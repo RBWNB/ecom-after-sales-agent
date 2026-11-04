@@ -739,6 +739,81 @@ class BudgetLedgerTest(unittest.TestCase):
                 if variant == "directory-link":
                     registry.unlink(); actual.rename(registry)
 
+    def completed_l1_predecessor(self, *, nodes=("route_plan", "agent"), complete_l2=False):
+        source, segment = self.ledger, self.segment
+        self.configure_money(source)
+        for node in nodes:
+            receipt = self.reserve(source, segment, node=node)
+            invocation = receipt["invocation_id"]
+            source.enter_adapter(invocation)
+            attempt = source.reserve_http(invocation)
+            source.settle_http(attempt["attempt_id"], 10, input_tokens=1, output_tokens=1)
+            source.finish_adapter(invocation)
+        source.complete_scene("L1")
+        if complete_l2:
+            source.begin_scene("L2", segment)
+            source.complete_scene("L2")  # Fixture only: this must never be inherited.
+        source.halt("TEST_L2_FAILED"); source.seal_segment(segment); source.close()
+        frozen = Path(self.directory.name) / "live-smoke" / source.run_id / "budget.sqlite"
+        frozen.parent.mkdir(parents=True, exist_ok=True)
+        frozen.write_bytes(source.path.read_bytes()); source.path = frozen
+        return source, hashlib.sha256(frozen.read_bytes()).hexdigest()
+
+    def test_successor_inherits_only_completed_nonzero_l1_without_fake_records(self):
+        source, digest = self.completed_l1_predecessor(complete_l2=True)
+        before = source.path.read_bytes()
+        target = self.successor()
+        target.carry_forward(source.path, digest)
+        snapshot = target.snapshot()
+        self.assertEqual(snapshot["carry_in"]["completed_scenes"], ["L1"])
+        self.assertEqual([(x["scene"],x["state"]) for x in snapshot["scenes"]], [("L1","COMPLETE")])
+        self.assertEqual(snapshot["inherited_scenes"][0]["source_run_id"], source.run_id)
+        self.assertEqual(snapshot["inherited_scenes"][0]["source_sha256"], digest)
+        self.assertTrue(snapshot["inherited_scenes"][0]["inherited"])
+        self.assertEqual(target.records(), [])
+        self.assertEqual(target.http_records(), [])
+        self.assertEqual(snapshot["cumulative_total_http_attempts"], 2)
+        segment = target.new_segment()
+        self.assert_code("scene_already_complete", target.begin_scene, "L1", segment)
+        target.begin_scene("L2", segment)
+        self.assertEqual(source.path.read_bytes(), before)
+        target.carry_forward(source.path, digest)
+        reopened = BudgetLedger(target.path, target.run_id)
+        self.ledgers.append(reopened); reopened.carry_forward(source.path, digest)
+        self.assertEqual(len(reopened.snapshot()["inherited_scenes"]), 1)
+
+    def test_incomplete_predecessor_l1_is_not_inherited(self):
+        source, digest = self.predecessor()
+        target = self.successor(); target.carry_forward(source.path, digest)
+        self.assertEqual(target.snapshot()["inherited_scenes"], [])
+        self.assertEqual(target.snapshot()["carry_in"]["completed_scenes"], [])
+        segment = target.new_segment(); target.begin_scene("L1", segment)
+
+    def test_zero_or_missing_l1_execution_nodes_cannot_masquerade_as_inherited_pass(self):
+        for nodes in ((), ("route_plan",)):
+            with self.subTest(nodes=nodes):
+                if nodes:
+                    self.run_id = str(uuid.uuid4())
+                    self.ledger, self.segment = self.new_ledger(name="one-node-source")
+                source, digest = self.completed_l1_predecessor(nodes=nodes)
+                target = self.successor()
+                self.assert_code("inherited_scene_evidence_missing", target.carry_forward, source.path, digest)
+                self.assertEqual(target.snapshot()["inherited_scenes"], [])
+
+    def test_l1_inheritance_remains_proven_across_successor_chain(self):
+        source, digest = self.completed_l1_predecessor()
+        second = self.successor(); second.carry_forward(source.path, digest)
+        segment = second.new_segment(); second.begin_scene("L2", segment)
+        second.halt("SECOND_L2_FAILURE"); second.seal_segment(segment); second.close()
+        third = self.successor(); third.carry_forward(second.path, hashlib.sha256(second.path.read_bytes()).hexdigest())
+        inherited = third.snapshot()["inherited_scenes"][0]
+        self.assertEqual(inherited["source_run_id"], second.run_id)
+        self.assertEqual(inherited["evidence"]["run_id"], source.run_id)
+        self.assertEqual(inherited["evidence"]["sha256"], digest)
+        self.assertEqual(inherited["evidence"]["http_attempts"], 2)
+        self.assertEqual(third.snapshot()["total_http_attempts"], 0)
+        self.assertEqual(third.snapshot()["cumulative_total_http_attempts"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()
