@@ -1,7 +1,8 @@
 """离线准备真实联调配置；生成草案不启动服务、不读密钥，也不授权供应商请求。"""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -10,6 +11,8 @@ import subprocess
 from typing import Any, Mapping
 from urllib.parse import parse_qs, urlsplit
 import uuid
+
+from after_sales_agent.live_cost import COST_POLICY
 
 
 QWEN_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
@@ -130,6 +133,7 @@ def make_manifest(project_root: str | Path, *, run_id: str | None = None) -> dic
                   "fingerprint": f"text-embedding-v4|1024|cosine|faq-v1|{collection}"},
         "logging_enabled": True, "sync_enabled": False,
         "limits": {**CALL_LIMITS, "scenes": dict(SCENE_LIMITS)},
+        "cost_policy": deepcopy(COST_POLICY),
         "approvals": {**dict.fromkeys(_APPROVAL_FLAGS, False), "key_source": None,
                       "budget_cny": None, "amount_limit_mode": None,
                       "accept_amount_soft_stop": False, "rate_checked_at": None,
@@ -214,20 +218,34 @@ def validate_config(manifest: dict[str, Any], *, require_paid: bool = False,
     if require_paid:
         if value["mode"] != "live-acceptance" or not all(approvals[flag] for flag in _APPROVAL_FLAGS):
             _reject("LIVE_PAID_APPROVAL_REQUIRED")
-        if not isinstance(approvals.get("key_source"), str) or not approvals["key_source"].strip():
+        if approvals.get("key_source") not in ("environment:DASHSCOPE_API_KEY",
+                                               "file:agent/.env:DASHSCOPE_API_KEY"):
             _reject("LIVE_KEY_SOURCE_REQUIRED")
         budget = approvals.get("budget_cny")
-        if type(budget) not in (int, float) or not 0 < budget < float("inf"):
+        if type(budget) not in (int, float) or budget != 10:
             _reject("LIVE_AMOUNT_BUDGET_REQUIRED")
-        mode = approvals.get("amount_limit_mode")
-        if mode not in ("provider_hard_limit", "call_hard_amount_soft"):
+        if approvals.get("amount_limit_mode") != "local_worst_case_reservation":
             _reject("LIVE_AMOUNT_LIMIT_MODE_REQUIRED")
-        if mode == "call_hard_amount_soft" and approvals.get("accept_amount_soft_stop") is not True:
-            _reject("LIVE_AMOUNT_SOFT_STOP_NOT_ACCEPTED")
+        # Canonical JSON preserves numeric/boolean distinctions that ordinary
+        # dict equality loses (True == 1); extra or missing policy fields fail.
+        try:
+            actual_policy = json.dumps(value.get("cost_policy"), sort_keys=True,
+                ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            expected_policy = json.dumps(COST_POLICY, sort_keys=True,
+                ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        except (TypeError, ValueError):
+            _reject("LIVE_COST_POLICY_INVALID")
+        if actual_policy != expected_policy:
+            _reject("LIVE_COST_POLICY_INVALID")
         if not isinstance(approvals.get("rate_reference"), str) or not approvals["rate_reference"].strip():
             _reject("LIVE_RATE_CHECK_REQUIRED")
         try:
-            datetime.fromisoformat(approvals.get("rate_checked_at") or "")
+            checked_at = datetime.fromisoformat(approvals.get("rate_checked_at") or "")
+            if checked_at.tzinfo is None or checked_at.utcoffset() is None:
+                _reject("LIVE_RATE_CHECK_REQUIRED")
+            elapsed = datetime.now(timezone.utc) - checked_at
+            if not timedelta(0) <= elapsed <= timedelta(hours=24):
+                _reject("LIVE_RATE_CHECK_REQUIRED")
         except (ValueError, TypeError):
             _reject("LIVE_RATE_CHECK_REQUIRED")
         hashes = approvals.get("approved_source_hashes")

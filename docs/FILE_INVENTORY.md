@@ -12,7 +12,7 @@
 
 ## 1. 可维护的项目文件
 
-原始交接清单为103个文件；S1/S2与S3规划后为132个文件，S3新增18个Java源/测试/迁移、8个Python模块/验收文件、2个脚本、4个Vue模块/测试及S3_REPORT后为165项；计划编制时新增S2_S3_LIVE_ACCEPTANCE_PLAN为166项；C31新增无付费准备后，当前维护181个文件（含C31新增15项准备代码/测试/报告）。数量按Git维护文件及本轮待纳入文档实算；排除SQLite、依赖/构建/缓存、私密配置和`work/`本地验证资产。
+原始交接清单为103个文件；S1/S2与S3规划后为132个文件，S3新增18个Java源/测试/迁移、8个Python模块/验收文件、2个脚本、4个Vue模块/测试及S3_REPORT后为165项；计划编制时新增S2_S3_LIVE_ACCEPTANCE_PLAN为166项；C31新增无付费准备后，当前维护183个文件（含C31新增15项准备代码/测试/报告及C34后新增费用模块/测试2项）。数量按Git维护文件及本轮待纳入文档实算；排除SQLite、依赖/构建/缓存、私密配置和`work/`本地验证资产。
 
 ### 根目录与运行配置
 
@@ -39,7 +39,7 @@
 | [docs/S2_PLAN.md](../docs/S2_PLAN.md) | U07/U08具体实施切片、状态/工具/历史/30天清理设计与验收矩阵 | 已按用户授权实施；结果见S2_REPORT |
 | [docs/S3_PLAN.md](../docs/S3_PLAN.md) | C26—C28下FAQ权威源、同步恢复、删除及引用契约、实施切片和验收矩阵 | 用户确认后实施；计划不是测试结果，实际边界见S3_REPORT |
 | [docs/S3_REPORT.md](../docs/S3_REPORT.md) | S3实现、迁移、故障/集成验证与未覆盖边界 | 记录当前源码的新验证，区分Fake/真实存储与未验收的真实模型 |
-| [docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md](../docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md) | S2/S3小规模真实工程联调场景、隔离环境、调用上限、停止条件和证据要求 | C32确认七场景/受控写入，C33要求10元上限、上海和环境变量Key；实际端点/Key及金额门禁待核清，真实阶段未执行 |
+| [docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md](../docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md) | S2/S3小规模真实工程联调场景、隔离环境、调用/费用上限、停止条件和证据 | C32—C34确认范围、10元及实际端点/Key来源；费用预留已补齐，真实证据另行记录 |
 
 ### 原始讨论、契约与评测资料
 
@@ -247,25 +247,27 @@
 | [web/src/useFaqMaintenance.js](../web/src/useFaqMaintenance.js) | 维护页状态、轮询、并发选择隔离、重复动作保护与恢复 | 与会话/HITL状态分离，网络重试保留原创建键 |
 | [web/tests/faqs.test.mjs](../web/tests/faqs.test.mjs) | FAQ传输、状态、创建幂等、删除与迟到响应等界面契约 | 与既有会话测试共33项通过；不是全部浏览器交互证明 |
 
-### C31新增的无付费验收准备
+### C31验收准备及C34费用门禁
 
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
-| [agent/src/after_sales_agent/live_budget.py](../agent/src/after_sales_agent/live_budget.py) | 独立SQLite出站配额、进程段封存、phase/故障记录与安全导出 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
-| [agent/src/after_sales_agent/live_config.py](../agent/src/after_sales_agent/live_config.py) | 全新隔离manifest、空凭据模板及执行审批/干净HEAD验证 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
-| [agent/src/after_sales_agent/live_evidence.py](../agent/src/after_sales_agent/live_evidence.py) | 实际app同sink观察、独立账本逐笔/逐turn对账与停止 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
-| [agent/src/after_sales_agent/live_faults.py](../agent/src/after_sales_agent/live_faults.py) | L7精确物流只读503注入与持久两次边界 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
-| [agent/src/after_sales_agent/live_launcher.py](../agent/src/after_sales_agent/live_launcher.py) | 默认只检查的受控Python入口与同进程stdin场景控制 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
-| [agent/src/after_sales_agent/live_runtime.py](../agent/src/after_sales_agent/live_runtime.py) | 显式预算/SDK接线、索引hash关联、工作互斥及跨段证据 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
-| [agent/tests/test_live_budget.py](../agent/tests/test_live_budget.py) | 配额并发、重启/封存、HTTP尝试与原操作关联回归 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
-| [agent/tests/test_live_config.py](../agent/tests/test_live_config.py) | 隔离配置、审批/金额声明、冻结及脏工作树拒绝 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
-| [agent/tests/test_live_evidence.py](../agent/tests/test_live_evidence.py) | 同sink、缺失/重复/丢弃、入库/分段和安全导出回归 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
-| [agent/tests/test_live_faults.py](../agent/tests/test_live_faults.py) | 精确故障匹配、其他路径委托及跨重启次数验证 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
-| [agent/tests/test_live_launcher.py](../agent/tests/test_live_launcher.py) | 默认零调用检查及付费开关/审批前置拒绝 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
-| [agent/tests/test_live_runtime.py](../agent/tests/test_live_runtime.py) | 真实异步SDK+本地transport、API生命周期/互斥与跨段恢复 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
-| [docs/S2_S3_LIVE_PREPARATION_REPORT.md](../docs/S2_S3_LIVE_PREPARATION_REPORT.md) | C31无付费准备、离线证据与执行前待确认边界 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
-| [scripts/prepare_live_acceptance.py](../scripts/prepare_live_acceptance.py) | 仅生成未授权草案/空凭据模板及只读结构检查 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
-| [scripts/run_live_acceptance.py](../scripts/run_live_acceptance.py) | 默认只检查；真实分支须独立审批与付费开关的入口 | 已实现；本轮Python182项离线通过，真实阶段未执行 |
+| [agent/src/after_sales_agent/live_budget.py](../agent/src/after_sales_agent/live_budget.py) | 独立SQLite出站配额、进程段封存、phase/故障记录与安全导出 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
+| [agent/src/after_sales_agent/live_config.py](../agent/src/after_sales_agent/live_config.py) | 全新隔离manifest、空凭据模板及执行审批/干净HEAD验证 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
+| [agent/src/after_sales_agent/live_evidence.py](../agent/src/after_sales_agent/live_evidence.py) | 实际app同sink观察、独立账本逐笔/逐turn对账与停止 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
+| [agent/src/after_sales_agent/live_faults.py](../agent/src/after_sales_agent/live_faults.py) | L7精确物流只读503注入与持久两次边界 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
+| [agent/src/after_sales_agent/live_launcher.py](../agent/src/after_sales_agent/live_launcher.py) | 默认只检查的受控Python入口与同进程stdin场景控制 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
+| [agent/src/after_sales_agent/live_runtime.py](../agent/src/after_sales_agent/live_runtime.py) | 显式预算/SDK接线、索引hash关联、工作互斥及跨段证据 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
+| [agent/tests/test_live_budget.py](../agent/tests/test_live_budget.py) | 配额并发、重启/封存、HTTP尝试与原操作关联回归 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
+| [agent/tests/test_live_config.py](../agent/tests/test_live_config.py) | 隔离配置、审批/金额声明、冻结及脏工作树拒绝 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
+| [agent/tests/test_live_evidence.py](../agent/tests/test_live_evidence.py) | 同sink、缺失/重复/丢弃、入库/分段和安全导出回归 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
+| [agent/tests/test_live_faults.py](../agent/tests/test_live_faults.py) | 精确故障匹配、其他路径委托及跨重启次数验证 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
+| [agent/tests/test_live_launcher.py](../agent/tests/test_live_launcher.py) | 默认零调用检查及付费开关/审批前置拒绝 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
+| [agent/tests/test_live_runtime.py](../agent/tests/test_live_runtime.py) | 真实异步SDK+本地transport、API生命周期/互斥与跨段恢复 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
+| [docs/S2_S3_LIVE_PREPARATION_REPORT.md](../docs/S2_S3_LIVE_PREPARATION_REPORT.md) | C31无付费准备、离线证据与执行前待确认边界 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
+| [scripts/prepare_live_acceptance.py](../scripts/prepare_live_acceptance.py) | 仅生成未授权草案/空凭据模板及只读结构检查 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
+| [scripts/run_live_acceptance.py](../scripts/run_live_acceptance.py) | 默认只检查；真实分支须独立审批与付费开关的入口 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
+| [agent/src/after_sales_agent/live_cost.py](../agent/src/after_sales_agent/live_cost.py) | 冻结官方容量/最高费率、完整请求模式校验、SDK限额兼容与usage上界结算 | C34后新增；20项独立离线用例，纳入全Python235项 |
+| [agent/tests/test_live_cost.py](../agent/tests/test_live_cost.py) | 费用单位、未知usage/模式拒绝及SDK别名转换回归 | 测试专用合成请求，不调用供应商 |
 
 ## 2. 本地数据、私密配置与生成目录
 

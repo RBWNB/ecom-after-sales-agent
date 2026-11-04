@@ -15,6 +15,9 @@ import httpx
 from after_sales_agent.call_logging import call_context, get_call_context
 from after_sales_agent.faq_contracts import FaqSyncRequest
 from after_sales_agent.live_config import validate_config
+from after_sales_agent.live_cost import (
+    COST_POLICY, CostError, normalize_qwen_request, policy_digest, settlement, validate_supplier_request,
+)
 from after_sales_agent.live_budget import BudgetLimits
 from after_sales_agent.live_evidence import EvidenceCollector, _write_private_json
 
@@ -50,8 +53,41 @@ class SupplierTransport(httpx.AsyncBaseTransport):
         if not identifier or self.runtime.stopping:
             self.runtime.ledger.halt("unbound_supplier_dispatch")
             raise AcceptanceError("unbound_supplier_dispatch")
-        self.runtime.ledger.reserve_http(identifier)
-        return await self.inner.handle_async_request(request)
+        embedding = self.endpoint == self.runtime._endpoint(embedding=True)
+        if self.runtime.money_enabled:
+            try:
+                if not embedding:
+                    # Locked LangChain serializes the deprecated max_tokens
+                    # argument under the OpenAI name. This Qwen alias needs
+                    # the native max_tokens spelling; validate after mapping.
+                    request = normalize_qwen_request(request)
+                validate_supplier_request(request, embedding=embedding)
+            except CostError as error:
+                self.runtime.ledger.halt(error.code)
+                raise AcceptanceError(error.code) from None
+        receipt = self.runtime.ledger.reserve_http(identifier)
+        try:
+            response = await self.inner.handle_async_request(request)
+            if not self.runtime.money_enabled:
+                return response
+            if not response.is_success:
+                # An unsuccessful HTTP response does not prove zero billing.
+                # Keep the full reservation and stop any SDK retry dispatch.
+                self.runtime.ledger.halt("supplier_http_cost_unknown")
+                return response
+            try:
+                await response.aread()
+                cost, inputs, outputs = settlement(response.json(), embedding=embedding)
+                self.runtime.ledger.settle_http(receipt["attempt_id"], cost,
+                    input_tokens=inputs, output_tokens=outputs)
+            except BaseException:
+                await response.aclose()
+                raise
+            return response
+        except BaseException:
+            if self.runtime.money_enabled:
+                self.runtime.ledger.halt("supplier_result_cost_unknown")
+            raise
 
     async def aclose(self):
         await self.inner.aclose()
@@ -124,7 +160,7 @@ class GatedSynchronizer:
 
 
 class AcceptanceRuntime:
-    """单进程受控验收：真实app同sink导出与持久调用硬限，不承诺金额硬封顶。"""
+    """受控验收：同sink证据、调用配额及冻结模型规格/费率下的保守费用预留。"""
 
     def __init__(self, manifest: dict[str, Any], ledger, *, offline=False, transport=None):
         self.manifest = deepcopy(validate_config(manifest, require_paid=not offline))
@@ -141,6 +177,13 @@ class AcceptanceRuntime:
         elif ledger_path != Path(self.manifest["paths"]["budget_db"]):
             raise AcceptanceError("live_ledger_path_mismatch")
         self.offline, self.transport, self.ledger = offline, transport, ledger
+        self.money_enabled = (not offline or self.manifest["approvals"].get("amount_limit_mode")
+                              == "local_worst_case_reservation")
+        if self.money_enabled:
+            self.ledger.configure_money(limit_micros=10_000_000,
+                qwen_attempt_micros=COST_POLICY["qwen_attempt_micros"],
+                embedding_attempt_micros=COST_POLICY["embedding_attempt_micros"],
+                policy_sha256=policy_digest())
         self.segment = ledger.new_segment()
         self.collector = EvidenceCollector(ledger, self.segment)
         self.source_hashes = set(self.manifest["approvals"]["approved_source_hashes"])
@@ -201,6 +244,7 @@ class AcceptanceRuntime:
         adapter = QwenPlusAdapter(http_async_client=self._client(timeout=30),
             http_client=sync_client,
             max_output_tokens=self.manifest["model"]["max_output_tokens"],
+            disable_thinking=True,
             api_key="offline-unusable-key" if self.offline else None)
         return GatedModel(self, adapter)
 
@@ -260,16 +304,18 @@ class AcceptanceRuntime:
                     destination=Path(self.execution_paths["evidence_root"]) / (self.segment + ".json"))
                 self.ledger.seal_segment(self.segment)
             finally:
-                _write_private_json(Path(self.execution_paths["evidence_root"]) / "budget.json", {
-                    "run_id": self.manifest["run_id"], "offline": self.offline,
-                    "snapshot": self.ledger.snapshot(), "invocations": self.ledger.records(),
-                    "http_attempts": self.ledger.http_records(), "index_phases": self.ledger.phase_records()})
-                self.collector.detach()
-                for client in self._clients:
-                    if not client.is_closed:
-                        await client.aclose()
-                for client in self._sync_clients:
-                    client.close()
+                try:
+                    _write_private_json(Path(self.execution_paths["evidence_root"]) / "budget.json", {
+                        "run_id": self.manifest["run_id"], "offline": self.offline,
+                        "snapshot": self.ledger.snapshot(), "invocations": self.ledger.records(),
+                        "http_attempts": self.ledger.http_records(), "index_phases": self.ledger.phase_records()})
+                finally:
+                    self.collector.detach()
+                    for client in self._clients:
+                        if not client.is_closed:
+                            await client.aclose()
+                    for client in self._sync_clients:
+                        client.close()
 
     def is_idle(self):
         jobs = getattr(getattr(self.app, "state", None), "conversations", None)

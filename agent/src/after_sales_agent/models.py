@@ -71,7 +71,8 @@ class QwenPlusAdapter:
     provider = "alibaba_model_studio"
     capabilities = ModelCapabilities(tool_calling=True, streaming=True, structured_output=True)
 
-    def __init__(self, *, http_async_client=None, http_client=None, max_output_tokens=None, api_key=None) -> None:
+    def __init__(self, *, http_async_client=None, http_client=None, max_output_tokens=None, api_key=None,
+                 disable_thinking=False) -> None:
         self.model = os.getenv("QWEN_MODEL", "qwen-plus")
         api_key = os.getenv("DASHSCOPE_API_KEY") if api_key is None else api_key
         if not api_key:
@@ -85,6 +86,10 @@ class QwenPlusAdapter:
             if isinstance(max_output_tokens, bool) or not isinstance(max_output_tokens, int) or max_output_tokens <= 0:
                 raise ValueError("invalid_output_token_limit")
             options["max_tokens"] = max_output_tokens
+        if disable_thinking:
+            # The controlled run reserves non-thinking costs. max_tokens alone
+            # does not bound a reasoning chain for this model.
+            options["extra_body"] = {"enable_thinking": False}
         self._client = ChatOpenAI(
             model=self.model,
             api_key=api_key,

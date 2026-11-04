@@ -18,6 +18,7 @@ from langchain_core.messages import HumanMessage
 from after_sales_agent.call_logging import AICallLogSink, call_context, set_active_call_log_sink
 from after_sales_agent.live_budget import BudgetError, BudgetLedger
 from after_sales_agent.live_config import make_manifest
+from after_sales_agent.live_cost import COST_POLICY, policy_digest
 from after_sales_agent.live_evidence import EvidenceError
 from after_sales_agent.live_runtime import AcceptanceError, AcceptanceRuntime, SupplierTransport
 
@@ -114,6 +115,76 @@ class LiveRuntimeTest(unittest.IsolatedAsyncioTestCase):
         report = await self.runtime.collector.checkpoint(scene="L1", required_types=["AGENT_CHAT"], min_nodes={"agent": 1})
         self.assertEqual(report["expected_invocations"], 1)
         self.assertEqual(self.sink.rows[0]["call_id"], receipt["call_id"])
+
+    def enable_money(self):
+        """只为离线替身请求启用真实金额门禁，不载入任何实际凭据。"""
+        self.runtime.money_enabled = True
+        self.ledger.configure_money(limit_micros=10_000_000,
+            qwen_attempt_micros=COST_POLICY["qwen_attempt_micros"],
+            embedding_attempt_micros=COST_POLICY["embedding_attempt_micros"],
+            policy_sha256=policy_digest())
+
+    async def test_sdk_success_settles_upper_cost_and_enforces_non_thinking(self):
+        self.enable_money()
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        with call_context(turn_id=str(uuid.uuid4()), node_name="agent"):
+            await self.runtime.create_model_adapter().invoke([HumanMessage(content="离线请求")], [])
+        self.assertIs(json.loads(self.requests[0].content)["enable_thinking"], False)
+        row = self.ledger.http_records()[0]
+        self.assertEqual(row["reserved_micros"], 6_372_864)
+        self.assertEqual(row["cost_micros"], 216)
+        self.assertEqual(self.ledger.snapshot()["money"]["committed_upper_micros"], 216)
+
+    async def test_http_failure_keeps_full_reservation_and_blocks_sdk_retry(self):
+        self.enable_money()
+        self.fail_first = True
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        with call_context(turn_id=str(uuid.uuid4()), node_name="agent"):
+            with self.assertRaises(Exception):
+                await self.runtime.create_model_adapter().invoke([HumanMessage(content="离线限流")], [])
+        self.assertEqual(len(self.requests), 1)
+        self.assertIsNone(self.ledger.http_records()[0]["cost_micros"])
+        snapshot = self.ledger.snapshot()
+        self.assertTrue(snapshot["halted"])
+        self.assertEqual(snapshot["money"]["committed_upper_micros"], 6_372_864)
+
+    async def test_missing_usage_never_releases_reservation(self):
+        self.enable_money()
+        def missing_usage(request):
+            self.requests.append(request)
+            return httpx.Response(200, json={"model": "qwen-plus", "choices": []})
+        self.runtime.transport = httpx.MockTransport(missing_usage)
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        with call_context(turn_id=str(uuid.uuid4()), node_name="agent"):
+            with self.assertRaises(Exception):
+                await self.runtime.create_model_adapter().invoke([HumanMessage(content="离线缺计量")], [])
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(self.ledger.snapshot()["money"]["unsettled_reserved_micros"], 6_372_864)
+        self.assertTrue(self.ledger.snapshot()["halted"])
+
+    async def test_request_mode_drift_is_denied_before_http_and_money_reservation(self):
+        self.enable_money()
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        client = self.runtime._client(timeout=1)
+        with call_context(turn_id=str(uuid.uuid4()), node_name="agent"):
+            with self.assertRaises(AcceptanceError):
+                await self.runtime.invoke("AGENT_CHAT", lambda: client.post(self.runtime._endpoint(),
+                    json={"model": "qwen-plus", "messages": [], "max_tokens": 1536, "enable_thinking": True}))
+        self.assertEqual(self.requests, [])
+        self.assertEqual(self.ledger.http_records(), [])
+        self.assertEqual(self.ledger.snapshot()["money"]["committed_upper_micros"], 0)
+
+    async def test_query_embedding_settles_input_upper_cost(self):
+        self.enable_money()
+        self.ledger.begin_scene("L1", self.runtime.segment)
+        self.ledger.complete_scene("L1")  # Only fixture setup.
+        self.ledger.begin_scene("L2", self.runtime.segment)
+        retriever = self.runtime.prepare_retriever(SimpleNamespace())
+        with call_context(turn_id=str(uuid.uuid4()), node_name="search_faq"):
+            vector = await retriever.embedder.embed_query("离线合成问题")
+        self.assertEqual(len(vector), 1024)
+        self.assertEqual(self.ledger.http_records()[0]["reserved_micros"], 4096)
+        self.assertEqual(self.ledger.http_records()[0]["cost_micros"], 2)
 
     async def test_structured_planning_uses_the_same_gated_sdk_client(self):
         self.ledger.begin_scene("L1", self.runtime.segment)

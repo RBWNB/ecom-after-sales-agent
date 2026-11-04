@@ -1,7 +1,8 @@
 """Durable, pre-dispatch call quotas for an explicitly selected acceptance run.
 
-This ledger measures reservations and HTTP attempts, never money or tokens. It
-does not contain prompts, requests, responses, credentials or business payloads.
+The optional money policy reserves an externally verified worst-case cost for
+every HTTP attempt. This ledger does not establish token bounds or supplier
+prices itself and never contains prompts, credentials or business payloads.
 Opening another connection or process segment never resets an existing run.
 """
 from __future__ import annotations
@@ -24,6 +25,7 @@ _KINDS = (*sorted(_QWEN), "INDEX_EMBEDDING", "QUERY_EMBEDDING")
 _CODE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 _SHA256 = re.compile(r"^[a-f0-9]{64}$")
 _FAQ_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$")
+_SQLITE_INT_MAX = (1 << 63) - 1
 
 
 class BudgetError(RuntimeError):
@@ -98,7 +100,7 @@ def _now() -> str:
 
 
 class BudgetLedger:
-    """用短SQLite事务原子领取额度，跨连接/重启累计，拒绝通过换RUN_ID重置。"""
+    """短事务原子领取次数和可选最坏费用，跨重启累计；定价及token上界由入口核实。"""
 
     def __init__(self, path: str | Path, run_id: str,
                  limits: BudgetLimits | Mapping[str, Any] | None = None):
@@ -195,6 +197,51 @@ class BudgetLedger:
             self._deny(db, "scene_not_open", scene=scene)
         return scene
 
+    def configure_money(self, *, limit_micros: int, qwen_attempt_micros: int,
+                        embedding_attempt_micros: int, policy_sha256: str) -> None:
+        """首次出站前冻结整数微元策略；旧的未定价HTTP不能追补为零成本。"""
+        amounts = (limit_micros, qwen_attempt_micros, embedding_attempt_micros)
+        if (any(type(value) is not int or not 0 < value <= _SQLITE_INT_MAX for value in amounts)
+                or not isinstance(policy_sha256, str) or not _SHA256.fullmatch(policy_sha256)):
+            raise BudgetError("invalid_money_configuration")
+        with self._transaction() as db:
+            existing = db.execute("SELECT * FROM live_budget_money WHERE singleton=1").fetchone()
+            if existing:
+                if tuple(existing[key] for key in ("limit_micros", "qwen_attempt_micros",
+                        "embedding_attempt_micros", "policy_sha256")) != (*amounts, policy_sha256):
+                    self._deny(db, "money_configuration_changed", halt=True)
+                return
+            if self._count(db, "SELECT COUNT(*) FROM live_budget_attempts"):
+                self._deny(db, "money_configuration_after_dispatch", halt=True)
+            db.execute("INSERT INTO live_budget_money VALUES(1,?,?,?,?,?)",
+                       (*amounts, policy_sha256, _now()))
+
+    def _money_snapshot(self, db) -> dict[str, Any] | None:
+        policy = db.execute("SELECT * FROM live_budget_money WHERE singleton=1").fetchone()
+        if policy is None:
+            return None
+        totals = db.execute("SELECT COALESCE(SUM(cost_micros),0) AS settled,"
+            "COALESCE(SUM(CASE WHEN cost_micros IS NULL THEN reserved_micros ELSE 0 END),0) AS unsettled "
+            "FROM live_budget_attempt_costs").fetchone()
+        committed = totals["settled"] + totals["unsettled"]
+        return {"limit_micros": policy["limit_micros"],
+                "qwen_attempt_micros": policy["qwen_attempt_micros"],
+                "embedding_attempt_micros": policy["embedding_attempt_micros"],
+                "policy_sha256": policy["policy_sha256"],
+                "committed_upper_micros": committed, "settled_micros": totals["settled"],
+                "unsettled_reserved_micros": totals["unsettled"],
+                "remaining_micros": policy["limit_micros"] - committed}
+
+    @staticmethod
+    def _http_receipt(db, attempt_id: str) -> dict[str, Any] | None:
+        row = db.execute("SELECT a.attempt_id,a.invocation_id,i.call_id,i.kind,i.scene,i.segment,i.turn_id,"
+            "i.node,a.number AS attempt,a.created_at,c.reserved_micros,c.cost_micros,c.input_tokens,"
+            "c.output_tokens,c.settled_at FROM live_budget_attempts a "
+            "JOIN live_budget_invocations i ON i.invocation_id=a.invocation_id "
+            "LEFT JOIN live_budget_attempt_costs c ON c.attempt_id=a.attempt_id WHERE a.attempt_id=?",
+            (attempt_id,)).fetchone()
+        return dict(row) if row is not None else None
+
     def new_segment(self) -> str:
         """登记新进程段；旧段额度及未完成派发记录原样保留。"""
         segment = str(uuid.uuid4())
@@ -287,7 +334,7 @@ class BudgetLedger:
             return self._receipt(db, invocation_id)
 
     def reserve_http(self, invocation_id: str) -> dict[str, Any]:
-        """每次供应商HTTP尝试前提交额度，SDK重试也必须经过此入口。"""
+        """同一事务领取次数及可选最坏费用；SDK重试也必须独立预留后才出站。"""
         invocation_id = _uuid(invocation_id)
         with self._transaction() as db:
             scene = self._open_scene(db)
@@ -306,12 +353,43 @@ class BudgetLedger:
                 qwen_total = self._count(db, "SELECT COUNT(*) FROM live_budget_attempts a JOIN live_budget_invocations i ON a.invocation_id=i.invocation_id WHERE i.kind IN ('AGENT_CHAT','EVIDENCE_CHECK')")
                 if qwen_total >= self.limits.qwen_http_attempts:
                     self._deny(db, "qwen_http_budget_exhausted", halt=True, scene=scene, segment=receipt["segment"], kind=kind)
+            money = self._money_snapshot(db)
+            reserved_micros = None
+            if money is not None:
+                reserved_micros = money["qwen_attempt_micros" if kind in _QWEN else "embedding_attempt_micros"]
+                if reserved_micros > money["remaining_micros"]:
+                    self._deny(db, "money_budget_exhausted", halt=True, scene=scene, segment=receipt["segment"], kind=kind)
             attempt_id = str(uuid.uuid4())
             number = receipt["http_attempts"] + 1
             db.execute("INSERT INTO live_budget_attempts VALUES(?,?,?,?)", (attempt_id, invocation_id, number, _now()))
-            return {"attempt_id": attempt_id, "invocation_id": invocation_id,
-                    "call_id": receipt["call_id"], "kind": kind, "attempt": number,
-                    "scene": scene, "segment": receipt["segment"]}
+            if reserved_micros is not None:
+                db.execute("INSERT INTO live_budget_attempt_costs VALUES(?,?,NULL,NULL,NULL,NULL)",
+                           (attempt_id, reserved_micros))
+            return self._http_receipt(db, attempt_id)
+
+    def settle_http(self, attempt_id: str, cost_micros: int, *, input_tokens: int,
+                    output_tokens: int) -> dict[str, Any]:
+        """仅用核验后的计量替换该尝试的预留；未知结果不调用，冲突保留原值并停派发。"""
+        attempt_id = _uuid(attempt_id)
+        with self._transaction() as db:
+            receipt = self._http_receipt(db, attempt_id)
+            if receipt is None:
+                self._deny(db, "unknown_http_attempt", halt=True)
+            if receipt["reserved_micros"] is None:
+                self._deny(db, "money_settlement_without_reservation", halt=True)
+            amounts = (cost_micros, input_tokens, output_tokens)
+            if (any(type(value) is not int or not 0 <= value <= _SQLITE_INT_MAX for value in amounts)
+                    or cost_micros > receipt["reserved_micros"]):
+                self._deny(db, "invalid_money_settlement", halt=True)
+            if receipt["settled_at"] is not None:
+                if tuple(receipt[key] for key in ("cost_micros", "input_tokens", "output_tokens")) != amounts:
+                    self._deny(db, "money_settlement_conflict", halt=True)
+                return receipt
+            # Completion/cleanup must remain possible after a durable stop; no
+            # new request is dispatched from this method or its transaction.
+            db.execute("UPDATE live_budget_attempt_costs SET cost_micros=?,input_tokens=?,output_tokens=?,"
+                       "settled_at=? WHERE attempt_id=?", (*amounts, _now(), attempt_id))
+            return self._http_receipt(db, attempt_id)
 
     def finish_adapter(self, invocation_id: str, error_code: str | None = None) -> dict[str, Any]:
         """终结本地适配器片段，包括失败/未派发；保留已领额度及entered事实。"""
@@ -385,15 +463,17 @@ class BudgetLedger:
             return [self._receipt(db, item) for item in ids]
 
     def http_records(self, segment: str | None = None) -> list[dict[str, Any]]:
-        """导出每次出站前预约的安全尝试标识，不含URL、正文或请求头。"""
+        """导出安全尝试标识及可选金额/计量；未知费用为NULL，不含正文或凭据。"""
         if segment is not None:
             segment = _uuid(segment)
         with self._transaction(write=False) as db:
             where, args = (" WHERE i.segment=?", (segment,)) if segment else ("", ())
             return [dict(row) for row in db.execute(
                 "SELECT a.attempt_id,a.invocation_id,i.call_id,i.kind,i.scene,i.segment,i.turn_id,"
-                "i.node,a.number AS attempt,a.created_at FROM live_budget_attempts a "
-                "JOIN live_budget_invocations i ON i.invocation_id=a.invocation_id" + where
+                "i.node,a.number AS attempt,a.created_at,c.reserved_micros,c.cost_micros,c.input_tokens,"
+                "c.output_tokens,c.settled_at FROM live_budget_attempts a "
+                "JOIN live_budget_invocations i ON i.invocation_id=a.invocation_id "
+                "LEFT JOIN live_budget_attempt_costs c ON c.attempt_id=a.attempt_id" + where
                 + " ORDER BY a.created_at,a.attempt_id", args)]
 
     def reserve_logistics_fault(self, segment: str) -> bool:
@@ -430,6 +510,7 @@ class BudgetLedger:
             qwen_reserved = sum(reserved[kind] for kind in _QWEN)
             total_http, qwen_http = sum(http.values()), sum(http[kind] for kind in _QWEN)
             return {"run_id": self.run_id, "schema_version": 1, "limits": asdict(self.limits),
+                    "money": self._money_snapshot(db),
                     "halted": run["halt_code"] is not None, "halt_code": run["halt_code"],
                     "current_scene": run["current_scene"],
                     "adapter_reserved": reserved, "adapter_entered": entered,
@@ -461,4 +542,6 @@ _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS live_budget_denials(id INTEGER PRIMARY KEY AUTOINCREMENT,code TEXT NOT NULL,scene TEXT,segment TEXT,kind TEXT,created_at TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS live_budget_phases(segment TEXT NOT NULL REFERENCES live_budget_segments(segment),operation_id TEXT NOT NULL,faq_id TEXT NOT NULL,revision INTEGER NOT NULL,content_hash TEXT NOT NULL,turn_id TEXT NOT NULL UNIQUE,scene TEXT NOT NULL REFERENCES live_budget_scenes(scene),created_at TEXT NOT NULL,PRIMARY KEY(segment,operation_id))",
     "CREATE TABLE IF NOT EXISTS live_budget_faults(id INTEGER PRIMARY KEY AUTOINCREMENT,segment TEXT NOT NULL REFERENCES live_budget_segments(segment),scene TEXT NOT NULL CHECK(scene='L7'),code TEXT NOT NULL CHECK(code='LOGISTICS_LOCAL_503'),created_at TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS live_budget_money(singleton INTEGER PRIMARY KEY CHECK(singleton=1) REFERENCES live_budget_run(singleton),limit_micros INTEGER NOT NULL CHECK(limit_micros>0),qwen_attempt_micros INTEGER NOT NULL CHECK(qwen_attempt_micros>0),embedding_attempt_micros INTEGER NOT NULL CHECK(embedding_attempt_micros>0),policy_sha256 TEXT NOT NULL,created_at TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS live_budget_attempt_costs(attempt_id TEXT PRIMARY KEY REFERENCES live_budget_attempts(attempt_id),reserved_micros INTEGER NOT NULL CHECK(reserved_micros>0),cost_micros INTEGER CHECK(cost_micros>=0 AND cost_micros<=reserved_micros),input_tokens INTEGER CHECK(input_tokens>=0),output_tokens INTEGER CHECK(output_tokens>=0),settled_at TEXT,CHECK((cost_micros IS NULL AND input_tokens IS NULL AND output_tokens IS NULL AND settled_at IS NULL) OR (cost_micros IS NOT NULL AND input_tokens IS NOT NULL AND output_tokens IS NOT NULL AND settled_at IS NOT NULL)))",
 )

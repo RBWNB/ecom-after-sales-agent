@@ -3,15 +3,19 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
+import re
 import socket
+import stat
 import sys
 from urllib.parse import urlsplit
 
 from after_sales_agent.live_budget import BudgetLedger
 from after_sales_agent.live_config import load_manifest
+from after_sales_agent.live_cost import COST_POLICY, policy_digest
 from after_sales_agent.live_evidence import _write_private_json
 from after_sales_agent.live_runtime import AcceptanceError, AcceptanceRuntime
 
@@ -55,15 +59,75 @@ class AcceptanceController:
         raise AcceptanceError("invalid_console_command")
 
 
+def _key_value(value: str) -> str:
+    """接受单行凭据值，拒绝空白、控制符、转义及插值语法，异常不包含原值。"""
+    if not value or re.search(r"[\s\x00-\x1f\x7f'\"\\$`#]", value):
+        raise AcceptanceError("approved_key_value_invalid")
+    return value
+
+
+def _read_project_key(project_root: str) -> str:
+    """只读取获准的agent/.env目标赋值；逐级拒绝符号链接，不执行其他配置。"""
+    found = None
+    try:
+        with ExitStack() as resources:
+            directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            root_fd = os.open(project_root, directory_flags)
+            resources.callback(os.close, root_fd)
+            agent_fd = os.open("agent", directory_flags, dir_fd=root_fd)
+            resources.callback(os.close, agent_fd)
+            key_fd = os.open(".env", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=agent_fd)
+            resources.callback(os.close, key_fd)
+            if not stat.S_ISREG(os.fstat(key_fd).st_mode):
+                raise AcceptanceError("approved_key_file_invalid")
+            stream = resources.enter_context(os.fdopen(key_fd, "r", encoding="utf-8", newline="", closefd=False))
+            for line in stream:
+                # Other assignments are never parsed, applied or retained.
+                match = re.match(r"^[ \t]*(?:export[ \t]+)?DASHSCOPE_API_KEY(?=$|[ \t=])(.*)$",
+                                 line.removesuffix("\n").removesuffix("\r"))
+                if match is None:
+                    continue
+                if found is not None:
+                    raise AcceptanceError("approved_key_duplicate")
+                assignment = match.group(1).lstrip(" \t")
+                if not assignment.startswith("="):
+                    raise AcceptanceError("approved_key_assignment_invalid")
+                value = assignment[1:].strip(" \t")
+                if value.startswith(("'", '"')):
+                    quote = value[0]
+                    end = value.find(quote, 1)
+                    if end < 1 or re.fullmatch(r"[ \t]*(?:#.*)?", value[end + 1:]) is None:
+                        raise AcceptanceError("approved_key_assignment_invalid")
+                    found = _key_value(value[1:end])
+                else:
+                    parsed = re.fullmatch(r"([^ \t#]+)[ \t]*(?:#.*)?", value)
+                    if parsed is None:
+                        raise AcceptanceError("approved_key_assignment_invalid")
+                    found = _key_value(parsed.group(1))
+    except (OSError, UnicodeError):
+        raise AcceptanceError("approved_key_file_unreadable") from None
+    if found is None:
+        raise AcceptanceError("approved_key_not_found")
+    return found
+
+
 def configure_environment(manifest):
-    """仅从已批准manifest设置非秘密值；不读取、source或回退任何.env。"""
-    if manifest["approvals"]["key_source"] != "environment:DASHSCOPE_API_KEY":
-        raise AcceptanceError("explicit_key_environment_source_required")
-    if not os.getenv("DASHSCOPE_API_KEY"):
-        raise AcceptanceError("approved_key_not_loaded")
+    """非秘密目标核对后仅加载批准Key来源，其余环境一律来自冻结manifest。"""
     if (os.getenv("MYSQL_JDBC_URL") != manifest["database"]["jdbc_url"]
             or os.getenv("MYSQL_DATABASE") != manifest["database"]["schema"]):
         raise AcceptanceError("explicit_java_database_environment_required")
+    source = manifest["approvals"]["key_source"]
+    if source == "environment:DASHSCOPE_API_KEY":
+        if not os.getenv("DASHSCOPE_API_KEY"):
+            raise AcceptanceError("approved_key_not_loaded")
+        key = _key_value(os.environ["DASHSCOPE_API_KEY"])
+    elif source == "file:agent/.env:DASHSCOPE_API_KEY":
+        # An ambient Key must never silently stand in for a missing/invalid
+        # approved file, including when the load raises an exception.
+        os.environ.pop("DASHSCOPE_API_KEY", None)
+        key = _read_project_key(manifest["project_root"])
+    else:
+        raise AcceptanceError("explicit_key_source_required")
     values = {"AGENT_MODEL_PROVIDER": "qwen", "QWEN_MODEL": manifest["model"]["name"],
         "DASHSCOPE_BASE_URL": manifest["model"]["base_url"],
         "DASHSCOPE_EMBEDDING_URL": manifest["model"]["embedding_url"],
@@ -74,7 +138,7 @@ def configure_environment(manifest):
         "FAQ_EMBEDDING_DIMENSION": str(manifest["index"]["dimension"]),
         "FAQ_INDEX_SYNC_ENABLED": str(manifest["sync_enabled"]).lower(),
         "AI_CALL_LOG_ENABLED": "true", "JAVA_BUSINESS_API": manifest["services"]["java_url"],
-        "ANONYMIZED_TELEMETRY": "False"}
+        "ANONYMIZED_TELEMETRY": "False", "DASHSCOPE_API_KEY": key}
     os.environ.update(values)
 
 
@@ -93,7 +157,6 @@ async def serve(manifest_path, *, confirm_paid_requests=False, resume=False):
     if not confirm_paid_requests:
         raise AcceptanceError("paid_execution_switch_required")
     manifest = load_manifest(manifest_path, require_paid=True, require_fresh=not resume)
-    configure_environment(manifest)
     _require_python_port_free(manifest)
     root = Path(manifest["runtime_root"])
     freeze_path = root / "execution-manifest.json"
@@ -105,11 +168,16 @@ async def serve(manifest_path, *, confirm_paid_requests=False, resume=False):
         _write_private_json(freeze_path, manifest)
     ledger = BudgetLedger(manifest["paths"]["budget_db"], manifest["run_id"])
     try:
+        ledger.configure_money(limit_micros=10_000_000,
+            qwen_attempt_micros=COST_POLICY["qwen_attempt_micros"],
+            embedding_attempt_micros=COST_POLICY["embedding_attempt_micros"],
+            policy_sha256=policy_digest())
         runtime = AcceptanceRuntime(manifest, ledger)
         from after_sales_agent import api
         import uvicorn
         if getattr(api.app.state, "acceptance_runtime", None) is not None:
             raise AcceptanceError("acceptance_runtime_already_bound")
+        configure_environment(manifest)
         api.app.state.acceptance_runtime = runtime
         address = urlsplit(manifest["services"]["python_url"])
         server = uvicorn.Server(uvicorn.Config(api.app, host=address.hostname, port=address.port,
@@ -123,7 +191,9 @@ async def serve(manifest_path, *, confirm_paid_requests=False, resume=False):
                 await task
                 raise AcceptanceError("acceptance_server_not_started")
             print(json.dumps({"status": "ready", "segment": runtime.segment,
-                "control": "stdin JSON begin/checkpoint/status or stop", "amount_hard_limit": False}), flush=True)
+                "control": "stdin JSON begin/checkpoint/status or stop",
+                "amount_limit_mode": "local_worst_case_reservation",
+                "cost_upper_bound_enforced": True, "provider_realtime_hard_limit": False}), flush=True)
             while not task.done():
                 line = await asyncio.to_thread(sys.stdin.readline)
                 if not line or line.strip() == "stop":

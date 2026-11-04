@@ -2,7 +2,7 @@
 
 日期：2026-10-31。承接[真实联调计划](S2_S3_LIVE_ACCEPTANCE_PLAN.md)第四节。用户在明确“先完成无付费准备，配置/预算确认后才真实调用”后回复“进行吧”，本轮据此实施，见C31。**本报告记录准备工具与离线验证，不是七个真实场景的验收结果，也不是付费授权。**
 
-2026-11-04后续确认：C32已批准七场景及独立库受控写入，C33已指定总费用上限10元、上海区域及环境变量Key；下文第4节保留准备交付时的待确认状态，当前进展以[联调计划第9节](S2_S3_LIVE_ACCEPTANCE_PLAN.md#9-执行授权与当前开跑门禁)为准。端点、Key可见性及金额门禁尚未核清，不代表真实调用已执行，也不代表金额软停止已被接受。
+2026-11-04后续确认：C32已批准七场景及独立库受控写入，C33已指定总费用上限10元，C34进一步提供dashscope.aliyuncs.com及agent/.env目标Key来源。第1—4节保留C31交付证据，新增费用门禁见第5节；当前执行条件以[联调计划第9节](S2_S3_LIVE_ACCEPTANCE_PLAN.md#9-执行授权与当前开跑门禁)为准，真实结果另行记录，不代表金额软停止已被接受。
 
 ## 1. 已实现的准备
 
@@ -59,3 +59,18 @@ agent/.venv/bin/python scripts/run_live_acceptance.py --manifest /absolute/path/
 5. 最终提交后重新生成/冻结执行manifest，并完成真实环境的无付费只读门禁核对；不能把开发中生成的脏工作树草案直接改成付费批准。
 
 确认与授权齐备后才执行计划中的L1—L7，形成另一个真实验收报告。S4业务问题、其他U项与S6指标没有由本轮准备自动定稿。
+
+## 5. C34后的费用门禁与凭据加载补齐
+
+日期：2026-11-04。用户提供的dashscope.aliyuncs.com在[官方接入表](https://help.aliyun.com/zh/model-studio/base-url)归属北京，本批沿用该域名的Chat/原生Embedding端点；没有构造上海地址或切换模型。
+
+`live_cost.py`冻结[模型容量](https://help.aliyun.cn/zh/model-studio/qwen-plus)、[最高阶梯费率](https://help.aliyun.com/zh/model-studio/model-pricing)及[单条Embedding规格](https://help.aliyun.com/zh/model-studio/text-embedding-synchronous-api)：Qwen按输入100万、完整最大回答32768及非思考输入4.8/输出48元每百万Token，预留6.372864元；Embedding按8192输入、0.5元每百万Token预留0.004096元。保留实际1536输出限额，但金额预留不依赖它缩小容量。
+
+- 每个供应商HTTP及SDK重试在同一SQLite事务中领取次数和整数微元预留，`已结算上界＋未结算预留＋下一次预留≤10元`才允许出站。费用配置/摘要不可更改，跨连接/重启累计；已发HTTP的旧无金额账本不能追补为零费用。
+- 仅成功且有效usage以最高阶梯原价向上取整结算，忽略免费额度/优惠/缓存折扣；这是保守费用上界，不能冒充精确账单。失败、超时、取消、未知/畸形usage保留全额预留并停止新派发；SDK虽仍配置一次重试，遇计量不明后重试也会被挡住。
+- 出站严格普通文本、非思考、单候选、非流式、仅本地function工具，禁止搜索/代码解释器/显式缓存等未纳入计费类别。Embedding仅一条、1024维、无instruct。模式、响应模型或usage越界停止，不按NULL=0处理。
+- 锁定LangChain把max_tokens改写成max_completion_tokens；本批Qwen兼容层只将顶层整数1536转换回支持的max_tokens，双字段/其他值拒绝，转换后再完整校验并重算Content-Length。未升级依赖，也未修改普通入口参数。
+- 付费manifest只接受10元及local_worst_case_reservation，精确费用策略和过去24小时的带时区费率核对记录；旧soft/provider_hard_limit字段不能放行。供应商规格/费率发生变化需重新核对，上界仅涵盖本批受控调用，不能限制同Key其他进程或追溯旧账单。
+- 受控启动先核对非秘密条件，再仅解析项目agent/.env的DASHSCOPE_API_KEY并注入后端环境；拒绝重复/插值/多行/符号链接，不执行其他赋值或回退其他Key。默认prepare/check不读取Key。
+
+本轮完整Python **235项离线回归通过**（4.636秒），包含预算并发/重启、SDK实序列化/费用结算、失败HTTP阻止重试、缺usage保留和仅目标Key加载等。供应商/Java仍为本地替身，未把替身能力写成真实模型效果；Java/Vue/SQL/锁文件无修改，未重复其应用测试。日志位于本批忽略准备目录的python-tests.log。真实调用及Java/MySQL日志对账须另行执行并报告；不足下次预留时可能在10元之前结束。

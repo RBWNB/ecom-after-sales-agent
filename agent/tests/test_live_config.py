@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 import importlib.util
 import json
 from pathlib import Path
@@ -14,6 +15,7 @@ import uuid
 from after_sales_agent.live_config import (
     LiveConfigError, _freeze, create_preparation, load_manifest, make_manifest, validate_config,
 )
+from after_sales_agent.live_cost import COST_POLICY
 
 
 class LiveConfigTests(unittest.TestCase):
@@ -40,8 +42,8 @@ class LiveConfigTests(unittest.TestCase):
             paid_authorized=True, configuration_confirmed=True, budget_confirmed=True,
             writes_confirmed=True, preflight_passed=True,
             key_source="environment:DASHSCOPE_API_KEY", budget_cny=10,
-            amount_limit_mode="call_hard_amount_soft", accept_amount_soft_stop=True,
-            rate_checked_at="2026-10-31T10:00:00+08:00",
+            amount_limit_mode="local_worst_case_reservation", accept_amount_soft_stop=False,
+            rate_checked_at=datetime.now(timezone.utc).isoformat(),
             rate_reference="user-confirmed-provider-rate-reference",
             approved_source_hashes=["c" * 64, "d" * 64],
         )
@@ -150,11 +152,14 @@ class LiveConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(LiveConfigError, "SYNC_WITHOUT_APPROVAL"):
             validate_config(value)
 
-    def test_paid_loading_requires_explicit_soft_amount_acceptance_and_source_allowlist(self):
+    def test_paid_loading_requires_ten_yuan_reservation_policy_and_source_allowlist(self):
         approved = self.approved()
         self.assertEqual(validate_config(approved, require_paid=True)["approvals"]["budget_cny"], 10)
-        for change, code in (({"accept_amount_soft_stop": False}, "SOFT_STOP_NOT_ACCEPTED"),
+        for change, code in (({"amount_limit_mode": "call_hard_amount_soft", "accept_amount_soft_stop": True}, "AMOUNT_LIMIT_MODE_REQUIRED"),
+                             ({"amount_limit_mode": "provider_hard_limit"}, "AMOUNT_LIMIT_MODE_REQUIRED"),
                              ({"budget_cny": float("nan")}, "AMOUNT_BUDGET_REQUIRED"),
+                             ({"budget_cny": 11}, "AMOUNT_BUDGET_REQUIRED"),
+                             ({"budget_cny": True}, "AMOUNT_BUDGET_REQUIRED"),
                              ({"rate_checked_at": None}, "RATE_CHECK_REQUIRED"),
                              ({"approved_source_hashes": ["c" * 64, "c" * 64]}, "SOURCE_ALLOWLIST_REQUIRED"),
                              ({"approved_source_hashes": [{}, {}]}, "SOURCE_ALLOWLIST_REQUIRED"),
@@ -167,6 +172,45 @@ class LiveConfigTests(unittest.TestCase):
                     "lock_sha256": {}, "worktree_clean": True}):
             with self.assertRaisesRegex(LiveConfigError, "BASELINE_CHANGED"):
                 validate_config(approved, require_paid=True)
+
+    def test_paid_loading_only_allows_the_two_explicit_key_sources(self):
+        approved = self.approved()
+        approved["approvals"]["key_source"] = "file:agent/.env:DASHSCOPE_API_KEY"
+        self.assertEqual(validate_config(approved, require_paid=True)["approvals"]["key_source"],
+                         "file:agent/.env:DASHSCOPE_API_KEY")
+        for source in ("file:/other/project/.env:DASHSCOPE_API_KEY", "environment:OTHER_KEY", "agent/.env"):
+            value = self.approved()
+            value["approvals"]["key_source"] = source
+            with self.subTest(source=source), self.assertRaisesRegex(LiveConfigError, "KEY_SOURCE_REQUIRED"):
+                validate_config(value, require_paid=True)
+
+    def test_paid_policy_must_be_exact_including_types_while_legacy_offline_check_remains_valid(self):
+        legacy = deepcopy(self.manifest)
+        legacy.pop("cost_policy")
+        self.assertEqual(validate_config(legacy)["run_id"], self.run_id)
+        changes = (None, {**COST_POLICY, "schema_version": True},
+                   {**COST_POLICY, "qwen_attempt_micros": COST_POLICY["qwen_attempt_micros"] + 1},
+                   {**COST_POLICY, "extra": "not-approved"})
+        for changed in changes:
+            value = self.approved()
+            value["cost_policy"] = changed
+            with self.subTest(policy=changed), self.assertRaisesRegex(LiveConfigError, "COST_POLICY_INVALID"):
+                validate_config(value, require_paid=True)
+        self.manifest["cost_policy"]["capacities"]["qwen_input"] = 1
+        self.assertNotEqual(self.manifest["cost_policy"], COST_POLICY)
+        self.assertEqual(make_manifest(self.root)["cost_policy"], COST_POLICY)
+
+    def test_paid_rate_check_requires_timezone_and_fresh_past_timestamp(self):
+        now = datetime.now(timezone.utc)
+        for timestamp in (now.replace(tzinfo=None).isoformat(), (now + timedelta(minutes=1)).isoformat(),
+                          (now - timedelta(hours=24, seconds=1)).isoformat(), "not-a-date", 123):
+            value = self.approved()
+            value["approvals"]["rate_checked_at"] = timestamp
+            with self.subTest(timestamp=timestamp), self.assertRaisesRegex(LiveConfigError, "RATE_CHECK_REQUIRED"):
+                validate_config(value, require_paid=True)
+        value = self.approved()
+        value["approvals"]["rate_checked_at"] = (now - timedelta(hours=23)).isoformat()
+        self.assertEqual(validate_config(value, require_paid=True)["run_id"], self.run_id)
 
     def test_dirty_source_cannot_run_paid_with_the_same_head_and_lock_digests(self):
         approved = self.approved()

@@ -333,6 +333,216 @@ class BudgetLedgerTest(unittest.TestCase):
         self.assertIn("http_budget_exhausted", results)
         self.assertEqual(ledger.snapshot()["total_http_attempts"], 1)
 
+    def configure_money(self, ledger=None, **changes):
+        values = dict(limit_micros=10_000_000, qwen_attempt_micros=6_000_000,
+                      embedding_attempt_micros=100_000, policy_sha256="a" * 64)
+        values.update(changes)
+        (ledger or self.ledger).configure_money(**values)
+        return values
+
+    def entered_call(self, ledger=None, segment=None, *, kind="AGENT_CHAT"):
+        ledger = ledger or self.ledger
+        receipt = self.reserve(ledger, segment, kind=kind)
+        ledger.enter_adapter(receipt["invocation_id"])
+        return receipt["invocation_id"]
+
+    def test_unconfigured_money_is_distinct_from_zero_cost(self):
+        self.assertIsNone(self.ledger.snapshot()["money"])
+        attempt = self.ledger.reserve_http(self.entered_call())
+        self.assertIsNone(attempt["reserved_micros"])
+        self.assertIsNone(attempt["cost_micros"])
+        self.assertIsNone(self.ledger.http_records()[0]["input_tokens"])
+
+    def test_retry_requires_another_worst_case_reservation_before_dispatch(self):
+        self.configure_money()
+        invocation = self.entered_call()
+        attempt = self.ledger.reserve_http(invocation)
+        self.assertEqual(attempt["reserved_micros"], 6_000_000)
+        self.assert_code("money_budget_exhausted", self.ledger.reserve_http, invocation)
+        snapshot = self.ledger.snapshot()
+        self.assertEqual(snapshot["total_http_attempts"], 1)
+        self.assertTrue(snapshot["halted"])
+        self.assertEqual(snapshot["money"]["committed_upper_micros"], 6_000_000)
+        self.assertEqual(snapshot["money"]["remaining_micros"], 4_000_000)
+        self.assertEqual(len(self.ledger.http_records()), 1)
+
+    def test_money_and_http_count_are_one_transaction_when_count_is_exhausted(self):
+        ledger, segment = self.new_ledger(name="money-http", limits=replace(BudgetLimits(), total_http_attempts=1))
+        self.configure_money(ledger, qwen_attempt_micros=1_000_000)
+        first = self.entered_call(ledger, segment)
+        ledger.reserve_http(first)
+        second = self.entered_call(ledger, segment)
+        self.assert_code("http_budget_exhausted", ledger.reserve_http, second)
+        self.assertEqual(ledger.snapshot()["money"]["committed_upper_micros"], 1_000_000)
+        self.assertEqual(len(ledger.http_records()), 1)
+
+    def test_independent_connections_atomically_compete_for_last_money_reservation(self):
+        self.configure_money(limit_micros=1_000_000, qwen_attempt_micros=1_000_000)
+        invocations = [self.entered_call() for _ in range(2)]
+        other = BudgetLedger(self.ledger.path, self.run_id)
+        self.ledgers.append(other)
+        barrier = threading.Barrier(2)
+
+        def dispatch(arguments):
+            ledger, invocation = arguments
+            barrier.wait()
+            try:
+                return ledger.reserve_http(invocation)
+            except BudgetError as error:
+                return error.code
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(dispatch, zip((self.ledger, other), invocations)))
+        self.assertEqual(sum(isinstance(item, dict) for item in results), 1)
+        self.assertIn("money_budget_exhausted", results)
+        self.assertEqual(self.ledger.snapshot()["total_http_attempts"], 1)
+        self.assertEqual(other.snapshot()["money"]["remaining_micros"], 0)
+
+    def test_money_policy_and_reservations_survive_reopen_without_reset(self):
+        configuration = self.configure_money()
+        self.finished_call(error="TIMEOUT")
+        expected = self.ledger.snapshot()["money"]
+        self.ledger.seal_segment(self.segment)
+        self.ledger.close()
+        reopened = BudgetLedger(self.ledger.path, self.run_id)
+        self.ledgers.append(reopened)
+        reopened.configure_money(**configuration)
+        self.assertEqual(reopened.snapshot()["money"], expected)
+        segment = reopened.new_segment()
+        reopened.begin_scene("L1", segment)
+        invocation = self.entered_call(reopened, segment)
+        self.assert_code("money_budget_exhausted", reopened.reserve_http, invocation)
+        self.assertEqual(reopened.snapshot()["money"]["committed_upper_micros"], 6_000_000)
+
+    def test_money_policy_cannot_change_even_before_first_dispatch(self):
+        changes = dict(limit_micros=11_000_000, qwen_attempt_micros=5_000_000,
+                       embedding_attempt_micros=200_000, policy_sha256="b" * 64)
+        for field, value in changes.items():
+            with self.subTest(field=field):
+                ledger, _ = self.new_ledger(name="policy-" + field)
+                original = self.configure_money(ledger)
+                self.assert_code("money_configuration_changed", ledger.configure_money,
+                                 **{**original, field: value})
+                self.assertTrue(ledger.snapshot()["halted"])
+                self.assertEqual(ledger.snapshot()["money"][field], original[field])
+
+    def test_money_cannot_be_enabled_after_unpriced_http_was_recorded(self):
+        self.finished_call()
+        self.assert_code("money_configuration_after_dispatch", self.configure_money)
+        self.assertTrue(self.ledger.snapshot()["halted"])
+        self.assertIsNone(self.ledger.snapshot()["money"])
+        self.assertIsNone(self.ledger.http_records()[0]["reserved_micros"])
+
+    def test_failure_cancel_and_unknown_attempts_keep_full_reservations(self):
+        self.configure_money(qwen_attempt_micros=1_000_000)
+        self.finished_call(attempts=2, error="TIMEOUT")
+        self.finished_call(error="CANCELLED")
+        money = self.ledger.snapshot()["money"]
+        self.assertEqual(money["committed_upper_micros"], 3_000_000)
+        self.assertEqual(money["unsettled_reserved_micros"], 3_000_000)
+        self.assertEqual(money["settled_micros"], 0)
+        self.assertTrue(all(item["cost_micros"] is None for item in self.ledger.http_records()))
+
+    def test_settlement_replaces_only_its_reservation_and_is_durable_idempotent(self):
+        self.configure_money()
+        invocation = self.entered_call()
+        first = self.ledger.reserve_http(invocation)
+        settled = self.ledger.settle_http(first["attempt_id"], 1_000_000, input_tokens=10, output_tokens=20)
+        self.assertEqual(settled["cost_micros"], 1_000_000)
+        self.assertEqual(settled["input_tokens"], 10)
+        self.assertIsNotNone(settled["settled_at"])
+        second = self.ledger.reserve_http(invocation)
+        money = self.ledger.snapshot()["money"]
+        self.assertEqual(money["settled_micros"], 1_000_000)
+        self.assertEqual(money["unsettled_reserved_micros"], 6_000_000)
+        self.assertEqual(money["committed_upper_micros"], 7_000_000)
+        self.assertEqual(money["remaining_micros"], 3_000_000)
+        other = BudgetLedger(self.ledger.path, self.run_id)
+        self.ledgers.append(other)
+        self.assertEqual(other.settle_http(first["attempt_id"], 1_000_000, input_tokens=10, output_tokens=20), settled)
+        self.assertIsNone(other.http_records()[1]["cost_micros"])
+        self.assertEqual(second["reserved_micros"], 6_000_000)
+
+    def test_settlement_above_reservation_halts_without_releasing_unknown_cost(self):
+        self.configure_money()
+        attempt = self.ledger.reserve_http(self.entered_call())
+        self.assert_code("invalid_money_settlement", self.ledger.settle_http,
+                         attempt["attempt_id"], 6_000_001, input_tokens=10, output_tokens=20)
+        self.assertTrue(self.ledger.snapshot()["halted"])
+        self.assertEqual(self.ledger.snapshot()["money"]["committed_upper_micros"], 6_000_000)
+        self.assertIsNone(self.ledger.http_records()[0]["cost_micros"])
+
+    def test_inflight_settlement_after_halt_does_not_reopen_dispatch(self):
+        self.configure_money()
+        invocation = self.entered_call()
+        attempt = self.ledger.reserve_http(invocation)
+        self.ledger.halt("LOG_RECONCILIATION_FAILED")
+        self.ledger.settle_http(attempt["attempt_id"], 100, input_tokens=1, output_tokens=1)
+        self.ledger.finish_adapter(invocation)
+        self.assertEqual(self.ledger.snapshot()["money"]["settled_micros"], 100)
+        self.assertEqual(self.ledger.snapshot()["halt_code"], "LOG_RECONCILIATION_FAILED")
+        self.assert_code("run_halted", self.ledger.reserve_http, invocation)
+
+    def test_conflicting_settlement_preserves_original_and_halts(self):
+        for changed in ({"cost_micros": 11}, {"input_tokens": 2}, {"output_tokens": 2}):
+            with self.subTest(changed=changed):
+                ledger, segment = self.new_ledger(name="settlement-" + next(iter(changed)))
+                self.configure_money(ledger)
+                attempt = ledger.reserve_http(self.entered_call(ledger, segment))
+                original = dict(cost_micros=10, input_tokens=1, output_tokens=1)
+                ledger.settle_http(attempt["attempt_id"], **original)
+                self.assert_code("money_settlement_conflict", ledger.settle_http,
+                                 attempt["attempt_id"], **{**original, **changed})
+                self.assertTrue(ledger.snapshot()["halted"])
+                self.assertEqual(ledger.snapshot()["money"]["settled_micros"], 10)
+                self.assertEqual(ledger.http_records()[0]["input_tokens"], 1)
+
+    def test_settlement_rejects_noninteger_negative_or_overflow_values_durably(self):
+        invalid = [True, -1, 1.0, "1", 2 ** 63]
+        for field in ("cost_micros", "input_tokens", "output_tokens"):
+            for index, value in enumerate(invalid):
+                with self.subTest(field=field, value=value):
+                    ledger, segment = self.new_ledger(name=f"invalid-settlement-{field}-{index}")
+                    self.configure_money(ledger)
+                    attempt = ledger.reserve_http(self.entered_call(ledger, segment))
+                    values = dict(cost_micros=0, input_tokens=0, output_tokens=0)
+                    self.assert_code("invalid_money_settlement", ledger.settle_http,
+                                     attempt["attempt_id"], **{**values, field: value})
+                    self.assertTrue(ledger.snapshot()["halted"])
+                    self.assertEqual(ledger.snapshot()["money"]["unsettled_reserved_micros"], 6_000_000)
+
+    def test_unpriced_or_unknown_attempt_cannot_be_settled_as_zero(self):
+        attempt = self.ledger.reserve_http(self.entered_call())
+        self.assert_code("money_settlement_without_reservation", self.ledger.settle_http,
+                         attempt["attempt_id"], 0, input_tokens=0, output_tokens=0)
+        self.assertTrue(self.ledger.snapshot()["halted"])
+        ledger, _ = self.new_ledger(name="unknown-settlement")
+        self.configure_money(ledger)
+        self.assert_code("unknown_http_attempt", ledger.settle_http,
+                         str(uuid.uuid4()), 0, input_tokens=0, output_tokens=0)
+        self.assertTrue(ledger.snapshot()["halted"])
+
+    def test_money_configuration_accepts_only_positive_int64_amounts_and_sha256(self):
+        values = dict(limit_micros=10_000_000, qwen_attempt_micros=6_000_000,
+                      embedding_attempt_micros=100_000, policy_sha256="a" * 64)
+        for field in ("limit_micros", "qwen_attempt_micros", "embedding_attempt_micros"):
+            for invalid in (0, -1, True, 1.0, 2 ** 63):
+                self.assert_code("invalid_money_configuration", self.ledger.configure_money,
+                                 **{**values, field: invalid})
+        self.assert_code("invalid_money_configuration", self.ledger.configure_money,
+                         **{**values, "policy_sha256": "private text must not be saved"})
+        self.assertIsNone(self.ledger.snapshot()["money"])
+
+    def test_embedding_and_qwen_reservations_use_their_own_policy_amounts(self):
+        self.configure_money(qwen_attempt_micros=1_000_000, embedding_attempt_micros=100_000)
+        self.finished_call()
+        self.advance(self.ledger, self.segment, "L2")
+        self.finished_call(kind="INDEX_EMBEDDING")
+        self.finished_call(kind="QUERY_EMBEDDING")
+        records = self.ledger.http_records()
+        self.assertEqual([item["reserved_micros"] for item in records], [1_000_000, 100_000, 100_000])
+        self.assertEqual(self.ledger.snapshot()["money"]["committed_upper_micros"], 1_200_000)
+
 
 if __name__ == "__main__":
     unittest.main()

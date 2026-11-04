@@ -99,4 +99,4 @@
 先阅读 [DECISIONS](DECISIONS.md) 区分确认与待定，再看 [ARCHITECTURE](ARCHITECTURE.md)、[文件清单](FILE_INVENTORY.md)、[S1报告](S1_REPORT.md)、[S2报告](S2_REPORT.md)、[S3计划](S3_PLAN.md)、[S3报告](S3_REPORT.md)和[阶段计划](../PLANS.md)。S3已获实施授权，工程实现与Fake验证已有结果；后续按实际剩余项推进，不重复确认U03或越过其他U项。真实模型能力另行授权验收。
 
 
-2026-10-31按C31完成真实联调的无付费准备及182项离线回归，详见[准备报告](S2_S3_LIVE_PREPARATION_REPORT.md)。2026-11-04以C32确认七场景及独立库受控写入，以C33指定总费用上限10元、上海区域和环境变量Key。当前仍缺真实供应商与日志完整对账证据；实际端点、Key可见性及金额门禁尚未满足，真实调用未执行，详见[联调计划第9节](S2_S3_LIVE_ACCEPTANCE_PLAN.md#9-执行授权与当前开跑门禁)。
+2026-10-31按C31完成无付费准备及182项离线回归。2026-11-04以C32确认七场景及独立库受控写入，以C33指定10元上限，C34提供实际dashscope域名（官方北京接入）和仅agent/.env目标Key来源。已补费用预留/SDK兼容并通过235项离线回归，详见[准备报告第5节](S2_S3_LIVE_PREPARATION_REPORT.md#5-c34后的费用门禁与凭据加载补齐)。真实供应商、日志对账及业务/浏览器证据仍按[联调计划](S2_S3_LIVE_ACCEPTANCE_PLAN.md)逐项执行和记录。
