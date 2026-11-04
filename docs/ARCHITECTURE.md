@@ -249,3 +249,5 @@ Python CallTimer 记录 AGENT_CHAT、EVIDENCE_CHECK、QUERY_EMBEDDING、INDEX_EM
 本轮182项离线回归通过，真实供应商/MySQL对账及七场景未执行；金额硬封顶不在实现保证内，当前调用上限是工程默认而非付费授权。使用和边界见[准备报告](S2_S3_LIVE_PREPARATION_REPORT.md)。
 
 C34后增加`live_cost`和账本金额表：冻结官方北京qwen-plus非思考/单候选规格与最高费率，每HTTP按完整模型容量预留6.372864元，单条text-embedding-v4预留0.004096元；成功usage最高费率结算上界，未知保留并停派发，跨重启累加，不足下一次则提前拒绝。严格请求模式/模型/usage校验，Qwen顶层1536限额由SDK别名转换为max_tokens后再验，不影响普通入口。付费入口只接受本批10元策略，先非秘密核对后仅加载获准的agent/.env目标Key，不source其他值。当前235项离线通过；冻结供应商规格/费率下的本批上界不等于实时账单硬停或同Key其他进程限额，具体见准备报告第5节，真实结果另行记录。
+
+真实批次3ea1640的L1通过、L2失败后停止：规则仅要求FAQ，但模型refund意图经planning补退款预检和依赖，执行器未独立复核refund_intent，导致纯政策问题进入HITL。预检/最终提交仍经Java且未产生退款申请；不能把最终写入保护等同所有工具授权正确。六条真实日志及索引phase完整对账；L3—L7和修复均未执行，见[真实报告](S2_S3_LIVE_REPORT.md)。

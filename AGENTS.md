@@ -16,7 +16,8 @@
 10. [docs/S3_PLAN.md](docs/S3_PLAN.md)：C26—C29授权下的FAQ维护、源记录、同步恢复与删除契约；代码及Fake验证已落地，实际证据和未覆盖边界见S3_REPORT。
 11. [docs/S3_REPORT.md](docs/S3_REPORT.md)：S3实施、独立库/Fake验证及真实模型未验收边界。
 12. [docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md](docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md)：S2/S3小规模真实工程联调计划；C32确认七场景和独立库受控写入，C33要求总费用不超过10元，C34提供dashscope.aliyuncs.com并仅授权从agent/.env加载Key；费用预留已补齐并离线验证，真实场景结果另行记录。
-13. [docs/S2_S3_LIVE_PREPARATION_REPORT.md](docs/S2_S3_LIVE_PREPARATION_REPORT.md)：持久预算、同进程证据、受控入口和182项离线回归；不是实时人民币硬限或真实能力验收。
+13. [docs/S2_S3_LIVE_PREPARATION_REPORT.md](docs/S2_S3_LIVE_PREPARATION_REPORT.md)：C31持久预算/同进程证据182项离线，C34后费用预留/Key隔离235项离线；真实结果另见LIVE_REPORT。
+14. [docs/S2_S3_LIVE_REPORT.md](docs/S2_S3_LIVE_REPORT.md)：2026-11-04真实批次L1通过、L2政策问题误触退款预检后停止；L3—L7未执行，6条真实日志完整对账、费用上界0.034175元；优先修复计划/执行的退款意图门禁，不直接进入S4。
 
 详细来源按需读取，避免每次加载整个历史：
 
@@ -42,6 +43,7 @@
 - 用户于2026-10-31在明确“先无付费准备、配置预算确认后才真实调用”后回复“进行吧”（C31）：授权实现计划第四节准备工具与离线验证。预算数值为工程默认，账户/Key、费用/写入范围及真正执行仍待确认；不迁移原演示库、不复用S3 Fake索引、不进入S4或S6。结果见LIVE_PREPARATION_REPORT。
 - 用户于2026-11-04确认七个真实场景及仅独立新库内的迁移、两个退款预检、一笔模拟退款、一笔明确请求工单、演示FAQ新增/删除和受控重启（C32）；指定总费用上限10元、触达即停、华东2（上海）、Key从env环境变量加载（C33）。不能再把10元写成未授权，也不能解读为接受金额软停止。当前官方接入表未列上海、代码锁定北京，需核对用户控制台Base URL而非静默换区；当前进程未检测到DASHSCOPE_API_KEY，仅确认agent/.env存在，尚未读取值。现有工具只有调用次数硬限，供应商预算停服也有延迟，金额预留门禁未实现；核清这些条件前保持付费关闭，不进入S4/S6。最新状态见LIVE_ACCEPTANCE_PLAN第9节。
 - 用户随后提供控制台域名dashscope.aliyuncs.com，并确认仅从项目agent/.env读取DASHSCOPE_API_KEY（C34）。本批以该域名为准，按官方归属记录为北京接入，不伪称上海端点；其余.env配置不加载。已补整数微元持久费用预留：Qwen每HTTP按完整模型容量/最高非思考费率预留6.372864元，单条Embedding预留0.004096元，成功usage按最高费率结算上界；错误/未知计量不退并停止新派发，剩余不足下一次即提前拒绝。只保证本批受控调用在冻结供应商规格/费率下的上界，不控制同Key其他进程费用，也不把延迟账单称实时硬限。新增接线/故障回归后Python235项离线通过，旧报告182项保持历史性质；真实场景仍需独立环境及同进程日志/业务证据。
+- C34授权下已执行一次真实批次（代码3ea1640，RUN_ID 791d687b-82e7-478a-a9dc-0fc9095b1acc）：L1通过，L2“确认模拟退款后会真实转账吗？”被规划为refund并由守卫补依赖/预检，停在WAITING_APPROVAL，触发失败停止；L3—L7未执行。6HTTP/6日志按call_id及逐UUID完整对账，费用上界0.034175元而非精确账单；独立新库预检1、申请0、工单0，原演示库计数/迁移清单不变。本批受控Python/Java/Vue已停止，MySQL/证据保留。账本持久halt不可解除或通过新RUN清零10元；下一步建议修纯政策/个案动作门禁并离线回归，后续补验保留已花费用和失败，不自动进入S4/S6，详见LIVE_REPORT。
 - 用户要求单仓库维护Java/Python/Vue。私有远端RBWNB/ecom-after-sales-agent；每次逻辑更新验证、检查敏感路径后提交/推送Conventional Commits，不提交.env、SQLite、work或依赖/构建产物。
 
 ### 编码命名与注释规范（新增代码必须遵守）
