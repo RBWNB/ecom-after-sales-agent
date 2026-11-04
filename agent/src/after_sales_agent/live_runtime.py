@@ -77,9 +77,16 @@ class SupplierTransport(httpx.AsyncBaseTransport):
                 return response
             try:
                 await response.aread()
-                cost, inputs, outputs = settlement(response.json(), embedding=embedding)
+                body = response.json()
+                cost, inputs, outputs = settlement(body, embedding=embedding)
                 self.runtime.ledger.settle_http(receipt["attempt_id"], cost,
                     input_tokens=inputs, output_tokens=outputs)
+                self.runtime.response_models.append({
+                    "attempt_id": receipt["attempt_id"], "call_id": receipt["call_id"],
+                    "requested_model": "text-embedding-v4" if embedding else "qwen-plus",
+                    # Native Embedding may omit this field; do not invent a snapshot.
+                    "response_model": body.get("model"),
+                })
             except BaseException:
                 await response.aclose()
                 raise
@@ -176,6 +183,13 @@ class AcceptanceRuntime:
                 raise AcceptanceError("offline_ledger_not_isolated")
         elif ledger_path != Path(self.manifest["paths"]["budget_db"]):
             raise AcceptanceError("live_ledger_path_mismatch")
+        previous = self.manifest.get("previous_budget")
+        inherited = ledger.snapshot().get("carry_in")
+        if (bool(previous) != bool(inherited) or (previous and (
+                inherited.get("sha256") != previous["sha256"]
+                or inherited.get("run_id") != Path(previous["path"]).parent.name))):
+            ledger.halt("acceptance_previous_budget_mismatch")
+            raise AcceptanceError("acceptance_previous_budget_mismatch")
         self.offline, self.transport, self.ledger = offline, transport, ledger
         self.money_enabled = (not offline or self.manifest["approvals"].get("amount_limit_mode")
                               == "local_worst_case_reservation")
@@ -188,6 +202,7 @@ class AcceptanceRuntime:
         self.collector = EvidenceCollector(ledger, self.segment)
         self.source_hashes = set(self.manifest["approvals"]["approved_source_hashes"])
         self.active: set[str] = set()
+        self.response_models: list[dict[str, Any]] = []
         self.sync_active = 0
         self.admissions = 0
         self.quiescing = False
@@ -309,6 +324,9 @@ class AcceptanceRuntime:
                         "run_id": self.manifest["run_id"], "offline": self.offline,
                         "snapshot": self.ledger.snapshot(), "invocations": self.ledger.records(),
                         "http_attempts": self.ledger.http_records(), "index_phases": self.ledger.phase_records()})
+                    _write_private_json(Path(self.execution_paths["evidence_root"]) /
+                        (self.segment + "-supplier-models.json"), {
+                            "segment": self.segment, "records": self.response_models})
                 finally:
                     self.collector.detach()
                     for client in self._clients:

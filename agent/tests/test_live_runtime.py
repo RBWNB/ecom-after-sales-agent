@@ -133,6 +133,8 @@ class LiveRuntimeTest(unittest.IsolatedAsyncioTestCase):
         row = self.ledger.http_records()[0]
         self.assertEqual(row["reserved_micros"], 6_372_864)
         self.assertEqual(row["cost_micros"], 216)
+        self.assertEqual(self.runtime.response_models[0]["response_model"], "qwen-plus")
+        self.assertEqual(self.runtime.response_models[0]["call_id"], row["call_id"])
         self.assertEqual(self.ledger.snapshot()["money"]["committed_upper_micros"], 216)
 
     async def test_http_failure_keeps_full_reservation_and_blocks_sdk_retry(self):
@@ -185,6 +187,7 @@ class LiveRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(vector), 1024)
         self.assertEqual(self.ledger.http_records()[0]["reserved_micros"], 4096)
         self.assertEqual(self.ledger.http_records()[0]["cost_micros"], 2)
+        self.assertIsNone(self.runtime.response_models[0]["response_model"])
 
     async def test_structured_planning_uses_the_same_gated_sdk_client(self):
         self.ledger.begin_scene("L1", self.runtime.segment)
@@ -254,6 +257,15 @@ class LiveRuntimeTest(unittest.IsolatedAsyncioTestCase):
             AcceptanceRuntime(self.manifest, self.ledger, offline=True)
         with self.assertRaises(AcceptanceError):
             self.runtime.verify_environment()
+        self.assertEqual(self.requests, [])
+
+    async def test_direct_runtime_cannot_hide_existing_inherited_budget(self):
+        with patch.object(self.ledger, "snapshot", return_value={"carry_in": {
+                "run_id": str(uuid.uuid4()), "sha256": "a" * 64}}):
+            with self.assertRaisesRegex(AcceptanceError, "previous_budget_mismatch"):
+                AcceptanceRuntime(self.manifest, self.ledger, offline=True,
+                                  transport=httpx.MockTransport(lambda request: httpx.Response(200)))
+        self.assertTrue(self.ledger.snapshot()["halted"])
         self.assertEqual(self.requests, [])
 
     async def test_missing_log_halts_next_scene_instead_of_treating_empty_sink_as_proof(self):

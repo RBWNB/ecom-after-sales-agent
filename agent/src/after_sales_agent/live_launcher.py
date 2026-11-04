@@ -172,6 +172,11 @@ async def serve(manifest_path, *, confirm_paid_requests=False, resume=False):
             qwen_attempt_micros=COST_POLICY["qwen_attempt_micros"],
             embedding_attempt_micros=COST_POLICY["embedding_attempt_micros"],
             policy_sha256=policy_digest())
+        if manifest.get("previous_budget"):
+            previous = manifest["previous_budget"]
+            ledger.carry_forward(previous["path"], previous["sha256"])
+        elif ledger.snapshot()["carry_in"] is not None:
+            raise AcceptanceError("previous_budget_required")
         runtime = AcceptanceRuntime(manifest, ledger)
         from after_sales_agent import api
         import uvicorn

@@ -7,10 +7,13 @@ Opening another connection or process segment never resets an existing run.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+import hashlib
 import json
+import os
+import stat
 from pathlib import Path
 import re
 import sqlite3
@@ -97,6 +100,113 @@ def _code(value: Any) -> str:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def read_previous_budget(path: str | Path, sha256: str) -> dict[str, Any]:
+    """Read a frozen predecessor from an in-memory copy; never reopen it writable.
+
+    Closed WAL state, sealed segments and settled costs are required. Ancestor
+    totals are carried once, without creating synthetic invocation/log records.
+    """
+    path = Path(path)
+    if not isinstance(sha256, str) or not _SHA256.fullmatch(sha256):
+        raise BudgetError("previous_budget_digest_invalid")
+    try:
+        if path.is_symlink() or any(Path(str(path) + suffix).exists() and Path(str(path) + suffix).stat().st_size
+                                    for suffix in ("-wal", "-journal")):
+            raise BudgetError("previous_budget_not_closed")
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != sha256:
+            raise BudgetError("previous_budget_digest_mismatch")
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.row_factory = sqlite3.Row
+            # A closed WAL database retains WAL format markers in its main
+            # header. No WAL/journal data remains (checked above); normalize
+            # only this private in-memory copy so SQLite does not seek a WAL.
+            memory_data = data[:18] + b"\x01\x01" + data[20:] if data[:16] == b"SQLite format 3\x00" else data
+            db.deserialize(memory_data)
+            db.execute("PRAGMA query_only=ON")
+            run = db.execute("SELECT * FROM live_budget_run WHERE singleton=1").fetchone()
+            if run is None or run["schema_version"] != 1 or not run["halt_code"]:
+                raise BudgetError("previous_budget_not_stopped")
+            if (db.execute("SELECT 1 FROM live_budget_segments WHERE sealed=0").fetchone()
+                    or db.execute("SELECT 1 FROM live_budget_invocations WHERE state!='FINISHED'").fetchone()):
+                raise BudgetError("previous_budget_unsealed")
+            money = db.execute("SELECT * FROM live_budget_money WHERE singleton=1").fetchone()
+            if money is None or db.execute("SELECT 1 FROM live_budget_attempts a LEFT JOIN live_budget_attempt_costs c ON a.attempt_id=c.attempt_id WHERE c.cost_micros IS NULL").fetchone():
+                raise BudgetError("previous_budget_unsettled")
+            tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            inherited = db.execute("SELECT summary_json FROM live_budget_carry WHERE singleton=1").fetchone() if "live_budget_carry" in tables else None
+            previous = json.loads(inherited[0]) if inherited else None
+            reserved = {kind: db.execute("SELECT COUNT(*) FROM live_budget_invocations WHERE kind=?", (kind,)).fetchone()[0]
+                        + (previous["adapter_reserved"][kind] if previous else 0) for kind in _KINDS}
+            http = {kind: db.execute("SELECT COUNT(*) FROM live_budget_attempts a JOIN live_budget_invocations i ON a.invocation_id=i.invocation_id WHERE i.kind=?", (kind,)).fetchone()[0]
+                    + (previous["http_attempts"][kind] if previous else 0) for kind in _KINDS}
+            cost = db.execute("SELECT COALESCE(SUM(cost_micros),0) FROM live_budget_attempt_costs").fetchone()[0]
+            cost += previous["committed_upper_micros"] if previous else 0
+            ancestry = previous["ancestry"] if previous else []
+            run_id = _uuid(run["run_id"])
+            if run_id in {item["run_id"] for item in ancestry}:
+                raise BudgetError("previous_budget_cycle")
+            return {"run_id": run_id, "sha256": sha256,
+                "limits_json": run["limits_json"], "adapter_reserved": reserved, "http_attempts": http,
+                "committed_upper_micros": cost,
+                "money_policy": {key: money[key] for key in ("limit_micros", "qwen_attempt_micros", "embedding_attempt_micros", "policy_sha256")},
+                "ancestry": [*ancestry, {"run_id": run_id, "sha256": sha256}]}
+    except BudgetError:
+        raise
+    except (OSError, sqlite3.Error, ValueError, TypeError, KeyError):
+        raise BudgetError("previous_budget_invalid") from None
+
+
+def _claim_successor(path: Path, summary: dict[str, Any], child_run_id: str) -> None:
+    """Atomically claim one child outside the immutable predecessor database.
+
+    A crash may leave a failed-closed claim; it never permits another branch.
+    Same-child restarts are idempotent, while different children are refused.
+    """
+    directory_fd = sidecar_fd = file_fd = None
+    claim = {"parent_run_id": summary["run_id"], "parent_sha256": summary["sha256"],
+             "child_run_id": child_run_id}
+    encoded = json.dumps(claim, sort_keys=True, separators=(",", ":")).encode()
+    try:
+        directory_fd = os.open(path.parent.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.mkdir(".budget-successors", 0o700, dir_fd=directory_fd)
+        except FileExistsError:
+            pass
+        sidecar_fd = os.open(".budget-successors", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                             dir_fd=directory_fd)
+        metadata = os.fstat(sidecar_fd)
+        if metadata.st_uid != os.getuid() or stat.S_IMODE(metadata.st_mode) != 0o700:
+            raise BudgetError("successor_registry_invalid")
+        name = summary["run_id"] + ".json"
+        try:
+            file_fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                              0o600, dir_fd=sidecar_fd)
+        except FileExistsError:
+            file_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=sidecar_fd)
+            metadata = os.fstat(file_fd)
+            if (not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid()
+                    or stat.S_IMODE(metadata.st_mode) != 0o600):
+                raise BudgetError("successor_claim_invalid")
+            data = os.read(file_fd, 1024)
+            if json.loads(data) != claim:
+                raise BudgetError("successor_already_claimed")
+        else:
+            with os.fdopen(file_fd, "wb", closefd=False) as stream:
+                stream.write(encoded)
+                stream.flush()
+                os.fsync(file_fd)
+            os.fsync(sidecar_fd)
+    except BudgetError:
+        raise
+    except (OSError, ValueError, TypeError):
+        raise BudgetError("successor_claim_invalid") from None
+    finally:
+        for descriptor in (file_fd, sidecar_fd, directory_fd):
+            if descriptor is not None:
+                os.close(descriptor)
 
 
 class BudgetLedger:
@@ -216,6 +326,40 @@ class BudgetLedger:
             db.execute("INSERT INTO live_budget_money VALUES(1,?,?,?,?,?)",
                        (*amounts, policy_sha256, _now()))
 
+    def _carry(self, db) -> dict[str, Any] | None:
+        row = db.execute("SELECT summary_json FROM live_budget_carry WHERE singleton=1").fetchone()
+        return json.loads(row[0]) if row else None
+
+    def carry_forward(self, path: str | Path, sha256: str) -> None:
+        """Freeze predecessor totals before this run dispatches; never clears its halt."""
+        if Path(path).resolve() == self.path.resolve():
+            raise BudgetError("previous_budget_is_current")
+        summary = read_previous_budget(path, sha256)
+        encoded = json.dumps(summary, sort_keys=True, separators=(",", ":"))
+        with self._transaction() as db:
+            existing = self._carry(db)
+            if existing is not None:
+                if existing != summary:
+                    self._deny(db, "previous_budget_changed", halt=True)
+                try:
+                    _claim_successor(Path(path), summary, self.run_id)
+                except BudgetError as error:
+                    self._deny(db, error.code, halt=True)
+                return
+            if self._count(db, "SELECT COUNT(*) FROM live_budget_invocations"):
+                self._deny(db, "carry_after_dispatch", halt=True)
+            policy = self._money_snapshot(db)
+            if (summary["limits_json"] != _encoded_limits(self.limits) or policy is None
+                    or any(summary["money_policy"][key] != policy[key] for key in summary["money_policy"])):
+                self._deny(db, "previous_budget_policy_mismatch", halt=True)
+            if self.run_id in {item["run_id"] for item in summary["ancestry"]}:
+                self._deny(db, "previous_budget_cycle", halt=True)
+            try:
+                _claim_successor(Path(path), summary, self.run_id)
+            except BudgetError as error:
+                self._deny(db, error.code, halt=True)
+            db.execute("INSERT INTO live_budget_carry VALUES(1,?,?)", (encoded, _now()))
+
     def _money_snapshot(self, db) -> dict[str, Any] | None:
         policy = db.execute("SELECT * FROM live_budget_money WHERE singleton=1").fetchone()
         if policy is None:
@@ -223,12 +367,15 @@ class BudgetLedger:
         totals = db.execute("SELECT COALESCE(SUM(cost_micros),0) AS settled,"
             "COALESCE(SUM(CASE WHEN cost_micros IS NULL THEN reserved_micros ELSE 0 END),0) AS unsettled "
             "FROM live_budget_attempt_costs").fetchone()
-        committed = totals["settled"] + totals["unsettled"]
+        carry = self._carry(db)
+        carried_cost = carry["committed_upper_micros"] if carry else 0
+        committed = carried_cost + totals["settled"] + totals["unsettled"]
         return {"limit_micros": policy["limit_micros"],
                 "qwen_attempt_micros": policy["qwen_attempt_micros"],
                 "embedding_attempt_micros": policy["embedding_attempt_micros"],
                 "policy_sha256": policy["policy_sha256"],
-                "committed_upper_micros": committed, "settled_micros": totals["settled"],
+                "committed_upper_micros": committed, "settled_micros": carried_cost + totals["settled"],
+                "local_settled_micros": totals["settled"], "carried_micros": carried_cost,
                 "unsettled_reserved_micros": totals["unsettled"],
                 "remaining_micros": policy["limit_micros"] - committed}
 
@@ -298,8 +445,10 @@ class BudgetLedger:
             if ((kind == "INDEX_EMBEDDING" and scene not in ("L2", "L5"))
                     or (kind == "QUERY_EMBEDDING" and scene not in ("L2", "L4", "L5", "L6"))):
                 self._deny(db, "unexpected_scene_call", halt=True, scene=scene, segment=segment, kind=kind)
+            carry = self._carry(db)
             if kind in _QWEN:
                 reserved = self._count(db, "SELECT COUNT(*) FROM live_budget_invocations WHERE kind IN ('AGENT_CHAT','EVIDENCE_CHECK')")
+                reserved += sum(carry["adapter_reserved"][k] for k in _QWEN) if carry else 0
                 if reserved >= self.limits.qwen_calls:
                     self._deny(db, "adapter_budget_exhausted", halt=True, scene=scene, segment=segment, kind=kind)
                 used = self._count(db, "SELECT COUNT(*) FROM live_budget_invocations WHERE scene=? AND kind IN ('AGENT_CHAT','EVIDENCE_CHECK')", (scene,))
@@ -307,7 +456,7 @@ class BudgetLedger:
                     self._deny(db, "scene_budget_exhausted", halt=True, scene=scene, segment=segment, kind=kind)
             else:
                 cap = self.limits.index_calls if kind == "INDEX_EMBEDDING" else self.limits.query_calls
-                if self._count(db, "SELECT COUNT(*) FROM live_budget_invocations WHERE kind=?", (kind,)) >= cap:
+                if self._count(db, "SELECT COUNT(*) FROM live_budget_invocations WHERE kind=?", (kind,)) + (carry["adapter_reserved"][kind] if carry else 0) >= cap:
                     self._deny(db, "adapter_budget_exhausted", halt=True, scene=scene, segment=segment, kind=kind)
             invocation_id, call_id = str(uuid.uuid4()), str(uuid.uuid4())
             db.execute("INSERT INTO live_budget_invocations VALUES(?,?,?,?,?,?,?,'RESERVED',?,NULL,NULL,NULL)",
@@ -346,11 +495,14 @@ class BudgetLedger:
             cap = self.limits.qwen_attempts_per_call if kind in _QWEN else self.limits.embedding_attempts_per_call
             if receipt["http_attempts"] >= cap:
                 self._deny(db, "invocation_http_exhausted", halt=True, scene=scene, segment=receipt["segment"], kind=kind)
+            carry = self._carry(db)
             total = self._count(db, "SELECT COUNT(*) FROM live_budget_attempts")
+            total += sum(carry["http_attempts"].values()) if carry else 0
             if total >= self.limits.total_http_attempts:
                 self._deny(db, "http_budget_exhausted", halt=True, scene=scene, segment=receipt["segment"], kind=kind)
             if kind in _QWEN:
                 qwen_total = self._count(db, "SELECT COUNT(*) FROM live_budget_attempts a JOIN live_budget_invocations i ON a.invocation_id=i.invocation_id WHERE i.kind IN ('AGENT_CHAT','EVIDENCE_CHECK')")
+                qwen_total += sum(carry["http_attempts"][k] for k in _QWEN) if carry else 0
                 if qwen_total >= self.limits.qwen_http_attempts:
                     self._deny(db, "qwen_http_budget_exhausted", halt=True, scene=scene, segment=receipt["segment"], kind=kind)
             money = self._money_snapshot(db)
@@ -507,19 +659,24 @@ class BudgetLedger:
             reserved = {kind: sum(item["kind"] == kind for item in records) for kind in _KINDS}
             entered = {kind: sum(item["kind"] == kind and item["entered"] for item in records) for kind in _KINDS}
             http = {kind: sum(item["http_attempts"] for item in records if item["kind"] == kind) for kind in _KINDS}
-            qwen_reserved = sum(reserved[kind] for kind in _QWEN)
-            total_http, qwen_http = sum(http.values()), sum(http[kind] for kind in _QWEN)
+            carry = self._carry(db)
+            cumulative_reserved = {k: reserved[k] + (carry["adapter_reserved"][k] if carry else 0) for k in _KINDS}
+            cumulative_http = {k: http[k] + (carry["http_attempts"][k] if carry else 0) for k in _KINDS}
+            qwen_reserved = sum(cumulative_reserved[kind] for kind in _QWEN)
+            total_http, qwen_http = sum(cumulative_http.values()), sum(cumulative_http[kind] for kind in _QWEN)
             return {"run_id": self.run_id, "schema_version": 1, "limits": asdict(self.limits),
-                    "money": self._money_snapshot(db),
+                    "money": self._money_snapshot(db), "carry_in": carry,
+                    "cumulative_adapter_reserved": cumulative_reserved, "cumulative_http_attempts": cumulative_http,
+                    "cumulative_total_http_attempts": total_http,
                     "halted": run["halt_code"] is not None, "halt_code": run["halt_code"],
                     "current_scene": run["current_scene"],
                     "adapter_reserved": reserved, "adapter_entered": entered,
                     "reservation_only": {kind: reserved[kind] - entered[kind] for kind in _KINDS},
-                    "http_attempts": http, "total_http_attempts": total_http,
+                    "http_attempts": http, "total_http_attempts": sum(http.values()),
                     "local_faults": [dict(row) for row in db.execute("SELECT * FROM live_budget_faults ORDER BY id")],
                     "remaining": {"qwen_calls": self.limits.qwen_calls - qwen_reserved,
-                                  "index_calls": self.limits.index_calls - reserved["INDEX_EMBEDDING"],
-                                  "query_calls": self.limits.query_calls - reserved["QUERY_EMBEDDING"],
+                                  "index_calls": self.limits.index_calls - cumulative_reserved["INDEX_EMBEDDING"],
+                                  "query_calls": self.limits.query_calls - cumulative_reserved["QUERY_EMBEDDING"],
                                   "qwen_http_attempts": self.limits.qwen_http_attempts - qwen_http,
                                   "total_http_attempts": self.limits.total_http_attempts - total_http},
                     "scenes": [dict(row) for row in db.execute("SELECT * FROM live_budget_scenes ORDER BY scene")],
@@ -534,6 +691,7 @@ class BudgetLedger:
 
 
 _SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS live_budget_carry(singleton INTEGER PRIMARY KEY CHECK(singleton=1),summary_json TEXT NOT NULL,created_at TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS live_budget_run(singleton INTEGER PRIMARY KEY CHECK(singleton=1),schema_version INTEGER NOT NULL,run_id TEXT NOT NULL,limits_json TEXT NOT NULL,halt_code TEXT,current_scene TEXT,created_at TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS live_budget_segments(segment TEXT PRIMARY KEY,created_at TEXT NOT NULL,sealed INTEGER NOT NULL CHECK(sealed IN (0,1)),sealed_at TEXT)",
     "CREATE TABLE IF NOT EXISTS live_budget_scenes(scene TEXT PRIMARY KEY,state TEXT NOT NULL CHECK(state IN ('OPEN','COMPLETE')),opened_at TEXT NOT NULL,completed_at TEXT)",

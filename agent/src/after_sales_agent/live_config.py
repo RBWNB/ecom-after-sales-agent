@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 import uuid
 
 from after_sales_agent.live_cost import COST_POLICY
+from after_sales_agent.live_budget import BudgetError, read_previous_budget
 
 
 QWEN_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
@@ -167,6 +168,27 @@ def validate_config(manifest: dict[str, Any], *, require_paid: bool = False,
         _reject("LIVE_RESOURCE_ISOLATION_INVALID")
     if require_fresh and runtime.exists():
         _reject("LIVE_RUNTIME_ALREADY_EXISTS")
+    previous = value.get("previous_budget")
+    if previous is not None:
+        previous = _mapping(previous, "LIVE_PREVIOUS_BUDGET_INVALID")
+        if set(previous) != {"path", "sha256"}:
+            _reject("LIVE_PREVIOUS_BUDGET_INVALID")
+        source = _path(previous.get("path"))
+        try:
+            previous_run = _uuid_text(source.parent.name)
+        except LiveConfigError:
+            _reject("LIVE_PREVIOUS_BUDGET_INVALID")
+        if (previous_run == run_id or source != root / "work" / "live-smoke" / previous_run / "budget.sqlite"
+                or not isinstance(previous.get("sha256"), str)
+                or not re.fullmatch(r"[a-f0-9]{64}", previous["sha256"])):
+            _reject("LIVE_PREVIOUS_BUDGET_INVALID")
+        if require_paid:
+            try:
+                summary = read_previous_budget(source, previous["sha256"])
+            except BudgetError:
+                _reject("LIVE_PREVIOUS_BUDGET_INVALID")
+            if summary["run_id"] != previous_run:
+                _reject("LIVE_PREVIOUS_BUDGET_INVALID")
     services = _mapping(value.get("services"))
     if set(services) != {"java_url", "python_url", "web_url"}:
         _reject("LIVE_SERVICE_URL_INVALID")

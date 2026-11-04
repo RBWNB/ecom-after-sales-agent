@@ -4,6 +4,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
+import hashlib
 import json
 from pathlib import Path
 import sqlite3
@@ -542,6 +543,201 @@ class BudgetLedgerTest(unittest.TestCase):
         records = self.ledger.http_records()
         self.assertEqual([item["reserved_micros"] for item in records], [1_000_000, 100_000, 100_000])
         self.assertEqual(self.ledger.snapshot()["money"]["committed_upper_micros"], 1_200_000)
+
+    def predecessor(self, *, cost=34_175, limits=None):
+        if limits is not None:
+            source, segment = self.new_ledger(name="predecessor", limits=limits)
+        else:
+            source, segment = self.ledger, self.segment
+        self.configure_money(source)
+        invocation = self.entered_call(source, segment)
+        attempt = source.reserve_http(invocation)
+        source.settle_http(attempt["attempt_id"], cost, input_tokens=10, output_tokens=10)
+        source.finish_adapter(invocation)
+        source.halt("POLICY_QUERY_REFUND_MISMATCH")
+        source.seal_segment(segment)
+        source.close()
+        frozen = Path(self.directory.name) / "live-smoke" / source.run_id / "budget.sqlite"
+        frozen.parent.mkdir(parents=True, exist_ok=True)
+        frozen.write_bytes(source.path.read_bytes())
+        source.path = frozen
+        digest = hashlib.sha256(source.path.read_bytes()).hexdigest()
+        return source, digest
+
+    def successor(self, *, name="successor", limits=None):
+        run_id = str(uuid.uuid4())
+        ledger = BudgetLedger(Path(self.directory.name) / "live-smoke" / run_id / "budget.sqlite", run_id, limits)
+        self.ledgers.append(ledger)
+        self.configure_money(ledger)
+        return ledger
+
+    def test_carry_preserves_source_halt_bytes_cost_and_global_counts_without_fake_logs(self):
+        source, digest = self.predecessor()
+        before = source.path.read_bytes()
+        target = self.successor()
+        target.carry_forward(source.path, digest)
+        target.carry_forward(source.path, digest)
+        snapshot = target.snapshot()
+        self.assertEqual(snapshot["adapter_reserved"]["AGENT_CHAT"], 0)
+        self.assertEqual(snapshot["cumulative_adapter_reserved"]["AGENT_CHAT"], 1)
+        self.assertEqual(snapshot["cumulative_total_http_attempts"], 1)
+        self.assertEqual(snapshot["total_http_attempts"], 0)
+        self.assertEqual(snapshot["remaining"]["qwen_calls"], 31)
+        self.assertEqual(snapshot["money"]["carried_micros"], 34_175)
+        self.assertEqual(snapshot["money"]["remaining_micros"], 9_965_825)
+        self.assertEqual(target.records(), [])
+        self.assertEqual(target.http_records(), [])
+        self.assertFalse(snapshot["halted"])
+        self.assertEqual(source.path.read_bytes(), before)
+        reloaded = BudgetLedger(target.path, target.run_id)
+        self.ledgers.append(reloaded)
+        reloaded.carry_forward(source.path, digest)
+        self.assertEqual(reloaded.snapshot()["money"], snapshot["money"])
+        self.assertEqual(source.path.read_bytes(), before)
+
+    def test_carry_counts_apply_global_adapter_and_http_caps_but_scene_is_fresh(self):
+        limits = replace(BudgetLimits(), qwen_calls=2, qwen_http_attempts=2, total_http_attempts=2)
+        source, digest = self.predecessor(limits=limits)
+        target = self.successor(limits=limits)
+        target.carry_forward(source.path, digest)
+        segment = target.new_segment()
+        target.begin_scene("L1", segment)
+        invocation = self.entered_call(target, segment)
+        attempt = target.reserve_http(invocation)
+        target.settle_http(attempt["attempt_id"], 1, input_tokens=1, output_tokens=1)
+        self.assert_code("http_budget_exhausted", target.reserve_http, invocation)
+        self.assertEqual(target.snapshot()["cumulative_total_http_attempts"], 2)
+        # A different branch is intentionally not allowed; use another fresh
+        # stopped source to test the independent adapter cap boundary.
+        self.ledger.close()
+        self.run_id = str(uuid.uuid4())
+        self.ledger, self.segment = self.new_ledger(name="adapter-source", limits=limits)
+        source, digest = self.predecessor()
+        other = self.successor(name="adapter-limit", limits=limits)
+        other.carry_forward(source.path, digest)
+        segment = other.new_segment(); other.begin_scene("L1", segment)
+        self.reserve(other, segment)
+        self.assert_code("adapter_budget_exhausted", self.reserve, other, segment)
+
+    def test_carry_money_is_atomic_with_dispatch_and_never_raises_total_cap(self):
+        source, digest = self.predecessor(cost=4_000_001)
+        target = self.successor()
+        target.carry_forward(source.path, digest)
+        segment = target.new_segment(); target.begin_scene("L1", segment)
+        invocation = self.entered_call(target, segment)
+        self.assert_code("money_budget_exhausted", target.reserve_http, invocation)
+        self.assertEqual(target.http_records(), [])
+        self.assertEqual(target.snapshot()["money"]["committed_upper_micros"], 4_000_001)
+
+    def test_carry_rejects_digest_policy_and_late_changes(self):
+        source, digest = self.predecessor()
+        target = self.successor()
+        self.assert_code("previous_budget_digest_mismatch", target.carry_forward, source.path, "0" * 64)
+        incompatible = self.successor(name="incompatible", limits=replace(BudgetLimits(), qwen_calls=33))
+        self.assert_code("previous_budget_policy_mismatch", incompatible.carry_forward, source.path, digest)
+        target.carry_forward(source.path, digest)
+        segment = target.new_segment(); target.begin_scene("L1", segment)
+        self.reserve(target, segment)
+        late = self.successor(name="late")
+        segment = late.new_segment(); late.begin_scene("L1", segment)
+        self.reserve(late, segment)
+        self.assert_code("carry_after_dispatch", late.carry_forward, source.path, digest)
+
+    def test_carry_rejects_unsettled_unsealed_or_unstopped_predecessor(self):
+        self.configure_money()
+        invocation = self.entered_call()
+        attempt = self.ledger.reserve_http(invocation)
+        self.ledger.finish_adapter(invocation)
+        self.ledger.halt("TEST_STOP")
+        # Explicitly checkpoint WAL only for a stable source fixture snapshot.
+        self.ledger._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        target = self.successor()
+        digest = hashlib.sha256(self.ledger.path.read_bytes()).hexdigest()
+        self.assert_code("previous_budget_unsealed", target.carry_forward, self.ledger.path, digest)
+        self.ledger.seal_segment(self.segment)
+        self.ledger._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        digest = hashlib.sha256(self.ledger.path.read_bytes()).hexdigest()
+        self.assert_code("previous_budget_unsettled", target.carry_forward, self.ledger.path, digest)
+        self.ledger.settle_http(attempt["attempt_id"], 10, input_tokens=1, output_tokens=1)
+        self.ledger._db.execute("UPDATE live_budget_run SET halt_code=NULL WHERE singleton=1")
+        self.ledger.close()
+        digest = hashlib.sha256(self.ledger.path.read_bytes()).hexdigest()
+        self.assert_code("previous_budget_not_stopped", target.carry_forward, self.ledger.path, digest)
+
+    def test_multi_successor_ancestry_accumulates_exactly_once(self):
+        source, digest = self.predecessor()
+        second = self.successor()
+        second.carry_forward(source.path, digest)
+        segment = second.new_segment(); second.begin_scene("L1", segment)
+        invocation = self.entered_call(second, segment)
+        attempt = second.reserve_http(invocation)
+        second.settle_http(attempt["attempt_id"], 100, input_tokens=1, output_tokens=1)
+        second.finish_adapter(invocation); second.halt("NEXT_STOP"); second.seal_segment(segment); second.close()
+        third = self.successor(name="third")
+        third.carry_forward(second.path, hashlib.sha256(second.path.read_bytes()).hexdigest())
+        snapshot = third.snapshot()
+        self.assertEqual(snapshot["money"]["carried_micros"], 34_275)
+        self.assertEqual(snapshot["cumulative_adapter_reserved"]["AGENT_CHAT"], 2)
+        self.assertEqual(len(snapshot["carry_in"]["ancestry"]), 2)
+        cycle = BudgetLedger(Path(self.directory.name) / "cycle.sqlite", source.run_id)
+        self.ledgers.append(cycle); self.configure_money(cycle)
+        self.assert_code("previous_budget_cycle", cycle.carry_forward, second.path,
+                         hashlib.sha256(second.path.read_bytes()).hexdigest())
+
+    def test_one_parent_cannot_fork_two_successors_even_concurrently(self):
+        source, digest = self.predecessor()
+        children = [self.successor(name=f"branch-{i}") for i in range(2)]
+        barrier = threading.Barrier(2)
+        def claim(child):
+            barrier.wait()
+            try:
+                child.carry_forward(source.path, digest)
+                return "accepted"
+            except BudgetError as error:
+                return error.code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(claim, children))
+        self.assertEqual(results.count("accepted"), 1)
+        self.assertTrue(any(code in ("successor_already_claimed", "successor_claim_invalid") for code in results))
+        winner = children[results.index("accepted")]
+        winner.carry_forward(source.path, digest)
+        loser = children[1 - results.index("accepted")]
+        self.assertTrue(loser.snapshot()["halted"])
+        registry = source.path.parent.parent / ".budget-successors"
+        self.assertEqual(registry.stat().st_mode & 0o777, 0o700)
+        self.assertEqual((registry / (source.run_id + ".json")).stat().st_mode & 0o777, 0o600)
+
+    def test_successor_registry_rejects_symlinks_and_malformed_claims(self):
+        for variant in ("directory-link", "file-link", "malformed"):
+            with self.subTest(variant=variant):
+                # New source UUID and temporary subtree avoid consuming a
+                # legitimate claim from another matrix case.
+                self.ledger.close()
+                self.run_id = str(uuid.uuid4())
+                self.ledger, self.segment = self.new_ledger(name="source-" + variant)
+                source, digest = self.predecessor()
+                # The registry itself is shared within this fixture. Restore
+                # it after a directory-symlink case without removing claims.
+                registry = source.path.parent.parent / ".budget-successors"
+                if variant == "directory-link":
+                    actual = registry.with_name("saved-registry")
+                    if registry.exists(): registry.rename(actual)
+                    else: actual.mkdir(mode=0o700)
+                    registry.symlink_to(actual, target_is_directory=True)
+                else:
+                    registry.mkdir(mode=0o700, exist_ok=True)
+                    claim = registry / (source.run_id + ".json")
+                    if variant == "file-link":
+                        target = Path(self.directory.name) / "not-a-claim"
+                        target.write_text("{}"); claim.symlink_to(target)
+                    else:
+                        claim.write_text("not json"); claim.chmod(0o600)
+                child = self.successor()
+                with self.assertRaises(BudgetError):
+                    child.carry_forward(source.path, digest)
+                self.assertTrue(child.snapshot()["halted"])
+                if variant == "directory-link":
+                    registry.unlink(); actual.rename(registry)
 
 
 if __name__ == "__main__":

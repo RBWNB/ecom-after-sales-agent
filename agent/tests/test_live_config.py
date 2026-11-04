@@ -266,6 +266,36 @@ class LiveConfigTests(unittest.TestCase):
             module.main(["--confirm-paid-requests"])
         self.assertEqual(caught.exception.code, 2)
 
+    def test_predecessor_path_is_isolated_and_digest_bound_before_paid_loading(self):
+        previous_run = str(uuid.uuid4())
+        source = self.root / "work/live-smoke" / previous_run / "budget.sqlite"
+        for path in (self.root / "work/s3/budget.sqlite", self.root / "agent/.env",
+                     Path(self.manifest["paths"]["budget_db"])):
+            value = deepcopy(self.manifest)
+            value["previous_budget"] = {"path": str(path), "sha256": "a" * 64}
+            with self.subTest(path=path), self.assertRaises(LiveConfigError):
+                validate_config(value)
+        value = self.approved()
+        value["previous_budget"] = {"path": str(source), "sha256": "a" * 64}
+        with patch("after_sales_agent.live_config.read_previous_budget", return_value={"run_id": previous_run}) as read:
+            validate_config(value, require_paid=True)
+        read.assert_called_once_with(source, "a" * 64)
+        with patch("after_sales_agent.live_config.read_previous_budget", return_value={"run_id": str(uuid.uuid4())}):
+            with self.assertRaisesRegex(LiveConfigError, "PREVIOUS_BUDGET_INVALID"):
+                validate_config(value, require_paid=True)
+        value["previous_budget"]["sha256"] = "not-a-digest"
+        with self.assertRaisesRegex(LiveConfigError, "PREVIOUS_BUDGET_INVALID"):
+            validate_config(value)
+
+    def test_predecessor_read_failure_cannot_be_ignored_as_a_fresh_budget(self):
+        from after_sales_agent.live_budget import BudgetError
+        value = self.approved()
+        value["previous_budget"] = {"path": str(self.root / "work/live-smoke" / str(uuid.uuid4()) / "budget.sqlite"),
+                                    "sha256": "a" * 64}
+        with patch("after_sales_agent.live_config.read_previous_budget", side_effect=BudgetError("previous_budget_unsettled")):
+            with self.assertRaisesRegex(LiveConfigError, "PREVIOUS_BUDGET_INVALID"):
+                validate_config(value, require_paid=True)
+
 
 if __name__ == "__main__":
     unittest.main()

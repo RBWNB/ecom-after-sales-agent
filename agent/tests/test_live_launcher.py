@@ -172,6 +172,7 @@ class LiveLauncherTest(unittest.TestCase):
              patch("after_sales_agent.live_launcher.BudgetLedger") as ledger_type, \
              patch("after_sales_agent.live_launcher.AcceptanceRuntime", side_effect=AcceptanceError("synthetic-runtime-stop")) as runtime_type, \
              patch("after_sales_agent.live_launcher.configure_environment") as configure, redirect_stdout(io.StringIO()):
+            ledger_type.return_value.snapshot.return_value = {"carry_in": None}
             self.assertEqual(main(["--manifest", str(self.path), "--serve", "--confirm-paid-requests"]), 1)
         ledger = ledger_type.return_value
         ledger.configure_money.assert_called_once_with(limit_micros=10_000_000,
@@ -180,6 +181,28 @@ class LiveLauncherTest(unittest.TestCase):
         runtime_type.assert_called_once_with(self.manifest, ledger)
         configure.assert_not_called()
         ledger.close.assert_called_once()
+
+    def test_carried_budget_cannot_drop_manifest_link_before_loading_key(self):
+        with patch("after_sales_agent.live_launcher.load_manifest", return_value=self.manifest), \
+             patch("after_sales_agent.live_launcher._require_python_port_free"), \
+             patch("after_sales_agent.live_launcher.BudgetLedger") as ledger_type, \
+             patch("after_sales_agent.live_launcher.AcceptanceRuntime") as runtime_type, \
+             patch("after_sales_agent.live_launcher.configure_environment") as configure, redirect_stdout(io.StringIO()):
+            ledger_type.return_value.snapshot.return_value = {"carry_in": {"run_id": "earlier"}}
+            self.assertEqual(main(["--manifest", str(self.path), "--serve", "--confirm-paid-requests"]), 1)
+        configure.assert_not_called()
+        runtime_type.assert_not_called()
+
+    def test_predecessor_is_imported_before_runtime_and_key_loading(self):
+        self.manifest["previous_budget"] = {"path": "/synthetic/budget.sqlite", "sha256": "a" * 64}
+        with patch("after_sales_agent.live_launcher.load_manifest", return_value=self.manifest), \
+             patch("after_sales_agent.live_launcher._require_python_port_free"), \
+             patch("after_sales_agent.live_launcher.BudgetLedger") as ledger_type, \
+             patch("after_sales_agent.live_launcher.AcceptanceRuntime", side_effect=AcceptanceError("test_stop")), \
+             patch("after_sales_agent.live_launcher.configure_environment") as configure, redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["--manifest", str(self.path), "--serve", "--confirm-paid-requests"]), 1)
+        ledger_type.return_value.carry_forward.assert_called_once_with("/synthetic/budget.sqlite", "a" * 64)
+        configure.assert_not_called()
 
 
 if __name__ == "__main__":
