@@ -47,14 +47,15 @@ class ExecutionContractTest(unittest.IsolatedAsyncioTestCase):
                 await observer.close()
             return {"ok": True, "ticket_id": "TK-synthetic"}
 
-        result, updates, _ = await execute(REGISTRY.get("create_ticket"), payload, state=self.state,
+        state = {**self.state, "planning_query": "请转人工"}
+        result, updates, _ = await execute(REGISTRY.get("create_ticket"), payload, state=state,
                                             call=call, store=self.store)
         self.assertTrue(result["ok"])
         self.assertEqual(len(calls), 1)
         self.assertEqual(await self.store.get_unresolved("thread-one"), [])
         self.assertEqual(updates["execution_budget"]["tool_calls"], 1)
         # Replaying the same logical operation reads the durable result, not Java.
-        replay, _, _ = await execute(REGISTRY.get("create_ticket"), payload, state=self.state,
+        replay, _, _ = await execute(REGISTRY.get("create_ticket"), payload, state=state,
                                       call=call, store=self.store)
         self.assertEqual(replay, result)
         self.assertEqual(len(calls), 1)
@@ -193,7 +194,8 @@ class ExecutionContractTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(preview["eligible"])
         # The graph sets pending_approval after an eligible preview, before any
         # remaining authorized tool such as a human-handoff ticket is processed.
-        state = {**self.state, **updates, "pending_approval": True, "refund_draft": preview["draft"]}
+        state = {**self.state, **updates, "pending_approval": True, "refund_draft": preview["draft"],
+                 "planning_query": "我要申请退款，请转人工"}
         _, ticket_updates, _ = await execute(REGISTRY.get("create_ticket"), {"idempotency_key": "ticket-original-key"},
             state=state, call=call, store=self.store)
         submitted, _, _ = await execute(REGISTRY.get("submit_refund"),

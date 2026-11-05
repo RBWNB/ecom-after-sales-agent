@@ -13,17 +13,18 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, Overwrite, interrupt
 
-from after_sales_agent.business_routing import resolve_business_plan
+from after_sales_agent.business_routing import requested_ticket_kind, resolve_business_plan
 from after_sales_agent.call_logging import call_context
 from after_sales_agent.evidence import EvidenceCandidate
 from after_sales_agent.evidence_graph import build_evidence_check_graph
 from after_sales_agent.faq_publication import guard_policy_answer, has_current_ticket_receipt
 from after_sales_agent.models import ModelAdapter, TOOLS, system_message
 from after_sales_agent.rag import FAQRetriever, create_faq_retriever
-from after_sales_agent.execution import bounded, execute, failure, execution_window, remaining_seconds
+from after_sales_agent.execution import bounded, execute, failure, execution_window, operation_id_for, remaining_seconds
 from after_sales_agent.memory import build_model_context, compact, mark_policy_history, safe_value
 from after_sales_agent.planning import PlanStep, TaskPlan, deterministic_plan, validate_plan
 from after_sales_agent.tool_registry import REGISTRY
+from after_sales_agent.ticket_matters import matter_choice, names_new_matter, needs_context, select_matter
 
 
 class AgentState(TypedDict, total=False):
@@ -101,7 +102,8 @@ def _current_turn_tool_results(messages: list[Any]) -> dict[str, dict[str, Any]]
 def _public_result(result: dict[str, Any]) -> dict[str, Any]:
     """Keep internal pre-approval tokens inside the graph/checkpoint only."""
     redacted = dict(result)
-    redacted.pop("preview_token", None)
+    for key in ("preview_token", "matter_id", "supplement_id", "supplements"):
+        redacted.pop(key, None)
     if isinstance(redacted.get("draft"), dict):
         redacted["draft"] = {
             key: value for key, value in redacted["draft"].items() if key != "preview_token"
@@ -109,12 +111,15 @@ def _public_result(result: dict[str, Any]) -> dict[str, Any]:
     return redacted
 
 
-def _ticket_summary(state: AgentState) -> dict[str, str]:
+def _ticket_summary(state: AgentState, order_id: str | None) -> dict[str, Any]:
     results = _current_turn_tool_results(state.get("messages", []))
     order = results.get("query_order", {}) if results.get("query_order", {}).get("ok", True) else {}
     logistics = results.get("query_logistics", {}) if results.get("query_logistics", {}).get("ok", True) else {}
     refund = results.get("refund_preview", {}) if results.get("refund_preview", {}).get("ok", True) else {}
     submitted_refund = results.get("submit_refund", {}) if results.get("submit_refund", {}).get("ok", True) else {}
+    # Only current-turn facts about the matter's verified order enter its snapshot.
+    if not order_id or order.get("order_id") != order_id:
+        order, logistics, refund, submitted_refund = {}, {}, {}, {}
     user_request = next(
         (
             str(message.content)
@@ -123,6 +128,10 @@ def _ticket_summary(state: AgentState) -> dict[str, str]:
         ),
         "售后问题需要人工跟进",
     )
+    if names_new_matter(user_request):
+        refund, submitted_refund = {}, {}
+    if matter_choice(user_request) and state.get("task_goal"):
+        user_request = state["task_goal"]
     completed_actions = []
     if order:
         completed_actions.append("已查询订单")
@@ -131,18 +140,21 @@ def _ticket_summary(state: AgentState) -> dict[str, str]:
     if refund:
         completed_actions.append("已完成退款规则预检")
     if submitted_refund.get("ok"):
-        completed_actions.append("已提交模拟退款申请")
+        completed_actions.append("已核对待处理申请" if submitted_refund.get("result_kind") == "already_exists"
+                                 else "已提交模拟退款申请")
     if not completed_actions:
         completed_actions.append("已记录用户售后诉求")
-    facts = "；".join(
-        value
-        for value in (
-            f"订单 {order.get('order_id')} / {order.get('status')}" if order else "",
-            f"物流：{logistics.get('summary')}" if logistics else "",
-            f"退款预检：{'符合条件' if refund.get('eligible') else refund.get('reason', '未执行')}" if refund else "",
-        )
-        if value
+    observed = {event.get("tool"): event.get("timestamp") for event in state.get("events", [])
+                if event.get("type") == "tool_result" and event.get("ok")}
+    fact_values = (
+        ("query_order", f"订单 {order.get('order_id')} / {order.get('status')}" if order else ""),
+        ("query_logistics", f"物流：{logistics.get('summary')}" if logistics else ""),
+        ("refund_preview", f"退款预检：{'符合条件' if refund.get('eligible') else refund.get('reason', '未执行')}" if refund else ""),
+        ("submit_refund", _result_summary("submit_refund", submitted_refund) if submitted_refund else ""),
     )
+    facts = [{"source": source, "summary": summary[:500], "turn_id": state["turn_id"],
+              "obtained_at": observed[source]} for source, summary in fact_values
+             if summary and observed.get(source) and state.get("turn_id")]
     failed_checks = [
         label for name, label in (
             ("query_order", "订单查询未完成"),
@@ -151,16 +163,15 @@ def _ticket_summary(state: AgentState) -> dict[str, str]:
         ) if name in results and not results[name].get("ok", True)
     ]
     unresolved = [*failed_checks, "坐席待受理并核查客户诉求；如涉及物流，需继续确认包裹状态"]
+    next_action = "联系物流核实包裹位置，并按退款规则继续处理" if logistics else "根据工单事实核实问题并联系用户"
     return {
-        "customer_goal": user_request,
-        "facts": facts or "尚未取得经核实的订单或物流事实",
+        "customer_goal": user_request[:500],
+        "facts": "；".join(item["summary"] for item in facts) or "尚未取得经核实的订单或物流事实",
         "completed_actions": "；".join(completed_actions),
         "unresolved_issues": "；".join(unresolved),
-        "next_action": (
-            "联系物流核实包裹位置，并按退款规则继续处理"
-            if logistics
-            else "根据工单事实核实问题并联系用户"
-        ),
+        "next_action": next_action,
+        "context_snapshot": {"schema_version": 2, "facts": facts, "completed_actions": completed_actions,
+                             "unresolved_issues": unresolved, "next_action": next_action},
     }
 
 
@@ -463,7 +474,9 @@ def build_graph(
 
         current_status = state.get("business_check_status", "not_required")
         if (current_status == "completed" and not state.get("tool_call_queue")
-                and not state.get("pending_approval") and has_current_ticket_receipt(state)):
+                and not state.get("pending_approval") and (has_current_ticket_receipt(state)
+                    or any(name in current_results for name in ("submit_refund", "cancel_refund"))
+                    or current_results.get("refund_preview", {}).get("decision_code") == "ALREADY_HAS_PENDING")):
             # The ticket already exists. Its receipt needs no model-generated
             # customer entry point, service deadline or future-action promise.
             content = deterministic_answer(state)
@@ -570,11 +583,15 @@ def build_graph(
         }
 
     async def business_guard_node(state: AgentState) -> dict[str, Any]:
+        if state.get("task_status") == "WRITE_OUTCOME_UNKNOWN":
+            return {"business_check_status": "not_required", "tool_call_queue": []}
         required = list(state.get("required_business_tools", []))
         if not required:
             return {"business_check_status": "not_required"}
 
         results = _current_turn_tool_results(state.get("messages", []))
+        if any(result.get("outcome_unknown") for result in results.values()):
+            return {"business_check_status": "failed", "business_facts": results, "tool_call_queue": []}
         query = state.get("planning_query") or next((str(item.content) for item in reversed(
             state.get("messages", [])) if isinstance(item, HumanMessage)), "")
         conditional_human = re.search(r"(?:查不到|查不了|查询失败|查询不成功).{0,8}(?:转人工|人工客服|创建工单|提交工单)", query)
@@ -686,8 +703,8 @@ def build_graph(
         ticket = state.get("business_facts", {}).get("create_ticket", {})
         if ticket.get("ok") and ticket.get("ticket_id"):
             content += (
-                f"已按你的要求创建人工工单 {ticket['ticket_id']}，状态：{ticket.get('status', '待处理')}。"
-                "当前订单、物流或退款核验未能完成，坐席需继续核实；我不能给出本订单的个案结论。"
+                _result_summary("create_ticket", ticket)
+                + "当前订单、物流或退款核验未能完成，坐席需继续核实。"
             )
         elif "create_ticket" in failed_tools:
             content += "人工工单暂时未能提交成功，因此没有生成工单编号。你可以稍后重试，或使用人工客服入口继续处理。"
@@ -717,11 +734,6 @@ def build_graph(
         args["user_id"] = state["user_id"]
         args["order_id"] = state["order_id"]
         args["agent_thread_id"] = state["thread_id"]
-        if name == "create_ticket" and not _current_turn_tool_results(
-            state.get("messages", [])
-        ).get("query_order", {}).get("ok", True):
-            # An unverified order must not be attached to the human ticket.
-            args.pop("order_id", None)
         event_list = [_event("tool_start", tool=name, summary=f"正在执行 {name}")]
 
         execution_updates: dict[str, Any] = {}
@@ -730,15 +742,57 @@ def build_graph(
             result = {"ok": False, "error": "tool_not_registered", "message": "该工具未注册"}
         else:
             if name == "create_ticket":
-                args.update(_ticket_summary(state))
-                args["issue_type"] = (call.get("args") or {}).get("issue_type", "人工协助")
-                args["idempotency_key"] = _operation_key(state, "ticket")
-            if name == "refund_preview":
-                args["reason"] = str((call.get("args") or {}).get("reason", "物流长时间未更新"))[:60]
-                args["notes"] = str((call.get("args") or {}).get("notes", ""))[:200]
-            result, execution_updates, retry_events = await execute(
-                REGISTRY.get(name), args, state=state, call=call_java, store=session_store)
-            event_list.extend(_event(item.pop("type"), **item) for item in retry_events)
+                current = _current_turn_tool_results(state.get("messages", []))
+                order = current.get("query_order", {})
+                verified_order = order.get("order_id") if order.get("ok") and order.get("order_id") == state["order_id"] else None
+                args["order_id"] = verified_order
+                ticket_kind = requested_ticket_kind(_planning_query(state))
+                prior_ticket = _tool_results(state.get("messages", [])).get("create_ticket", {})
+                has_previous = bool(prior_ticket.get("ticket_id")) or any(
+                    item.get("tool") == "create_ticket" and item.get("status") == "SUCCEEDED"
+                    for item in state.get("private_operations", {}).values())
+                current_text = next((str(item.content) for item in reversed(state.get("messages", []))
+                                     if isinstance(item, HumanMessage)), "")
+                context = {"ok": True, "matters": []}
+                if ticket_kind and needs_context(current_text, has_previous):
+                    context, execution_updates, retry_events = await execute(
+                        REGISTRY.get("ticket_context"), {"user_id": state["user_id"],
+                        "agent_thread_id": state["thread_id"]}, state=state, call=call_java, store=session_store)
+                    event_list.extend(_event(item.pop("type"), **item) for item in retry_events)
+                if not ticket_kind:
+                    result = failure("human_request_not_authorized")
+                elif not context.get("ok"):
+                    result = {"ok": False, "error": "ticket_context_unavailable", "message": "暂时无法核对已有工单，请稍后重试。"}
+                else:
+                    selection, prompt = select_matter(current_text, context["matters"],
+                        task_id=state.get("task_id") or state.get("turn_id") or state["thread_id"],
+                        thread_id=state["thread_id"], has_previous=has_previous)
+                    if selection is None:
+                        question = {"question_id": str(uuid.uuid4()), "prompt": prompt,
+                                    "goal": _planning_query(state), "kind": "ticket_matter",
+                                    "ticket_kind": ticket_kind}
+                        return {**execution_updates, "pending_question": question, "task_status": "WAITING_USER",
+                                "tool_call_queue": [], "final_answer": prompt,
+                                "messages": [ToolMessage(content=json.dumps({"ok": False, "error": "matter_clarification"}),
+                                                         tool_call_id=call["id"], name=name), AIMessage(content=prompt)],
+                                "events": [*event_list, _event("clarification_required", **question),
+                                           _event("assistant_message", content=prompt, citations=[])]}
+                    args.update(selection)
+                    args.update(_ticket_summary(state, args.get("order_id")))
+                    args["issue_type"] = ticket_kind
+                    args["turn_id"] = state.get("turn_id")
+                    args["idempotency_key"] = _operation_key(state, "ticket")
+                    result, write_updates, retry_events = await execute(
+                        REGISTRY.get(name), args, state={**state, **execution_updates}, call=call_java, store=session_store)
+                    execution_updates.update(write_updates)
+                    event_list.extend(_event(item.pop("type"), **item) for item in retry_events)
+            else:
+                if name == "refund_preview":
+                    args["reason"] = str((call.get("args") or {}).get("reason", "物流长时间未更新"))[:60]
+                    args["notes"] = str((call.get("args") or {}).get("notes", ""))[:200]
+                result, execution_updates, retry_events = await execute(
+                    REGISTRY.get(name), args, state=state, call=call_java, store=session_store)
+                event_list.extend(_event(item.pop("type"), **item) for item in retry_events)
 
         tool_message = ToolMessage(
             content=json.dumps(_public_result(result), ensure_ascii=False),
@@ -752,6 +806,8 @@ def build_graph(
                 ok=result.get("ok", True),
                 summary=_result_summary(name, result),
                 result=_public_result(result),
+                **({"event_id": f"operation:{operation_id_for(state, name)}:confirmed"}
+                   if name == "create_ticket" and result.get("ok") else {}),
             )
         )
         update: dict[str, Any] = {
@@ -805,7 +861,7 @@ def build_graph(
                 _event(
                     "approval_decision",
                     action=decision.get("action", "cancel"),
-                    summary="用户已确认退款申请" if decision.get("action") == "confirm" else "用户取消了退款申请",
+                    summary="用户已确认退款申请" if decision.get("action") == "confirm" else "用户请求取消本次退款预检",
                 )
             ],
         }
@@ -845,27 +901,32 @@ def build_graph(
                     tool="submit_refund",
                     ok=result.get("ok", False),
                     summary=_result_summary("submit_refund", result),
-                    result=result,
+                    result=_public_result(result),
+                    **({"event_id": f"operation:{operation_id_for(state, 'submit_refund')}:confirmed"}
+                       if result.get("ok") else {}),
                 )
             ],
         }
 
     async def cancel_refund_node(state: AgentState) -> dict[str, Any]:
+        payload = {"user_id": state["user_id"], "order_id": state["order_id"], "agent_thread_id": state["thread_id"],
+                   "preview_token": state.get("refund_draft", {}).get("preview_token", ""),
+                   "idempotency_key": _operation_key(state, "cancel-refund")}
+        result, updates, _ = await execute(REGISTRY.get("cancel_refund"), payload,
+                                             state=state, call=call_java, store=session_store)
         call_id = f"cancel-{state['thread_id']}"
-        return {
-            "messages": [
-                AIMessage(
-                    content="",
-                    tool_calls=[{"name": "cancel_refund", "args": {}, "id": call_id, "type": "tool_call"}],
-                ),
-                ToolMessage(
-                    content=json.dumps({"ok": True, "cancelled": True}, ensure_ascii=False),
-                    tool_call_id=call_id,
-                    name="cancel_refund",
-                ),
-            ],
-            "events": [_event("refund_cancelled", summary="未写入退款申请")],
-        }
+        public = _public_result(result)
+        events = [_event("tool_result", tool="cancel_refund", ok=result.get("ok", False),
+                         summary=_result_summary("cancel_refund", result), result=public,
+                         **({"event_id": f"operation:{operation_id_for(state, 'cancel_refund')}:confirmed"}
+                            if result.get("ok") else {}))]
+        if result.get("ok") and result.get("cancelled"):
+            events.append(_event("refund_cancelled", summary="已取消本次退款预检，未写入退款申请"))
+        return {**updates,
+                "messages": [AIMessage(content="", tool_calls=[{"name": "cancel_refund", "args": {},
+                                                               "id": call_id, "type": "tool_call"}]),
+                             ToolMessage(content=json.dumps(public, ensure_ascii=False),
+                                         tool_call_id=call_id, name="cancel_refund")], "events": events}
 
     def scoped_node(name: str, node: Any):
         async def run(state: AgentState) -> dict[str, Any]:
@@ -937,31 +998,22 @@ def build_graph(
     graph.add_conditional_edges(
         "tools",
         lambda state: (
-            "business_guard"
-            if state.get("business_check_status") == "pending"
-            else "approval"
-            if state.get("pending_approval")
+            END if state.get("pending_question")
+            else "approval" if state.get("pending_approval")
+            else "business_guard" if state.get("business_check_status") == "pending"
             else "tools"
             if state.get("tool_call_queue")
             else "agent"
         ),
-        {"business_guard": "business_guard", "approval": "approval", "tools": "tools", "agent": "agent"},
+        {"business_guard": "business_guard", "approval": "approval", "tools": "tools", "agent": "agent", END: END},
     )
     graph.add_conditional_edges(
         "approval",
         lambda state: "submit_refund" if state.get("approval_decision", {}).get("action") == "confirm" else "cancel_refund",
         {"submit_refund": "submit_refund", "cancel_refund": "cancel_refund"},
     )
-    graph.add_conditional_edges(
-        "submit_refund",
-        lambda state: "tools" if state.get("tool_call_queue") else "agent",
-        {"tools": "tools", "agent": "agent"},
-    )
-    graph.add_conditional_edges(
-        "cancel_refund",
-        lambda state: "tools" if state.get("tool_call_queue") else "agent",
-        {"tools": "tools", "agent": "agent"},
-    )
+    graph.add_edge("submit_refund", "business_guard")
+    graph.add_edge("cancel_refund", "business_guard")
     return graph.compile(checkpointer=checkpointer)
 
 
@@ -976,11 +1028,9 @@ def deterministic_answer(state: AgentState) -> str:
             f"{failed_labels[name]}：{_result_summary(name, item)}"
             if name in failed_labels and not item.get("ok", True) else _result_summary(name, item)
             for name, item in facts.items())
-    if facts.get("submit_refund", {}).get("refund_id"):
-        item = facts["submit_refund"]
-        return f"模拟退款申请 {item['refund_id']} 已创建，金额 {item.get('amount')}，状态 {item.get('status', '待处理')}。"
-    if facts.get("cancel_refund", {}).get("cancelled"):
-        return "已取消本次退款确认，未提交退款申请。"
+    for name in ("submit_refund", "cancel_refund"):
+        if name in facts:
+            return _result_summary(name, facts[name])
     lines = [_result_summary(name, item) for name, item in facts.items()]
     return "；".join(lines) if lines else "本次处理未取得完整结果，请稍后重新描述诉求。"
 
@@ -993,12 +1043,23 @@ def _result_summary(name: str, result: dict[str, Any]) -> str:
     if name == "query_logistics":
         return result.get("summary", "物流信息已查询")
     if name == "refund_preview":
+        if result.get("decision_code") == "ALREADY_HAS_PENDING":
+            existing = result.get("existing_application") or {}
+            return f"该订单已有模拟退款申请 {existing.get('refund_id')}，状态 {existing.get('status')}。"
         return result.get("reason", "退款规则预检完成")
     if name == "submit_refund":
-        return f"模拟退款申请 {result.get('refund_id')}，金额 ¥{result.get('amount')}"
+        verb = "已存在" if result.get("result_kind") == "already_exists" else "已创建"
+        return f"模拟退款申请 {result.get('refund_id')} {verb}，金额 ¥{result.get('amount')}，状态 {result.get('status', '待处理')}。"
+    if name == "cancel_refund":
+        return {"CANCELLED": "已取消本次退款预检，未提交退款申请。",
+                "EXPIRED": "该预检已过期。", "INVALIDATED": "该预检已失效。",
+                "CONSUMED": "该预检已用于提交申请，无法取消。",
+                "NOT_FOUND": "暂未找到该退款预检。"}.get(result.get("preview_status"), "取消结果待核查。")
     if name == "create_ticket":
         status = result.get("status")
-        content = f"已按你的要求创建演示人工工单 {result.get('ticket_id')}，"
+        label = {"reused": "已关联原演示人工工单", "follow_up": "已创建演示人工后续工单"}.get(
+            result.get("result_kind"), "已按你的要求创建演示人工工单")
+        content = f"{label} {result.get('ticket_id')}，"
         content += f"当前状态：{status}。" if status else "状态未返回，需核对。"
         if status in ("待处理", "PENDING"):
             content += "坐席待受理，后续核查仍为待办。"

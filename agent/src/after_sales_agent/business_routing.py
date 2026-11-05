@@ -39,6 +39,8 @@ _HUMAN_ACTIONS = (
     "请人工联系", "联系人工", "让人工处理", "我要人工处理", "人工跟进", "创建工单",
     "提交工单", "转给客服", "转交客服", "找客服", "客服介入",
     "创建投诉工单", "提交投诉工单", "创建售后工单", "提交售后工单",
+    "我要投诉", "我想投诉", "帮我投诉", "替我投诉", "请投诉", "退款并投诉", "退款且投诉",
+    "请继续跟进", "帮我继续跟进", "我要继续跟进",
 )
 _HUMAN_ACTION = re.compile("|".join(re.escape(item) for item in sorted(_HUMAN_ACTIONS, key=len, reverse=True)))
 _QUOTED_TEXT = re.compile(
@@ -70,7 +72,7 @@ _CURRENT_DELAY = re.compile(
 )
 
 
-def user_requested_human(query: str) -> bool:
+def requested_ticket_kind(query: str) -> str | None:
     """Recognize current, unquoted requests, with the latest explicit clause winning.
 
     This is a conservative authorization gate, not a general semantic classifier.
@@ -79,7 +81,7 @@ def user_requested_human(query: str) -> bool:
     """
     unquoted = _QUOTED_TEXT.sub("", query.lower())
     text = re.sub(r"[^\S\n]+", "", unquoted)
-    authorized = False
+    authorized = None
     reported_introduction = False
     for clause in filter(None, _HUMAN_CLAUSE.split(text)):
         matches = list(_HUMAN_ACTION.finditer(clause))
@@ -94,7 +96,7 @@ def user_requested_human(query: str) -> bool:
             reported_introduction = False
         if not matches:
             if _REQUEST_WITHDRAWAL.fullmatch(clause):
-                authorized = False
+                authorized = None
             continue
         if re.search(r"如果|假如|倘若|万一|要是", clause):
             continue
@@ -105,12 +107,23 @@ def user_requested_human(query: str) -> bool:
             if _NEGATIVE_REQUEST.search(prefix) or re.match(
                 r"^(?:就|先|暂时)?(?:不用|不要|不需要|不必|算了|免了|取消)", suffix
             ):
-                authorized = False
+                authorized = None
+            elif re.search(r"进度|处理好了吗|处理结果|工单状态", clause) and re.search(r"查|询问|看看|如何", clause):
+                continue
             elif _INFORMATIONAL_REQUEST.search(clause) and not _DIRECT_REQUEST_PREFIX.search(prefix):
                 continue
+            elif match.group() in ("退款并投诉", "退款且投诉") and (prefix or suffix in ("吗", "么")) and not _DIRECT_REQUEST_PREFIX.search(prefix):
+                continue
             else:
-                authorized = True
+                if "投诉" in match.group():
+                    authorized = "投诉"
+                elif authorized is None:
+                    authorized = "人工协助"
     return authorized
+
+
+def user_requested_human(query: str) -> bool:
+    return requested_ticket_kind(query) is not None
 
 
 def user_requested_refund_check(query: str) -> bool:

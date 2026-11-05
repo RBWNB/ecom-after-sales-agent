@@ -14,6 +14,7 @@ from after_sales_agent.call_logging import call_context
 from after_sales_agent.execution import execution_window
 from after_sales_agent.graph import has_pending_interrupt, stream_graph
 from after_sales_agent.history_projection import project_approval, project_operation
+from after_sales_agent.ticket_matters import matter_choice
 from after_sales_agent.memory import mark_policy_history, safe_value
 from after_sales_agent.state_contracts import (
     OwnershipDenied, SessionBusy, SessionNotFound, StoreError, VersionConflict,
@@ -113,12 +114,14 @@ class Conversations:
     async def _repair_known_results(self, thread_id):
         """Repair a local projection gap; never query or replay a business action."""
         observed = set()
+        event_ids = set()
         sequence = 0
         while True:
             page = await self.store.list_events(thread_id, after_sequence=sequence, limit=200)
             for event in page["items"]:
+                event_ids.add(event["event_id"])
                 result = event.get("result") or {}
-                for key in ("refund_id", "ticket_id"):
+                for key in ("refund_id", "ticket_id", "preview_id"):
                     if result.get(key):
                         observed.add((key, result[key]))
             sequence = page["next_sequence"]
@@ -126,11 +129,15 @@ class Conversations:
                 break
         for operation in await self.store.list_operations(thread_id):
             result = operation.get("result") or {}
-            identities = [(key, result[key]) for key in ("refund_id", "ticket_id") if result.get(key)]
-            if operation["status"] != "SUCCEEDED" or not identities or all(item in observed for item in identities):
+            identity_keys = ("preview_id",) if operation["tool"] == "cancel_refund" else ("refund_id", "ticket_id")
+            identities = [(key, result[key]) for key in identity_keys if result.get(key)]
+            event_id = f"operation:{operation['operation_id']}:confirmed"
+            legacy_seen = not result.get("result_kind") and operation["tool"] != "cancel_refund" and all(
+                item in observed for item in identities)
+            if operation["status"] != "SUCCEEDED" or not identities or event_id in event_ids or legacy_seen:
                 continue
             await self.store.append_events(thread_id, [{"type": "tool_result", "ok": True,
-                "event_id": f"operation:{operation['operation_id']}:confirmed", "tool": operation["tool"],
+                "event_id": event_id, "tool": operation["tool"],
                 "timestamp": operation["updated_at"], "task_id": operation["task_id"],
                 "result": result, "summary": "业务系统已返回确定结果；执行中断后的本地记录已补齐"}])
             observed.update(identities)
@@ -166,7 +173,15 @@ class Conversations:
             try:
                 result = await self.preview_status({"preview_token": token, "user_id": session["owner_id"],
                                                     "order_id": session["order_id"]})
-                approval["validity"] = "valid" if result.get("valid") else "expired"
+                status = result.get("preview_status")
+                if status in ("ELIGIBLE", "EXPIRED", "CANCELLED", "INVALIDATED", "CONSUMED", "NOT_FOUND"):
+                    approval["preview_status"] = status
+                if result.get("valid") is True and status in (None, "ELIGIBLE"):
+                    approval["validity"] = "valid"
+                elif status == "EXPIRED" or (status is None and result.get("valid") is False):
+                    approval["validity"] = "expired"
+                elif status in ("CANCELLED", "INVALIDATED", "CONSUMED", "NOT_FOUND"):
+                    approval["validity"] = "invalid"
                 approval.setdefault("refund_draft", {})["expires_at"] = result.get("expires_at")
             except (httpx.HTTPError, ValueError, TimeoutError):
                 pass
@@ -212,10 +227,14 @@ class Conversations:
             question = values.get("pending_question")
             if question_id and (not question or question_id != question.get("question_id")):
                 raise VersionConflict()
-            continuing = bool(question)
+            continuing = bool(question) and (question.get("kind") != "ticket_matter" or matter_choice(message))
             turn_id = str(uuid.uuid4())
             task_id = values.get("task_id") if continuing else str(uuid.uuid4())
             query = f"原诉求：{question.get('goal', '')}。用户补充：{message}" if continuing else message
+            if continuing and question.get("kind") == "ticket_matter":
+                # The saved clarification authorizes only the outstanding ticket step.
+                intent = "我要投诉" if question.get("ticket_kind") == "投诉" else "请转人工"
+                query = f"{intent}。用户选择：{message}"
             # A direct reply to the saved authorization question is explicit task-local consent.
             if continuing and question.get("kind") == "human_authorization" and message.strip() in ("是", "是的", "好", "好的", "需要", "确认"):
                 query = query + "。用户本次明确请求：请转人工。"
@@ -296,7 +315,7 @@ class Conversations:
                 ordinal += 1
                 clean = safe_value({**event, "thread_id": thread_id, "turn_id": turn_id,
                                     "timestamp": event.get("timestamp") or datetime.now(timezone.utc).isoformat(),
-                                    "event_id": f"{turn_id}:{ordinal}:{event.get('type', 'event')}"})
+                                    "event_id": event.get("event_id") or f"{turn_id}:{ordinal}:{event.get('type', 'event')}"})
                 saved = await self.store.append_events(thread_id, [clean], owner_id=owner)
                 for value in saved:
                     await queue.put(value)

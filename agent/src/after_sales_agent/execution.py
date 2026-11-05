@@ -13,10 +13,24 @@ import httpx
 from pydantic import ValidationError
 
 from after_sales_agent.tool_registry import Effect, ToolSpec
-from after_sales_agent.business_routing import user_requested_refund_check
+from after_sales_agent.business_routing import user_requested_human, user_requested_refund_check
 from langchain_core.messages import HumanMessage
 
 _deadline: ContextVar[float | None] = ContextVar("execution_deadline", default=None)
+
+_PREVIEW_REJECTIONS = {
+    "EXPIRED": "退款预检已过期，请重新预检。",
+    "CANCELLED": "退款预检已取消。",
+    "CONSUMED": "该预检已用于提交申请。",
+    "INVALIDATED": "退款预检已失效，请重新预检并确认。",
+    "AMOUNT_CHANGED": "实付金额已变化，请重新预检并确认。",
+    "RULE_VERSION_CHANGED": "退款规则已变化，请重新预检并确认。",
+    "ORDER_STATUS": "当前订单状态不适用该模拟退款规则。",
+    "UNPAID": "当前实付金额不符合预检条件。",
+    "LOGISTICS_STATUS": "物流状态已变化，请重新核验。",
+    "STALLED_TOO_SHORT": "物流尚未停滞满72小时。",
+    "FACTS_UNAVAILABLE": "暂未取得完整业务事实，无法核验。",
+}
 
 
 class ExecutionLimit(Exception):
@@ -70,24 +84,37 @@ def _validate_result(spec: ToolSpec, result: Any):
         raise ValueError("invalid_response") from None
 
 
+def operation_id_for(state: dict[str, Any], tool: str) -> str:
+    """Derive the same private operation identity for dispatch and history repair."""
+    task_id = state.get("task_id") or state.get("turn_id") or state["thread_id"]
+    step_id = f"{task_id}:{state.get('turn_id', '')}:{tool}"
+    return hashlib.sha256(step_id.encode()).hexdigest()[:40]
+
+
 async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, Any],
                   call: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]],
                   store: Any = None) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
-    if spec.authorization == "refund_intent":
-        # Re-evaluate the user text, never a cached plan or model-built goal.
+    if spec.authorization in ("refund_intent", "explicit_human_request"):
+        # Re-evaluate the user text at dispatch, including old checkpoints.
         query = state.get("planning_query") or next((str(m.content) for m in reversed(
             state.get("messages", [])) if isinstance(m, HumanMessage)), "")
-        if not user_requested_refund_check(query):
+        if spec.authorization == "refund_intent" and not user_requested_refund_check(query):
             return failure("refund_request_not_authorized"), {}, []
+        if spec.authorization == "explicit_human_request" and not user_requested_human(query):
+            return failure("human_request_not_authorized"), {}, []
+    if spec.authorization == "hitl_cancel" and state.get("approval_decision", {}).get("action") != "cancel":
+        return failure("cancel_not_authorized"), {}, []
     budget = dict(state.get("execution_budget") or {})
     attempts = dict(budget.get("attempts") or {})
     events: list[dict[str, Any]] = []
     task_id = state.get("task_id") or state.get("turn_id") or state["thread_id"]
     step_id = f"{task_id}:{state.get('turn_id', '')}:{spec.name}"
     max_attempts = 2 if spec.effect == Effect.READ else 1
-    operation_id = hashlib.sha256(step_id.encode()).hexdigest()[:40]
+    operation_id = operation_id_for(state, spec.name)
     side_effect = spec.effect != Effect.READ
-    group = "refund" if spec.name in ("refund_preview", "submit_refund") else "ticket"
+    group = "refund" if spec.name in ("refund_preview", "submit_refund", "cancel_refund") else "ticket"
+    if spec.name == "refund_preview":
+        payload = {**payload, "operation_id": operation_id}
     private_operations = dict(state.get("private_operations") or {})
     if side_effect and any(item.get("group") == group and item.get("status") in ("IN_FLIGHT", "UNKNOWN")
                            for item in private_operations.values()):
@@ -105,7 +132,7 @@ async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, A
         return {"execution_budget": budget, "private_operations": private_operations}
 
     while attempts.get(step_id, 0) < max_attempts:
-        reserve_submit = spec.effect == Effect.PREVIEW or (state.get("pending_approval") and spec.name != "submit_refund")
+        reserve_submit = spec.effect == Effect.PREVIEW or (state.get("pending_approval") and spec.effect != Effect.CONFIRMATION)
         cap = 7 if reserve_submit else 8
         if budget.get("tool_calls", 0) >= cap or remaining_seconds() <= 0:
             return failure("execution_budget"), updates(), events
@@ -141,6 +168,7 @@ async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, A
             status = error.response.status_code
             # Only explicit client rejection is a definite refusal of a write.
             definite_rejection = False
+            rejection = {}
             if status in (400, 403, 404, 409, 422):
                 try:
                     rejection = error.response.json()
@@ -151,6 +179,13 @@ async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, A
             transient = status in (408, 429) or status >= 500
             result = failure("write_outcome_unknown" if unknown else
                              "service_unavailable" if transient else "business_rejected", unknown=unknown)
+            if definite_rejection and group == "refund":
+                code = rejection.get("decision_code")
+                if isinstance(code, str) and code in _PREVIEW_REJECTIONS:
+                    result.update(decision_code=code, message=_PREVIEW_REJECTIONS[code])
+                    preview_status = rejection.get("preview_status")
+                    if preview_status in ("EXPIRED", "CANCELLED", "CONSUMED", "INVALIDATED", "ELIGIBLE"):
+                        result["preview_status"] = preview_status
         except ExecutionLimit:
             # The deadline can expire while the intent is being committed.
             # An operation that never entered dispatch has no unknown outcome.

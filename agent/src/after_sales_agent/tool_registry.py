@@ -78,6 +78,27 @@ class RefundResult(GenericResult):
     success_fields = ("refund_id", "amount")
 
 
+class CancelRefundResult(GenericResult):
+    """Validate the Java terminal state before acknowledging cancellation."""
+
+    preview_status: Literal["CANCELLED", "EXPIRED", "INVALIDATED", "CONSUMED", "NOT_FOUND"] | None = None
+    cancelled: StrictBool | None = None
+    success_fields = ("preview_status", "cancelled")
+
+    @model_validator(mode="after")
+    def validate_cancellation(self):
+        if self.ok and self.cancelled != (self.preview_status == "CANCELLED"):
+            raise ValueError("inconsistent_cancel_outcome")
+        return self
+
+
+class TicketContextResult(GenericResult):
+    """Accept only a current-session list for controlled matter selection."""
+
+    matters: list[dict[str, Any]] | None = None
+    success_fields = ("matters",)
+
+
 @dataclass(frozen=True)
 class ToolSpec:
     name: str
@@ -142,4 +163,8 @@ REGISTRY = ToolRegistry([
              TicketInput, ("query_order",), Effect.WRITE, authorization="explicit_human_request", output_model=TicketResult),
     ToolSpec("submit_refund", "/internal/tools/refunds/submit", "对应用户显式确认后的专用提交路径",
              PreviewInput, effect=Effect.CONFIRMATION, model_visible=False, authorization="hitl_confirm", output_model=RefundResult),
+    ToolSpec("cancel_refund", "/internal/tools/refunds/cancel", "对应用户显式取消原预检的专用路径",
+             effect=Effect.CONFIRMATION, model_visible=False, authorization="hitl_cancel", output_model=CancelRefundResult),
+    ToolSpec("ticket_context", "/internal/tools/tickets/context", "读取当前会话可信工单事项",
+             model_visible=False, output_model=TicketContextResult),
 ])

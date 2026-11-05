@@ -57,6 +57,8 @@ class FakeJava:
         self.preview_reads: list[dict] = []
         self.submit_timeout = False
         self.preview_valid = True
+        self.cancel_timeout = False
+        self.matters: dict[str, dict] = {}
 
     def client(self, *args, **kwargs):
         fake = self
@@ -92,8 +94,26 @@ class FakeJava:
             if self.submit_timeout:
                 raise httpx.ReadTimeout("simulated response lost", request=httpx.Request("POST", "http://fake/refunds"))
             return Response({"ok": True, "simulated": True, "refund_id": f"RF-{len(self.refunds)}", "amount": 199, "status": "待处理"})
+        if path == "/internal/tools/refunds/cancel":
+            if self.cancel_timeout:
+                raise httpx.ReadTimeout("simulated cancellation response lost", request=httpx.Request("POST", "http://fake/refunds/cancel"))
+            return Response({"ok": True, "preview_id": "preview-fixture", "cancelled": self.preview_valid,
+                             "preview_status": "CANCELLED" if self.preview_valid else "EXPIRED"})
+        if path == "/internal/tools/tickets/context":
+            return Response({"ok": True, "matters": [item for item in self.matters.values()
+                             if item["thread_id"] == payload["agent_thread_id"]]})
         if path == "/internal/tools/tickets":
-            return Response({"ok": True, "ticket_id": "TK-1", "status": "待处理", "type": "人工协助"})
+            matter_id = payload["matter_id"]
+            previous = self.matters.get(matter_id)
+            kind = "created" if previous is None else "follow_up" if previous["status"] == "已处理" else "reused"
+            ticket_id = previous["ticket_id"] if kind == "reused" else f"TK-{self.count('/tickets')}"
+            self.matters[matter_id] = {"matter_id": matter_id, "ticket_id": ticket_id, "status": "待处理",
+                                       "order_id": payload.get("order_id"), "thread_id": payload["agent_thread_id"]}
+            result = {"ok": True, "ticket_id": ticket_id, "status": "待处理", "type": payload["issue_type"],
+                      "result_kind": kind, "matter_id": matter_id}
+            if kind == "follow_up":
+                result["previous_ticket_id"] = previous["ticket_id"]
+            return Response(result)
         raise AssertionError(f"Unexpected fake Java path: {path}")
 
     async def preview_status(self, payload):
@@ -293,6 +313,93 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
             action="cancel", approval_id=before["approval"]["approval_id"]))
         self.assertEqual(self.java.count("/submit"), 0)
+        self.assertIsNone((await self.detail(thread))["approval"])
+
+    async def test_cancelled_combination_dispatches_complaint_after_approval(self):
+        thread = await self.create()
+        await self.chat(thread, "快递没收到，帮我退款并投诉")
+        self.assertEqual(self.java.count("/tickets"), 0)
+        approval = (await self.detail(thread))["approval"]
+        events = await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+            action="cancel", approval_id=approval["approval_id"]))
+        paths = [path for path, _ in self.java.requests]
+        self.assertLess(paths.index("/internal/tools/refunds/cancel"), paths.index("/internal/tools/tickets"))
+        ticket = next(payload for path, payload in self.java.requests if path.endswith("/tickets"))
+        self.assertEqual(ticket["issue_type"], "投诉")
+        self.assertEqual(ticket["context_snapshot"]["schema_version"], 2)
+        self.assertTrue(ticket["context_snapshot"]["facts"])
+        self.assertEqual(self.java.count("/submit"), 0)
+        self.assertTrue(any(event["type"] == "refund_cancelled" for event in events))
+
+    async def test_cancel_timeout_preserves_original_operation_without_complaint_dispatch(self):
+        thread = await self.create()
+        await self.chat(thread, "快递没收到，帮我退款并投诉")
+        approval = (await self.detail(thread))["approval"]
+        self.java.cancel_timeout = True
+        events = await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+            action="cancel", approval_id=approval["approval_id"]))
+        unresolved = await self.store.get_unresolved(thread, group="refund")
+        self.assertEqual([record["tool"] for record in unresolved], ["cancel_refund"])
+        self.assertIn("preview_token", unresolved[0]["payload"])
+        self.assertFalse(any(event["type"] == "refund_cancelled" for event in events))
+        self.assertEqual(self.java.count("/tickets"), 0)
+        await self.close()
+        await self.open()
+        self.assertEqual((await self.detail(thread))["task_status"], "UNKNOWN")
+        self.assertEqual(self.java.count("/cancel"), 1)
+
+    async def test_explicit_same_matter_reuses_then_follows_resolved_ticket(self):
+        thread = await self.create()
+        await self.chat(thread, "我要投诉")
+        matter = next(iter(self.java.matters.values()))
+        await self.chat(thread, "同一件事请转人工")
+        history = await self.detail(thread)
+        self.assertIn("已关联原演示人工工单 TK-1", history["messages"][-1]["text"])
+        matter = self.java.matters[matter["matter_id"]]
+        matter["status"] = "已处理"
+        await self.chat(thread, "请继续跟进这件事")
+        history = await self.detail(thread)
+        receipt = [event["result"] for event in history["events"] if event.get("tool") == "create_ticket"
+                   and event.get("type") == "tool_result"][-1]
+        self.assertEqual(receipt["result_kind"], "follow_up")
+        self.assertEqual(receipt["previous_ticket_id"], "TK-1")
+        writes = [body for path, body in self.java.requests if path.endswith("/tickets")]
+        self.assertEqual([body["matter_action"] for body in writes], ["create", "continue", "continue"])
+        self.assertEqual(len({body["matter_id"] for body in writes}), 1)
+        self.assertEqual(len({body["idempotency_key"] for body in writes}), 3)
+
+    async def test_ambiguous_same_session_request_clarifies_without_creating(self):
+        thread = await self.create()
+        await self.chat(thread, "我要投诉")
+        await self.chat(thread, "请转人工")
+        detail = await self.detail(thread)
+        self.assertEqual(detail["task_status"], "WAITING_USER")
+        self.assertEqual(self.java.count("/tickets"), 1)
+        await self.chat(thread, "新事项", question_id=detail["question"]["question_id"])
+        self.assertEqual(self.java.count("/tickets"), 2)
+        self.assertEqual(len(self.java.matters), 2)
+
+    async def test_status_question_cannot_inherit_matter_write_authorization(self):
+        thread = await self.create()
+        await self.chat(thread, "我要投诉")
+        await self.chat(thread, "请转人工")
+        self.assertEqual((await self.detail(thread))["task_status"], "WAITING_USER")
+        await self.chat(thread, "这件事处理到哪了？")
+        self.assertEqual(self.java.count("/tickets"), 1)
+
+    async def test_matter_selection_does_not_restart_cancelled_refund(self):
+        thread = await self.create()
+        await self.chat(thread, "我要投诉")
+        await self.chat(thread, "快递没收到，帮我退款并投诉")
+        approval = (await self.detail(thread))["approval"]
+        await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+            action="cancel", approval_id=approval["approval_id"]))
+        detail = await self.detail(thread)
+        self.assertEqual(detail["task_status"], "WAITING_USER")
+        await self.chat(thread, "原工单", question_id=detail["question"]["question_id"])
+        self.assertEqual(self.java.count("/preview"), 1)
+        self.assertEqual(self.java.count("/cancel"), 1)
+        self.assertEqual(self.java.count("/tickets"), 2)
         self.assertIsNone((await self.detail(thread))["approval"])
 
     async def test_checkpoint_interrupt_repairs_missing_directory_form_before_cleanup(self):

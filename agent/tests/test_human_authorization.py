@@ -17,6 +17,7 @@ class HumanAuthorizationTest(unittest.TestCase):
             "转人工", "请转人工", "帮我转接人工", "麻烦联系人工", "我要人工客服",
             "我需要人工跟进", "请人工联系我", "让人工处理", "请创建工单", "提交工单",
             "请创建投诉工单", "帮我提交售后工单", "请客服介入", "能帮我转人工吗？",
+            "我要投诉", "帮我投诉", "快递没收到，帮我退款并投诉",
             "别忘了帮我转人工", "不要忘记转人工", "不用查物流，直接帮我转人工",
         ):
             self.assert_authorized(text, True)
@@ -75,7 +76,8 @@ class HumanAuthorizationTest(unittest.TestCase):
     def test_general_policy_questions_and_complaints_are_not_authorization(self):
         for text in (
             "怎么转人工", "人工客服收费吗", "创建工单流程是什么", "转人工按钮在哪里",
-            "转人工是什么意思", "如果物流查询失败再转人工", "我要投诉", "帮我投诉",
+            "转人工是什么意思", "如果物流查询失败再转人工", "投诉", "可以退款并投诉吗？",
+            "客服说，帮我投诉", "请解释“我要投诉”", "不要帮我投诉", "查询投诉工单进度",
             "非常不满意", "这客服太差了",
         ):
             self.assert_authorized(text, False)

@@ -93,7 +93,7 @@ class HumanHandoffAfterFailedLookupTest(unittest.IsolatedAsyncioTestCase):
 
         with patch("after_sales_agent.graph.httpx.AsyncClient", FakeJavaClient):
             first = await graph.ainvoke(graph_input("请帮我查物流，查不到就转人工"), config=config)
-            second = await graph.ainvoke(graph_input("请再次转人工处理"), config=config)
+            second = await graph.ainvoke(graph_input("另一个事项，请再次转人工处理"), config=config)
 
         self.assertEqual(len(FakeJavaClient.ticket_requests), 2)
         self.assertIn("物流查询未完成", FakeJavaClient.ticket_requests[0]["unresolved_issues"])

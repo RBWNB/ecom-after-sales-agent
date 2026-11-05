@@ -13,6 +13,7 @@ _RESULT_KEYS = frozenset({
     "ok", "eligible", "reason", "message", "error", "code", "user_id", "order_id", "status", "item",
     "paid_amount", "amount", "simulated", "refund_id", "ticket_id", "type", "stalled_days",
     "summary", "amount_read_only", "expires_at", "preview_expires_at", "expired",
+    "preview_id", "preview_status", "decision_code", "cancelled", "result_kind", "previous_ticket_id", "outcome_unknown",
 })
 _CITATION_KEYS = frozenset({"doc_id", "title", "version", "source", "quote", "distance",
                             "content_version", "content_hash", "index_fingerprint", "synthetic"})
@@ -83,13 +84,16 @@ def project_tool_result(value: Mapping[str, Any]) -> dict[str, Any]:
         result["message"] = "业务服务调用未能确认结果"
     if isinstance(value.get("draft"), Mapping):
         result["draft"] = _pick(value["draft"], _DRAFT_KEYS)
+    if isinstance(value.get("existing_application"), Mapping):
+        result["existing_application"] = _pick(value["existing_application"],
+            frozenset({"refund_id", "status", "amount", "order_id", "simulated"}))
     return result
 
 
 def project_approval(value: Mapping[str, Any] | None) -> dict[str, Any] | None:
     if value is None:
         return None
-    result = _pick(value, frozenset({"kind", "title", "approval_id", "approval_version", "version", "task_id", "editable_fields", "read_only_fields", "expired"}))
+    result = _pick(value, frozenset({"kind", "title", "approval_id", "approval_version", "version", "task_id", "editable_fields", "read_only_fields", "expired", "preview_status", "decision_code"}))
     draft = value.get("refund_draft", value.get("draft", value if _DRAFT_KEYS.intersection(value) else {}))
     if isinstance(draft, Mapping):
         result["refund_draft"] = _pick(draft, _DRAFT_KEYS)
