@@ -7,7 +7,7 @@ from dataclasses import dataclass
 TOOL_ORDER = ("query_order", "query_logistics", "refund_preview", "create_ticket")
 
 _POLICY_TERMS = (
-    "规则", "政策", "条件", "标准", "多久", "几天", "时效", "流程", "怎么处理",
+    "规则", "政策", "条件", "标准", "多久", "几天", "时效", "流程", "怎么处理", "是什么意思",
     "如何处理", "怎么申请", "如何申请", "可以申请吗", "能不能申请", "收费吗", "运费",
     "赔偿", "保修", "退货", "换货", "维修", "补发", "退款",
 )

@@ -52,6 +52,13 @@ class RefundAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(plan.question)
                     self.assertIn("removed:refund_preview", changes)
 
+    def test_threshold_definition_does_not_query_personal_logistics(self):
+        policy = resolve_business_plan("物流停滞满72小时是什么意思？")
+        self.assertTrue(policy.faq_query_required)
+        self.assertEqual(policy.required_business_tools, ())
+        current = resolve_business_plan("我的物流状态显示运输中断是什么意思？")
+        self.assertEqual(current.required_business_tools, ("query_order", "query_logistics"))
+
     def test_unclear_intent_is_clarified_and_explicit_case_keeps_dependencies(self):
         proposal = TaskPlan(goal="不可靠提议", intent="refund")
         for unclear in ("处理一下", "我想退款"):
