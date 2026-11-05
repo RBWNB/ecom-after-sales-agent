@@ -18,7 +18,7 @@
 12. [docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md](docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md)：S2/S3小规模真实工程联调计划；C32确认七场景和独立库受控写入，C33要求总费用不超过10元，C34提供dashscope.aliyuncs.com并仅授权从agent/.env加载Key；费用预留已补齐并离线验证，真实场景结果另行记录。
 13. [docs/S2_S3_LIVE_PREPARATION_REPORT.md](docs/S2_S3_LIVE_PREPARATION_REPORT.md)：C31持久预算/同进程证据182项离线，C34后费用预留/Key隔离235项离线；真实结果另见LIVE_REPORT。
 14. [docs/S2_S3_LIVE_REPORT.md](docs/S2_S3_LIVE_REPORT.md)：L1—L7业务场景分批通过；原失败与验收器拒绝保留，67fbbac下独立复核真实证据通过；累计45HTTP/0.325583元上界、Python284项，服务已停，不自动进入S4/S6。
-15. [docs/S4_PLAN.md](docs/S4_PLAN.md)：S4源码现状核查、前置业务规则、建议范围/8切片及验收。第一批C38—C40已确认明确投诉授权、满72小时及同订单最多一笔待处理模拟退款申请；C41已确认退款适用状态及快照；当前仅讨论/文档，生命周期/审计、工单复用及完整计划待确认；不编码、迁移或新增付费。
+15. [docs/S4_PLAN.md](docs/S4_PLAN.md)：S4源码现状核查、前置业务规则、建议范围/8切片及验收。第一批C38—C40已确认明确投诉授权、满72小时及同订单最多一笔待处理模拟退款申请；C41已确认退款适用状态及快照；C42已确认生命周期/审计；当前仅讨论/文档，工单复用及完整计划待确认；不编码、迁移或新增付费。
 
 详细来源按需读取，避免每次加载整个历史：
 
