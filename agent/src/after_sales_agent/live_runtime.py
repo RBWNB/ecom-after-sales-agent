@@ -1,6 +1,7 @@
 """Explicit acceptance runtime; normal application startup never enables it."""
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
@@ -19,7 +20,7 @@ from after_sales_agent.live_cost import (
     COST_POLICY, CostError, normalize_qwen_request, policy_digest, settlement, validate_supplier_request,
 )
 from after_sales_agent.live_budget import BudgetLimits
-from after_sales_agent.live_evidence import EvidenceCollector, _write_private_json
+from after_sales_agent.live_evidence import EvidenceCollector, _identifier, _uuid, _write_private_json
 
 _invocation: ContextVar[str | None] = ContextVar("acceptance_invocation", default=None)
 SCENE_REQUIRED_TYPES = {
@@ -36,6 +37,95 @@ class AcceptanceError(RuntimeError):
     def __init__(self, code):
         self.code = code
         super().__init__(code)
+
+
+def _deterministic_ticket_proof(snapshot, thread_id, records):
+    """只读核对真实checkpoint的当前轮回执；不采信模型自称或历史工具结果。"""
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+    from after_sales_agent.faq_publication import has_current_ticket_receipt
+    from after_sales_agent.graph import deterministic_answer
+
+    try:
+        state = snapshot.values
+        config = snapshot.config["configurable"]
+        turn_id = state.get("turn_id")
+        if (not isinstance(state, Mapping) or _uuid(turn_id) is None
+                or _identifier(thread_id) is None or state.get("thread_id") != thread_id
+                or config.get("thread_id") != thread_id or _uuid(config.get("checkpoint_id")) is None
+                or getattr(snapshot, "tasks", ()) or getattr(snapshot, "next", ())
+                or state.get("business_check_status") != "completed"
+                or state.get("tool_call_queue") or state.get("pending_approval") or state.get("pending_question")
+                or state.get("task_status") in ("UNKNOWN", "WRITE_OUTCOME_UNKNOWN", "WAITING_APPROVAL",
+                                                "WAITING_USER", "INTERRUPTED")
+                or not has_current_ticket_receipt(state)):
+            return None
+        route_calls = [item["call_id"] for item in records if item.get("turn_id") == turn_id
+                       and item.get("agent_thread_id") == thread_id and item.get("node_name") == "route_plan"
+                       and item.get("call_type") == "AGENT_CHAT" and item.get("status") == "SUCCESS"]
+        messages = state.get("messages", [])
+        human = next((index for index in range(len(messages) - 1, -1, -1)
+                      if isinstance(messages[index], HumanMessage)), None)
+        if not route_calls or human is None or not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls:
+            return None
+        tickets = [json.loads(str(item.content)) for item in messages[human + 1:]
+                   if isinstance(item, ToolMessage) and item.name == "create_ticket"]
+        if (not tickets or tickets[-1].get("ok") is not True
+                or _identifier(tickets[-1].get("ticket_id")) is None):
+            return None
+        answers = [item for item in state.get("events", []) if item.get("type") == "assistant_message"]
+        answer = state.get("final_answer")
+        if (not isinstance(answer, str) or not answer or not answers
+                or answer != deterministic_answer(state) or answer != messages[-1].content
+                or answer != answers[-1].get("content")
+                or answers[-1].get("thread_id", thread_id) != thread_id
+                or answers[-1].get("turn_id", turn_id) != turn_id):
+            return None
+        return {"kind": "deterministic_current_ticket_receipt", "thread_id": thread_id, "turn_id": turn_id,
+                "checkpoint_id": config["checkpoint_id"], "ticket_id": tickets[-1]["ticket_id"],
+                "route_plan_call_ids": sorted(route_calls), "answer_sha256": hashlib.sha256(answer.encode()).hexdigest()}
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+
+
+def validate_scene_evidence(scene: str, receipts: Iterable[Mapping[str, Any]], records: Iterable[Mapping[str, Any]],
+                            *, required_types: Iterable[str] = (), min_nodes: Mapping[str, int] | None = None,
+                            snapshots: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """纯场景门禁，供同sink核对后或封存证据只读复审使用；不会解除halt或补造日志。
+
+    调用者须先完成同进程日志/逐轮数据库核对。仅L7允许真实当前轮工单checkpoint
+    替代未发生的最终模型调用；所有实际调用、逐ID、类型、HTTP与规划约束仍保留。
+    """
+    if scene not in SCENE_REQUIRED_TYPES:
+        raise AcceptanceError("invalid_scene_evidence_requirements")
+    receipts = [item for item in receipts if item.get("scene") == scene and item.get("entered")]
+    records = list(records)
+    by_id = {item["call_id"]: item for item in records}
+    if (not receipts or len(records) != len(by_id) or set(by_id) != {item["call_id"] for item in receipts}
+            or any(by_id[item["call_id"]].get("turn_id") != item.get("turn_id")
+                   or by_id[item["call_id"]].get("call_type") != item.get("kind")
+                   or (item.get("node") is not None and by_id[item["call_id"]].get("node_name") != item["node"])
+                   for item in receipts)):
+        raise AcceptanceError("scene_call_evidence_mismatch")
+    if any(not item.get("http_attempts") for item in receipts):
+        raise AcceptanceError("scene_supplier_dispatch_missing")
+    required = set(required_types) | set(SCENE_REQUIRED_TYPES[scene])
+    nodes = dict(min_nodes or {})
+    for node in ("route_plan", "agent"):
+        nodes[node] = max(nodes.get(node, 0), 1)
+    proofs = []
+    if scene == "L7" and nodes["agent"] == 1 and not any(item.get("node_name") == "agent" for item in records):
+        for thread_id, snapshot in (snapshots or {}).items():
+            proof = _deterministic_ticket_proof(snapshot, thread_id, records)
+            if proof:
+                proofs.append(proof)
+        if proofs:
+            nodes.pop("agent")
+    if (required - {item["call_type"] for item in records}
+            or any(sum(item["node_name"] == node for item in records) < count for node, count in nodes.items())):
+        raise AcceptanceError("scene_required_evidence_missing")
+    return {"scene": scene, "nonzero_adapter_evidence": True, "zero_call_only": False,
+            "expected_invocations": len(receipts), "records": records,
+            "segments": sorted({item["segment"] for item in receipts}), "deterministic_receipt_proofs": proofs}
 
 
 class SupplierTransport(httpx.AsyncBaseTransport):
@@ -363,8 +453,8 @@ class AcceptanceRuntime:
             self.quiescing = False
             raise AcceptanceError("acceptance_work_still_running")
         try:
-            required = set(requirements.pop("required_types", ())) | set(SCENE_REQUIRED_TYPES[scene])
-            nodes = {**requirements.pop("min_nodes", {}), "route_plan": 1, "agent": 1}
+            required = requirements.pop("required_types", ())
+            nodes = requirements.pop("min_nodes", {})
             destination = requirements.pop("destination", None)
             # This segment is reconciled against this sink only. L4 may span a
             # controlled restart; old segments use their saved, sealed reports.
@@ -384,26 +474,26 @@ class AcceptanceRuntime:
                     raise AcceptanceError("previous_segment_evidence_invalid")
                 wanted = {item["call_id"] for item in receipts if item["segment"] == segment}
                 records.extend(item for item in previous["records"] if item["call_id"] in wanted)
-            by_id = {item["call_id"]: item for item in records}
-            if (not receipts or len(records) != len(by_id) or set(by_id) != {item["call_id"] for item in receipts}
-                    or any(by_id[item["call_id"]]["turn_id"] != item["turn_id"]
-                           or by_id[item["call_id"]]["call_type"] != item["kind"] for item in receipts)):
-                raise AcceptanceError("scene_call_evidence_mismatch")
-            if any(item["http_attempts"] == 0 for item in receipts):
-                self.ledger.halt("scene_supplier_dispatch_missing")
-                raise AcceptanceError("scene_supplier_dispatch_missing")
-            if (required - {item["call_type"] for item in records}
-                    or any(sum(item["node_name"] == node for item in records) < count for node, count in nodes.items())):
-                raise AcceptanceError("scene_required_evidence_missing")
-            report = {**report, "scene": scene, "nonzero_adapter_evidence": True, "zero_call_only": False,
-                      "expected_invocations": len(receipts), "records": records,
-                      "segments": sorted({item["segment"] for item in receipts}),
-                      "old_segments_reconciled_from_sealed_reports": True}
+            snapshots = {}
+            if scene == "L7" and not any(item["node_name"] == "agent" for item in records):
+                conversations = getattr(getattr(self.app, "state", None), "conversations", None)
+                graph = getattr(conversations, "graph", None)
+                if graph is not None:
+                    # Read the running application's actual graph/checkpointer;
+                    # a fresh graph or sink cannot prove this turn's publication.
+                    for thread_id in {item["agent_thread_id"] for item in records
+                                      if item["node_name"] == "route_plan" and item.get("agent_thread_id")}:
+                        snapshots[thread_id] = await graph.aget_state({"configurable": {"thread_id": thread_id}})
+            report = {**report, **validate_scene_evidence(scene, receipts, records,
+                required_types=required, min_nodes=nodes, snapshots=snapshots),
+                "old_segments_reconciled_from_sealed_reports": True}
             if destination:
                 _write_private_json(Path(destination), report)
             self.ledger.complete_scene(scene)
             return report
-        except Exception:
+        except Exception as error:
+            if getattr(error, "code", None) == "scene_supplier_dispatch_missing":
+                self.ledger.halt("scene_supplier_dispatch_missing")
             self.ledger.halt("scene_evidence_failed")
             raise
         finally:

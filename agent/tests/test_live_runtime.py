@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import asyncio
 from contextlib import asynccontextmanager
+from copy import deepcopy
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,14 +14,30 @@ from unittest.mock import patch
 import uuid
 
 import httpx
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from after_sales_agent.call_logging import AICallLogSink, call_context, set_active_call_log_sink
 from after_sales_agent.live_budget import BudgetError, BudgetLedger
 from after_sales_agent.live_config import make_manifest
 from after_sales_agent.live_cost import COST_POLICY, policy_digest
 from after_sales_agent.live_evidence import EvidenceError
-from after_sales_agent.live_runtime import AcceptanceError, AcceptanceRuntime, SupplierTransport
+from after_sales_agent.live_runtime import AcceptanceError, AcceptanceRuntime, SupplierTransport, validate_scene_evidence
+
+
+def ticket_snapshot(thread_id, turn_id):
+    """构造仅用于离线验证的工单checkpoint替身，不证明真实业务或模型效果。"""
+    from after_sales_agent.graph import deterministic_answer
+    receipt = {"ok": True, "ticket_id": "TK-OFFLINE-001", "status": "PENDING"}
+    state = {"thread_id": thread_id, "turn_id": turn_id, "business_check_status": "completed",
+             "task_status": "RUNNING", "tool_call_queue": [], "pending_approval": False,
+             "messages": [HumanMessage(content="请创建模拟人工工单"),
+                          ToolMessage(content=json.dumps(receipt), name="create_ticket", tool_call_id="offline-ticket")],
+             "private_operations": {"offline-operation": {"status": "SUCCEEDED"}}}
+    content = deterministic_answer(state)
+    state.update(final_answer=content, events=[{"type": "assistant_message", "content": content}])
+    state["messages"].append(AIMessage(content=content))
+    return SimpleNamespace(values=state, config={"configurable": {
+        "thread_id": thread_id, "checkpoint_id": str(uuid.uuid4())}}, tasks=(), next=())
 
 
 class LocalSink(AICallLogSink):
@@ -45,6 +62,138 @@ class LocalSink(AICallLogSink):
         return {"turn_id": turn_id, "expected": self._expected_by_turn[turn_id],
                 "delivered": self._delivered_by_turn[turn_id], "database_count": count,
                 "dropped": 0, "undelivered": 0, "reconciled": True}
+
+
+class SceneReceiptEvidenceTest(unittest.TestCase):
+    """离线合成证据仅验证验收门禁，不能替代真实checkpoint或供应商日志。"""
+
+    def setUp(self):
+        self.thread_id, self.turn_id = str(uuid.uuid4()), str(uuid.uuid4())
+        self.receipt = {"scene": "L7", "entered": True, "finished": True, "http_attempts": 1,
+                        "call_id": str(uuid.uuid4()), "turn_id": self.turn_id, "kind": "AGENT_CHAT",
+                        "node": "route_plan", "segment": str(uuid.uuid4())}
+        self.record = {"call_id": self.receipt["call_id"], "turn_id": self.turn_id,
+                       "agent_thread_id": self.thread_id, "call_type": "AGENT_CHAT",
+                       "node_name": "route_plan", "status": "SUCCESS"}
+        self.snapshot = ticket_snapshot(self.thread_id, self.turn_id)
+
+    def validate(self, *, scene="L7", receipt=None, record=None, snapshot=None, **requirements):
+        return validate_scene_evidence(scene, [receipt or self.receipt], [record or self.record],
+            snapshots={self.thread_id: snapshot or self.snapshot}, **requirements)
+
+    def test_code_receipt_proof_retains_actual_calls_and_exports_only_bound_metadata(self):
+        report = self.validate()
+        self.assertEqual(report["expected_invocations"], 1)
+        self.assertEqual(report["records"], [self.record])
+        proof = report["deterministic_receipt_proofs"][0]
+        self.assertEqual(proof["route_plan_call_ids"], [self.receipt["call_id"]])
+        self.assertEqual(proof["checkpoint_id"], self.snapshot.config["configurable"]["checkpoint_id"])
+        self.assertNotIn(self.snapshot.values["final_answer"], json.dumps(report, ensure_ascii=False))
+
+    def test_historical_receipt_model_claim_and_planner_only_cannot_prove_current_ticket(self):
+        for kind in ("historical_receipt", "model_claim", "planner_only"):
+            with self.subTest(kind=kind):
+                snapshot = deepcopy(self.snapshot)
+                if kind == "historical_receipt":
+                    snapshot.values["messages"].insert(-1, HumanMessage(content="新一轮请求"))
+                else:
+                    snapshot.values["messages"] = [HumanMessage(content="请转人工"),
+                        AIMessage(content=snapshot.values["final_answer"] if kind == "model_claim" else "")]
+                with self.assertRaisesRegex(AcceptanceError, "scene_required_evidence_missing"):
+                    self.validate(snapshot=snapshot)
+
+    def test_checkpoint_thread_turn_and_successful_route_plan_must_match_actual_log(self):
+        for kind in ("state_thread", "config_thread", "state_turn", "log_thread", "failed_plan", "replan_only"):
+            with self.subTest(kind=kind):
+                snapshot, record, receipt = deepcopy(self.snapshot), dict(self.record), dict(self.receipt)
+                if kind == "state_thread":
+                    snapshot.values["thread_id"] = str(uuid.uuid4())
+                elif kind == "config_thread":
+                    snapshot.config["configurable"]["thread_id"] = str(uuid.uuid4())
+                elif kind == "state_turn":
+                    snapshot.values["turn_id"] = str(uuid.uuid4())
+                elif kind == "log_thread":
+                    record["agent_thread_id"] = str(uuid.uuid4())
+                elif kind == "failed_plan":
+                    record["status"] = "FAILED"
+                else:
+                    record["node_name"] = receipt["node"] = "replan"
+                with self.assertRaisesRegex(AcceptanceError, "scene_required_evidence_missing"):
+                    self.validate(snapshot=snapshot, record=record, receipt=receipt)
+
+    def test_pending_or_unknown_work_never_qualifies_as_deterministic_publication(self):
+        changes = ({"business_check_status": "pending"}, {"tool_call_queue": [{"name": "create_ticket"}]},
+                   {"pending_approval": True}, {"pending_question": {"prompt": "请确认"}},
+                   {"task_status": "UNKNOWN"}, {"task_status": "WRITE_OUTCOME_UNKNOWN"},
+                   {"private_operations": {"pending": {"status": "IN_FLIGHT"}}},
+                   {"private_operations": {"unknown": {"status": "UNKNOWN"}}})
+        for change in changes:
+            with self.subTest(change=change):
+                snapshot = deepcopy(self.snapshot)
+                snapshot.values.update(change)
+                with self.assertRaisesRegex(AcceptanceError, "scene_required_evidence_missing"):
+                    self.validate(snapshot=snapshot)
+        for pending in ("tasks", "next"):
+            snapshot = deepcopy(self.snapshot)
+            setattr(snapshot, pending, ("pending",))
+            with self.subTest(pending=pending), self.assertRaisesRegex(AcceptanceError, "scene_required_evidence_missing"):
+                self.validate(snapshot=snapshot)
+
+    def test_tool_unknown_or_any_published_answer_disagreement_is_rejected(self):
+        for kind in ("tool_unknown", "final_answer", "last_ai", "assistant_event", "event_turn", "checkpoint_id"):
+            with self.subTest(kind=kind):
+                snapshot = deepcopy(self.snapshot)
+                if kind == "tool_unknown":
+                    snapshot.values["messages"][1] = ToolMessage(name="create_ticket", tool_call_id="offline-ticket",
+                        content=json.dumps({"ok": True, "ticket_id": "TK-OFFLINE-001", "outcome_unknown": True}))
+                elif kind == "final_answer":
+                    snapshot.values["final_answer"] += "请在虚构入口查看"
+                elif kind == "last_ai":
+                    snapshot.values["messages"][-1] = AIMessage(content="不同答复")
+                elif kind == "assistant_event":
+                    snapshot.values["events"][-1]["content"] = "不同答复"
+                elif kind == "event_turn":
+                    snapshot.values["events"][-1]["turn_id"] = str(uuid.uuid4())
+                else:
+                    snapshot.config["configurable"]["checkpoint_id"] = None
+                with self.assertRaisesRegex(AcceptanceError, "scene_required_evidence_missing"):
+                    self.validate(snapshot=snapshot)
+
+    def test_code_receipt_cannot_replace_agent_model_evidence_for_other_scenes_or_types(self):
+        for scene in ("L1", "L2", "L3", "L4", "L5", "L6"):
+            with self.subTest(scene=scene), self.assertRaisesRegex(AcceptanceError, "scene_required_evidence_missing"):
+                self.validate(scene=scene, receipt={**self.receipt, "scene": scene})
+        with self.assertRaisesRegex(AcceptanceError, "scene_required_evidence_missing"):
+            self.validate(required_types=("EVIDENCE_CHECK",))
+        with self.assertRaisesRegex(AcceptanceError, "scene_required_evidence_missing"):
+            self.validate(min_nodes={"replan": 1})
+        for node in ("agent", "route_plan"):
+            with self.subTest(higher_minimum=node), self.assertRaisesRegex(AcceptanceError, "scene_required_evidence_missing"):
+                self.validate(min_nodes={node: 2})
+        with self.assertRaisesRegex(AcceptanceError, "scene_required_evidence_missing"):
+            validate_scene_evidence("L7", [self.receipt], [self.record])
+
+    def test_code_receipt_cannot_bypass_nonzero_dispatch_or_exact_call_identity(self):
+        for kind in ("no_http", "wrong_id", "wrong_turn", "wrong_type", "wrong_node", "duplicate", "zero_calls"):
+            with self.subTest(kind=kind):
+                receipt, record = dict(self.receipt), dict(self.record)
+                records, receipts = [record], [receipt]
+                if kind == "no_http":
+                    receipt["http_attempts"] = 0
+                elif kind == "wrong_id":
+                    record["call_id"] = str(uuid.uuid4())
+                elif kind == "wrong_turn":
+                    record["turn_id"] = str(uuid.uuid4())
+                elif kind == "wrong_type":
+                    record["call_type"] = "EVIDENCE_CHECK"
+                elif kind == "wrong_node":
+                    record["node_name"] = "agent"
+                elif kind == "duplicate":
+                    records.append(record)
+                else:
+                    receipts = records = []
+                with self.assertRaises(AcceptanceError):
+                    validate_scene_evidence("L7", receipts, records, snapshots={self.thread_id: self.snapshot})
 
 
 class LiveRuntimeTest(unittest.IsolatedAsyncioTestCase):
@@ -197,6 +346,31 @@ class LiveRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plan.intent, "order")
         report = await self.runtime.collector.checkpoint(scene="L1", min_nodes={"route_plan": 1})
         self.assertTrue(report["nonzero_adapter_evidence"])
+
+    async def test_l7_code_receipt_reads_bound_graph_without_fabricating_final_model_call(self):
+        for scene in ("L1", "L2", "L3", "L4", "L5", "L6"):
+            self.ledger.begin_scene(scene, self.runtime.segment)
+            self.ledger.complete_scene(scene)  # Fixture advancement is not acceptance evidence.
+        self.ledger.begin_scene("L7", self.runtime.segment)
+        thread_id, turn_id = str(uuid.uuid4()), str(uuid.uuid4())
+        with call_context(turn_id=turn_id, agent_thread_id=thread_id, node_name="route_plan"):
+            await self.runtime.create_model_adapter().plan([HumanMessage(content="请创建模拟工单")])
+        calls = []
+        async def aget_state(config):
+            calls.append(config)
+            return ticket_snapshot(thread_id, turn_id)
+        self.runtime.app = SimpleNamespace(state=SimpleNamespace(conversations=SimpleNamespace(
+            jobs={}, graph=SimpleNamespace(aget_state=aget_state))))
+        report = await self.runtime.complete_scene("L7")
+        self.assertEqual(calls, [{"configurable": {"thread_id": thread_id}}])
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(len(report["records"]), 1)
+        self.assertEqual(report["records"][0]["node_name"], "route_plan")
+        proof = report["deterministic_receipt_proofs"][0]
+        self.assertEqual(proof["turn_id"], turn_id)
+        self.assertEqual(proof["ticket_id"], "TK-OFFLINE-001")
+        self.assertNotIn("content", proof)
+        self.assertEqual(len(proof["answer_sha256"]), 64)
 
     async def test_scene_limit_rejects_before_sdk_or_network_and_creates_no_fake_log(self):
         self.ledger.begin_scene("L1", self.runtime.segment)
