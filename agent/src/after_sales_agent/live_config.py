@@ -19,7 +19,7 @@ from after_sales_agent.live_budget import BudgetError, read_previous_budget
 QWEN_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 EMBEDDING_URL = "https://dashscope.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding"
 SCENE_LIMITS = {"L1": 3, "L2": 4, "L3": 5, "L4": 7, "L5": 4, "L6": 4, "L7": 5}
-CALL_LIMITS = {"qwen": 32, "index_embedding": 4, "query_embedding": 7,
+CALL_LIMITS = {"qwen": 34, "index_embedding": 4, "query_embedding": 7,
                "qwen_http": 64, "supplier_http": 75, "scenes": SCENE_LIMITS}
 _APPROVAL_FLAGS = ("paid_authorized", "configuration_confirmed", "budget_confirmed",
                    "writes_confirmed", "preflight_passed")

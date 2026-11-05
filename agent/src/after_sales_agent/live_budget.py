@@ -25,6 +25,16 @@ import uuid
 _SCENES = tuple(f"L{number}" for number in range(1, 8))
 _QWEN = frozenset({"AGENT_CHAT", "EVIDENCE_CHECK"})
 _KINDS = (*sorted(_QWEN), "INDEX_EMBEDDING", "QUERY_EMBEDDING")
+# C37 permits only the proven L1-L6 prefix. L7 must execute again even when
+# a predecessor marked its logging checkpoint complete before answer review.
+_INHERITABLE_SCENE_TYPES = {
+    "L1": ("AGENT_CHAT",),
+    "L2": ("AGENT_CHAT", "EVIDENCE_CHECK", "INDEX_EMBEDDING", "QUERY_EMBEDDING"),
+    "L3": ("AGENT_CHAT",),
+    "L4": ("AGENT_CHAT", "QUERY_EMBEDDING"),
+    "L5": ("AGENT_CHAT", "EVIDENCE_CHECK", "INDEX_EMBEDDING", "QUERY_EMBEDDING"),
+    "L6": ("AGENT_CHAT", "EVIDENCE_CHECK", "QUERY_EMBEDDING"),
+}
 _CODE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 _SHA256 = re.compile(r"^[a-f0-9]{64}$")
 _FAQ_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$")
@@ -43,7 +53,7 @@ class BudgetError(RuntimeError):
 class BudgetLimits:
     """验收批次的固定调用配额；属于工程限制，不表示金额硬封顶。"""
 
-    qwen_calls: int = 32
+    qwen_calls: int = 34
     index_calls: int = 4
     query_calls: int = 7
     qwen_http_attempts: int = 64
@@ -83,6 +93,15 @@ def _encoded_limits(value: BudgetLimits) -> str:
     return json.dumps(asdict(value), sort_keys=True, separators=(",", ":"))
 
 
+def _compatible_previous_limits(encoded: str, current: BudgetLimits) -> bool:
+    """C37 permits only 32→34 Qwen calls; all other persisted limits stay exact."""
+    if encoded == _encoded_limits(current):
+        return True
+    previous = _limits(json.loads(encoded))
+    return (previous.qwen_calls == 32 and current.qwen_calls == 34
+            and {**asdict(previous), "qwen_calls": 34} == asdict(current))
+
+
 def _uuid(value: Any) -> str:
     if not isinstance(value, str):
         raise BudgetError("invalid_budget_identifier")
@@ -100,6 +119,33 @@ def _code(value: Any) -> str:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def _valid_inherited_scene_evidence(scene: str, evidence: Any, ancestry: list[dict[str, Any]]) -> bool:
+    """Validate carried proof without manufacturing new invocations or logs."""
+    if not isinstance(evidence, dict):
+        return False
+    entered, attempts = evidence.get("entered"), evidence.get("http_attempts")
+    if (type(entered) is not int or entered < 2 or type(attempts) is not int or attempts < entered
+            or not any(evidence.get("run_id") == item["run_id"] and evidence.get("sha256") == item["sha256"]
+                       for item in ancestry)):
+        return False
+    if scene == "L1":
+        # Original frozen L1 summaries contain only these aggregate counters.
+        return True
+    kinds, nodes = evidence.get("call_types"), evidence.get("agent_chat_nodes")
+    if (not isinstance(kinds, dict) or not set(_INHERITABLE_SCENE_TYPES[scene]).issubset(kinds)
+            or not set(kinds).issubset(_KINDS) or not isinstance(nodes, dict)
+            or not {"route_plan", "agent"}.issubset(nodes)):
+        return False
+    if any(not isinstance(item, dict) or type(item.get("entered")) is not int or item["entered"] <= 0
+           or type(item.get("http_attempts")) is not int or item["http_attempts"] < item["entered"]
+           for item in kinds.values()):
+        return False
+    return (sum(item["entered"] for item in kinds.values()) == entered
+            and sum(item["http_attempts"] for item in kinds.values()) == attempts
+            and all(type(count) is int and count > 0 for count in nodes.values())
+            and sum(nodes.values()) == kinds["AGENT_CHAT"]["entered"])
 
 
 def read_previous_budget(path: str | Path, sha256: str) -> dict[str, Any]:
@@ -150,30 +196,49 @@ def read_previous_budget(path: str | Path, sha256: str) -> dict[str, Any]:
                 raise BudgetError("previous_budget_cycle")
             completed_scenes = []
             scene_evidence = {}
-            l1 = db.execute("SELECT state FROM live_budget_scenes WHERE scene='L1'").fetchone()
-            if l1 is not None and l1["state"] == "COMPLETE":
+            for scene, required_types in _INHERITABLE_SCENE_TYPES.items():
+                completed = db.execute("SELECT state FROM live_budget_scenes WHERE scene=?", (scene,)).fetchone()
+                if completed is None or completed["state"] != "COMPLETE":
+                    break
                 calls = [dict(row) for row in db.execute(
-                    "SELECT i.node,COUNT(a.attempt_id) AS http FROM live_budget_invocations i "
+                    "SELECT i.kind,i.node,i.entered_at,COUNT(a.attempt_id) AS http FROM live_budget_invocations i "
                     "JOIN live_budget_segments s ON s.segment=i.segment "
                     "LEFT JOIN live_budget_attempts a ON a.invocation_id=i.invocation_id "
-                    "WHERE i.scene='L1' AND i.kind='AGENT_CHAT' AND i.entered_at IS NOT NULL "
-                    "AND i.state='FINISHED' AND s.sealed=1 GROUP BY i.invocation_id")]
-                if (calls and all(item["http"] > 0 for item in calls)
-                        and {"route_plan", "agent"}.issubset({item["node"] for item in calls})):
-                    scene_evidence["L1"] = {"run_id": run_id, "sha256": sha256,
+                    "WHERE i.scene=? AND i.state='FINISHED' AND s.sealed=1 GROUP BY i.invocation_id", (scene,))]
+                nodes = {item["node"] for item in calls if item["kind"] == "AGENT_CHAT"}
+                if (calls and all(item["entered_at"] is not None and item["http"] > 0 for item in calls)
+                        and set(required_types).issubset({item["kind"] for item in calls})
+                        and {"route_plan", "agent"}.issubset(nodes)):
+                    evidence = {"run_id": run_id, "sha256": sha256,
                         "entered": len(calls), "http_attempts": sum(item["http"] for item in calls)}
+                    # Preserve the original L1 evidence shape so frozen carry
+                    # summaries remain byte-for-byte comparable on restart.
+                    if scene != "L1":
+                        evidence["call_types"] = {kind: {
+                            "entered": sum(item["kind"] == kind for item in calls),
+                            "http_attempts": sum(item["http"] for item in calls if item["kind"] == kind)}
+                            for kind in sorted({item["kind"] for item in calls})}
+                        evidence["agent_chat_nodes"] = {node: sum(
+                            item["kind"] == "AGENT_CHAT" and item["node"] == node for item in calls)
+                            for node in sorted(nodes)}
+                    scene_evidence[scene] = evidence
                 else:
-                    inherited_scene = (db.execute("SELECT * FROM live_budget_inherited_scenes WHERE scene='L1'").fetchone()
+                    inherited_scene = (db.execute("SELECT * FROM live_budget_inherited_scenes WHERE scene=?", (scene,)).fetchone()
                         if "live_budget_inherited_scenes" in tables else None)
-                    previous_evidence = (previous or {}).get("completed_scene_evidence", {}).get("L1")
+                    previous_evidence = (previous or {}).get("completed_scene_evidence", {}).get(scene)
+                    if inherited_scene is None and scene != "L1":
+                        # A COMPLETE logging marker alone cannot establish a
+                        # pass; later scenes must not jump across this gap.
+                        break
                     if (calls or inherited_scene is None or not previous_evidence
-                            or "L1" not in (previous or {}).get("completed_scenes", [])
+                            or scene not in (previous or {}).get("completed_scenes", [])
                             or inherited_scene["source_run_id"] != previous["run_id"]
                             or inherited_scene["source_sha256"] != previous["sha256"]
-                            or json.loads(inherited_scene["evidence_json"]) != previous_evidence):
+                            or json.loads(inherited_scene["evidence_json"]) != previous_evidence
+                            or not _valid_inherited_scene_evidence(scene, previous_evidence, ancestry)):
                         raise BudgetError("inherited_scene_evidence_missing")
-                    scene_evidence["L1"] = previous_evidence
-                completed_scenes.append("L1")
+                    scene_evidence[scene] = previous_evidence
+                completed_scenes.append(scene)
             return {"run_id": run_id, "sha256": sha256,
                 "limits_json": run["limits_json"], "adapter_reserved": reserved, "http_attempts": http,
                 "committed_upper_micros": cost,
@@ -380,7 +445,7 @@ class BudgetLedger:
             if self._count(db, "SELECT COUNT(*) FROM live_budget_invocations"):
                 self._deny(db, "carry_after_dispatch", halt=True)
             policy = self._money_snapshot(db)
-            if (summary["limits_json"] != _encoded_limits(self.limits) or policy is None
+            if (not _compatible_previous_limits(summary["limits_json"], self.limits) or policy is None
                     or any(summary["money_policy"][key] != policy[key] for key in summary["money_policy"])):
                 self._deny(db, "previous_budget_policy_mismatch", halt=True)
             if self.run_id in {item["run_id"] for item in summary["ancestry"]}:
@@ -390,13 +455,14 @@ class BudgetLedger:
             except BudgetError as error:
                 self._deny(db, error.code, halt=True)
             db.execute("INSERT INTO live_budget_carry VALUES(1,?,?)", (encoded, _now()))
-            if "L1" in summary.get("completed_scenes", []):
+            if summary.get("completed_scenes"):
                 if self._count(db, "SELECT COUNT(*) FROM live_budget_scenes"):
                     self._deny(db, "inherited_scene_after_start", halt=True)
-                db.execute("INSERT INTO live_budget_scenes VALUES('L1','COMPLETE',?,?)", (_now(), _now()))
-                db.execute("INSERT INTO live_budget_inherited_scenes VALUES('L1',?,?,?,?)",
-                    (summary["run_id"], summary["sha256"],
-                     json.dumps(summary["completed_scene_evidence"]["L1"], sort_keys=True, separators=(",", ":")), _now()))
+                for scene in summary["completed_scenes"]:
+                    db.execute("INSERT INTO live_budget_scenes VALUES(?,'COMPLETE',?,?)", (scene, _now(), _now()))
+                    db.execute("INSERT INTO live_budget_inherited_scenes VALUES(?,?,?,?,?)",
+                        (scene, summary["run_id"], summary["sha256"],
+                         json.dumps(summary["completed_scene_evidence"][scene], sort_keys=True, separators=(",", ":")), _now()))
 
     def _money_snapshot(self, db) -> dict[str, Any] | None:
         policy = db.execute("SELECT * FROM live_budget_money WHERE singleton=1").fetchone()

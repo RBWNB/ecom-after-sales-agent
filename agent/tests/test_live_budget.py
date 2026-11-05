@@ -87,7 +87,7 @@ class BudgetLedgerTest(unittest.TestCase):
         snapshot = self.ledger.snapshot()
         self.assertEqual(snapshot["adapter_entered"]["AGENT_CHAT"], 2)
         self.assertEqual(snapshot["total_http_attempts"], 3)
-        self.assertEqual(snapshot["remaining"]["qwen_calls"], 30)
+        self.assertEqual(snapshot["remaining"]["qwen_calls"], BudgetLimits().qwen_calls - 2)
         self.assertEqual(self.ledger.records()[0]["error_code"], "TIMEOUT")
         self.assertEqual(first, self.ledger.finish_adapter(first["invocation_id"], error_code="TIMEOUT"))
         self.assert_code("adapter_completion_conflict", self.ledger.finish_adapter, second["invocation_id"])
@@ -97,7 +97,7 @@ class BudgetLedgerTest(unittest.TestCase):
         final = self.ledger.finish_adapter(receipt["invocation_id"], error_code="LOCAL_VALIDATION_FAILED")
         self.assertFalse(final["entered"])
         self.assertEqual(final["http_attempts"], 0)
-        self.assertEqual(self.ledger.snapshot()["remaining"]["qwen_calls"], 31)
+        self.assertEqual(self.ledger.snapshot()["remaining"]["qwen_calls"], BudgetLimits().qwen_calls - 1)
         self.assertEqual(self.ledger.snapshot()["reservation_only"]["AGENT_CHAT"], 1)
         self.assert_code("adapter_entry_conflict", self.ledger.enter_adapter, receipt["invocation_id"])
 
@@ -181,7 +181,7 @@ class BudgetLedgerTest(unittest.TestCase):
         reopened.begin_scene("L1", segment)
         self.assertNotEqual(segment, self.segment)
         self.finished_call(reopened, segment)
-        self.assertEqual(reopened.snapshot()["remaining"]["qwen_calls"], 30)
+        self.assertEqual(reopened.snapshot()["remaining"]["qwen_calls"], BudgetLimits().qwen_calls - 2)
         self.assertEqual(reopened.snapshot()["total_http_attempts"], 2)
         self.assertEqual(reopened.records(segment=self.segment)[0]["call_id"], receipt["call_id"])
         self.assertEqual(len(reopened.records(segment=segment)), 1)
@@ -262,7 +262,7 @@ class BudgetLedgerTest(unittest.TestCase):
         self.assert_code("budget_run_mismatch", BudgetLedger, self.ledger.path, str(uuid.uuid4()))
         self.assert_code("budget_configuration_changed", BudgetLedger, self.ledger.path, self.run_id,
                          replace(BudgetLimits(), qwen_calls=33))
-        self.assertEqual(self.ledger.snapshot()["remaining"]["qwen_calls"], 31)
+        self.assertEqual(self.ledger.snapshot()["remaining"]["qwen_calls"], BudgetLimits().qwen_calls - 1)
 
     def test_invalid_limits_and_private_shaped_metadata_are_not_persisted(self):
         for value in (0, -1, True, 1.5):
@@ -582,7 +582,7 @@ class BudgetLedgerTest(unittest.TestCase):
         self.assertEqual(snapshot["cumulative_adapter_reserved"]["AGENT_CHAT"], 1)
         self.assertEqual(snapshot["cumulative_total_http_attempts"], 1)
         self.assertEqual(snapshot["total_http_attempts"], 0)
-        self.assertEqual(snapshot["remaining"]["qwen_calls"], 31)
+        self.assertEqual(snapshot["remaining"]["qwen_calls"], BudgetLimits().qwen_calls - 1)
         self.assertEqual(snapshot["money"]["carried_micros"], 34_175)
         self.assertEqual(snapshot["money"]["remaining_micros"], 9_965_825)
         self.assertEqual(target.records(), [])
@@ -642,6 +642,30 @@ class BudgetLedgerTest(unittest.TestCase):
         segment = late.new_segment(); late.begin_scene("L1", segment)
         self.reserve(late, segment)
         self.assert_code("carry_after_dispatch", late.carry_forward, source.path, digest)
+
+    def test_c37_default_and_only_authorized_legacy_qwen_upgrade(self):
+        self.assertEqual(BudgetLimits().qwen_calls, 34)
+        source, digest = self.predecessor(limits=replace(BudgetLimits(), qwen_calls=32))
+        before = source.path.read_bytes()
+        target = self.successor()
+        target.carry_forward(source.path, digest)
+        self.assertEqual(target.snapshot()["remaining"]["qwen_calls"], 33)
+        self.assertEqual(target.snapshot()["cumulative_total_http_attempts"], 1)
+        self.assertEqual(source.path.read_bytes(), before)
+
+    def test_c37_upgrade_does_not_expand_other_limits_or_money(self):
+        source, digest = self.predecessor(limits=replace(BudgetLimits(), qwen_calls=32))
+        changes = ({"qwen_calls": 33}, {"qwen_calls": 35}, {"total_http_attempts": 76},
+                   {"qwen_http_attempts": 65}, {"index_calls": 5}, {"query_calls": 8},
+                   {"scene_qwen": (3, 4, 5, 7, 4, 4, 6)})
+        for number, change in enumerate(changes):
+            with self.subTest(change=change):
+                target = self.successor(name=f"invalid-upgrade-{number}", limits=replace(BudgetLimits(), **change))
+                self.assert_code("previous_budget_policy_mismatch", target.carry_forward, source.path, digest)
+        target = self.successor(name="invalid-money")
+        with target._transaction() as db:
+            db.execute("UPDATE live_budget_money SET limit_micros=11000000")
+        self.assert_code("previous_budget_policy_mismatch", target.carry_forward, source.path, digest)
 
     def test_carry_rejects_unsettled_unsealed_or_unstopped_predecessor(self):
         self.configure_money()
@@ -813,6 +837,95 @@ class BudgetLedgerTest(unittest.TestCase):
         self.assertEqual(inherited["evidence"]["http_attempts"], 2)
         self.assertEqual(third.snapshot()["total_http_attempts"], 0)
         self.assertEqual(third.snapshot()["cumulative_total_http_attempts"], 2)
+
+    def completed_scenes_predecessor(self, *, missing=None):
+        """Create settled local test evidence, never supplier or business acceptance proof."""
+        source, segment = self.new_ledger(name="scenes-predecessor-" + self.run_id,
+                                         limits=replace(BudgetLimits(), qwen_calls=32))
+        self.configure_money(source)
+        expected = {
+            "L1": (("AGENT_CHAT", "route_plan"), ("AGENT_CHAT", "agent")),
+            "L2": (("AGENT_CHAT", "route_plan"), ("AGENT_CHAT", "agent"),
+                   ("EVIDENCE_CHECK", "evidence_check"), ("INDEX_EMBEDDING", "faq_sync"), ("QUERY_EMBEDDING", "retrieve")),
+            "L3": (("AGENT_CHAT", "route_plan"), ("AGENT_CHAT", "agent")),
+            "L4": (("AGENT_CHAT", "route_plan"), ("AGENT_CHAT", "agent"), ("QUERY_EMBEDDING", "retrieve")),
+            "L5": (("AGENT_CHAT", "route_plan"), ("AGENT_CHAT", "agent"),
+                   ("EVIDENCE_CHECK", "evidence_check"), ("INDEX_EMBEDDING", "faq_sync"), ("QUERY_EMBEDDING", "retrieve")),
+            "L6": (("AGENT_CHAT", "route_plan"), ("AGENT_CHAT", "agent"),
+                   ("EVIDENCE_CHECK", "evidence_check"), ("QUERY_EMBEDDING", "retrieve")),
+            "L7": (("AGENT_CHAT", "route_plan"), ("AGENT_CHAT", "agent")),
+        }
+        for scene, calls in expected.items():
+            if scene != "L1":
+                source.begin_scene(scene, segment)
+            for kind, node in calls:
+                if missing == (scene, kind, node):
+                    continue
+                invocation = self.reserve(source, segment, kind=kind, node=node)["invocation_id"]
+                source.enter_adapter(invocation)
+                attempt = source.reserve_http(invocation)
+                source.settle_http(attempt["attempt_id"], 10, input_tokens=1, output_tokens=1)
+                source.finish_adapter(invocation)
+            source.complete_scene(scene)  # Test ledger state only, not semantic acceptance.
+        source.halt("TEST_L7_ANSWER_FAILED"); source.seal_segment(segment); source.close()
+        frozen = Path(self.directory.name) / "live-smoke" / source.run_id / "budget.sqlite"
+        frozen.parent.mkdir(parents=True, exist_ok=True)
+        frozen.write_bytes(source.path.read_bytes()); source.path = frozen
+        return source, hashlib.sha256(frozen.read_bytes()).hexdigest()
+
+    def test_continuous_l1_l6_inheritance_allows_direct_l7_without_fake_calls(self):
+        source, digest = self.completed_scenes_predecessor()
+        before = source.path.read_bytes()
+        target = self.successor(); target.carry_forward(source.path, digest)
+        snapshot = target.snapshot()
+        self.assertEqual(snapshot["carry_in"]["completed_scenes"], [f"L{x}" for x in range(1, 7)])
+        self.assertEqual([item["scene"] for item in snapshot["inherited_scenes"]], [f"L{x}" for x in range(1, 7)])
+        for item in snapshot["inherited_scenes"]:
+            self.assertEqual(item["source_run_id"], source.run_id)
+            self.assertEqual(item["source_sha256"], digest)
+            self.assertGreater(item["evidence"]["entered"], 0)
+            self.assertGreater(item["evidence"]["http_attempts"], 0)
+        self.assertEqual(target.records(), [])
+        self.assertEqual(target.http_records(), [])
+        self.assertEqual(snapshot["cumulative_total_http_attempts"], 23)
+        self.assertEqual(snapshot["money"]["carried_micros"], 230)
+        segment = target.new_segment(); target.begin_scene("L7", segment)
+        self.assertEqual(source.path.read_bytes(), before)
+        target.halt("TEST_NO_NEW_DISPATCH"); target.seal_segment(segment); target.close()
+        third = self.successor(); third.carry_forward(target.path, hashlib.sha256(target.path.read_bytes()).hexdigest())
+        self.assertEqual(len(third.snapshot()["inherited_scenes"]), 6)
+        self.assertEqual(third.snapshot()["inherited_scenes"][1]["evidence"]["run_id"], source.run_id)
+        self.assertEqual(third.snapshot()["cumulative_total_http_attempts"], 23)
+
+    def test_missing_scene_type_or_node_stops_continuous_inheritance(self):
+        missing_cases = (("L2", "EVIDENCE_CHECK", "evidence_check"), ("L3", "AGENT_CHAT", "agent"),
+                         ("L4", "QUERY_EMBEDDING", "retrieve"), ("L5", "INDEX_EMBEDDING", "faq_sync"),
+                         ("L6", "QUERY_EMBEDDING", "retrieve"))
+        for missing in missing_cases:
+            with self.subTest(missing=missing):
+                self.run_id = str(uuid.uuid4())
+                source, digest = self.completed_scenes_predecessor(missing=missing)
+                target = self.successor(); target.carry_forward(source.path, digest)
+                expected = [f"L{x}" for x in range(1, int(missing[0][1:]))]
+                self.assertEqual(target.snapshot()["carry_in"]["completed_scenes"], expected)
+                self.assertEqual([item["scene"] for item in target.snapshot()["inherited_scenes"]], expected)
+                self.assertEqual(target.records(), [])
+
+    def test_successor_chain_revalidates_nonzero_scene_type_evidence(self):
+        source, digest = self.completed_scenes_predecessor()
+        second = self.successor(); second.carry_forward(source.path, digest)
+        with second._transaction() as db:
+            summary = json.loads(db.execute("SELECT summary_json FROM live_budget_carry").fetchone()[0])
+            proof = summary["completed_scene_evidence"]["L2"]
+            proof["call_types"]["EVIDENCE_CHECK"]["http_attempts"] = 0
+            # Matching metadata cannot substitute for the required nonzero
+            # evidence, even when both stored copies were corrupted together.
+            db.execute("UPDATE live_budget_carry SET summary_json=?", (json.dumps(summary),))
+            db.execute("UPDATE live_budget_inherited_scenes SET evidence_json=? WHERE scene='L2'", (json.dumps(proof),))
+        second.halt("TEST_CORRUPT_EVIDENCE"); second.close()
+        third = self.successor()
+        self.assert_code("inherited_scene_evidence_missing", third.carry_forward, second.path,
+                         hashlib.sha256(second.path.read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":
