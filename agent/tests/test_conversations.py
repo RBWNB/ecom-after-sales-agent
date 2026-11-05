@@ -352,7 +352,7 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         thread = await self.create()
         await self.chat(thread, "我要投诉")
         matter = next(iter(self.java.matters.values()))
-        await self.chat(thread, "同一件事请转人工")
+        await self.chat(thread, "同一问题，再帮我投诉")
         history = await self.detail(thread)
         self.assertIn("已关联原演示人工工单 TK-1", history["messages"][-1]["text"])
         matter = self.java.matters[matter["matter_id"]]

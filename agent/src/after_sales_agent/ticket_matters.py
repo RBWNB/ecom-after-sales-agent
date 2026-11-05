@@ -8,7 +8,7 @@ from typing import Any
 from after_sales_agent.business_routing import _QUOTED_TEXT
 
 _NEW = re.compile(r"(?:新事项|新的?问题|另一个(?:问题|事项)|另一件事|另外一件事|单独建单)")
-_CONTINUE = re.compile(r"(?:继续跟进|接着处理|原工单|之前的工单|同一(?:个问题|事项|件事)|这件事|上一个工单)")
+_CONTINUE = re.compile(r"(?:继续跟进|接着处理|原工单|之前的工单|同一(?:个?问题|事项|件事)|这件事|上一个工单)")
 _TICKET = re.compile(r"(?<![A-Za-z0-9_-])TK-[0-9a-zA-Z-]{1,40}(?![A-Za-z0-9_-])")
 
 
@@ -27,7 +27,7 @@ def matter_choice(text: str) -> bool:
     """Identify a matter selection in a reply to the saved clarification."""
     current = text.strip().rstrip("。！!").strip()
     return bool(_TICKET.fullmatch(current) or re.fullmatch(
-        r"新事项|新的问题|另一个事项|另一个问题|另一件事|原工单|同一事项|同一件事|这件事|继续这件事", current))
+        r"新事项|新的问题|另一个事项|另一个问题|另一件事|原工单|同一(?:个?问题|事项|件事)|这件事|继续这件事", current))
 
 
 def needs_context(text: str, has_previous: bool) -> bool:
