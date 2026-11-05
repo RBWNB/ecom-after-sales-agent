@@ -17,7 +17,7 @@
 11. [docs/S3_REPORT.md](docs/S3_REPORT.md)：S3实施、独立库/Fake验证及真实模型未验收边界。
 12. [docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md](docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md)：S2/S3小规模真实工程联调计划；C32确认七场景和独立库受控写入，C33要求总费用不超过10元，C34提供dashscope.aliyuncs.com并仅授权从agent/.env加载Key；费用预留已补齐并离线验证，真实场景结果另行记录。
 13. [docs/S2_S3_LIVE_PREPARATION_REPORT.md](docs/S2_S3_LIVE_PREPARATION_REPORT.md)：C31持久预算/同进程证据182项离线，C34后费用预留/Key隔离235项离线；真实结果另见LIVE_REPORT。
-14. [docs/S2_S3_LIVE_REPORT.md](docs/S2_S3_LIVE_REPORT.md)：2026-11-04真实批次L1通过、L2政策问题误触退款预检后停止；L3—L7未执行，6条真实日志完整对账、费用上界0.034175元；优先修复计划/执行的退款意图门禁，不直接进入S4。
+14. [docs/S2_S3_LIVE_REPORT.md](docs/S2_S3_LIVE_REPORT.md)：保留三批结果；最新L1继承、L2—L6真实通过，L7末答复失败后已修复并通过271项离线/真实checkpoint回放，完整修复版L7待复验；累计42HTTP/0.298557元上界，不直接进入S4。
 
 详细来源按需读取，避免每次加载整个历史：
 
@@ -152,3 +152,5 @@ npm --prefix web run build
 C36继承工具已实现并通过256项Python离线：旧账本SHA/封存/结清校验、累计旧费用/次数、单父唯一后继防分叉、manifest/launcher/runtime不可删继承配置。新批run为9c353008-5d62-4d8e-8a4b-827396165793，旧run791d...保持halt；本批响应型号白名单导出，缺失留空。实际场景状态以真实报告后续记录为准，不把256项当真实补验结果。
 
 C36首次补验9c353...（8e9202f）：L1再次通过，L2无业务工具/审批但模型附未观察预检描述，再次halt/封存；两批累计13HTTP、费用上界0.076866元，旧失败均保留。已补纯政策权威quote确定性发布（混合业务/HITL/UNKNOWN保留），全Python264项离线通过。预算仅继承有非零真实证据的已完成L1并明确标inherited，不伪造新日志；下一批a02f78e6-0881-44bf-ac28-54c8ba686a81直接从L2继续，累计额度不重置。
+
+C36补验最新：L1继承、L2—L6真实通过；L7真实故障/建单已执行但回执虚构入口，已用确定性业务回执修复。全Python271项及真实checkpoint零调用回放通过，修复后L7完整真实复验仍待额度安排；累计42HTTP、费用上界0.298557元，Qwen31/32、文档4/4、查询7/7。原失败/halt保留，详见[真实报告](docs/S2_S3_LIVE_REPORT.md#7-c36第二次补验l2l7实际结果)。

@@ -12,7 +12,7 @@
 
 ## 1. 可维护的项目文件
 
-原始交接清单为103个文件；S1/S2与S3规划后为132个文件，S3新增18个Java源/测试/迁移、8个Python模块/验收文件、2个脚本、4个Vue模块/测试及S3_REPORT后为165项；计划编制时新增S2_S3_LIVE_ACCEPTANCE_PLAN为166项；C31新增无付费准备后，当前维护186个文件（含C31新增15项、C34后费用模块/测试2项及真实报告1项）。数量按Git维护文件及本轮待纳入文档实算；排除SQLite、依赖/构建/缓存、私密配置和`work/`本地验证资产。
+原始交接清单为103个文件；S1/S2与S3规划后为132个文件，S3新增18个Java源/测试/迁移、8个Python模块/验收文件、2个脚本、4个Vue模块/测试及S3_REPORT后为165项；计划编制时新增S2_S3_LIVE_ACCEPTANCE_PLAN为166项；C31新增无付费准备后，当前维护187个文件（含C31新增15项、C34后费用模块/测试2项及真实报告1项、C36工单回执测试1项）。数量按Git维护文件及本轮待纳入文档实算；排除SQLite、依赖/构建/缓存、私密配置和`work/`本地验证资产。
 
 ### 根目录与运行配置
 
@@ -239,6 +239,7 @@
 | [agent/tests/faq_fake_server.py](../agent/tests/faq_fake_server.py) | 单独验收进程注入Fake文档/查询向量与证据适配器 | 仅测试入口；不把Fake provider暴露为产品能力或真实日志 |
 | [agent/tests/test_faq_index_sync.py](../agent/tests/test_faq_index_sync.py) | 增量协议、真实临时Chroma、删除/取消竞态、权威召回及隔离恢复 | 纳入S3 Python测试，无Key/付费调用 |
 | [agent/tests/test_faq_publication.py](../agent/tests/test_faq_publication.py) | 输出前删除、业务回执保留、HITL续接与全部投影一致性 | Fake模型故意复述旧政策，验证应用守卫而非模型自律 |
+| [agent/tests/test_ticket_publication.py](../agent/tests/test_ticket_publication.py) | 成功工单回执、待办语义、FAQ组合与UNKNOWN优先 | 仅合成替身回归；真实checkpoint回放证据留在私密work，不能冒充完整真实重跑 |
 | [agent/tests/test_faq_frozen_regression.py](../agent/tests/test_faq_frozen_regression.py) | 六条源与50题冻结候选/引用的离线兼容回归 | 不改标签，不将离线检查计为真实语义准确率 |
 | [agent/tests/test_legacy_faq_memory.py](../agent/tests/test_legacy_faq_memory.py) | S2无标记历史、间接续问、旧事件缺口及工具配对回归 | 旧政策只隔离模型输入，用户历史原文保留 |
 | [scripts/seed_demo_faq.py](../scripts/seed_demo_faq.py) | 经Java受控初始化六条演示源，保持ID/版本/正文 | 显式确认，只创建幂等，不复活删除墓碑，不调用Embedding |
@@ -300,7 +301,7 @@ MySQL原数据保存在Docker管理的既有Compose卷中，逻辑卷名为 `aft
 
 ### 2.1 正式根目录本地资产（S1环境与后续核对）
 
-以下是本地生成物，不计入第1节的165项可维护文件；环境/验证目录已被忽略，IDE配置另行注明。私密配置和备份只供本机使用，不应复制到公开交付物。列入本表本身不代表某项安装或测试成功。
+以下是本地生成物，不计入第1节的可维护文件；环境/验证目录已被忽略，IDE配置另行注明。私密配置和备份只供本机使用，不应复制到公开交付物。列入本表本身不代表某项安装或测试成功。
 
 | 路径/对象 | 用途 | 状态与处理 |
 |---|---|---|
@@ -444,4 +445,7 @@ C31在2026-10-31新增上述15项准备模块、测试与报告，当前181项�
 | [docs/L2_REFUND_GUARD_FIX_PLAN.md](../docs/L2_REFUND_GUARD_FIX_PLAN.md) | 修改计划、验收、实施结果和未覆盖边界 | 已实施，243项Python离线通过，真实未补验 |
 | [agent/tests/test_refund_authorization.py](../agent/tests/test_refund_authorization.py) | 原始诉求/计划/执行/重规划权限和离线FAQ替身 | 新增测试，不调用供应商 |
 
-当前186项；原批次证据与费用保留，本轮未修改Java/Vue/SQL/锁文件或进行付费调用。
+该轮186项；原批次证据与费用保留，本轮未修改Java/Vue/SQL/锁文件或进行付费调用。
+
+
+C36后当前187项。真实补验、失败及271项/真实checkpoint回放边界见LIVE_REPORT第6—8节；本轮仅Python/测试与基线文档变更，Java/Vue/SQL/锁文件未改。私密账本、截图和源/业务证据仍只留work。

@@ -21,7 +21,7 @@
 | [S3验收](docs/S3_REPORT.md) | 当前实现、独立库/Fake/浏览器/重启证据及真实模型未验收边界 |
 | [S2/S3真实联调计划](docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md) | 七场景和10元上限已确认；实际域名/Key来源明确，费用预留已补齐，真实结果单独记录 |
 | [真实联调无付费准备](docs/S2_S3_LIVE_PREPARATION_REPORT.md) | 专用启动/预算/证据工具、182项离线回归及执行前待确认项 |
-| [真实联调结果](docs/S2_S3_LIVE_REPORT.md) | L1通过、L2政策误触预检后停止；6条日志对账、费用上界0.034175元，L3—L7未执行 |
+| [真实联调结果](docs/S2_S3_LIVE_REPORT.md) | 最新L1继承、L2—L6通过；L7回执已修/回放通过但待完整复验，累计42HTTP/0.298557元上界 |
 
 本页保留运行说明，`outputs/` 保留详细讨论和实验来源。S2已接入模型结构化计划、代码守卫、统一工具执行与有界只读重试；Mock/Fake验证不等于真实Qwen规划能力验收。S3增量接入FAQ维护页、MySQL权威源与索引同步；实际验证结果按本阶段报告记录，不能沿用S2测试计数充当新结果。完整需求与原型能力的差异以交接文档明确列示。
 
@@ -284,3 +284,5 @@ agent/.venv/bin/python scripts/run_live_acceptance.py --manifest /absolute/path/
 C32确认7场景及独立库受控写入，C33要求总费用不超过10元；C34给定dashscope.aliyuncs.com（官方北京接入）且仅授权从agent/.env读取DASHSCOPE_API_KEY。受控入口已补每HTTP最坏费用预留、成功usage最高费率结算上界及未知停派发；不足下一次预留时提前停止，不靠延迟账单硬停，也不控制同Key其他进程。235项离线回归通过，公式和边界见准备报告第5节。每个日志checkpoint仅证明日志前提，业务/来源/浏览器断言仍独立核对，不自动进入S6。
 
 L2政策误触预检已按[修改计划](docs/L2_REFUND_GUARD_FIX_PLAN.md)修复并通过243项Python离线回归；真实Qwen补验尚未执行，原真实失败报告保持。
+
+C36真实补验与最新修复见[报告第7—8节](docs/S2_S3_LIVE_REPORT.md#7-c36第二次补验l2l7实际结果)。L2—L6已完成小规模真实工程验证和日志对账；成功工单只发布Java回执与坐席待办，271项Python及真实checkpoint回放通过。修复版L7完整真实复验待额度安排，S6语义/性能指标仍未完成。上述早期“未验收”说明保留其阶段性质，当前进度以最新报告为准。

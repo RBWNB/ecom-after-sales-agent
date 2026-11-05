@@ -17,7 +17,7 @@ from after_sales_agent.business_routing import resolve_business_plan
 from after_sales_agent.call_logging import call_context
 from after_sales_agent.evidence import EvidenceCandidate
 from after_sales_agent.evidence_graph import build_evidence_check_graph
-from after_sales_agent.faq_publication import guard_policy_answer
+from after_sales_agent.faq_publication import guard_policy_answer, has_current_ticket_receipt
 from after_sales_agent.models import ModelAdapter, TOOLS, system_message
 from after_sales_agent.rag import FAQRetriever, create_faq_retriever
 from after_sales_agent.execution import bounded, execute, failure, execution_window, remaining_seconds
@@ -27,6 +27,7 @@ from after_sales_agent.tool_registry import REGISTRY
 
 
 class AgentState(TypedDict, total=False):
+    """保存工作流事实和私有审批状态；公开事件与模型输入须另作安全投影。"""
     schema_version: int
     task_id: str
     task_goal: str
@@ -432,7 +433,12 @@ def build_graph(
         }
 
     async def agent_node(state: AgentState) -> dict[str, Any]:
-        if any(result.get("outcome_unknown") for result in _current_turn_tool_results(state.get("messages", [])).values()):
+        current_results = _current_turn_tool_results(state.get("messages", []))
+        ticket = current_results.get("create_ticket", {})
+        ticket_success = (ticket.get("ok") is True and isinstance(ticket.get("ticket_id"), str)
+                          and bool(ticket["ticket_id"].strip()))
+        if (any(result.get("outcome_unknown") for result in current_results.values())
+                or (ticket_success and not has_current_ticket_receipt(state))):
             content = "该操作结果尚未确认，需要核查；不会自动重复提交。"
             return {"messages": [AIMessage(content=content)], "final_answer": content,
                     "task_status": "WRITE_OUTCOME_UNKNOWN", "tool_call_queue": [],
@@ -456,7 +462,16 @@ def build_graph(
             }
 
         current_status = state.get("business_check_status", "not_required")
-        current_results = _current_turn_tool_results(state.get("messages", []))
+        if (current_status == "completed" and not state.get("tool_call_queue")
+                and not state.get("pending_approval") and has_current_ticket_receipt(state)):
+            # The ticket already exists. Its receipt needs no model-generated
+            # customer entry point, service deadline or future-action promise.
+            content = deterministic_answer(state)
+            return {"messages": [AIMessage(content=content)], "final_answer": content,
+                    "tool_call_queue": [], "turn_count": turn_count,
+                    "events": [_event("assistant_message", content=content,
+                        faq_status=state.get("faq_support_status", "not_checked"),
+                        citations=state.get("faq_evidence", []))]}
         completed_tools = set(current_results)
         allowed_names = (
             set(state.get("required_business_tools", [])) - completed_tools
@@ -954,6 +969,13 @@ def deterministic_answer(state: AgentState) -> str:
     facts = _current_turn_tool_results(state.get("messages", []))
     if any(item.get("outcome_unknown") for item in facts.values()):
         return "该操作结果尚未确认，需要核查；不会自动重复提交。"
+    if has_current_ticket_receipt(state):
+        failed_labels = {"query_order": "订单核验未能完成", "query_logistics": "物流核验未能完成",
+                         "refund_preview": "退款核验未能完成"}
+        return "；".join(
+            f"{failed_labels[name]}：{_result_summary(name, item)}"
+            if name in failed_labels and not item.get("ok", True) else _result_summary(name, item)
+            for name, item in facts.items())
     if facts.get("submit_refund", {}).get("refund_id"):
         item = facts["submit_refund"]
         return f"模拟退款申请 {item['refund_id']} 已创建，金额 {item.get('amount')}，状态 {item.get('status', '待处理')}。"
@@ -975,7 +997,12 @@ def _result_summary(name: str, result: dict[str, Any]) -> str:
     if name == "submit_refund":
         return f"模拟退款申请 {result.get('refund_id')}，金额 ¥{result.get('amount')}"
     if name == "create_ticket":
-        return f"工单 {result.get('ticket_id')} 已进入 {result.get('status')} 队列"
+        status = result.get("status")
+        content = f"已按你的要求创建演示人工工单 {result.get('ticket_id')}，"
+        content += f"当前状态：{status}。" if status else "状态未返回，需核对。"
+        if status in ("待处理", "PENDING"):
+            content += "坐席待受理，后续核查仍为待办。"
+        return content
     return "工具执行完成"
 
 

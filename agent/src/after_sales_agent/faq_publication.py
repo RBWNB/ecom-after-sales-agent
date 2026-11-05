@@ -2,10 +2,41 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+
+def has_current_ticket_receipt(state: dict[str, Any]) -> bool:
+    """Admit only this turn's successful tool receipt, never a model claim or history.
+
+    An unresolved write always takes precedence, even when another tool has a
+    successful receipt. This predicate performs no business or provider call.
+    """
+    if state.get("task_status") in ("UNKNOWN", "WRITE_OUTCOME_UNKNOWN"):
+        return False
+    if any(operation.get("status") in ("IN_FLIGHT", "UNKNOWN")
+           for operation in state.get("private_operations", {}).values()):
+        return False
+    messages = state.get("messages", [])
+    start = next((index for index in range(len(messages) - 1, -1, -1)
+                  if isinstance(messages[index], HumanMessage)), 0)
+    results = {}
+    for message in messages[start:]:
+        if isinstance(message, ToolMessage) and message.name:
+            try:
+                result = json.loads(str(message.content))
+            except (TypeError, ValueError):
+                continue
+            if isinstance(result, dict):
+                results[message.name] = result
+    if any(result.get("outcome_unknown") for result in results.values()):
+        return False
+    ticket = results.get("create_ticket", {})
+    return (ticket.get("ok") is True and isinstance(ticket.get("ticket_id"), str)
+            and bool(ticket["ticket_id"].strip()))
 
 
 def _pure_policy_turn(state: dict[str, Any], business_summary: str) -> bool:
@@ -51,13 +82,15 @@ async def guard_policy_answer(
     successful final check admits an immutable snapshot; deletion after that
     point does not recall the answer. Pure policy answers quote that snapshot
     instead of publishing model-added actions. This gate performs no business
-    action and does not rewrite observed business/approval outcomes.
+    action. A successful current-turn ticket publishes the code-built business
+    summary instead of model-added entry points or future-action promises.
     """
     events = delta.get("events", [])
     answers = [event for event in events if event.get("type") == "assistant_message"]
     if not answers:
         return delta
     replacements: dict[str, tuple[str, bool]] = {}
+    ticket_summary = business_summary if has_current_ticket_receipt(state) else ""
     revoked = False
     updated_events = []
     for event in events:
@@ -67,7 +100,7 @@ async def guard_policy_answer(
         status = event.get("faq_status", "not_checked")
         citations = event.get("citations") or []
         old_content = str(event.get("content", ""))
-        content, snapshot = old_content, False
+        content, snapshot = ticket_summary or old_content, False
         if citations or status in ("supported", "partial"):
             # Legacy citations are readable history, never current evidence.
             complete = bool(citations) and all(
@@ -82,7 +115,9 @@ async def guard_policy_answer(
             if valid:
                 snapshot = True
                 content = (_quoted_policy_answer(citations, state, status)
-                    if status in ("supported", "partial") and _pure_policy_turn(state, business_summary)
+                    + ("\n" + ticket_summary if ticket_summary else "")
+                    if status in ("supported", "partial")
+                    and (ticket_summary or _pure_policy_turn(state, business_summary))
                     else "【演示政策】" + old_content)
             else:
                 content = "本轮演示政策来源已失效、发生变化或暂不可核验，不能继续作为当前政策依据。"

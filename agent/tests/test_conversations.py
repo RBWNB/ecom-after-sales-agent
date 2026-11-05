@@ -30,11 +30,13 @@ ORDER = "OD20261015001"
 
 
 class EmptyRetriever:
+    """测试专用空检索器，避免会话流程测试访问知识库或供应商。"""
     async def search(self, query, top_k=3):
         return []
 
 
 class Response:
+    """测试专用HTTP响应替身，返回隔离的合成Java结果。"""
     def __init__(self, result):
         self.result = result
 
@@ -60,6 +62,7 @@ class FakeJava:
         fake = self
 
         class Client:
+            """测试专用异步客户端，将请求交给本地FakeJava而不访问网络。"""
             async def __aenter__(self):
                 return self
 
@@ -104,6 +107,7 @@ class FakeJava:
 
 
 class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
+    """用独立临时SQLite验证公开历史、审批与恢复；模型和Java均为测试替身。"""
     async def asyncSetUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.path = Path(self.directory.name) / "checkpoint.sqlite"
@@ -405,9 +409,37 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("历史曾答复演示政策" in str(message.content)
                             for message in adapter.contexts[-1]))
 
+    async def test_ticket_fixed_receipt_survives_sqlite_restart_without_recreating_ticket(self):
+        from test_ticket_publication import UNOBSERVED, UnsafeTicketAdapter
+        adapter = UnsafeTicketAdapter()
+        self.graph = build_graph(adapter, self.saver, faq_retriever=EmptyRetriever(), session_store=self.store)
+        self.service.graph = self.graph
+        thread = await self.create()
+        events = await self.chat(thread, "请转人工并创建工单")
+        before = await self.detail(thread)
+        state = (await self.graph.aget_state(self.service.config(thread))).values
+        answer = next(event for event in events if event["type"] == "assistant_message")
+        self.assertEqual(adapter.answer_calls, 0)
+        self.assertEqual(self.java.count("/tickets"), 1)
+        self.assertEqual(answer["content"], before["messages"][-1]["text"])
+        self.assertEqual(state["final_answer"], answer["content"])
+        self.assertEqual(state["messages"][-1].content, answer["content"])
+        self.assertIn("TK-1", answer["content"])
+        self.assertIn("坐席待受理", answer["content"])
+        self.assertNotIn(UNOBSERVED, str({"events": events, "detail": before, "state": state}))
+        self.assertFalse(any(event["type"] == "model_step" for event in events))
+        requests = len(self.java.requests)
+        await self.close()
+        await self.open()
+        after = await self.detail(thread)
+        self.assertEqual(after["messages"], before["messages"])
+        self.assertEqual(len(self.java.requests), requests)
+        self.assertEqual(self.java.count("/tickets"), 1)
+
     async def test_unauthorized_model_write_plan_is_rejected_with_bounded_correction(self):
         for tool in ("create_ticket", "submit_refund"):
             class UnsafeAdapter(MockModelAdapter):
+                """测试专用模型替身，故意追加未观察动作以验证公开答复守卫。"""
                 calls = 0
 
                 async def plan(adapter, messages, feedback=None):
