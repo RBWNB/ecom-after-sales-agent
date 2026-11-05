@@ -45,6 +45,8 @@
 | [docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md](../docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md) | S2/S3小规模真实工程联调场景、隔离环境、调用/费用上限、停止条件和证据 | C32—C34确认范围、10元及实际端点/Key来源；费用预留已补齐，真实证据另行记录 |
 | [docs/S2_S3_LIVE_REPORT.md](../docs/S2_S3_LIVE_REPORT.md) | 真实批次场景、原失败/停止、修复及最终独立复核、日志/费用和未覆盖边界 | 第10节为当前结论：L1—L7分批业务通过，原拒绝/OPEN/halt保留；不是S6或整体验收通过 |
 
+| [docs/S4_CONTRACTS.md](../docs/S4_CONTRACTS.md) | C44下状态/接口/幂等/事项/兼容工程契约 | S4-01已冻结，实施与验证进行中 |
+
 ### 原始讨论、契约与评测资料
 
 | 路径 | 用途 | 完成/验证状态 |
