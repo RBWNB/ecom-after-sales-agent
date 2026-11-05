@@ -6,6 +6,7 @@ import os
 import re
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Annotated, Any, TypedDict
 
 import httpx
@@ -1031,7 +1032,8 @@ def deterministic_answer(state: AgentState) -> str:
     if has_current_ticket_receipt(state):
         failed_labels = {"query_order": "订单核验未能完成", "query_logistics": "物流核验未能完成",
                          "refund_preview": "退款核验未能完成"}
-        return "；".join(
+        separator = "\n" if facts.get("submit_refund", {}).get("ok") else "；"
+        return separator.join(
             f"{failed_labels[name]}：{_result_summary(name, item)}"
             if name in failed_labels and not item.get("ok", True) else _result_summary(name, item)
             for name, item in facts.items())
@@ -1056,7 +1058,9 @@ def _result_summary(name: str, result: dict[str, Any]) -> str:
         return result.get("reason", "退款规则预检完成")
     if name == "submit_refund":
         verb = "已存在" if result.get("result_kind") == "already_exists" else "已创建"
-        return f"模拟退款申请 {result.get('refund_id')} {verb}，金额 ¥{result.get('amount')}，状态 {result.get('status', '待处理')}。"
+        amount = result.get("amount")
+        amount_summary = "金额待核对" if amount is None else f"金额 ¥{Decimal(str(amount)):.2f}"
+        return f"模拟退款申请 {result.get('refund_id')} {verb}，{amount_summary}，状态 {result.get('status', '待处理')}。"
     if name == "cancel_refund":
         return {"CANCELLED": "已取消本次退款预检，未提交退款申请。",
                 "EXPIRED": "该预检已过期。", "INVALIDATED": "该预检已失效。",

@@ -333,6 +333,19 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.java.count("/submit"), 0)
         self.assertTrue(any(event["type"] == "refund_cancelled" for event in events))
 
+    async def test_confirmed_combination_keeps_two_readable_receipts_in_history(self):
+        thread = await self.create()
+        await self.chat(thread, "快递没收到，帮我退款并投诉")
+        approval = (await self.detail(thread))["approval"]
+        events = await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+            action="confirm", approval_id=approval["approval_id"]))
+        answer = next(event["content"] for event in reversed(events) if event["type"] == "assistant_message")
+        refund, ticket = answer.splitlines()[-2:]
+        self.assertIn("模拟退款申请 RF-1 已创建，金额 ¥199.00", refund)
+        self.assertIn("已按你的要求创建演示人工工单 TK-1", ticket)
+        history = await self.detail(thread)
+        self.assertEqual(history["messages"][-1]["text"], answer)
+
     async def test_cancel_timeout_preserves_original_operation_without_complaint_dispatch(self):
         thread = await self.create()
         await self.chat(thread, "快递没收到，帮我退款并投诉")
