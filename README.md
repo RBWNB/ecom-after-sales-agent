@@ -21,13 +21,15 @@
 | [S3验收](docs/S3_REPORT.md) | 当前实现、独立库/Fake/浏览器/重启证据及真实模型未验收边界 |
 | [S4计划](docs/S4_PLAN.md)与[工程契约](docs/S4_CONTRACTS.md) | C44批准的8个切片、状态、事务、回执和兼容口径 |
 | [S4报告](docs/S4_REPORT.md) | S4独立MySQL、Mock/Fake跨服务、浏览器和重启结果 |
+| [S5计划与复现](docs/S5_PLAN.md) | 独立 MySQL、Mock/Fake 的组合确认主线、三个对照和只读取证 |
+| [S5报告](docs/S5_REPORT.md) | 两次完整浏览器主线、三个对照及独立库核验 |
 | [S2/S3真实联调计划](docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md) | 七场景和10元上限已确认；实际域名/Key来源明确，费用预留已补齐，真实结果单独记录 |
 | [真实联调无付费准备](docs/S2_S3_LIVE_PREPARATION_REPORT.md) | 专用启动/预算/证据工具、182项离线回归及执行前待确认项 |
 | [真实联调结果](docs/S2_S3_LIVE_REPORT.md) | L1—L7分批业务通过，原失败/验收器拒绝保留；45HTTP/0.325583元上界、284项及独立证据复核 |
 
 本页保留运行说明，`outputs/` 保留详细讨论和实验来源。S2已接入模型结构化计划、代码守卫、统一工具执行与有界只读重试；Mock/Fake验证不等于真实Qwen规划能力验收。S3增量接入FAQ维护页、MySQL权威源与索引同步；实际验证结果按本阶段报告记录，不能沿用S2测试计数充当新结果。完整需求与原型能力的差异以交接文档明确列示。
 
-2026-11-05当前入口为[S4报告](docs/S4_REPORT.md)。C38—C44下的退款规则与生命周期、待处理防重、明确投诉授权及同会话工单复用已接入。既有真实L1—L7以[真实报告第10节](docs/S2_S3_LIVE_REPORT.md#10-最终独立复核与本次结论2026-11-05)为准。
+2026-11-06 S5 无付费答辩主线已完成，见 [S5 报告](docs/S5_REPORT.md)。S4 的退款和投诉契约仍见 [S4 报告](docs/S4_REPORT.md)。既有真实 L1—L7 以 [真实报告第 10 节](docs/S2_S3_LIVE_REPORT.md#10-最终独立复核与本次结论2026-11-05)为准。
 
 2026-10-30用户认可U03推荐方案（C26—C28），随后明确“可以开始执行”[S3计划](docs/S3_PLAN.md)：由Java/MySQL保存FAQ权威正文及持久同步状态，Python异步增量维护Chroma；保留演示标识和维护者明确确认，删除先使权威源失效、再清理向量，引用使用经核对的版本快照。实施与离线验证已获授权，真实Qwen/Embedding及正式索引重建仍需按明确授权范围执行。
 
@@ -124,6 +126,16 @@ Java业务默认保留无数据库的内存演示；启用`business-mysql`后，
 - Java API：`cd java-business-api && MAVEN_USER_HOME=../work/cache/maven-home ./mvnw -Dmaven.repo.local=../work/cache/m2 spring-boot:run`
 - Python Agent：`cd agent && PYTHONPATH=src .venv/bin/python -m uvicorn after_sales_agent.api:app --host 127.0.0.1 --port 8000`
 - Vue：`cd web && npm run dev`
+
+## S5 无付费答辩演示
+
+先激活锁定 Node 24.19.0 和 JDK 21，准备 Python 虚拟环境、前端依赖、本地 Maven 缓存和 MySQL 8.4.13 镜像。终端在项目根目录运行：
+
+```bash
+agent/.venv/bin/python scripts/run_s5_demo.py start main
+```
+
+看到 `S5 ready` 后打开 `http://127.0.0.1:5173/`，新建会话并点击「快递没收到，帮我退款并投诉」。用同一会话完成确认、刷新和坐席流转。启动器为每场创建独立库和 Fake 索引，并打印快照入口所需的运行目录。第二遍主线及三个对照的场景参数、核验步骤见 [S5 计划](docs/S5_PLAN.md#3-独立-mysql-与-mockfake-复现步骤)。Ctrl+C 停止本场应用，保留本场 MySQL 和证据。
 
 ## FAQ维护与索引恢复
 
