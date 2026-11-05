@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import {
   ApiError, canConfirmApproval, consumeSse, createSelectionGuard, eventIdentity, mergeEvents, mergeMessages,
-  publicCitation, publicDraft, publicEvent, publicMessage, readJson,
+  publicApproval, publicCitation, publicEvent, publicMessage, readJson,
 } from './conversationTransport.js'
 
 export const SESSION_REFERENCE_KEY = 'after-sales.current-session'
@@ -97,15 +97,6 @@ export function useConversations({ fetchImpl = globalThis.fetch, storage = brows
     }
   }
 
-  function projectApproval(value) {
-    if (!value?.refund_draft) return null
-    return {
-      approval_id: value.approval_id,
-      validity: ['valid', 'expired', 'unknown'].includes(value.validity) ? value.validity : 'unknown',
-      refund_draft: publicDraft(value.refund_draft),
-    }
-  }
-
   function applySnapshot(data, { replace = false, append = false } = {}) {
     session.value = sessionProjection(data.session) || session.value
     updateDirectory(session.value)
@@ -126,7 +117,7 @@ export function useConversations({ fetchImpl = globalThis.fetch, storage = brows
     // Once caught up with a completed server view, remove local renderings that
     // were not accepted/persisted. Until then keep them while history paginates.
     if (!data.has_more && !remoteRunning.value) messages.value = messages.value.filter(message => !message.transient)
-    approval.value = projectApproval(data.approval)
+    approval.value = publicApproval(data.approval)
     question.value = data.question ? { question_id: data.question.question_id, prompt: String(data.question.prompt || '') } : null
     unresolvedOperation.value = data.unresolved_operation
       ? { status: data.unresolved_operation.status, tool: data.unresolved_operation.tool } : null
@@ -251,7 +242,7 @@ export function useConversations({ fetchImpl = globalThis.fetch, storage = brows
       }])
     }
     if (event.type === 'approval_required' && event.refund_draft) {
-      approval.value = projectApproval({ ...event, validity: 'unknown' })
+      approval.value = publicApproval({ ...event, validity: 'unknown' })
     }
     if (event.type === 'error') onError(event.summary || event.message || '处理未完成，请读取当前会话状态')
   }

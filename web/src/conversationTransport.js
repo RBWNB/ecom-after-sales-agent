@@ -72,10 +72,33 @@ export function mergeMessages(current, incoming) {
   return result.sort(sequenceOrder)
 }
 
+const previewStates = new Set(['ELIGIBLE', 'INELIGIBLE', 'EXPIRED', 'INVALIDATED', 'CANCELLED', 'CONSUMED'])
+
+function publicPreviewStatus(value) {
+  return previewStates.has(value) ? value : 'UNKNOWN'
+}
+
+export function previewStatusTitle(status) {
+  return ({
+    ELIGIBLE: '退款申请待确认', EXPIRED: '退款预检已过期', INVALIDATED: '退款预检已失效',
+    CANCELLED: '退款预检已取消', CONSUMED: '退款预检已用于提交', INELIGIBLE: '退款预检未通过',
+  })[publicPreviewStatus(status)] || '退款预检状态待核实'
+}
+
+/** Use Java's terminal state before considering the clock on a live draft. */
+export function approvalPreviewStatus(approval, now = Date.now()) {
+  if (!approval?.refund_draft) return 'UNKNOWN'
+  const state = approval.preview_status === undefined ? undefined : publicPreviewStatus(approval.preview_status)
+  if (state && state !== 'ELIGIBLE') return state
+  if (approval.validity === 'expired') return 'EXPIRED'
+  if (approval.validity !== 'valid') return 'UNKNOWN'
+  const expires = Date.parse(approval.refund_draft.expires_at)
+  if (!Number.isFinite(expires)) return 'UNKNOWN'
+  return expires <= now ? 'EXPIRED' : 'ELIGIBLE'
+}
+
 export function canConfirmApproval(approval, now = Date.now()) {
-  if (!approval?.approval_id || approval.validity !== 'valid') return false
-  const expires = Date.parse(approval.refund_draft?.expires_at)
-  return Number.isFinite(expires) && expires > now
+  return Boolean(approval?.approval_id) && approvalPreviewStatus(approval, now) === 'ELIGIBLE'
 }
 
 export function eventTimeLabel(timestamp) {
@@ -128,6 +151,53 @@ export function publicDraft(value) {
   return fields(value, ['order_id', 'item', 'reason', 'notes', 'amount', 'amount_read_only', 'expires_at', 'simulated'])
 }
 
+export function publicApproval(value) {
+  if (!value?.refund_draft) return null
+  return {
+    approval_id: value.approval_id,
+    validity: ['valid', 'expired', 'unknown'].includes(value.validity) ? value.validity : 'unknown',
+    ...(value.preview_status === undefined ? {} : { preview_status: publicPreviewStatus(value.preview_status) }),
+    refund_draft: publicDraft(value.refund_draft),
+  }
+}
+
+function publicBusinessResult(event) {
+  const result = event.result && typeof event.result === 'object' ? event.result : event
+  const existing = result.decision_code === 'ALREADY_HAS_PENDING' ? result.existing_application : null
+  const outcome = {}
+  const kind = existing?.refund_id ? 'already_exists' : result.result_kind
+  if (['created', 'already_exists', 'reused', 'follow_up'].includes(kind)) outcome.result_kind = kind
+  for (const key of ['refund_id', 'ticket_id', 'previous_ticket_id']) {
+    const value = existing?.[key] ?? result[key]
+    if (typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value)) outcome[key] = value
+  }
+  const status = existing?.status ?? result.status
+  if (['PENDING', 'PROCESSING', 'RESOLVED', '待处理', '处理中', '已处理'].includes(status)) outcome.status = status
+  if (result.preview_status !== undefined) outcome.preview_status = publicPreviewStatus(result.preview_status)
+  return outcome
+}
+
+/** Format the safe Java receipt for the execution timeline. */
+export function businessReceipt(event) {
+  if (event.type !== 'tool_result' || event.ok === false || !event.result) return null
+  if (event.tool === 'cancel_refund' && event.result.preview_status && event.result.preview_status !== 'ELIGIBLE') {
+    return { title: previewStatusTitle(event.result.preview_status) }
+  }
+  const { result_kind: kind, refund_id: refundId, ticket_id: ticketId, previous_ticket_id: previousId, status } = event.result
+  const statusLabel = { PENDING: '待处理', PROCESSING: '处理中', RESOLVED: '已处理' }[status] || status
+  if (refundId && ['refund_preview', 'submit_refund'].includes(event.tool)) {
+    const title = { already_exists: '已有模拟退款申请', created: '模拟退款申请已创建' }[kind]
+    if (title) return { title, detail: [`申请 ${refundId}`, statusLabel].filter(Boolean).join(' · ') }
+  }
+  if (ticketId && event.tool === 'create_ticket') {
+    const title = { created: '人工工单已创建', reused: '已复用原工单', follow_up: '后续工单已创建' }[kind]
+    if (title) return { title, detail: [
+      `工单 ${ticketId}`, statusLabel, kind === 'follow_up' && previousId ? `关联前单 ${previousId}` : '',
+    ].filter(Boolean).join(' · ') }
+  }
+  return null
+}
+
 export function publicEvent(event) {
   const visible = fields(event, [
     'id', 'event_id', 'sequence', 'thread_id', 'task_id', 'turn_id', 'type', 'timestamp',
@@ -140,6 +210,11 @@ export function publicEvent(event) {
     if (Array.isArray(event[key])) visible[key] = event[key].map(publicCitation)
   }
   if (event.refund_draft) visible.refund_draft = publicDraft(event.refund_draft)
+  if (event.preview_status !== undefined) visible.preview_status = publicPreviewStatus(event.preview_status)
+  if (event.type === 'tool_result') {
+    const result = publicBusinessResult(event)
+    if (Object.keys(result).length) visible.result = result
+  }
   const plan = event.plan || (event.steps ? event : null)
   if (plan && typeof plan === 'object') {
     visible.plan = fields(plan, ['goal', 'intent', 'next_action'])

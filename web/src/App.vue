@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { canConfirmApproval, eventTimeLabel } from './conversationTransport.js'
+import { approvalPreviewStatus, businessReceipt, canConfirmApproval, eventTimeLabel, previewStatusTitle } from './conversationTransport.js'
 import { useConversations } from './useConversations.js'
 import FaqMaintenance from './FaqMaintenance.vue'
 
@@ -27,20 +27,28 @@ let expirationTimer
 
 const canSend = computed(() => draft.value.trim().length > 0 && canChat.value)
 const approval = computed(() => approvalState.value?.refund_draft || null)
+const previewStatus = computed(() => {
+  const status = approvalPreviewStatus(approvalState.value, clock.value)
+  return syncError.value && status === 'ELIGIBLE' ? 'UNKNOWN' : status
+})
 const canConfirm = computed(() => canConfirmApproval(approvalState.value, clock.value)
   && !busy.value && !readOnly.value && !syncError.value && Boolean(refundReason.value.trim()))
+const approvalTitle = computed(() => previewStatusTitle(previewStatus.value))
+const terminalPreview = computed(() => !['ELIGIBLE', 'UNKNOWN'].includes(previewStatus.value))
 const approvalNotice = computed(() => {
   if (!approval.value) return ''
-  if (approvalState.value?.validity === 'expired'
-    || (approval.value.expires_at && Date.parse(approval.value.expires_at) <= clock.value)) {
-    return '本次预检已过期，请先取消此表单，再明确发起新的退款预检。'
-  }
-  if (approvalState.value?.validity !== 'valid' || !approval.value.expires_at) {
-    return '暂时无法核实预检有效期，请重新读取状态；仍可取消本次申请。'
-  }
-  return `预检有效至 ${formatDate(approval.value.expires_at)}，提交时业务系统会再次校验。`
+  return ({
+    ELIGIBLE: `预检有效至 ${formatDate(approval.value.expires_at)}，提交时业务系统会再次校验。`,
+    EXPIRED: '预检有效期已结束。请结束当前确认后重新发起预检。',
+    INVALIDATED: '预检所依据的事实或规则已变化。请结束当前确认后重新发起预检。',
+    CANCELLED: '业务系统已记录取消。可以结束当前确认。',
+    CONSUMED: '这份预检已用于提交模拟申请。请核查原申请结果。',
+    INELIGIBLE: '业务系统判定本次预检未通过。可以结束当前确认。',
+    UNKNOWN: '暂时无法核实预检状态。可以重新读取会话状态或发起取消。',
+  })[previewStatus.value]
 })
 const selectedTicket = computed(() => tickets.value.find(ticket => ticket.ticket_id === selectedTicketId.value) || null)
+const ticketSupplements = computed(() => Array.isArray(selectedTicket.value?.supplements) ? selectedTicket.value.supplements : [])
 const openTicketCount = computed(() => tickets.value.filter(ticket => ticket.status !== '已处理').length)
 const nextTicketStatus = computed(() => {
   if (selectedTicket.value?.status === '待处理') return '处理中'
@@ -63,7 +71,7 @@ const eventLabels = {
   business_check_tool_scheduled: '补齐必需业务工具', model_step: '模型适配层',
   tool_start: '调用业务工具', tool_result: '工具返回结果', rule_result: '业务规则校验',
   approval_required: '等待用户确认', approval_decision: '收到确认决定',
-  refund_cancelled: '已取消退款', assistant_message: '客服答复', done: '本轮执行结束', error: '执行异常',
+  refund_cancelled: '退款取消结果', assistant_message: '客服答复', done: '本轮执行结束', error: '执行异常',
 }
 
 function faqStatusLabel(status) {
@@ -86,18 +94,20 @@ function sessionStatusLabel(value) {
 
 function toolLabel(name) {
   return ({ query_order: '查询订单', query_logistics: '查询物流', refund_preview: '预检退款资格',
+    submit_refund: '提交模拟退款', cancel_refund: '取消退款预检',
     create_ticket: '创建人工工单', search_faq: '检索售后政策', check_evidence: '核验政策来源' })[name] || name || '处理步骤'
 }
 
 const events = computed(() => rawEvents.value.map(event => {
+  const receipt = businessReceipt(event)
   const route = event.type === 'route_plan'
     ? `政策检索：${event.faq_query_required ? '需要' : '不需要'}；Java 核验：${event.business_check_required ? (event.required_business_tools || []).join(' → ') : '不需要'}` : ''
   const evidence = event.type === 'evidence_check_result'
     ? `证据等级：${faqStatusLabel(event.status)}${event.unsupported_aspects?.length ? `；未覆盖：${event.unsupported_aspects.join('、')}` : ''}` : ''
   return {
     ...event,
-    title: eventLabels[event.type] || '处理状态更新',
-    detail: event.summary || route || evidence || event.prompt || event.question || event.plan?.goal || event.goal
+    title: receipt?.title || eventLabels[event.type] || '处理状态更新',
+    detail: receipt?.detail || event.summary || route || evidence || event.prompt || event.question || event.plan?.goal || event.goal
       || (event.type === 'model_step' ? [event.provider, event.model, event.action].filter(Boolean).join(' · ') : '')
       || (event.type === 'done' ? (event.interrupted ? '工作流已暂停等待用户操作' : '本次执行已结束，正在同步服务端状态') : '')
       || event.message || '',
@@ -279,17 +289,17 @@ async function advanceTicket() {
           <button v-if="hasMoreHistory" class="history-more quiet-button" :disabled="currentLoading || streaming" @click="conversations.refreshCurrent({ append: true })">{{ currentLoading ? '正在读取…' : '继续载入本会话历史' }}</button>
 
           <div v-if="approval" class="approval-card">
-            <div class="approval-topline"><span class="approval-icon">✓</span><div><strong>退款申请待确认</strong><small>Java 已完成规则预检；确认后才会创建模拟申请</small></div></div>
+            <div class="approval-topline"><span class="approval-icon" aria-hidden="true">{{ previewStatus === 'ELIGIBLE' ? '✓' : '·' }}</span><div><strong>{{ approvalTitle }}</strong><small v-if="previewStatus === 'ELIGIBLE'">确认时核对退款资格与申请状态</small></div></div>
             <p class="approval-validity" :class="{ unavailable: !canConfirm }" role="status">{{ approvalNotice }}</p>
             <div class="form-grid">
               <label>订单号<input :value="approval.order_id" readonly /></label>
               <label>商品<input :value="approval.item" readonly /></label>
-              <label>退款原因<el-input v-model="refundReason" maxlength="60" show-word-limit /></label>
+              <label>退款原因<el-input v-model="refundReason" :disabled="terminalPreview" maxlength="60" show-word-limit /></label>
               <label>退款金额<input :value="`¥${Number(approval.amount).toFixed(2)}`" readonly /><small>业务规则计算，只读</small></label>
-              <label class="full-width">补充说明<el-input v-model="refundNotes" type="textarea" :rows="2" maxlength="200" show-word-limit /></label>
+              <label class="full-width">补充说明<el-input v-model="refundNotes" :disabled="terminalPreview" type="textarea" :rows="2" maxlength="200" show-word-limit /></label>
             </div>
             <div class="approval-actions">
-              <el-button :disabled="busy || readOnly" @click="resume('cancel')">取消申请</el-button>
+              <el-button :disabled="busy || readOnly" @click="resume('cancel')">{{ terminalPreview ? '结束确认' : '取消申请' }}</el-button>
               <el-button type="primary" :disabled="!canConfirm" @click="resume('confirm')">确认并提交模拟申请</el-button>
             </div>
           </div>
@@ -366,18 +376,36 @@ async function advanceTicket() {
     <section class="panel ticket-detail">
       <template v-if="selectedTicket">
           <div class="panel-heading ticket-detail-heading">
-          <div><div class="ticket-kicker">{{ selectedTicket.ticket_id }} · {{ selectedTicket.type }}</div><h1>{{ selectedTicket.customer_goal }}</h1><p>用户 {{ selectedTicket.user_id }} · 订单 {{ selectedTicket.order_id }} · 创建于 {{ new Date(selectedTicket.created_at).toLocaleString() }} · 以下处理摘要为建单时记录</p></div>
+          <div><div class="ticket-kicker">{{ selectedTicket.ticket_id }} · {{ selectedTicket.type }}</div><h1>{{ selectedTicket.customer_goal }}</h1><p>用户 {{ selectedTicket.user_id }}<template v-if="selectedTicket.order_id"> · 订单 {{ selectedTicket.order_id }}</template> · 创建于 {{ formatDate(selectedTicket.created_at) }}<template v-if="selectedTicket.previous_ticket_id"> · 关联前单 {{ selectedTicket.previous_ticket_id }}</template></p></div>
           <button v-if="nextTicketStatus" class="primary-button" @click="advanceTicket">{{ nextTicketStatus === '处理中' ? '开始处理' : '标记已处理' }}</button>
           <span v-else class="ticket-status done">已处理</span>
         </div>
         <div class="ticket-detail-content">
           <div class="ticket-summary-grid">
-            <article class="summary-card"><span>业务事实</span><p>{{ selectedTicket.facts || '暂无已查询事实' }}</p></article>
-            <article class="summary-card"><span>Agent 已完成</span><p>{{ selectedTicket.completed_actions || '已记录用户售后诉求' }}</p></article>
+            <article class="summary-card"><span>建单时业务事实</span><p>{{ selectedTicket.facts || '暂无已查询事实' }}</p></article>
+            <article class="summary-card"><span>建单时 Agent 已完成</span><p>{{ selectedTicket.completed_actions || '已记录用户售后诉求' }}</p></article>
             <article class="summary-card"><span>建单时未解决事项</span><p>{{ selectedTicket.unresolved_issues || '无' }}</p></article>
             <article class="summary-card next-action-card"><span>建单时建议下一步</span><p>{{ selectedTicket.next_action || '联系用户核实诉求' }}</p></article>
           </div>
-          <div class="ticket-meta-strip"><span>优先级：{{ selectedTicket.priority }}</span><span>当前状态：{{ selectedTicket.status }}</span><span>最近更新：{{ new Date(selectedTicket.updated_at).toLocaleString() }}</span></div>
+          <section v-if="ticketSupplements.length" class="ticket-supplements" aria-labelledby="ticket-supplements-title">
+            <h2 id="ticket-supplements-title">后续补充记录</h2>
+            <article v-for="record in ticketSupplements" :key="record.supplement_id" class="summary-card">
+              <div class="supplement-heading">
+                <strong>{{ record.customer_goal || '补充处理记录' }}</strong>
+                <time>{{ formatDate(record.created_at) }}</time>
+              </div>
+              <ul v-if="record.facts?.length" class="supplement-facts">
+                <li v-for="(fact, index) in record.facts" :key="index">
+                  {{ fact.summary }}
+                  <small v-if="fact.source">{{ toolLabel(fact.source) }} · {{ formatDate(fact.obtained_at) }}</small>
+                </li>
+              </ul>
+              <p v-if="record.completed_actions?.length">已完成 {{ record.completed_actions.join('、') }}</p>
+              <p v-if="record.unresolved_issues?.length">待核查 {{ record.unresolved_issues.join('、') }}</p>
+              <p v-if="record.next_action">建议下一步 {{ record.next_action }}</p>
+            </article>
+          </section>
+          <div class="ticket-meta-strip"><span>优先级：{{ selectedTicket.priority }}</span><span>当前状态：{{ selectedTicket.status }}</span><span>最近更新：{{ formatDate(selectedTicket.updated_at) }}</span></div>
         </div>
       </template>
       <div v-else class="ticket-detail-empty">

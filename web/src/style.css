@@ -175,6 +175,13 @@ button, input, textarea { font: inherit; }
 .summary-card { min-height: 112px; padding: 16px; border: 1px solid #e9eef4; border-radius: 12px; background: #fbfcfe; }
 .summary-card span { color: #8292a7; font-size: 10px; font-weight: 600; }
 .summary-card p { margin: 10px 0 0; color: #52637a; font-size: 11px; line-height: 1.8; white-space: pre-wrap; }
+.ticket-supplements { display: grid; gap: 10px; margin-top: 18px; }
+.ticket-supplements h2 { margin: 0; color: #52637a; font-size: 13px; }
+.ticket-supplements .summary-card { min-height: 0; }
+.supplement-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 14px; color: #52637a; font-size: 11px; }
+.supplement-heading time, .supplement-facts small { color: #66788f; font-size: 10px; }
+.supplement-facts { margin: 10px 0 0; padding-left: 18px; color: #52637a; font-size: 11px; line-height: 1.8; }
+.supplement-facts small { display: block; }
 .next-action-card { border-color: #dce9f8; background: #f5f9ff; }
 .ticket-meta-strip { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 18px; padding: 13px 15px; border-radius: 10px; background: #f7f9fc; color: #8795a8; font-size: 9px; }
 .ticket-detail-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; padding: 35px; color: #8d9aab; text-align: center; }

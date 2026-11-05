@@ -1,0 +1,42 @@
+{
+  "version": "demo-policy-v0.2",
+  "scope": "S4 独立库的无付费 Fake 验收。演示政策仅用于解释流程，订单资格和金额由 Java 业务核验。",
+  "entries": [
+    {
+      "request_id": "s4-policy-refund-eligibility-v02",
+      "title": "物流停滞的模拟退款预检",
+      "category": "物流 / 退款",
+      "questions": "物流多久没更新能做模拟退款预检？物流停滞满72小时是什么意思？待收货订单如何核验退款资格？",
+      "answer": "本项目的虚构演示政策规定，物流停滞专项规则适用于待收货、实付金额大于零且物流状态为运输中断的订单。从最后一次物流事件到业务核验时刻计算实际经过时间，满72小时后达到时间门槛。Java 根据订单归属、订单状态和最新物流事实做预检。合格时展示实付全额的只读退款金额，由用户明确确认后提交模拟申请。其他订单状态不适用本条专项规则，可按对应售后流程核查。",
+      "tags": "物流停滞、72小时、退款预检、模拟规则",
+      "source_name": "模拟电商售后政策语料-S4-v0.2.json",
+      "source_location": "s4-policy-refund-eligibility-v02",
+      "version": "demo-policy-v0.2",
+      "confirmed": true
+    },
+    {
+      "request_id": "s4-policy-refund-status-v02",
+      "title": "模拟退款确认与已有申请",
+      "category": "退款",
+      "questions": "确认模拟退款后会真实转账吗？已有待处理的模拟退款还能重复申请吗？预检过期或金额变化怎么办？",
+      "answer": "本项目仅记录模拟退款申请，不发生真实资金转账。Java 在确认时复验退款资格及草稿金额。规则版本或金额变化时，用户须重新预检并确认。新建申请的状态为待处理。同一订单已有待处理申请时，返回原申请编号和状态，避免重复创建。取消、过期或失效的预检不能提交申请。",
+      "tags": "退款进度、已有申请、退款确认、模拟规则",
+      "source_name": "模拟电商售后政策语料-S4-v0.2.json",
+      "source_location": "s4-policy-refund-status-v02",
+      "version": "demo-policy-v0.2",
+      "confirmed": true
+    }
+  ],
+  "retirements": [
+    {
+      "faq_id": "FAQ-DEMO-001",
+      "version": "demo-policy-v0.1",
+      "replacement_request_id": "s4-policy-refund-eligibility-v02"
+    },
+    {
+      "faq_id": "FAQ-DEMO-002",
+      "version": "demo-policy-v0.1",
+      "replacement_request_id": "s4-policy-refund-status-v02"
+    }
+  ]
+}

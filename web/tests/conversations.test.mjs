@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  canConfirmApproval, consumeSse, createSelectionGuard, eventTimeLabel, mergeEvents, mergeMessages, publicEvent,
+  approvalPreviewStatus, businessReceipt, canConfirmApproval, consumeSse, createSelectionGuard, eventTimeLabel,
+  mergeEvents, mergeMessages, publicEvent,
 } from '../src/conversationTransport.js'
 import { SESSION_REFERENCE_KEY, useConversations } from '../src/useConversations.js'
 
@@ -76,6 +77,56 @@ test('confirmation requires stable approval and a Java-derived unexpired time', 
   assert.equal(canConfirmApproval({ ...approval, validity: 'unknown' }, 0), false)
   assert.equal(canConfirmApproval({ ...approval, refund_draft: {} }, 0), false)
   assert.equal(canConfirmApproval({ ...approval, approval_id: undefined }, 0), false)
+})
+
+test('restored Java terminal states remain distinct and cannot submit a confirmation', async t => {
+  const calls = []
+  const expiredAt = '2026-10-29T12:00:00Z'
+  let previewStatus = 'INVALIDATED'
+  const client = useConversations({ storage: storage(), fetchImpl: async (url, options = {}) => {
+    calls.push(options.method || 'GET')
+    return json(snapshot('a', { approval: {
+      ...receipt(), validity: 'expired', preview_status: previewStatus,
+      refund_draft: { ...receipt().refund_draft, expires_at: expiredAt, preview_token: 'private' },
+    } }))
+  } })
+  t.after(() => client.dispose())
+  await client.selectSession('a')
+  for (const state of ['INVALIDATED', 'CANCELLED', 'CONSUMED', 'EXPIRED', 'UNKNOWN']) {
+    previewStatus = state
+    await client.refreshCurrent()
+    assert.equal(approvalPreviewStatus(client.approval.value, Date.parse(expiredAt) + 1), state)
+    assert.equal(await client.resume('confirm', '原因'), false)
+    assert.equal(Object.hasOwn(client.approval.value.refund_draft, 'preview_token'), false)
+  }
+  assert.ok(calls.every(method => method === 'GET'))
+})
+
+test('live and restored business receipts distinguish an existing refund and ticket outcomes', () => {
+  const refund = publicEvent({ type: 'tool_result', tool: 'refund_preview', ok: true, result: {
+    decision_code: 'ALREADY_HAS_PENDING', existing_application: { refund_id: 'RF-1', status: 'PENDING', preview_token: 'private' },
+  } })
+  assert.deepEqual(businessReceipt(refund), { title: '已有模拟退款申请', detail: '申请 RF-1 · 待处理' })
+  assert.equal(JSON.stringify(refund).includes('private'), false)
+  assert.deepEqual(businessReceipt(publicEvent({ type: 'tool_result', tool: 'submit_refund', ok: true,
+    result_kind: 'already_exists', refund_id: 'RF-1', status: '待处理',
+  })), businessReceipt(refund))
+  for (const [kind, title] of [['created', '人工工单已创建'], ['reused', '已复用原工单'], ['follow_up', '后续工单已创建']]) {
+    const event = publicEvent({ type: 'tool_result', tool: 'create_ticket', ok: true, result: {
+      result_kind: kind, ticket_id: 'TK-2', status: '待处理', previous_ticket_id: 'TK-1',
+      context_snapshot: { notes: 'private' },
+    } })
+    const restored = publicEvent(event)
+    assert.deepEqual(restored, event)
+    assert.equal(JSON.stringify(restored).includes('private'), false)
+    assert.deepEqual(businessReceipt(restored), {
+      title, detail: `工单 TK-2 · 待处理${kind === 'follow_up' ? ' · 关联前单 TK-1' : ''}`,
+    })
+  }
+  assert.equal(businessReceipt({ ...refund, ok: false }), null)
+  assert.deepEqual(businessReceipt(publicEvent({ type: 'tool_result', tool: 'cancel_refund', ok: true,
+    result: { preview_status: 'CONSUMED', cancelled: false },
+  })), { title: '退款预检已用于提交' })
 })
 
 test('legacy or invalid event timestamps remain unrecorded instead of displaying refresh time', () => {
