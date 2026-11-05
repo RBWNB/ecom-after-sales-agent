@@ -19,14 +19,15 @@
 | [S2验收](docs/S2_REPORT.md) | 当前实现、自动/浏览器验证与真实Qwen未验收边界 |
 | [S3实施计划](docs/S3_PLAN.md) | 已获实施授权的FAQ维护、权威源、同步恢复及删除契约与验收矩阵 |
 | [S3验收](docs/S3_REPORT.md) | 当前实现、独立库/Fake/浏览器/重启证据及真实模型未验收边界 |
-| [S4计划草案](docs/S4_PLAN.md) | 现状核查、前置业务规则、建议范围/切片及验收；尚未获编码/迁移批准 |
+| [S4计划](docs/S4_PLAN.md)与[工程契约](docs/S4_CONTRACTS.md) | C44批准的8个切片、状态、事务、回执和兼容口径 |
+| [S4报告](docs/S4_REPORT.md) | S4独立MySQL、Mock/Fake跨服务、浏览器和重启结果 |
 | [S2/S3真实联调计划](docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md) | 七场景和10元上限已确认；实际域名/Key来源明确，费用预留已补齐，真实结果单独记录 |
 | [真实联调无付费准备](docs/S2_S3_LIVE_PREPARATION_REPORT.md) | 专用启动/预算/证据工具、182项离线回归及执行前待确认项 |
 | [真实联调结果](docs/S2_S3_LIVE_REPORT.md) | L1—L7分批业务通过，原失败/验收器拒绝保留；45HTTP/0.325583元上界、284项及独立证据复核 |
 
 本页保留运行说明，`outputs/` 保留详细讨论和实验来源。S2已接入模型结构化计划、代码守卫、统一工具执行与有界只读重试；Mock/Fake验证不等于真实Qwen规划能力验收。S3增量接入FAQ维护页、MySQL权威源与索引同步；实际验证结果按本阶段报告记录，不能沿用S2测试计数充当新结果。完整需求与原型能力的差异以交接文档明确列示。
 
-2026-11-05当前入口：真实L1—L7分批闭环，以真实报告第10节为准，原halt/OPEN不代表需要续跑付费。S4仅核查、讨论和计划草案；第一批C38—C40已确认明确投诉授权、满72小时及同订单最多一笔待处理申请，第二批退款适用状态/快照已按C41确认，生命周期/审计又按C42确认，工单复用又按C43确认，完整计划待最终批准，获批后再编码。本轮未启动服务、迁移或新增付费。
+2026-11-05当前入口为[S4报告](docs/S4_REPORT.md)。C38—C44下的退款规则与生命周期、待处理防重、明确投诉授权及同会话工单复用已接入。既有真实L1—L7以[真实报告第10节](docs/S2_S3_LIVE_REPORT.md#10-最终独立复核与本次结论2026-11-05)为准。
 
 2026-10-30用户认可U03推荐方案（C26—C28），随后明确“可以开始执行”[S3计划](docs/S3_PLAN.md)：由Java/MySQL保存FAQ权威正文及持久同步状态，Python异步增量维护Chroma；保留演示标识和维护者明确确认，删除先使权威源失效、再清理向量，引用使用经核对的版本快照。实施与离线验证已获授权，真实Qwen/Embedding及正式索引重建仍需按明确授权范围执行。
 
@@ -202,18 +203,18 @@ JAVA_BUSINESS_API=http://127.0.0.1:8080 PYTHONPATH=agent/src \
 
 ## MySQL 业务模式
 
-`business-mysql`使用MySQL 8.4.13、MyBatis-Plus 3.5.17和Flyway。代码包含追加迁移`V5__create_faq_document.sql`，在原九表之外新增FAQ源表；启动时Flyway会针对所选库应用待执行迁移，不改V1—V4。工单`context_snapshot`仍是带`schema_version`的JSON；退款提交继续在事务中复验并原子写入，同步JDBC均调度到`jdbc-blocking`。S3验证应显式选择独立测试库配置，勿把默认`.env.mysql`指向的原演示库用于会写入/清理的测试。
+`business-mysql`使用MySQL 8.4.13、MyBatis-Plus 3.5.17和Flyway。V5新增FAQ源表，V6追加退款生命周期和操作回执，V7新增工单事项及补充记录。Flyway会自动向所选库执行待应用迁移。**S4启动和集成验证须显式选择全新的独立库，避免默认配置指向需保留的原演示库。**
 
 1. 准备本地 MySQL 配置：
 
    ```bash
-   test -f .env.mysql || cp .env.mysql.example .env.mysql
+   test -f .env.mysql.s4 || cp .env.mysql.example .env.mysql.s4
    ```
 
-2. Docker Desktop 启动后，运行持久化演示：
+2. 为本机 `.env.mysql.s4` 配置新的Compose项目、数据卷、独立端口和 `after_sales_s4_verify_<后缀>` 数据库，核对JDBC目标后启动：
 
    ```bash
-   ./scripts/run-mysql-demo.sh
+   MYSQL_ENV_FILE="$PWD/.env.mysql.s4" ./scripts/run-mysql-demo.sh
    ```
 
 三个 MySQL 脚本支持 `MYSQL_ENV_FILE=/absolute/path/to/local-config`，未指定时使用根目录 `.env.mysql`。配置采用简单 `KEY=value` 行，脚本不会把内容作为 Shell 执行；不要在值中加入 Shell 命令、引号或行尾注释。`COMPOSE_PROJECT_NAME` 可写入该本地文件或从终端导出。
@@ -290,4 +291,4 @@ L2政策误触预检已按[修改计划](docs/L2_REFUND_GUARD_FIX_PLAN.md)修复
 
 C36真实补验与最新修复见[报告第7—8节](docs/S2_S3_LIVE_REPORT.md#7-c36第二次补验l2l7实际结果)。L2—L6已完成小规模真实工程验证和日志对账；成功工单只发布Java回执与坐席待办，271项Python及真实checkpoint回放通过。修复版L7完整真实复验待额度安排，S6语义/性能指标仍未完成。上述早期“未验收”说明保留其阶段性质，当前进度以最新报告为准。
 
-最新结论（2026-11-05）：L1—L7小规模真实工程场景已分批通过，费用上界0.325583元；完整Python284项通过。C37末轮原验收器日志假设拒绝保留，后续纯门禁对同一封存真实日志/checkpoint独立复核通过，没有补假调用或解除halt。服务已关闭，MySQL/证据保留。阶段历史“未验收/待复验”说明不代表当前状态，详见[最终报告](docs/S2_S3_LIVE_REPORT.md#10-最终独立复核与本次结论2026-11-05)。S6泛化/性能和S4其他业务范围仍按各阶段推进。
+最新结论（2026-11-05）：L1—L7小规模真实工程场景已分批通过，费用上界0.325583元；完整Python284项通过。C37末轮原验收器日志假设拒绝保留，后续纯门禁对同一封存真实日志/checkpoint独立复核通过，没有补假调用或解除halt。服务已关闭，MySQL/证据保留。阶段历史“未验收/待复验”说明不代表当前状态，详见[最终报告](docs/S2_S3_LIVE_REPORT.md#10-最终独立复核与本次结论2026-11-05)。S6泛化和性能仍按该阶段范围推进。

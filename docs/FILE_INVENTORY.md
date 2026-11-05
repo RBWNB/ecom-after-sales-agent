@@ -8,13 +8,13 @@
 
 第1节链接与未专门注明的源码路径均相对正式根目录；第2—5节中明确标记为历史的本地资产仍位于旧来源目录，不代表已整目录复制。依赖库、缓存和编译输出按目录归类，不作为业务实现逐一列出；私密配置和原始数据库备份不公开。
 
-2026-11-05 S4规划更新：新增`docs/S4_PLAN.md`后为188项可维护文件（原187项+草案1项）；第一批C38—C40已确认明确投诉授权、满72小时及同订单最多一笔待处理申请，仍仅文档。第二批U04已按C41确认，U05又按C42确认，工单复用已按C43确认，完整实施计划待最终批准，未编码。真实联调当前状态以LIVE_REPORT第10节为准，前文历史未执行/待补验不能作为续跑付费任务。
+2026-11-05 S4按C44实施并完成无付费工程验收。最新边界与证据见[S4报告](S4_REPORT.md)，历史真实联调以LIVE_REPORT第10节为准。
 
 “已实现”说明存在对应源码，不自动等于完整验收；本清单保留的原型、S1、S2验证均标明阶段，不能冒充S3新结果。**S1环境重建与现状复现见[S1_REPORT](S1_REPORT.md)，S2实现及Mock验证见[S2_REPORT](S2_REPORT.md)，S3实现和分层证据见[S3_REPORT](S3_REPORT.md)。** S3实施时使用Fake Embedding/核验、真实隔离Chroma与独立MySQL。本轮仅按C30整理真实工程联调计划，未执行付费调用或新的应用验收。所有未确认范围见[DECISIONS](DECISIONS.md)。文件存在、Git提交与实际测试通过分别核对。
 
 ## 1. 可维护的项目文件
 
-原始交接清单为103个文件；S1/S2与S3规划后为132个文件，S3新增18个Java源/测试/迁移、8个Python模块/验收文件、2个脚本、4个Vue模块/测试及S3_REPORT后为165项；计划编制时新增S2_S3_LIVE_ACCEPTANCE_PLAN为166项；后续无付费准备、费用工具、真实报告和修复/回执回归等增量至C37结束时共187项。S4本轮仅新增S4_PLAN草案1项，当前188项。数量按Git维护文件及本轮待纳入文档实算；排除SQLite、依赖/构建/缓存、私密配置和`work/`本地验证资产。
+原始交接清单103项，S1/S2与S3规划后132项，S3交付后165项，C37真实联调结束时187项。S4计划、契约、实现和报告新增25项后共212项。按Git可维护文件统计，排除本地数据、配置、依赖、构建和work证据。
 
 ### 根目录与运行配置
 
@@ -41,11 +41,12 @@
 | [docs/S2_PLAN.md](../docs/S2_PLAN.md) | U07/U08具体实施切片、状态/工具/历史/30天清理设计与验收矩阵 | 已按用户授权实施；结果见S2_REPORT |
 | [docs/S3_PLAN.md](../docs/S3_PLAN.md) | C26—C28下FAQ权威源、同步恢复、删除及引用契约、实施切片和验收矩阵 | 用户确认后实施；计划不是测试结果，实际边界见S3_REPORT |
 | [docs/S3_REPORT.md](../docs/S3_REPORT.md) | S3实现、迁移、故障/集成验证与未覆盖边界 | 记录当前源码的新验证，区分Fake/真实存储与未验收的真实模型 |
-| [docs/S4_PLAN.md](../docs/S4_PLAN.md) | S4代码/文档差异、前置规则、建议范围与8切片、验收及排除内容 | 第一批C38—C40已确认，第二批U04按C41确认，U05按C42确认，工单复用按C43确认，完整实施计划待最终批准；尚未编码/迁移或新增付费 |
+| [docs/S4_PLAN.md](S4_PLAN.md) | 规划时差异、C38—C44及获批切片 | 实际验证见S4_REPORT |
 | [docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md](../docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md) | S2/S3小规模真实工程联调场景、隔离环境、调用/费用上限、停止条件和证据 | C32—C34确认范围、10元及实际端点/Key来源；费用预留已补齐，真实证据另行记录 |
 | [docs/S2_S3_LIVE_REPORT.md](../docs/S2_S3_LIVE_REPORT.md) | 真实批次场景、原失败/停止、修复及最终独立复核、日志/费用和未覆盖边界 | 第10节为当前结论：L1—L7分批业务通过，原拒绝/OPEN/halt保留；不是S6或整体验收通过 |
 
-| [docs/S4_CONTRACTS.md](../docs/S4_CONTRACTS.md) | C44下状态/接口/幂等/事项/兼容工程契约 | S4-01已冻结，实施与验证进行中 |
+| [docs/S4_CONTRACTS.md](S4_CONTRACTS.md) | 状态/接口/幂等/事项/兼容工程契约 | C44实施基线 |
+| [docs/S4_REPORT.md](S4_REPORT.md) | 实际测试、独立库、跨服务、浏览器及重启证据 | S4工程验收完成 |
 
 ### 原始讨论、契约与评测资料
 
@@ -275,6 +276,15 @@
 | [scripts/run_live_acceptance.py](../scripts/run_live_acceptance.py) | 默认只检查；真实分支须独立审批与付费开关的入口 | C31已实现；C34后全Python235项离线通过，真实证据另记 |
 | [agent/src/after_sales_agent/live_cost.py](../agent/src/after_sales_agent/live_cost.py) | 冻结官方容量/最高费率、完整请求模式校验、SDK限额兼容与usage上界结算 | C34后新增；20项独立离线用例，纳入全Python235项 |
 | [agent/tests/test_live_cost.py](../agent/tests/test_live_cost.py) | 费用单位、未知usage/模式拒绝及SDK别名转换回归 | 测试专用合成请求，不调用供应商 |
+
+### S4新增实现与验收资产
+
+- [V6退款生命周期和操作回执](../java-business-api/src/main/resources/db/migration/V6__refund_lifecycle_and_operation_receipts.sql)与[V7事项和补充记录](../java-business-api/src/main/resources/db/migration/V7__add_ticket_matters_and_supplements.sql)追加至Flyway，V1—V5保持原样。
+- [RefundPolicy](../java-business-api/src/main/java/edu/demo/aftersales/service/RefundPolicy.java)、[MysqlRefundTransaction](../java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlRefundTransaction.java)及[RefundExpiryWorker](../java-business-api/src/main/java/edu/demo/aftersales/service/business/RefundExpiryWorker.java)负责Java规则、锁行复验、状态变更和到期收敛。
+- [MysqlTicketTransaction](../java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlTicketTransaction.java)、[TicketPayloads](../java-business-api/src/main/java/edu/demo/aftersales/service/business/TicketPayloads.java)及[ticket_matters.py](../agent/src/after_sales_agent/ticket_matters.py)负责事项操作、可追溯事实及保守续接。内存实现共享退款规则和工单投影。
+- [S4RefundIntegrationTest](../java-business-api/src/test/java/edu/demo/aftersales/service/business/S4RefundIntegrationTest.java)、[MysqlTicketMatterIntegrationTest](../java-business-api/src/test/java/edu/demo/aftersales/service/business/MysqlTicketMatterIntegrationTest.java)、[MysqlS4UpgradeIntegrationTest](../java-business-api/src/test/java/edu/demo/aftersales/service/business/MysqlS4UpgradeIntegrationTest.java)显式要求本机S4专用JDBC目标。
+- [S4演示政策包](../outputs/模拟电商售后政策语料-S4-v0.2.json)新增两条版本化源及退役映射。实际替换只在S4独立库和Fake索引验证。
+- `work/s4/`保留本机启动与验收脚本、SQL和应用验证结果、独立SQLite及Fake索引。测试凭据和运行文件仅本地保存。
 
 ## 2. 本地数据、私密配置与生成目录
 

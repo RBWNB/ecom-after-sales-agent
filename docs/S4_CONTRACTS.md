@@ -1,6 +1,6 @@
 # S4工程契约（C44实施基线）
 
-日期：2026-11-05。业务依据C38—C43，实施授权C44。字段/码名是工程实现，不冒充用户逐字段指定。实现与验证尚在进行，本文不是验收报告。
+日期：2026-11-05。业务依据C38—C43，实施授权C44。字段/码名是工程实现，不冒充用户逐字段指定。实际结果见[S4报告](S4_REPORT.md)。
 
 - Java时钟UTC；规则版本`STALLED-72H-2`。资格顺序为订单归属→待收货→正实付→物流事实完整→STALLED且最后事件非未来→时差>=72小时→无PENDING申请。稳定结果码：ELIGIBLE、ORDER_STATUS、UNPAID、FACTS_UNAVAILABLE、LOGISTICS_STATUS、STALLED_TOO_SHORT、ALREADY_HAS_PENDING；事实缺失是不可核验错误，不入不合格预检。
 - `refund_preview`：ELIGIBLE唯一可转CANCELLED/EXPIRED/INVALIDATED/CONSUMED；其余均终态。先识别已成功操作重放，再核验预检归属及终态，ELIGIBLE先判断到期再判断取消/复验。有效期5分钟；缺旧版本/不兼容版本不按当前版提交。

@@ -4,7 +4,7 @@
 
 正式实施根目录现为 `ecom-after-sales-agent`；S1按源文件摘要一致迁入，S2/S3增量开发；依赖锁和V1—V4保持原基线，S3追加V5。S1环境入口和历史复现证据见[S1报告](S1_REPORT.md)。
 
-2026-11-05本轮S4仅核查源码和整理[计划草案](S4_PLAN.md)，架构/依赖/代码未改。真实工程联调已按[报告第10节](S2_S3_LIVE_REPORT.md#10-最终独立复核与本次结论2026-11-05)闭环；下文阶段性的“未验收”保留其历史性质，S6效果/性能仍未验收。C38—C40已确认明确投诉授权、满72小时和同订单最多一笔待处理申请，待完整S4计划获批后实施；下面仍描述当前代码，未把确认后的规则当作已经落地。
+2026-11-05按C44增量实现[S4工程契约](S4_CONTRACTS.md)。既有真实联调以[报告第10节](S2_S3_LIVE_REPORT.md#10-最终独立复核与本次结论2026-11-05)为准，S6效果和性能仍未验收。
 
 2026-10-29按C22—C25授权完成S2实现及Mock验证；下文描述当前代码，实际验收和真实模型未覆盖边界见[S2报告](S2_REPORT.md)，完整工程契约见[S2计划](S2_PLAN.md)。
 
@@ -89,9 +89,14 @@ flowchart TD
     REPLAN --> GUARD
     GUARD -->|预检通过| HITL[绑定原审批 / interrupt]
     HITL -->|显式确认| SUBMIT[Java复验并幂等写模拟申请]
-    HITL -->|取消| CANCEL[不提交申请]
-    SUBMIT --> ANSWER[基于可核实结果答复]
-    CANCEL --> ANSWER
+    HITL -->|取消| CANCEL[Java条件转换并记录取消结果]
+    SUBMIT -->|结果确定| GUARD
+    CANCEL -->|结果确定| GUARD
+    SUBMIT -->|结果未知| UNKNOWN
+    CANCEL -->|结果未知| UNKNOWN
+    GUARD -->|明确授权的待办| MATTER[Java按事项建单或复用]
+    MATTER -->|结果确定| ANSWER[基于可核实结果答复]
+    MATTER -->|结果未知| UNKNOWN
     GUARD -->|核验完成| ANSWER
     GUARD -->|不可继续| SAFE[说明已知结果与缺口]
 ~~~
@@ -138,7 +143,9 @@ Qwen适配器通过结构化输出生成TaskPlan；Mock仍按确定性规则生�
 | Python→Java | POST /internal/tools/refunds/preview | 资格/金额/草稿和内部短期凭据 |
 | Python→Java | POST /internal/tools/refunds/preview-status | 受控请求体传凭据/可信上下文；只读有效期元数据，不进模型工具目录 |
 | Python→Java | POST /internal/tools/refunds/submit | 用户确认后的规则复验和模拟写入 |
-| Python→Java | POST /internal/tools/tickets | 幂等建单 |
+| Python→Java | POST /internal/tools/refunds/cancel | 显式取消后的条件转换及幂等回执，结果未知时保留原操作 |
+| Python→Java | POST /internal/tools/tickets/context | 只读核对本会话已关联事项，供明确授权后的保守续接 |
+| Python→Java | POST /internal/tools/tickets | Java按事项建单、复用或关联后续单，操作键回执可重放 |
 | Python→Java | POST /internal/telemetry/llm-calls/batch | MySQL 模式下接收 1—50 条调用元数据 |
 | 评测→Java | GET /internal/telemetry/llm-calls/count?turn_id=... | 按 UUID 轮次核对入库数 |
 | 初始化→Java | POST /internal/faqs/seed | 仅固定六条演示ID的显式幂等初始化，不覆盖正文或复活墓碑 |
@@ -162,7 +169,7 @@ Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生
 | 图状态/会话历史/HITL/未决操作 | SQLite | LangGraph与应用自管表分工；含私有状态，公开接口只返回安全投影 |
 | FAQ/政策正文与派生索引 | 所选MySQL的faq_document＋Chroma | Java/MySQL为在线权威源，Python经HTTP取源及核验；Markdown保留来源档案，Chroma可重建 |
 
-原演示库仍为Flyway V1—V4九表；S3独立库`after_sales_s3_verify`已执行追加V5，为下列十表。V1虽名为smoke，部分表被正式business-mysql模式复用，不能删除重建或修改已执行迁移。
+原演示库仍为Flyway V1—V4九表。S3独立库追加V5后为十表，S4代码追加V6和V7后为十三表。V1部分表由business-mysql复用，V1—V5脚本保留原样。
 
 | 表 | 用途与核心关系 |
 |---|---|
@@ -176,16 +183,19 @@ Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生
 | sys_operation_log | 多态 biz_type/biz_id 和会话关联，不设置业务强外键 |
 | ai_llm_call_log | call_id 唯一、turn_id 索引及会话/模型/状态索引，不设置跨存储外键 |
 | faq_document | 稳定ID、不可变正文/来源及内容hash、创建幂等唯一键、删除墓碑、目标/确认revision、索引指纹与持久同步租约/预算 |
+| business_operation_receipt | 保存退款提交/取消及工单操作的稳定键、请求摘要和确定回执 |
+| ticket_matter | 以客户、会话及受控事项标识为范围，序列化同一事项操作 |
+| ticket_supplement | 在已有工单上按操作去重追加结构化事实，保留原上下文与状态历史 |
 
 InnoDB、utf8mb4/utf8mb4_0900_ai_ci；UTC DATETIME(6)，UI 按本地时区展示；金额用 Java BigDecimal / SQL DECIMAL。状态代码由 Java 验证并映射中文，不用 MySQL ENUM。
 
-**退款**：MySQL预检当前只在符合规则时入库，发随机token、数据库存SHA-256，默认有效5分钟；演示资格为有正支付金额且物流STALLED并停滞满72小时（时刻差整天数≥3，并非上海本地日历日期差）。预检和提交均未限制order_status；预检保存rule_version但提交未核验该版本。确认事务锁预检/订单/物流，再核验客户、订单、凭据、有效期、预检状态、当前资格及金额快照一致性，插入申请、消费预检、写成功审计。相同键、相同内容及订单重放；冲突拒绝。当前不限制同一订单用不同有效预检发起多笔模拟申请。C39已确认72小时，C40已确认同订单待处理申请限制但尚未实施；U04适用条件/快照已按C41确认但未实施，U05已按C42确认但未实施，U06工单复用已按C43确认但未实施，完整计划待最终批准，不将现有代码自动视作用户要求。
+**退款**：已归属订单须为待收货且实付为正，物流STALLED、有效末次事件起满72小时，金额为实付全额。预检保存规则/金额/事实快照及确定状态，合格凭据只存摘要。确认锁预检、订单和物流复验，金额或规则变化使草稿失效。订单锁及待处理订单唯一键共同限制一笔PENDING；命中已有申请返回其编号与状态。提交、消费、成功审计及回执同事务。
 
-取消只在图中记录并不提交，没有更新数据库预检为 CANCELLED；不符合预检的尝试也不保存成完整预检行。数据库草案里的完整状态机并未全部实现。
+取消和到期通过Java条件更新，仅转换仍可操作的预检，转换与对应审计同事务。有效期投影只读，可先于后台收敛显示过期。旧草稿规则/事实不足时要求重新预检；HITL和UNKNOWN仍按原会话保护。
 
-**工单**：schema_version=1 的 JSON 保存 facts(kind/source/summary)、completed_actions、unresolved_issues、next_action；Java 将其投影回现有 UI 字符串字段。现阶段 Python 仍发送摘要字符串，Java 拆分转 JSON，尚非端到端结构化事实协议。建单+初始历史+成功审计同事务；状态更新锁行后同事务写当前状态、历史和审计。仅 PENDING→PROCESSING→RESOLVED，重复当前状态不新增历史。并发同键建单已有集成测试；跨轮次相同事项的语义合并尚未实现。
+**工单**：当前明确投诉/人工请求才有写入授权。Java限定客户/会话/事项，未结单复用，可幂等追加补充事实；已处理后可按确认口径建关联后续单。新v2快照保存可追溯本轮事实，旧v1继续投影，缺关联的旧单保守处理。创建、初始历史、成功审计及回执同事务；状态仅PENDING→PROCESSING→RESOLVED，重复状态无新增历史。
 
-**审计**：成功退款/建单/状态变更和业务写入同事务；对应失败另起事务追加，失败审计不能掩盖原业务错误。当前还记录成功订单查询；物流查询、退款预检及所有查询失败尚未完整审计。IP 留空，不用模拟 IP 冒充真实值。
+**审计**：批准范围覆盖订单/物流工具查询、预检结论、取消/过期/失效转换、退款提交或已有申请、工单创建/复用/状态推进和明确失败。成功写入与对应审计同事务，失败审计独立且保留原错误。普通历史GET/列表轮询无业务审计，敏感凭据和私有请求体保持隔离。
 
 **FAQ**：创建源记录和成功审计、删除墓碑/新目标revision和成功审计分别同事务；失败审计另起事务且不覆盖原异常。维护者为`demo-maintainer`，与既有业务演示客户`demo-user`分开；不是完整账号权限。源正文不编辑，删除不物理清理。Java短事务领取/确认同步，HTTP和Embedding在事务外执行，旧ACK受当前revision/hash/目标指纹/租约令牌条件更新约束。
 

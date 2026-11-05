@@ -18,7 +18,8 @@
 12. [docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md](docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md)：S2/S3小规模真实工程联调计划；C32确认七场景和独立库受控写入，C33要求总费用不超过10元，C34提供dashscope.aliyuncs.com并仅授权从agent/.env加载Key；费用预留已补齐并离线验证，真实场景结果另行记录。
 13. [docs/S2_S3_LIVE_PREPARATION_REPORT.md](docs/S2_S3_LIVE_PREPARATION_REPORT.md)：C31持久预算/同进程证据182项离线，C34后费用预留/Key隔离235项离线；真实结果另见LIVE_REPORT。
 14. [docs/S2_S3_LIVE_REPORT.md](docs/S2_S3_LIVE_REPORT.md)：L1—L7业务场景分批通过；原失败与验收器拒绝保留，67fbbac下独立复核真实证据通过；累计45HTTP/0.325583元上界、Python284项，服务已停，不自动进入S4/S6。
-15. [docs/S4_PLAN.md](docs/S4_PLAN.md)：S4源码现状核查、前置业务规则、建议范围/8切片及验收。第一批C38—C40已确认明确投诉授权、满72小时及同订单最多一笔待处理模拟退款申请；C41已确认退款适用状态及快照；C42已确认生命周期/审计；C43已确认同会话工单复用；C44已批准完整计划实施与无付费独立库验证；不新增付费。
+15. [docs/S4_PLAN.md](docs/S4_PLAN.md)与[S4_CONTRACTS](docs/S4_CONTRACTS.md)：C38—C43批准的业务规则、C44实施范围和工程契约。
+16. [docs/S4_REPORT.md](docs/S4_REPORT.md)：S4实现、独立MySQL、Mock/Fake跨服务、浏览器和实际重启证据，含保留边界。
 
 详细来源按需读取，避免每次加载整个历史：
 
@@ -93,11 +94,11 @@
 - S2已接入模型TaskPlan→代码守卫→ToolSpec统一执行器、只读有界重试/有限调整；Mock/Fake及小规模真实工程场景通过，真实Qwen口语泛化效果仍待S6。工具为启动注册，不宣称运行时热加载插件完成。
 - 会话内近期轮次/摘要、公开历史、私有操作分开投影；当前身份历史/恢复/30天清理已实现，不等于跨会话长期记忆或账号系统。
 - `service/smoke` 及共享entity/mapper/config中有业务模式复用代码，不能按smoke命名当无用demo删除。
-- 高优先级剩余风险：真实规划效果、投诉识别、规则自然日语义、审计范围、同订单多申请及公开部署鉴权。私有payload隔离和会话恢复已有回归，后续变更继续保持。
+- S4已接入投诉授权、退款规则/生命周期/防重、同会话事项、结构化回执和批准范围的审计。高优先级剩余风险是实际口语泛化、S6指标和公开部署鉴权。私有payload与会话恢复继续遵守现有隔离。
 
 ## 5. 数据与线程规则
 
-- MySQL 8.4.13/InnoDB；MyBatis-Plus3.5.17；原演示库仍V1—V4九表；新增V5 FAQ表仅在S3独立验证库执行，形成十表。新增变更继续追加迁移，不改旧脚本或清空演示库/卷掩盖冲突。
+- MySQL 8.4.13/InnoDB，MyBatis-Plus3.5.17。原演示库保持V1—V4九表，S3验证库V1—V5十表，S4独立库V1—V7十三表。V6/V7继续按Flyway追加，保留V1—V5脚本及旧数据。
 - WebFlux中的同步JDBC完整服务任务调度至jdbc-blocking，事务内维持单同步线程；禁止把阻塞数据库访问放Netty事件循环。
 - 退款写入/预检消费/成功审计同事务；建单/初始历史/成功审计及状态/历史/审计各自同事务。失败审计独立且不掩盖原错误。
 - 固定点金额与UTC时间；保留数据库唯一约束、锁行和请求摘要校验。幂等是同操作重试，不等同同订单永远只允许一单。
@@ -130,6 +131,7 @@ npm --prefix web run build
 - 正式证据评测入口 `scripts/evaluate_evidence_v2.py`；AI_CALL_LOG_ENABLED=true且Java业务MySQL模式可用。旧20题已使用，只能直接作为回归集。
 - 文档任务检查链接、路径和状态一致性即可；代码任务按变化风险运行有关测试/构建，避免无目的重复或扩测。
 - S2实测：Python64项、Java单元12项/数据库5项、前端19项及构建通过；Mock两模式各8项、MySQL重启和Safari核心历史/HITL交互通过。证据见S2_REPORT；真实Qwen/日志对账/整轮指标未验收。S2独立库配置为本机.env.mysql.s2，勿指向原演示库。
+- S4本轮实测Python291、Java单元29/独立MySQL21、Vue36及构建通过。无付费跨服务、实际浏览器与同状态重启均有证据。验证只使用S4新库和独立SQLite/Fake索引，见S4_REPORT。
 - 无付费准备本轮Python182项通过（含原S3的100项），供应商/Java计数均使用本地替身；新增live_*与两个显式脚本仅为受控验收工具。普通服务默认无runtime；prepare/check不读Key或启动服务。真实分支仍需独立审批及开关，当前未执行，详情见S2_S3_LIVE_PREPARATION_REPORT。
 - S3已记录Python100项、Java36项（新FAQ19项含12单元/契约和7数据库，旧17项）、前端33项及1587模块构建通过；Fake跨服务7项、实际浏览器新增/引用/删除/重试及同状态服务重启通过。详细场景见S3_REPORT，不把替身验证写成真实模型能力。S3独立库为after_sales_s3_verify，本机配置.env.mysql.s3，原演示库不执行本阶段迁移/测试。
 - S1新根实测：MySQL业务3项、smoke1项、Python图2项、Web构建、内存/MySQL各8项跨服务及MySQL模式重启恢复通过；原演示库逻辑导出未变。完整证据见S1_REPORT；真实模型/MySQL/日志/时延仍待后续验收。
