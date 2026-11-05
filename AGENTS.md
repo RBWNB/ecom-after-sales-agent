@@ -17,7 +17,7 @@
 11. [docs/S3_REPORT.md](docs/S3_REPORT.md)：S3实施、独立库/Fake验证及真实模型未验收边界。
 12. [docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md](docs/S2_S3_LIVE_ACCEPTANCE_PLAN.md)：S2/S3小规模真实工程联调计划；C32确认七场景和独立库受控写入，C33要求总费用不超过10元，C34提供dashscope.aliyuncs.com并仅授权从agent/.env加载Key；费用预留已补齐并离线验证，真实场景结果另行记录。
 13. [docs/S2_S3_LIVE_PREPARATION_REPORT.md](docs/S2_S3_LIVE_PREPARATION_REPORT.md)：C31持久预算/同进程证据182项离线，C34后费用预留/Key隔离235项离线；真实结果另见LIVE_REPORT。
-14. [docs/S2_S3_LIVE_REPORT.md](docs/S2_S3_LIVE_REPORT.md)：保留三批结果；最新L1继承、L2—L6真实通过，L7末答复失败后已修复并通过271项离线/真实checkpoint回放，完整修复版L7待复验；累计42HTTP/0.298557元上界，不直接进入S4。
+14. [docs/S2_S3_LIVE_REPORT.md](docs/S2_S3_LIVE_REPORT.md)：L1—L7业务场景分批通过；原失败与验收器拒绝保留，67fbbac下独立复核真实证据通过；累计45HTTP/0.325583元上界、Python284项，服务已停，不自动进入S4/S6。
 
 详细来源按需读取，避免每次加载整个历史：
 
@@ -87,8 +87,8 @@
 - `java-business-api/`：WebFlux代理、业务接口、MyBatis-Plus、Flyway、事务和审计。
 - `agent/`：FastAPI、LangGraph、Qwen/Mock适配、RAG/核验、调用日志与SQLite checkpoint。
 - `scripts/`：正式运行/验证/评测入口；`outputs/`：来源、标签、报告和讨论。
-- S3已实现FAQ权威源表、管理API、增量同步/恢复与维护页；Markdown保留来源档案，Chroma为派生索引。普通扫描仅领取当前索引指纹，切换目标须显式恢复/重试，不能因配置变更自动整库付费重建。同步默认关闭；真实Qwen/RAG/日志完整对账尚未验收。
-- S2已接入模型TaskPlan→代码守卫→ToolSpec统一执行器、只读有界重试/有限调整；Mock/Fake通过，真实Qwen规划效果未验收。工具为启动注册，不宣称运行时热加载插件完成。
+- S3已实现FAQ权威源表、管理API、增量同步/恢复与维护页；Markdown保留来源档案，Chroma为派生索引。普通扫描仅领取当前索引指纹，切换目标须显式恢复/重试，不能因配置变更自动整库付费重建。同步默认关闭；已有小规模真实Qwen/RAG/日志对账证据，见LIVE_REPORT，S6泛化/性能仍未验收。
+- S2已接入模型TaskPlan→代码守卫→ToolSpec统一执行器、只读有界重试/有限调整；Mock/Fake及小规模真实工程场景通过，真实Qwen口语泛化效果仍待S6。工具为启动注册，不宣称运行时热加载插件完成。
 - 会话内近期轮次/摘要、公开历史、私有操作分开投影；当前身份历史/恢复/30天清理已实现，不等于跨会话长期记忆或账号系统。
 - `service/smoke` 及共享entity/mapper/config中有业务模式复用代码，不能按smoke命名当无用demo删除。
 - 高优先级剩余风险：真实规划效果、投诉识别、规则自然日语义、审计范围、同订单多申请及公开部署鉴权。私有payload隔离和会话恢复已有回归，后续变更继续保持。
@@ -160,3 +160,5 @@ C37（2026-11-05）：用户明确同意仅补L7，Qwen累计上限32→34、本
 C37执行前：兼容配额及连续L1—L6真实证据继承已实现，5项新增回归、全Python276项通过；真实父账本只读核对确认累计42HTTP/298557微元、L7未继承。金额/其他额度不扩，付费结果在后续记录。
 
 验收工具的确定性工单证据门禁新增8项回归，全Python284项通过；尚未改写a558原在线拒绝/持久halt，下一步仅基于已封存真实证据作独立零调用复核。
+
+C37最终闭环（2026-11-05）：a558按aed2800完整真实执行L7两轮，新增3Qwen/3日志、1笔工单、无Embedding/退款/FAQ；固定回执无虚构入口。原验收器强制agent模型日志而拒绝，halt/OPEN原样保留；后续67fbbac纯验证器以同一封存日志/真实checkpoint独立复核通过，不新增调用、不改原文件。L1—L7分批业务通过，累计45HTTP/Qwen34/34、文档4/4、查询7/7、费用上界0.325583元；全Python284项通过。Python/Java/Vue已停，MySQL与证据保留。下一步先讨论S4依赖，不自动S4/S6，完整结果见LIVE_REPORT第10节。
