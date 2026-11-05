@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   approvalPreviewStatus, businessReceipt, canConfirmApproval, consumeSse, createSelectionGuard, eventTimeLabel,
-  mergeEvents, mergeMessages, publicEvent,
+  mergeEvents, mergeMessages, publicApproval, publicEvent,
 } from '../src/conversationTransport.js'
 import { SESSION_REFERENCE_KEY, useConversations } from '../src/useConversations.js'
 
@@ -23,6 +23,14 @@ function snapshot(id, extra = {}) {
     messages: [{ id: `${id}-message`, role: 'user', text: `message-${id}` }],
     events: [], approval: null, next_sequence: 0, has_more: false, ...extra }
 }
+
+test('complaint pending indicator survives SSE and approval recovery as a boolean', () => {
+  const approval = { ...receipt(), complaint_pending: true }
+  const event = publicEvent({ type: 'approval_required', ...approval })
+  assert.equal(publicApproval(event).complaint_pending, true)
+  assert.equal(publicApproval(approval).complaint_pending, true)
+  assert.equal(publicApproval({ ...approval, complaint_pending: 'true' }).complaint_pending, false)
+})
 
 test('SSE handles CRLF, split unicode bytes, multiline data and a final unclosed frame', async () => {
   const bytes = new TextEncoder().encode('data: {"thread_id":"a",\r\ndata: "type":"assistant_message","content":"退款"}\r\n\r\ndata: broken\n\ndata: {"thread_id":"b","type":"done"}\n\ndata: {"thread_id":"a","type":"done"}')

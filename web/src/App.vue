@@ -291,6 +291,7 @@ async function advanceTicket() {
           <div v-if="approval" class="approval-card">
             <div class="approval-topline"><span class="approval-icon" aria-hidden="true">{{ previewStatus === 'ELIGIBLE' ? '✓' : '·' }}</span><div><strong>{{ approvalTitle }}</strong><small v-if="previewStatus === 'ELIGIBLE'">确认时核对退款资格与申请状态</small></div></div>
             <p class="approval-validity" :class="{ unavailable: !canConfirm }" role="status">{{ approvalNotice }}</p>
+            <p v-if="approvalState?.complaint_pending" class="approval-validity">投诉待办理。退款预检取得确定结果后继续处理你已授权的投诉。</p>
             <div class="form-grid">
               <label>订单号<input :value="approval.order_id" readonly /></label>
               <label>商品<input :value="approval.item" readonly /></label>

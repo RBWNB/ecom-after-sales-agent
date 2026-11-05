@@ -97,6 +97,8 @@ def project_approval(value: Mapping[str, Any] | None) -> dict[str, Any] | None:
     draft = value.get("refund_draft", value.get("draft", value if _DRAFT_KEYS.intersection(value) else {}))
     if isinstance(draft, Mapping):
         result["refund_draft"] = _pick(draft, _DRAFT_KEYS)
+    if value.get("complaint_pending") is True:
+        result["complaint_pending"] = True
     return result
 
 

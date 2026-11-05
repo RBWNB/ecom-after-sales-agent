@@ -12,7 +12,7 @@ from langgraph.types import Command, Overwrite
 
 from after_sales_agent.call_logging import call_context
 from after_sales_agent.execution import execution_window
-from after_sales_agent.graph import has_pending_interrupt, stream_graph
+from after_sales_agent.graph import approval_has_pending_complaint, has_pending_interrupt, stream_graph
 from after_sales_agent.history_projection import project_approval, project_operation
 from after_sales_agent.ticket_matters import matter_choice
 from after_sales_agent.memory import mark_policy_history, safe_value
@@ -168,6 +168,7 @@ class Conversations:
         if not approval:
             return None
         approval["validity"] = "unknown"
+        approval["complaint_pending"] = approval_has_pending_complaint(values)
         token = values.get("refund_draft", {}).get("preview_token")
         if token and self.preview_status:
             try:

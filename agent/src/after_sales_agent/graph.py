@@ -188,6 +188,12 @@ def _planning_query(state: AgentState) -> str:
         state.get("messages", [])) if isinstance(item, HumanMessage)), "")
 
 
+def approval_has_pending_complaint(state: AgentState) -> bool:
+    """Expose the queued complaint on a refund approval without granting authority."""
+    return ("create_ticket" in state.get("required_business_tools", ())
+            and requested_ticket_kind(_planning_query(state)) == "投诉")
+
+
 def build_graph(
     adapter: ModelAdapter,
     checkpointer: Any,
@@ -850,6 +856,7 @@ def build_graph(
                 "kind": "refund_confirmation",
                 "title": "请确认退款申请",
                 "refund_draft": user_draft,
+                "complaint_pending": approval_has_pending_complaint(state),
                 "editable_fields": ["reason", "notes"],
                 "read_only_fields": ["amount"],
             }

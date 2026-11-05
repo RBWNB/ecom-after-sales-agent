@@ -317,9 +317,11 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_cancelled_combination_dispatches_complaint_after_approval(self):
         thread = await self.create()
-        await self.chat(thread, "快递没收到，帮我退款并投诉")
+        waiting = await self.chat(thread, "快递没收到，帮我退款并投诉")
+        self.assertTrue(next(event for event in waiting if event["type"] == "approval_required")["complaint_pending"])
         self.assertEqual(self.java.count("/tickets"), 0)
         approval = (await self.detail(thread))["approval"]
+        self.assertTrue(approval["complaint_pending"])
         events = await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
             action="cancel", approval_id=approval["approval_id"]))
         paths = [path for path, _ in self.java.requests]

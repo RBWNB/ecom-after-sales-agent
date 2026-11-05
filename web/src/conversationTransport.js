@@ -157,6 +157,7 @@ export function publicApproval(value) {
     approval_id: value.approval_id,
     validity: ['valid', 'expired', 'unknown'].includes(value.validity) ? value.validity : 'unknown',
     ...(value.preview_status === undefined ? {} : { preview_status: publicPreviewStatus(value.preview_status) }),
+    complaint_pending: value.complaint_pending === true,
     refund_draft: publicDraft(value.refund_draft),
   }
 }
@@ -210,6 +211,7 @@ export function publicEvent(event) {
     if (Array.isArray(event[key])) visible[key] = event[key].map(publicCitation)
   }
   if (event.refund_draft) visible.refund_draft = publicDraft(event.refund_draft)
+  if (event.type === 'approval_required' && event.complaint_pending === true) visible.complaint_pending = true
   if (event.preview_status !== undefined) visible.preview_status = publicPreviewStatus(event.preview_status)
   if (event.type === 'tool_result') {
     const result = publicBusinessResult(event)
