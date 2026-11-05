@@ -32,4 +32,10 @@ public class RefundPreview {
     public LocalDateTime expiresAt;
     public LocalDateTime consumedAt;
     public String agentThreadId;
+    public String decisionCode;
+    // 旧版本预检没有此快照。只读投影可保留旧状态，新提交须重新预检。
+    public String decisionSnapshot;
+    public String confirmationSnapshot;
+    public String terminalCode;
+    public LocalDateTime endedAt;
 }

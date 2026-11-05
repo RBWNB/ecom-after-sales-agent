@@ -30,7 +30,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
  * @date 2026/10/29
  * @Description MySQL业务集成测试，验证退款幂等、工单事务、调用日志和预检查询。
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "refund.expiry.enabled=false")
 @AutoConfigureWebTestClient
 @ActiveProfiles("business-mysql")
 @EnabledIfEnvironmentVariable(named = "RUN_MYSQL_BUSINESS", matches = "true")
@@ -43,8 +43,9 @@ class MysqlBusinessIntegrationTest {
 
     @Test
     void verifiesBusinessRulesTicketSnapshotAndCallLogDeduplication() throws Exception {
+        String refundOrderId = newRefundOrder();
         Map<String, Object> context = Map.of(
-                "user_id", "demo-user", "order_id", "OD20261015001",
+                "user_id", "demo-user", "order_id", refundOrderId,
                 "agent_thread_id", "it-" + UUID.randomUUID());
         Map<String, Object> order = post("/internal/tools/orders/query", context);
         assertThat(order.get("status")).isEqualTo("待收货");
@@ -60,7 +61,7 @@ class MysqlBusinessIntegrationTest {
         Map<String, Object> draft = (Map<String, Object>) preview.get("draft");
         String refundKey = "business-refund-" + UUID.randomUUID();
         Map<String, Object> refundRequest = Map.of(
-                "user_id", "demo-user", "order_id", "OD20261015001",
+                "user_id", "demo-user", "order_id", refundOrderId,
                 "preview_token", draft.get("preview_token"), "reason", "物流长时间未更新",
                 "notes", "待确认", "idempotency_key", refundKey,
                 "agent_thread_id", context.get("agent_thread_id"));
@@ -191,7 +192,9 @@ class MysqlBusinessIntegrationTest {
             assertThat(count("SELECT COUNT(*) FROM sys_operation_log WHERE operation_type = "
                     + "'SUBMIT_REFUND' AND result = 'SUCCESS' AND request_id = ?", key)).isZero();
             assertThat(jdbc.queryForObject("SELECT preview_status FROM refund_preview "
-                    + "WHERE order_id = ?", String.class, orderId)).isEqualTo("ELIGIBLE");
+                    + "WHERE order_id = ?", String.class, orderId)).isEqualTo("INVALIDATED");
+            assertThat(count("SELECT COUNT(*) FROM sys_operation_log WHERE operation_type='INVALIDATE_REFUND_PREVIEW' "
+                    + "AND biz_id=?", String.valueOf(preview.get("preview_id")))).isEqualTo(1);
         } finally {
             jdbc.update("DELETE FROM sys_operation_log WHERE operation_type = 'SUBMIT_REFUND' "
                     + "AND biz_type = 'SALES_ORDER' AND biz_id = ?", orderId);
@@ -248,7 +251,7 @@ class MysqlBusinessIntegrationTest {
     @Test
     void previewStatusIsReadOnlyAndDerivesExpiryWithoutChangingStoredLifecycle() {
         String threadId = "metadata-" + UUID.randomUUID();
-        Map<String, Object> context = Map.of("user_id", "demo-user", "order_id", "OD20261015001",
+        Map<String, Object> context = Map.of("user_id", "demo-user", "order_id", newRefundOrder(),
                 "agent_thread_id", threadId);
         try {
             Map<String, Object> preview = post("/internal/tools/refunds/preview", context);
@@ -276,6 +279,16 @@ class MysqlBusinessIntegrationTest {
         } finally {
             jdbc.update("DELETE FROM refund_preview WHERE agent_thread_id = ?", threadId);
         }
+    }
+
+    private String newRefundOrder() {
+        String orderId = "IT-" + UUID.randomUUID();
+        jdbc.update("INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at) "
+                + "VALUES (?,'demo-user','独立退款测试订单',50.00,'WAITING_FOR_DELIVERY',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))",
+                orderId);
+        jdbc.update("INSERT INTO order_logistics(order_id,logistics_status,last_event_at,updated_at) "
+                + "VALUES (?,'STALLED',UTC_TIMESTAMP(6) - INTERVAL 5 DAY,UTC_TIMESTAMP(6))", orderId);
+        return orderId;
     }
 
     private Map<String, Object> post(String path, Object body) {

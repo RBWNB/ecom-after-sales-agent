@@ -20,6 +20,10 @@ public interface RefundApplicationMapper extends BaseMapper<RefundApplication> {
     @Select("SELECT * FROM refund_application WHERE idempotency_key = #{key}")
     RefundApplication selectByIdempotencyKey(@Param("key") String key);
 
+    // 在订单锁下执行当前读，避免使用事务已建立的旧快照判断待处理申请。
+    @Select("SELECT * FROM refund_application WHERE pending_order_id = #{orderId} FOR UPDATE")
+    RefundApplication selectPendingOrderForUpdate(@Param("orderId") String orderId);
+
     @Select("SELECT COUNT(*) FROM refund_application WHERE idempotency_key = #{key}")
     long countByIdempotencyKey(@Param("key") String key);
 }

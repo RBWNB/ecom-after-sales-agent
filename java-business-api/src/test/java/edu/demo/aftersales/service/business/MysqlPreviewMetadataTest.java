@@ -16,10 +16,10 @@ import edu.demo.aftersales.dto.RefundPreviewStatus;
 import edu.demo.aftersales.entity.RefundPreview;
 import edu.demo.aftersales.entity.SalesOrder;
 import edu.demo.aftersales.mapper.OrderLogisticsMapper;
-import edu.demo.aftersales.mapper.RefundApplicationMapper;
 import edu.demo.aftersales.mapper.RefundPreviewMapper;
 import edu.demo.aftersales.mapper.SalesOrderMapper;
 import edu.demo.aftersales.mapper.SysOperationLogMapper;
+import edu.demo.aftersales.service.RefundPolicy;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -81,7 +81,7 @@ class MysqlPreviewMetadataTest {
         private final Map<String, Object> request = Map.of("user_id", "demo-user", "order_id", "OD20261015001",
                 "preview_token", "synthetic-credential");
         private final MysqlBusinessService service = new MysqlBusinessService(orderMapper,
-                mock(OrderLogisticsMapper.class), previewMapper, mock(RefundApplicationMapper.class),
+                mock(OrderLogisticsMapper.class), previewMapper,
                 mock(SysOperationLogMapper.class), mock(FailedBusinessAudit.class), mock(MysqlRefundTransaction.class),
                 mock(MysqlTicketService.class));
 
@@ -93,6 +93,9 @@ class MysqlPreviewMetadataTest {
             preview.orderId = order.orderId;
             preview.customerId = order.customerId;
             preview.eligible = true;
+            preview.ruleVersion = RefundPolicy.RULE_VERSION;
+            preview.amountSnapshot = new java.math.BigDecimal("199.00");
+            preview.decisionSnapshot = "{}";
             preview.previewStatus = "ELIGIBLE";
             preview.expiresAt = LocalDateTime.now(ZoneOffset.UTC).plusMinutes(5);
             when(previewMapper.selectByTokenHash(anyString())).thenReturn(preview);

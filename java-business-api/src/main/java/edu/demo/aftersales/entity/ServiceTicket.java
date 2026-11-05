@@ -31,6 +31,8 @@ public class ServiceTicket {
     public String idempotencyKey;
     public String requestHash;
     public String agentThreadId;
+    public String matterId;
+    public String previousTicketId;
     public LocalDateTime createdAt;
     public LocalDateTime updatedAt;
 }

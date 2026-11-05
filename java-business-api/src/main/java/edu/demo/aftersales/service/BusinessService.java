@@ -16,8 +16,10 @@ public interface BusinessService {
     Map<String, Object> queryLogistics(Map<String, Object> request);
     Map<String, Object> previewRefund(Map<String, Object> request);
     RefundPreviewStatus previewRefundStatus(Map<String, Object> request);
+    Map<String, Object> cancelRefund(Map<String, Object> request);
     Map<String, Object> submitRefund(Map<String, Object> request);
     Map<String, Object> createTicket(Map<String, Object> request);
+    Map<String, Object> ticketContext(Map<String, Object> request);
     List<Map<String, Object>> listTickets();
     Map<String, Object> updateTicketStatus(String ticketId, String nextStatus);
 }

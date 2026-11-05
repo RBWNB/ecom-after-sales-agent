@@ -47,8 +47,15 @@ public class BusinessToolController {
     }
 
     @PostMapping("/refunds/submit")
-    public Mono<Map<String, Object>> submitRefund(@RequestBody Map<String, Object> request) {
-        return Mono.fromCallable(() -> businessService.submitRefund(request)).subscribeOn(jdbcBlockingScheduler);
+    public Mono<ResponseEntity<Map<String, Object>>> submitRefund(@RequestBody Map<String, Object> request) {
+        return Mono.fromCallable(() -> businessService.submitRefund(request)).subscribeOn(jdbcBlockingScheduler)
+                .map(result -> Boolean.FALSE.equals(result.get("ok"))
+                        ? ResponseEntity.status(HttpStatus.CONFLICT).body(result) : ResponseEntity.ok(result));
+    }
+
+    @PostMapping("/refunds/cancel")
+    public Mono<Map<String, Object>> cancelRefund(@RequestBody Map<String, Object> request) {
+        return Mono.fromCallable(() -> businessService.cancelRefund(request)).subscribeOn(jdbcBlockingScheduler);
     }
 
     @PostMapping("/refunds/preview-status")
@@ -59,6 +66,11 @@ public class BusinessToolController {
     @PostMapping("/tickets")
     public Mono<Map<String, Object>> createTicket(@RequestBody Map<String, Object> request) {
         return Mono.fromCallable(() -> businessService.createTicket(request)).subscribeOn(jdbcBlockingScheduler);
+    }
+
+    @PostMapping("/tickets/context")
+    public Mono<Map<String, Object>> ticketContext(@RequestBody Map<String, Object> request) {
+        return Mono.fromCallable(() -> businessService.ticketContext(request)).subscribeOn(jdbcBlockingScheduler);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

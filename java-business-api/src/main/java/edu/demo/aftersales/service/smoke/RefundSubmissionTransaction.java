@@ -76,7 +76,8 @@ public class RefundSubmissionTransaction {
         application.reason = reason;
         application.notes = notes;
         application.amount = order.paidAmount;
-        application.applicationStatus = "PENDING";
+        // 探针行保证回滚。独立的探针状态允许在已有待处理申请的同订单上验证回滚。
+        application.applicationStatus = forceRollback ? "ROLLBACK_PROBE" : "PENDING";
         application.idempotencyKey = idempotencyKey;
         application.requestHash = requestHash;
         application.agentThreadId = preview.agentThreadId;

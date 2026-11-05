@@ -2,16 +2,24 @@ package edu.demo.aftersales.service.business;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.UUID;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.demo.aftersales.entity.ServiceTicket;
 import edu.demo.aftersales.entity.SysOperationLog;
+import edu.demo.aftersales.entity.TicketMatter;
 import edu.demo.aftersales.entity.TicketStatusHistory;
+import edu.demo.aftersales.entity.TicketSupplement;
 import edu.demo.aftersales.mapper.SalesOrderMapper;
 import edu.demo.aftersales.mapper.ServiceTicketMapper;
 import edu.demo.aftersales.mapper.SysOperationLogMapper;
+import edu.demo.aftersales.mapper.TicketMatterMapper;
 import edu.demo.aftersales.mapper.TicketStatusHistoryMapper;
+import edu.demo.aftersales.mapper.TicketSupplementMapper;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
  * @author FlnyXx
  * @version 1.0
  * @date 2026/10/29
- * @Description 保证工单创建或状态变更、状态历史及成功审计在同一事务内完成。
+ * @Description 原子保存工单、事项指针、补充记录、操作回执和审计，并保持状态推进顺序。
  */
 @Service
 @Profile("business-mysql")
@@ -29,64 +37,104 @@ public class MysqlTicketTransaction {
     private final TicketStatusHistoryMapper historyMapper;
     private final SalesOrderMapper orderMapper;
     private final SysOperationLogMapper auditMapper;
+    private final TicketMatterMapper matterMapper;
+    private final TicketSupplementMapper supplementMapper;
+    private final OperationReceipts receipts;
+    private final TicketPayloads payloads;
 
     public MysqlTicketTransaction(ServiceTicketMapper ticketMapper, TicketStatusHistoryMapper historyMapper,
-                                  SalesOrderMapper orderMapper, SysOperationLogMapper auditMapper) {
+                                  SalesOrderMapper orderMapper, SysOperationLogMapper auditMapper,
+                                  TicketMatterMapper matterMapper, TicketSupplementMapper supplementMapper,
+                                  OperationReceipts receipts, ObjectMapper objectMapper) {
         this.ticketMapper = ticketMapper;
         this.historyMapper = historyMapper;
         this.orderMapper = orderMapper;
         this.auditMapper = auditMapper;
+        this.matterMapper = matterMapper;
+        this.supplementMapper = supplementMapper;
+        this.receipts = receipts;
+        this.payloads = new TicketPayloads(objectMapper);
     }
 
     @Transactional
-    public ServiceTicket create(MysqlTicketService.TicketDraft draft) {
-        ServiceTicket previous = ticketMapper.selectByCustomerAndKeyForUpdate(
-                draft.customerId(), draft.idempotencyKey());
-        if (previous != null) {
-            MysqlTicketService.ensureSameRequest(previous, draft.requestHash());
-            return previous;
+    public Map<String, Object> record(TicketPayloads.Draft draft) {
+        // 同事项写入先锁事项再锁工单。等待前次事务完成后读取操作回执。
+        TicketMatter matter = draft.matterId() == null ? null : matterMapper.selectByIdForUpdate(draft.matterId());
+        Map<String, Object> replay = receipts.find(draft.customerId(), TicketPayloads.OPERATION,
+                draft.idempotencyKey(), draft.requestHash());
+        if (replay != null) return replay;
+
+        ServiceTicket legacy = ticketMapper.selectByCustomerAndKeyForUpdate(draft.customerId(), draft.idempotencyKey());
+        if (legacy != null) {
+            payloads.requireSameRequest(legacy, draft);
+            return TicketPayloads.receipt(legacy, "created", null);
         }
-        if (draft.orderId() != null
-                && orderMapper.selectOwnedOrder(draft.orderId(), draft.customerId()) == null) {
+        if (draft.orderId() != null && orderMapper.selectOwnedOrder(draft.orderId(), draft.customerId()) == null) {
             throw new IllegalArgumentException("演示用户无权关联该订单");
         }
 
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        ServiceTicket ticket = new ServiceTicket();
-        ticket.ticketId = "TK-" + UUID.randomUUID();
-        ticket.customerId = draft.customerId();
-        ticket.orderId = draft.orderId();
-        ticket.issueType = draft.issueType();
-        ticket.priority = draft.priority();
-        ticket.status = "PENDING";
-        ticket.customerGoal = draft.customerGoal();
-        ticket.contextSnapshot = draft.contextSnapshot();
-        ticket.idempotencyKey = draft.idempotencyKey();
-        ticket.requestHash = draft.requestHash();
-        ticket.agentThreadId = draft.agentThreadId();
-        ticket.createdAt = now;
-        ticket.updatedAt = now;
-        ticketMapper.insert(ticket);
+        LocalDateTime now = now();
+        if (draft.matterId() == null) {
+            return insertTicket(draft, null, null, now);
+        }
+        if ("create".equals(draft.matterAction())) {
+            if (matter != null) {
+                TicketPayloads.requireSameMatter(matter, draft);
+                throw new IllegalStateException("工单事项已存在，请明确续接原事项");
+            }
+            matter = TicketPayloads.newMatter(draft, now);
+            matterMapper.insert(matter);
+            return insertTicket(draft, matter, null, now);
+        }
+        if (matter == null) throw new IllegalArgumentException("工单事项不存在");
+        TicketPayloads.requireSameMatter(matter, draft);
+        ServiceTicket current = ticketMapper.selectByIdForUpdate(matter.currentTicketId);
+        if (current == null || !Objects.equals(matter.matterId, current.matterId)
+                || !Objects.equals(matter.customerId, current.customerId)) {
+            throw new IllegalStateException("工单事项当前关联不可用");
+        }
+        if ("RESOLVED".equals(current.status)) {
+            return insertTicket(draft, matter, current.ticketId, now);
+        }
+        if (!"PENDING".equals(current.status) && !"PROCESSING".equals(current.status)) {
+            throw new IllegalStateException("工单状态不支持复用");
+        }
+        TicketSupplement supplement = TicketPayloads.supplement(current, draft, now);
+        supplementMapper.insert(supplement);
+        Map<String, Object> result = TicketPayloads.receipt(current, "reused", supplement);
+        receipts.save(draft.customerId(), TicketPayloads.OPERATION, draft.idempotencyKey(), draft.requestHash(), result);
+        insertAudit(current, "REUSE_TICKET", draft.idempotencyKey(), now);
+        return result;
+    }
 
-        insertHistory(ticket.ticketId, null, "PENDING", "SYSTEM", "创建待处理工单", now);
-        insertAudit(ticket, "CREATE_TICKET", draft.idempotencyKey(), now);
-        return ticket;
+    private Map<String, Object> insertTicket(TicketPayloads.Draft draft, TicketMatter matter,
+                                            String previousId, LocalDateTime now) {
+        ServiceTicket ticket = TicketPayloads.newTicket(draft, previousId, now);
+        ticketMapper.insert(ticket);
+        if (matter != null && matterMapper.updateCurrentTicket(matter.matterId, ticket.ticketId) != 1) {
+            throw new IllegalStateException("工单事项指针更新失败");
+        }
+        boolean followUp = previousId != null;
+        insertHistory(ticket.ticketId, null, "PENDING", "SYSTEM",
+                followUp ? "创建待处理后续工单" : "创建待处理工单", now);
+        Map<String, Object> result = TicketPayloads.receipt(ticket, followUp ? "follow_up" : "created", null);
+        receipts.save(draft.customerId(), TicketPayloads.OPERATION, draft.idempotencyKey(), draft.requestHash(), result);
+        insertAudit(ticket, followUp ? "CREATE_FOLLOW_UP_TICKET" : "CREATE_TICKET", draft.idempotencyKey(), now);
+        return result;
     }
 
     @Transactional
     public ServiceTicket advanceStatus(String ticketId, String nextStatus) {
+        ServiceTicket entry = ticketMapper.selectById(ticketId);
+        requireOwned(entry);
+        // 事项绑定创建后保持不变。先读取归属和锁顺序，再锁定最新状态。
+        if (entry.matterId != null) matterMapper.selectByIdForUpdate(entry.matterId);
         ServiceTicket ticket = ticketMapper.selectByIdForUpdate(ticketId);
-        if (ticket == null || !MysqlTicketService.DEMO_CUSTOMER_ID.equals(ticket.customerId)) {
-            throw new NoSuchElementException("找不到工单 " + ticketId);
-        }
+        requireOwned(ticket);
         if (ticket.status.equals(nextStatus)) return ticket;
-        boolean valid = ("PENDING".equals(ticket.status) && "PROCESSING".equals(nextStatus))
-                || ("PROCESSING".equals(ticket.status) && "RESOLVED".equals(nextStatus));
-        if (!valid) {
-            throw new IllegalArgumentException("工单状态只能按“待处理 → 处理中 → 已处理”推进");
-        }
+        TicketPayloads.requireTransition(ticket.status, nextStatus);
 
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        LocalDateTime now = now();
         String previous = ticket.status;
         int updated = ticketMapper.advanceStatus(ticket.ticketId, previous, nextStatus, now);
         if (updated != 1) throw new IllegalStateException("工单状态已变化，请刷新后重试");
@@ -95,6 +143,12 @@ public class MysqlTicketTransaction {
         insertHistory(ticket.ticketId, previous, nextStatus, "DEMO_OPERATOR", "演示坐席推进工单", now);
         insertAudit(ticket, "UPDATE_TICKET_STATUS", ticket.ticketId + ":" + nextStatus, now);
         return ticket;
+    }
+
+    private static void requireOwned(ServiceTicket ticket) {
+        if (ticket == null || !TicketPayloads.CUSTOMER_ID.equals(ticket.customerId)) {
+            throw new NoSuchElementException("找不到工单");
+        }
     }
 
     private void insertHistory(String ticketId, String fromStatus, String toStatus,
@@ -110,8 +164,7 @@ public class MysqlTicketTransaction {
         historyMapper.insert(history);
     }
 
-    private void insertAudit(ServiceTicket ticket, String operationType,
-                             String requestId, LocalDateTime now) {
+    private void insertAudit(ServiceTicket ticket, String operationType, String requestId, LocalDateTime now) {
         SysOperationLog audit = new SysOperationLog();
         audit.id = UUID.randomUUID().toString();
         audit.customerId = ticket.customerId;
@@ -123,5 +176,9 @@ public class MysqlTicketTransaction {
         audit.agentThreadId = ticket.agentThreadId;
         audit.createdAt = now;
         auditMapper.insert(audit);
+    }
+
+    private static LocalDateTime now() {
+        return LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
     }
 }
