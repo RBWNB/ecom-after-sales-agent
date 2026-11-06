@@ -53,10 +53,20 @@ function preflight(run, offline) {
   if (offline) {
     assert.equal(manifest.approvals.rate_checked_at, null)
   } else {
-    const claim = readJson(path.join(WORK, 'c49-c50.claim.json'))
+    const isRetry = manifest.approvals.reference.length === 1 && manifest.approvals.reference[0] === 'C51'
+    const claim = readJson(path.join(WORK, isRetry ? 'c51.claim.json' : 'c49-c50.claim.json'))
     assert.equal(claim.run_id, manifest.run_id)
     assert.equal(claim.git_sha, manifest.freeze.head)
     assert.equal(claim.rate_checked_at, manifest.approvals.rate_checked_at)
+    if (isRetry) {
+      const budget = readJson(path.join(run, 'retry-budget.json'))
+      assert.equal(claim.workspace_host, manifest.approvals.workspace_host)
+      assert.equal(budget.retry_run_id, manifest.run_id)
+      assert.equal(budget.first_run.run_id, claim.parent_run_id)
+      assert.equal(budget.first_run.ledger_sha256, claim.parent_ledger_sha256)
+      assert.equal(budget.cumulative_limit_micros, budget.first_run.committed_upper_micros + claim.incremental_limit_micros)
+      assert.equal(budget.cumulative_http_limit, budget.first_run.total_http_attempts + claim.incremental_http_limit)
+    }
   }
   return manifest
 }

@@ -164,6 +164,7 @@ class SupplierTransport(httpx.AsyncBaseTransport):
                 # An unsuccessful HTTP response does not prove zero billing.
                 # Keep the full reservation and stop any SDK retry dispatch.
                 self.runtime.ledger.halt("supplier_http_cost_unknown")
+                self.runtime.record_supplier_http_failure(receipt, response.status_code, embedding=embedding)
                 return response
             try:
                 await response.aread()
@@ -319,6 +320,9 @@ class AcceptanceRuntime:
 
     def settle_response(self, body, *, embedding):
         return settlement(body, embedding=embedding)
+
+    def record_supplier_http_failure(self, receipt, status, *, embedding):
+        """旧批次继续使用原有的失败证据格式。"""
 
     def admit_document(self, source, request):
         """旧批次继续由来源哈希及已开放场景约束索引。"""

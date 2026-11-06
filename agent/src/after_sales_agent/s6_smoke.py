@@ -8,7 +8,9 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
@@ -32,6 +34,8 @@ _POLICY_HASHES = {
     "s4-policy-refund-status-v02": "2eb079044a84e45ff5a6058b5f41a692ad42b6b45d933114547a4859cbf76d8a",
 }
 KEY_SOURCE = "file:agent/.env:DASHSCOPE_API_KEY"
+_WORKSPACE_HOST_SHA256 = "7a2a6322e0bbe078a6c8da4e5bd4f52da0f3826dd63b18a681dfeb73b88e849e"
+_BEIJING_WORKSPACE_HOST = re.compile(r"ws-[a-z0-9]{1,59}\.cn-beijing\.maas\.aliyuncs\.com")
 SMOKE_COST_POLICY = {**COST_POLICY, "model": MODEL, "checked_date": "2026-11-06"}
 SMOKE_POLICY_SHA = sha256(json.dumps(SMOKE_COST_POLICY, sort_keys=True,
                                     separators=(",", ":")).encode()).hexdigest()
@@ -52,7 +56,16 @@ def policy_entries(project_root: Path) -> list[dict[str, Any]]:
     return entries
 
 
-def make_manifest(project_root: Path, run_id: str, database_port: int, *, rate_checked_at: str | None = None):
+def validate_workspace_host(value: str) -> str:
+    """核对本次授权的北京业务空间域名，拒绝其它地址和 URL 组件。"""
+    if (not isinstance(value, str) or not _BEIJING_WORKSPACE_HOST.fullmatch(value)
+            or sha256(value.encode("ascii")).hexdigest() != _WORKSPACE_HOST_SHA256):
+        raise AcceptanceError("s6_smoke_workspace_host_invalid")
+    return value
+
+
+def make_manifest(project_root: Path, run_id: str, database_port: int, *,
+                  rate_checked_at: str | None = None, workspace_host: str | None = None):
     """生成独立冻结清单，不创建资源或读取 Key。"""
     project_root = Path(project_root).resolve()
     try:
@@ -66,6 +79,15 @@ def make_manifest(project_root: Path, run_id: str, database_port: int, *, rate_c
         raise AcceptanceError("s6_smoke_path_not_isolated")
     suffix = identifier.hex[:12]
     schema, collection = f"after_sales_s6_smoke_{suffix}", f"after_sales_faq_s6_{suffix}"
+    base_url, embedding_url = QWEN_BASE_URL, EMBEDDING_URL
+    approval = {"reference": ["C49", "C50"], "key_source": KEY_SOURCE,
+                "rate_checked_at": rate_checked_at, "limit_micros": S6_SMOKE_LIMIT_MICROS,
+                "approved_source_hashes": sorted(content_hash(entry) for entry in policy_entries(project_root))}
+    if workspace_host is not None:
+        workspace_host = validate_workspace_host(workspace_host)
+        base_url = f"https://{workspace_host}{urlsplit(QWEN_BASE_URL).path}"
+        embedding_url = f"https://{workspace_host}{urlsplit(EMBEDDING_URL).path}"
+        approval.update(reference=["C51"], workspace_host=workspace_host)
     return {
         "schema_version": 1, "mode": S6_SMOKE_PROFILE, "run_id": run_id,
         "project_root": str(project_root), "runtime_root": str(run), "freeze": _freeze(project_root),
@@ -76,13 +98,11 @@ def make_manifest(project_root: Path, run_id: str, database_port: int, *, rate_c
                      "?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true"},
         "paths": {"checkpoint_db": str(run / "checkpoints.sqlite"), "chroma": str(run / "chroma"),
                   "budget_db": str(run / "budget.sqlite"), "evidence_root": str(run / "evidence")},
-        "model": {"name": MODEL, "base_url": QWEN_BASE_URL, "embedding_url": EMBEDDING_URL,
+        "model": {"name": MODEL, "base_url": base_url, "embedding_url": embedding_url,
                   "max_output_tokens": 1536, "sdk_max_retries": 0},
         "index": {"model": "text-embedding-v4", "dimension": 1024, "collection": collection},
         "sync_enabled": True, "cost_policy_sha256": SMOKE_POLICY_SHA,
-        "approvals": {"reference": ["C49", "C50"], "key_source": KEY_SOURCE,
-                      "rate_checked_at": rate_checked_at, "limit_micros": S6_SMOKE_LIMIT_MICROS,
-                      "approved_source_hashes": sorted(content_hash(entry) for entry in policy_entries(project_root))},
+        "approvals": approval,
     }
 
 
@@ -177,7 +197,9 @@ class SmokeRuntime(AcceptanceRuntime):
 
     def __init__(self, manifest, ledger, *, transport=None, java_transport=None):
         self.manifest = make_manifest(Path(manifest["project_root"]), manifest["run_id"],
-                                      manifest["database"]["port"], rate_checked_at=manifest["approvals"]["rate_checked_at"])
+                                      manifest["database"]["port"],
+                                      rate_checked_at=manifest["approvals"]["rate_checked_at"],
+                                      workspace_host=manifest["approvals"].get("workspace_host"))
         if (manifest != self.manifest or ledger.run_id != manifest["run_id"]
                 or ledger.profile != S6_SMOKE_PROFILE or ledger.snapshot()["segments"]
                 or ledger.path.resolve() != Path(manifest["paths"]["budget_db"])):
@@ -219,6 +241,14 @@ class SmokeRuntime(AcceptanceRuntime):
 
     def settle_response(self, body, *, embedding):
         return settlement(body, embedding=embedding, qwen_response_model=MODEL)
+
+    def record_supplier_http_failure(self, receipt, status, *, embedding):
+        """保留失败请求的状态码和关联标识，不读取供应商错误正文。"""
+        self.response_models.append({
+            "attempt_id": receipt["attempt_id"], "call_id": receipt["call_id"],
+            "requested_model": self.manifest["index"]["model"] if embedding else MODEL,
+            "response_model": None, "http_status": status,
+        })
 
     def accept_evidence(self, result, candidates):
         """停止无有效引用的场景，后续不会派发预检或申请。"""

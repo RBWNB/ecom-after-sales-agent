@@ -27,6 +27,7 @@ from run_s5_demo import (
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "work" / "s6-smoke"
 CLAIM = WORK / "c49-c50.claim.json"
+RETRY_CLAIM = WORK / "c51.claim.json"
 MYSQL_VERSION = "8.4.13"
 DOCKER = Path(executable).absolute() if (executable := shutil.which("docker")) else None
 LOCAL_ENV = {"HOME": str(Path.home()), "PATH": "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",
@@ -35,11 +36,14 @@ CALL_LOG_FIELDS = ("call_id", "call_type", "agent_thread_id", "turn_id", "node_n
                    "model_name", "status", "input_tokens", "output_tokens", "error_code", "duration_ms")
 
 sys.path.insert(0, str(ROOT / "agent" / "src"))
-from after_sales_agent.live_budget import BudgetLedger, S6_SMOKE_PROFILE, S6_SMOKE_SCENE
+from after_sales_agent.live_budget import (BudgetLedger, S6_SMOKE_LIMIT_MICROS, S6_SMOKE_LIMITS,
+                                          S6_SMOKE_PROFILE, S6_SMOKE_SCENE)
 from after_sales_agent.live_evidence import _write_private_json
 from after_sales_agent.live_launcher import configure_environment
-from after_sales_agent.s6_smoke import SmokeRuntime, check_rate_time, make_manifest, policy_entries
+from after_sales_agent.s6_smoke import (SmokeRuntime, check_rate_time, make_manifest, policy_entries,
+                                       validate_workspace_host)
 from s6_smoke_fixture import offline_supplier
+from s6_smoke_retry import read_retry_parent
 
 
 class SmokeLaunchError(RuntimeError):
@@ -157,14 +161,23 @@ def provision_mysql(run: Path) -> tuple[str, str, int, str]:
     return container, database, port, password
 
 
-def claim(run: Path, expected_sha: str, rate_checked_at: str) -> None:
-    """持久占用 C49/C50 的单次额度，失败也保留，不允许用新 RUN 重新领取。"""
+def claim(run: Path, manifest: dict, *, parent: dict | None = None) -> None:
+    """每批授权只领取一次。补跑引用封存首跑的账本摘要。"""
+    approval_file = RETRY_CLAIM if parent else CLAIM
+    approvals = manifest["approvals"]
+    record = {"run_id": run.name, "git_sha": manifest["freeze"]["head"],
+              "rate_checked_at": approvals["rate_checked_at"]}
+    if parent:
+        record.update(parent_run_id=parent["run_id"], parent_ledger_sha256=parent["ledger_sha256"],
+                      workspace_host=approvals["workspace_host"],
+                      incremental_limit_micros=S6_SMOKE_LIMIT_MICROS,
+                      incremental_http_limit=S6_SMOKE_LIMITS.total_http_attempts)
     try:
-        descriptor = os.open(CLAIM, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        descriptor = os.open(approval_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     except FileExistsError:
         raise SmokeLaunchError("s6_smoke_authorization_already_claimed") from None
     with os.fdopen(descriptor, "w", encoding="utf-8") as output:
-        json.dump({"run_id": run.name, "git_sha": expected_sha, "rate_checked_at": rate_checked_at}, output)
+        json.dump(record, output)
         output.write("\n")
         output.flush()
         os.fsync(output.fileno())
@@ -361,21 +374,28 @@ async def run_agent(run: Path, manifest: dict, runtime: SmokeRuntime) -> None:
         del api.app.state.acceptance_runtime
 
 
-def start(expected_sha: str | None, rate_checked_at: str | None, confirm_paid: bool, *, offline=False) -> None:
+def start(expected_sha: str | None, rate_checked_at: str | None, confirm_paid: bool, *,
+          offline=False, workspace_host: str | None = None) -> None:
     os.environ.pop("DASHSCOPE_API_KEY", None)
+    if workspace_host is not None:
+        validate_workspace_host(workspace_host)
+    retry = not offline and workspace_host is not None
+    approval_file = RETRY_CLAIM if retry else CLAIM
     if not offline:
         if not confirm_paid:
             raise SmokeLaunchError("s6_smoke_paid_switch_required")
         require_clean(expected_sha)
         check_rate_time(rate_checked_at)
-    if WORK.resolve() != WORK or (not offline and (CLAIM.exists() or CLAIM.is_symlink())):
+    if WORK.resolve() != WORK or (not offline and (approval_file.exists() or approval_file.is_symlink())):
         raise SmokeLaunchError("s6_smoke_runtime_unavailable")
+    parent = read_retry_parent(WORK) if retry else None
     env, node = child_environment()
     run = WORK / str(uuid4())
     run.mkdir(parents=True, exist_ok=False, mode=0o700)
     print(json.dumps({"status": "preparing", "run": str(run)}), flush=True)
     container, database, database_port, password = provision_mysql(run)
-    manifest = make_manifest(ROOT, run.name, database_port, rate_checked_at=rate_checked_at)
+    manifest = make_manifest(ROOT, run.name, database_port, rate_checked_at=rate_checked_at,
+                             workspace_host=workspace_host)
     if Path(manifest["runtime_root"]) != run or manifest["database"]["schema"] != database:
         raise SmokeLaunchError("s6_smoke_manifest_target_mismatch")
     _write_private_json(run / "execution-manifest.json", manifest)
@@ -425,7 +445,15 @@ def start(expected_sha: str | None, rate_checked_at: str | None, confirm_paid: b
         if not offline:
             require_clean(expected_sha)
             check_rate_time(rate_checked_at)
-            claim(run, expected_sha, rate_checked_at)
+            if parent:
+                if read_retry_parent(WORK) != parent:
+                    raise SmokeLaunchError("s6_smoke_parent_changed")
+                _write_private_json(run / "retry-budget.json", {
+                    "first_run": parent, "retry_run_id": run.name,
+                    "cumulative_limit_micros": parent["committed_upper_micros"] + S6_SMOKE_LIMIT_MICROS,
+                    "cumulative_http_limit": parent["total_http_attempts"] + S6_SMOKE_LIMITS.total_http_attempts,
+                })
+            claim(run, manifest, parent=parent)
         ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=S6_SMOKE_PROFILE)
         try:
             os.environ.clear()
@@ -470,7 +498,13 @@ def main(argv=None) -> int:
     paid.add_argument("--expected-sha", required=True)
     paid.add_argument("--rates-checked-at", required=True)
     paid.add_argument("--confirm-paid-s6-smoke", action="store_true")
-    actions.add_parser("offline", help="Run the isolated browser rehearsal with a local supplier transport.")
+    retry = actions.add_parser("retry", help="Run the separately approved C51 retry once.")
+    retry.add_argument("--expected-sha", required=True)
+    retry.add_argument("--rates-checked-at", required=True)
+    retry.add_argument("--workspace-host", required=True)
+    retry.add_argument("--confirm-paid-s6-retry", action="store_true")
+    offline = actions.add_parser("offline", help="Run the isolated browser rehearsal with a local supplier transport.")
+    offline.add_argument("--workspace-host")
     proof = actions.add_parser("snapshot", help="Read a new S6 run database without loading the Key.")
     proof.add_argument("run", type=Path)
     args = parser.parse_args(argv)
@@ -478,8 +512,11 @@ def main(argv=None) -> int:
     try:
         if args.action == "start":
             start(args.expected_sha, args.rates_checked_at, args.confirm_paid_s6_smoke)
+        elif args.action == "retry":
+            start(args.expected_sha, args.rates_checked_at, args.confirm_paid_s6_retry,
+                  workspace_host=args.workspace_host)
         elif args.action == "offline":
-            start(None, None, False, offline=True)
+            start(None, None, False, offline=True, workspace_host=args.workspace_host)
         else:
             print(json.dumps(snapshot(args.run.absolute()), ensure_ascii=False, indent=2))
         return 0
