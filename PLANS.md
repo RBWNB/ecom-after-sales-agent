@@ -153,7 +153,7 @@ S3 的 U03 方向及实施已由 C26—C29 确认。C23 已纳入当前身份历
 
 ## S6：真实模型、效果与时延评测
 
-**状态：[S6 评测计划](docs/S6_PLAN.md)的口径已按 C47/C48 确认，离线计分与浏览器演练已通过。** C49/C50 和 C51 的旧快照业务冒烟在鉴权处停止。C52 的 `qwen3.8-flash` 北京专属端点合成 JSON 探测通过。新模型的完整售后链路及 S6 正式指标待验证。见 [S6 冒烟记录](docs/S6_SMOKE_REPORT.md)。
+**状态：[S6 评测计划](docs/S6_PLAN.md)的口径已按 C47/C48 确认，离线计分与浏览器演练已通过。** C53 使用 `qwen3.8-flash` 跑通真实浏览器的双回执、刷新恢复和同单坐席流转。C49/C50、C51 的鉴权失败证据保留。正式 S6 题单、采集及指标仍待验证。见 [S6 冒烟记录](docs/S6_SMOKE_REPORT.md)。
 
 交付目标：
 
@@ -188,7 +188,7 @@ S3 的 U03 方向及实施已由 C26—C29 确认。C23 已纳入当前身份历
 
 ## 下一开发窗口可直接使用的任务起点
 
-> 当前先读 AGENTS.md、DECISIONS、[S5_REPORT](docs/S5_REPORT.md)、[S6_PLAN](docs/S6_PLAN.md) 和 [S6_SMOKE_REPORT](docs/S6_SMOKE_REPORT.md)。S5 无付费主线完成。S6 已有离线计分和工程演练，C51 北京专属端点真实补跑遇 HTTP 403 后停止。正式题单与采集、证据核验仍需准备，付费批次单独批准。C46 必交后台单列。既有真实 L1—L7 以真实报告第 10 节为准，原 halt/OPEN 继续保留。
+> 当前先读 AGENTS.md、DECISIONS、[S5_REPORT](docs/S5_REPORT.md)、[S6_PLAN](docs/S6_PLAN.md) 和 [S6_SMOKE_REPORT](docs/S6_SMOKE_REPORT.md)。S5 无付费主线及 C53 真实完整冒烟通过。正式题单与采集、证据核验仍需准备，付费评测单独批准。C46 必交后台单列。既有真实 L1—L7 以真实报告第 10 节为准，原 halt/OPEN 继续保留。
 
 该段是建议的启动任务，可由用户按本轮目标缩小，不是自动执行全部阶段的授权。
 

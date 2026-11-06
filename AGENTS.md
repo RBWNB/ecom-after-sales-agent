@@ -25,6 +25,7 @@
 19. [docs/S6_PLAN.md](docs/S6_PLAN.md)：C47/C48评测口径与C49/C50单场冒烟范围；正式付费评测仍须单独授权。
 20. [docs/S6_SMOKE_REPORT.md](docs/S6_SMOKE_REPORT.md)：无付费浏览器演练通过；C49/C50真实首跑Qwen鉴权失败，3次HTTP、无个案写入，保留停止记录与预算预留，不自动重跑。
 21. [C51 补跑](docs/S6_SMOKE_REPORT.md#4-c51-北京专属端点补跑)：北京业务空间专属域名的真实补跑在 Qwen HTTP 403 后停，无个案写入。两批累计6次HTTP与账本占用¥12.746050，均保留停止记录。
+22. [C53 完整冒烟](docs/S6_SMOKE_REPORT.md#6-c53-qwen38-flash-完整冒烟)：`qwen3.8-flash` 真实浏览器组合确认、双回执、刷新和同工单流转通过，5次HTTP与5条日志逐条对账。正式 S6 指标和付费范围另行确认。
 
 详细来源按需读取，避免每次加载整个历史：
 
