@@ -28,6 +28,7 @@ from after_sales_agent.state_contracts import SessionBusy
 QUESTION = "快递没收到，帮我退款并投诉"
 OWNER, ORDER = "demo-user", "OD20261015001"
 MODEL = "qwen-plus-2025-12-01"
+FLASH_MODEL = "qwen3.8-flash"
 POLICY_FILE = "outputs/模拟电商售后政策语料-S4-v0.2.json"
 _POLICY_HASHES = {
     "s4-policy-refund-eligibility-v02": "a0f4027c975b1aa147bae91e084c07185c6db543ff723384d8ebba557054f2a2",
@@ -38,6 +39,16 @@ _WORKSPACE_HOST_SHA256 = "7a2a6322e0bbe078a6c8da4e5bd4f52da0f3826dd63b18a681dfeb
 _BEIJING_WORKSPACE_HOST = re.compile(r"ws-[a-z0-9]{1,59}\.cn-beijing\.maas\.aliyuncs\.com")
 SMOKE_COST_POLICY = {**COST_POLICY, "model": MODEL, "checked_date": "2026-11-06"}
 SMOKE_POLICY_SHA = sha256(json.dumps(SMOKE_COST_POLICY, sort_keys=True,
+                                    separators=(",", ":")).encode()).hexdigest()
+FLASH_COST_POLICY = {
+    **SMOKE_COST_POLICY, "model": FLASH_MODEL,
+    "sources": ["https://help.aliyun.com/zh/model-studio/qwen3-8-flash", *SMOKE_COST_POLICY["sources"][1:]],
+    "capacities": {**SMOKE_COST_POLICY["capacities"], "qwen_output": 131_072},
+    "rates_cny_per_million": {**SMOKE_COST_POLICY["rates_cny_per_million"],
+                              "qwen_input": "0.8", "qwen_output": "2.7"},
+    "qwen_attempt_micros": 1_153_895,
+}
+FLASH_POLICY_SHA = sha256(json.dumps(FLASH_COST_POLICY, sort_keys=True,
                                     separators=(",", ":")).encode()).hexdigest()
 _READ_TOOLS = frozenset(("orders/query", "logistics/query", "refunds/preview-status", "tickets/context"))
 _WRITE_TOOLS = {"refunds/preview": "chat", "refunds/submit": "resume", "tickets": "resume"}
@@ -65,7 +76,7 @@ def validate_workspace_host(value: str) -> str:
 
 
 def make_manifest(project_root: Path, run_id: str, database_port: int, *,
-                  rate_checked_at: str | None = None, workspace_host: str | None = None):
+                  rate_checked_at: str | None = None, workspace_host: str | None = None, flash=False):
     """生成独立冻结清单，不创建资源或读取 Key。"""
     project_root = Path(project_root).resolve()
     try:
@@ -77,6 +88,8 @@ def make_manifest(project_root: Path, run_id: str, database_port: int, *,
     run = project_root / "work" / "s6-smoke" / run_id
     if run.resolve() != run:
         raise AcceptanceError("s6_smoke_path_not_isolated")
+    if flash and workspace_host is None:
+        raise AcceptanceError("s6_smoke_workspace_host_required")
     suffix = identifier.hex[:12]
     schema, collection = f"after_sales_s6_smoke_{suffix}", f"after_sales_faq_s6_{suffix}"
     base_url, embedding_url = QWEN_BASE_URL, EMBEDDING_URL
@@ -87,7 +100,7 @@ def make_manifest(project_root: Path, run_id: str, database_port: int, *,
         workspace_host = validate_workspace_host(workspace_host)
         base_url = f"https://{workspace_host}{urlsplit(QWEN_BASE_URL).path}"
         embedding_url = f"https://{workspace_host}{urlsplit(EMBEDDING_URL).path}"
-        approval.update(reference=["C51"], workspace_host=workspace_host)
+        approval.update(reference=["C53" if flash else "C51"], workspace_host=workspace_host)
     return {
         "schema_version": 1, "mode": S6_SMOKE_PROFILE, "run_id": run_id,
         "project_root": str(project_root), "runtime_root": str(run), "freeze": _freeze(project_root),
@@ -98,10 +111,10 @@ def make_manifest(project_root: Path, run_id: str, database_port: int, *,
                      "?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true"},
         "paths": {"checkpoint_db": str(run / "checkpoints.sqlite"), "chroma": str(run / "chroma"),
                   "budget_db": str(run / "budget.sqlite"), "evidence_root": str(run / "evidence")},
-        "model": {"name": MODEL, "base_url": base_url, "embedding_url": embedding_url,
+        "model": {"name": FLASH_MODEL if flash else MODEL, "base_url": base_url, "embedding_url": embedding_url,
                   "max_output_tokens": 1536, "sdk_max_retries": 0},
         "index": {"model": "text-embedding-v4", "dimension": 1024, "collection": collection},
-        "sync_enabled": True, "cost_policy_sha256": SMOKE_POLICY_SHA,
+        "sync_enabled": True, "cost_policy_sha256": FLASH_POLICY_SHA if flash else SMOKE_POLICY_SHA,
         "approvals": approval,
     }
 
@@ -196,10 +209,11 @@ class SmokeRuntime(AcceptanceRuntime):
     """一次索引、一次原句、一次显式确认，复用真实适配器和同 sink 对账。"""
 
     def __init__(self, manifest, ledger, *, transport=None, java_transport=None):
+        flash = manifest["approvals"].get("reference") == ["C53"]
         self.manifest = make_manifest(Path(manifest["project_root"]), manifest["run_id"],
                                       manifest["database"]["port"],
                                       rate_checked_at=manifest["approvals"]["rate_checked_at"],
-                                      workspace_host=manifest["approvals"].get("workspace_host"))
+                                      workspace_host=manifest["approvals"].get("workspace_host"), flash=flash)
         if (manifest != self.manifest or ledger.run_id != manifest["run_id"]
                 or ledger.profile != S6_SMOKE_PROFILE or ledger.snapshot()["segments"]
                 or ledger.path.resolve() != Path(manifest["paths"]["budget_db"])):
@@ -208,10 +222,12 @@ class SmokeRuntime(AcceptanceRuntime):
             check_rate_time(manifest["approvals"]["rate_checked_at"])
             if not manifest["freeze"]["worktree_clean"] or java_transport is not None:
                 raise AcceptanceError("s6_smoke_freeze_invalid")
+        self.cost_policy = FLASH_COST_POLICY if flash else SMOKE_COST_POLICY
+        self.model_name = self.manifest["model"]["name"]
         ledger.configure_money(limit_micros=S6_SMOKE_LIMIT_MICROS,
-            qwen_attempt_micros=SMOKE_COST_POLICY["qwen_attempt_micros"],
-            embedding_attempt_micros=SMOKE_COST_POLICY["embedding_attempt_micros"],
-            policy_sha256=SMOKE_POLICY_SHA)
+            qwen_attempt_micros=self.cost_policy["qwen_attempt_micros"],
+            embedding_attempt_micros=self.cost_policy["embedding_attempt_micros"],
+            policy_sha256=self.manifest["cost_policy_sha256"])
         self._bind_runtime(ledger, offline=transport is not None, transport=transport,
                            money_enabled=True, execution_paths=manifest["paths"])
         self.phase = "index"
@@ -237,16 +253,16 @@ class SmokeRuntime(AcceptanceRuntime):
                 or (kind == "INDEX_EMBEDDING" and self.phase != "index")
                 or (kind != "INDEX_EMBEDDING" and self.phase not in {"chat", "resume"})):
             self.reject("s6_smoke_dispatch_type_mismatch")
-        validate_supplier_request(request, embedding=embedding, qwen_model=MODEL, text_type=text_type)
+        validate_supplier_request(request, embedding=embedding, qwen_model=self.model_name, text_type=text_type)
 
     def settle_response(self, body, *, embedding):
-        return settlement(body, embedding=embedding, qwen_response_model=MODEL)
+        return settlement(body, embedding=embedding, qwen_response_model=self.model_name, qwen_policy=self.cost_policy)
 
     def record_supplier_http_failure(self, receipt, status, *, embedding):
         """保留失败请求的状态码和关联标识，不读取供应商错误正文。"""
         self.response_models.append({
             "attempt_id": receipt["attempt_id"], "call_id": receipt["call_id"],
-            "requested_model": self.manifest["index"]["model"] if embedding else MODEL,
+            "requested_model": self.manifest["index"]["model"] if embedding else self.model_name,
             "response_model": None, "http_status": status,
         })
 

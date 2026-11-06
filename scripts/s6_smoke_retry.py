@@ -112,3 +112,37 @@ def read_retry_parent(work: Path) -> dict:
             "adapter_reserved": per_kind.copy(), "http_attempts": per_kind, "total_http_attempts": len(rows),
             "settled_micros": settled, "unsettled_reserved_micros": unsettled,
             "committed_upper_micros": settled + unsettled}
+
+
+_C51_RUN = "bdd95fd5-0f2c-4039-a067-5cc06031c49a"
+_C51_LEDGER_SHA = "ff9bd5f7caca57834809bff4eb118ccef58ea85ebc45dde93d16fb15363f5ff1"
+_C52_RESULT_SHA = "0b972c3ee06586139312a8f87398511f7a7a0c3cabad24a3b1776c1505a5a557"
+
+
+def read_flash_history(work: Path) -> dict:
+    """核对两批封存冒烟和一次探测，保留每笔历史占用。"""
+    work = Path(work).absolute()
+    run = work / _C51_RUN
+    first = read_retry_parent(work)
+    try:
+        if any(os.path.lexists(run / ("budget.sqlite" + suffix)) for suffix in ("-wal", "-shm", "-journal")):
+            raise SmokeRetryError("s6_retry_parent_not_closed")
+        _read_file(run / "budget.sqlite", _C51_LEDGER_SHA)
+        _read_file(work / "c51.claim.json", "9dd1d1b28fea58a2f6e9e0edb4e42c89d639a9681f2d7928b36a9622b64b5f03")
+        _read_file(run / "stopped-snapshot.json", "c3959fc5c43b762482ad8076b0f11962826773fadc712aff3cb2d8c76ee1a894")
+        cumulative = json.loads(_read_file(run / "cumulative-budget.json",
+            "be1d3f471c652a53eec49939ce575d2c4efb4cbc4292054daa525ed48cd20ee1"))
+        _read_file(work / "qwen38-probe.claim.json", "6dad88e37227c8155423209e555a051e363d437cfba0820e489d3b3a8976f80b")
+        probe = json.loads(_read_file(work / "qwen38-probe-result.json", _C52_RESULT_SHA))
+    except (OSError, TypeError, ValueError, KeyError):
+        raise SmokeRetryError("s6_flash_history_invalid") from None
+    if (cumulative["first_run_id"] != first["run_id"] or cumulative["retry_run_id"] != _C51_RUN
+            or probe["status"] != "passed" or probe["http_status"] != 200
+            or probe["response_model"] != "qwen3.8-flash" or probe["http_attempted"] is not True):
+        raise SmokeRetryError("s6_flash_history_mismatch")
+    return {**cumulative, "run_id": _C51_RUN, "ledger_sha256": _C51_LEDGER_SHA,
+            "first_ledger_sha256": first["ledger_sha256"], "probe_sha256": _C52_RESULT_SHA,
+            "http_attempts": {**cumulative["http_attempts"], "QWEN_ACCESS_PROBE": 1},
+            "total_http_attempts": cumulative["total_http_attempts"] + 1,
+            "settled_micros": cumulative["settled_micros"] + probe["settled_upper_micros"],
+            "committed_upper_micros": cumulative["committed_upper_micros"] + probe["settled_upper_micros"]}

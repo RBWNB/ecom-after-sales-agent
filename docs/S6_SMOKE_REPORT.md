@@ -55,3 +55,11 @@ Chrome 在新会话发送固定原句。`route_plan` 对 `qwen-plus-2025-12-01` 
 2026-11-06 在 `f8905fb` 基线上用同一北京专属端点发送一次 `qwen3.8-flash` 合成 JSON 请求。关闭思考，输出上限 32 Token。执行前按[北京规格与原价](https://help.aliyun.com/zh/model-studio/qwen3-8-flash)核对费用，以 100 万输入和 131,072 输出 Token 保守预留 ¥1.153895，低于 ¥2 硬限。首跑及补跑账本摘要验证通过。一次性探测先使用本地合成响应验证，再领取持久授权并加载项目目标 Key。
 
 供应商返回 **HTTP 200**，实际响应型号为 `qwen3.8-flash`，预期 JSON 校验通过。用量为 36 输入和 5 输出 Token，费用保守上界 ¥0.000043。HTTP 耗时 528 ms。探测只发一条 HTTP 请求，独立于应用和数据库，未执行向量索引或售后流程。两次冒烟与此次探测合计 7 次 HTTP，账本占用 ¥12.746093，包含历史未结预留 ¥12.745728。证据位于本机 `work/s6-smoke/qwen38-probe-result.json`，保留请求摘要和响应元数据。
+
+## 6. C53 Qwen3.8 Flash 完整冒烟
+
+用户批准用 `qwen3.8-flash` 跑一次完整售后链路，新增 ¥7 和 7 次供应商 HTTP 硬限，沿用 C49 合成订单、政策源和业务写入边界。单次 Qwen 预留 ¥1.153895，单次向量预留 ¥0.004096。新账本核对并保留首跑、补跑和探测的费用与请求证据。正式型号当前由百炼以 `qwen3.8-flash` 对外提供，出站请求和实际响应型号逐次比对。见[北京原价与模型规格](https://help.aliyun.com/zh/model-studio/qwen3-8-flash)。
+
+启动入口为 `scripts/run_s6_smoke.py flash`，需要干净提交、当日费率核对时间、已确认的 `--workspace-host` 和 `--confirm-paid-s6-flash`。无付费演练使用 `offline --flash --workspace-host <已确认域名>`。
+
+无付费演练 `61fd981d-a106-4636-8f4e-b404e64619b2` 通过浏览器和独立 MySQL 联合检查。合成传输共 5 条日志，退款确认前零个案写入，确认后各一笔，刷新 SQL 和回执哈希一致，坐席同单两次流转通过。Python 323 项通过，包含新版响应型号和费用上界校验。

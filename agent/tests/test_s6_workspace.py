@@ -13,8 +13,9 @@ import httpx
 from after_sales_agent.call_logging import call_context
 from after_sales_agent.live_budget import BudgetLedger, S6_SMOKE_PROFILE
 from after_sales_agent.live_config import EMBEDDING_URL, QWEN_BASE_URL
+from after_sales_agent.live_cost import CostError, settlement
 from after_sales_agent.live_runtime import AcceptanceError
-from after_sales_agent.s6_smoke import (MODEL, POLICY_FILE, SMOKE_COST_POLICY,
+from after_sales_agent.s6_smoke import (FLASH_COST_POLICY, FLASH_MODEL, FLASH_POLICY_SHA, MODEL, POLICY_FILE, SMOKE_COST_POLICY,
     SmokeRuntime, make_manifest, validate_workspace_host)
 
 
@@ -52,6 +53,27 @@ class SmokeWorkspaceTest(IsolatedAsyncioTestCase):
             self.assertEqual(validate_workspace_host(_WORKSPACE), _WORKSPACE)
             with self.assertRaises(AcceptanceError):
                 validate_workspace_host(f"{_WORKSPACE}@example.invalid")
+
+    def test_flash_manifest_binds_rates_model_and_workspace(self):
+        with self.assertRaises(AcceptanceError):
+            make_manifest(self.root, str(uuid4()), 12345, flash=True)
+        with self.approve_fixture():
+            manifest = make_manifest(self.root, str(uuid4()), 12345, workspace_host=_WORKSPACE, flash=True)
+        self.assertEqual(manifest["approvals"]["reference"], ["C53"])
+        self.assertEqual(manifest["model"]["name"], FLASH_MODEL)
+        self.assertEqual(manifest["cost_policy_sha256"], FLASH_POLICY_SHA)
+
+    def test_flash_settlement_matches_reservation_and_rejects_response_model_drift(self):
+        options = {"embedding": False, "qwen_response_model": FLASH_MODEL, "qwen_policy": FLASH_COST_POLICY}
+        body = {"model": FLASH_MODEL, "usage": {"prompt_tokens": 36, "completion_tokens": 5, "total_tokens": 41}}
+        self.assertEqual(settlement(body, **options), (43, 36, 5))
+        maximum = {"model": FLASH_MODEL, "usage": {"prompt_tokens": 1_000_000, "completion_tokens": 131_072,
+                                                   "total_tokens": 1_131_072}}
+        self.assertEqual(settlement(maximum, **options)[0], FLASH_COST_POLICY["qwen_attempt_micros"])
+        with self.assertRaisesRegex(CostError, "cost_response_model_invalid"):
+            settlement({**body, "model": MODEL}, **options)
+        with self.assertRaisesRegex(CostError, "cost_usage_invalid"):
+            settlement({**body, "usage": {**body["usage"], "reasoning_tokens": 1}}, **options)
 
     async def test_workspace_failure_stops_after_one_request_with_only_safe_status_metadata(self):
         attempts = []

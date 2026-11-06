@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "work" / "s6-smoke"
 CLAIM = WORK / "c49-c50.claim.json"
 RETRY_CLAIM = WORK / "c51.claim.json"
+FLASH_CLAIM = WORK / "c53.claim.json"
 MYSQL_VERSION = "8.4.13"
 DOCKER = Path(executable).absolute() if (executable := shutil.which("docker")) else None
 LOCAL_ENV = {"HOME": str(Path.home()), "PATH": "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin",
@@ -43,7 +44,7 @@ from after_sales_agent.live_launcher import configure_environment
 from after_sales_agent.s6_smoke import (SmokeRuntime, check_rate_time, make_manifest, policy_entries,
                                        validate_workspace_host)
 from s6_smoke_fixture import offline_supplier
-from s6_smoke_retry import read_retry_parent
+from s6_smoke_retry import read_flash_history, read_retry_parent
 
 
 class SmokeLaunchError(RuntimeError):
@@ -163,8 +164,9 @@ def provision_mysql(run: Path) -> tuple[str, str, int, str]:
 
 def claim(run: Path, manifest: dict, *, parent: dict | None = None) -> None:
     """每批授权只领取一次。补跑引用封存首跑的账本摘要。"""
-    approval_file = RETRY_CLAIM if parent else CLAIM
     approvals = manifest["approvals"]
+    flash = approvals["reference"] == ["C53"]
+    approval_file = FLASH_CLAIM if flash else RETRY_CLAIM if parent else CLAIM
     record = {"run_id": run.name, "git_sha": manifest["freeze"]["head"],
               "rate_checked_at": approvals["rate_checked_at"]}
     if parent:
@@ -172,6 +174,8 @@ def claim(run: Path, manifest: dict, *, parent: dict | None = None) -> None:
                       workspace_host=approvals["workspace_host"],
                       incremental_limit_micros=S6_SMOKE_LIMIT_MICROS,
                       incremental_http_limit=S6_SMOKE_LIMITS.total_http_attempts)
+    if flash:
+        record.update(probe_sha256=parent["probe_sha256"], model=manifest["model"]["name"])
     try:
         descriptor = os.open(approval_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     except FileExistsError:
@@ -375,12 +379,14 @@ async def run_agent(run: Path, manifest: dict, runtime: SmokeRuntime) -> None:
 
 
 def start(expected_sha: str | None, rate_checked_at: str | None, confirm_paid: bool, *,
-          offline=False, workspace_host: str | None = None) -> None:
+          offline=False, workspace_host: str | None = None, flash=False) -> None:
     os.environ.pop("DASHSCOPE_API_KEY", None)
     if workspace_host is not None:
         validate_workspace_host(workspace_host)
+    elif flash:
+        raise SmokeLaunchError("s6_smoke_workspace_host_required")
     retry = not offline and workspace_host is not None
-    approval_file = RETRY_CLAIM if retry else CLAIM
+    approval_file = FLASH_CLAIM if flash else RETRY_CLAIM if retry else CLAIM
     if not offline:
         if not confirm_paid:
             raise SmokeLaunchError("s6_smoke_paid_switch_required")
@@ -388,14 +394,15 @@ def start(expected_sha: str | None, rate_checked_at: str | None, confirm_paid: b
         check_rate_time(rate_checked_at)
     if WORK.resolve() != WORK or (not offline and (approval_file.exists() or approval_file.is_symlink())):
         raise SmokeLaunchError("s6_smoke_runtime_unavailable")
-    parent = read_retry_parent(WORK) if retry else None
+    history = read_flash_history if flash else read_retry_parent
+    parent = history(WORK) if retry else None
     env, node = child_environment()
     run = WORK / str(uuid4())
     run.mkdir(parents=True, exist_ok=False, mode=0o700)
     print(json.dumps({"status": "preparing", "run": str(run)}), flush=True)
     container, database, database_port, password = provision_mysql(run)
     manifest = make_manifest(ROOT, run.name, database_port, rate_checked_at=rate_checked_at,
-                             workspace_host=workspace_host)
+                             workspace_host=workspace_host, flash=flash)
     if Path(manifest["runtime_root"]) != run or manifest["database"]["schema"] != database:
         raise SmokeLaunchError("s6_smoke_manifest_target_mismatch")
     _write_private_json(run / "execution-manifest.json", manifest)
@@ -446,10 +453,10 @@ def start(expected_sha: str | None, rate_checked_at: str | None, confirm_paid: b
             require_clean(expected_sha)
             check_rate_time(rate_checked_at)
             if parent:
-                if read_retry_parent(WORK) != parent:
+                if history(WORK) != parent:
                     raise SmokeLaunchError("s6_smoke_parent_changed")
                 _write_private_json(run / "retry-budget.json", {
-                    "first_run": parent, "retry_run_id": run.name,
+                    ("previous" if flash else "first_run"): parent, "retry_run_id": run.name,
                     "cumulative_limit_micros": parent["committed_upper_micros"] + S6_SMOKE_LIMIT_MICROS,
                     "cumulative_http_limit": parent["total_http_attempts"] + S6_SMOKE_LIMITS.total_http_attempts,
                 })
@@ -458,7 +465,8 @@ def start(expected_sha: str | None, rate_checked_at: str | None, confirm_paid: b
         try:
             os.environ.clear()
             os.environ.update({**env, "MYSQL_JDBC_URL": manifest["database"]["jdbc_url"], "MYSQL_DATABASE": database})
-            runtime = SmokeRuntime(manifest, ledger, transport=offline_supplier() if offline else None)
+            transport = offline_supplier(manifest["model"]["name"]) if offline else None
+            runtime = SmokeRuntime(manifest, ledger, transport=transport)
             if offline:
                 os.environ["DASHSCOPE_API_KEY"] = "offline-unusable-key"
                 configure_environment({**manifest, "approvals": {**manifest["approvals"],
@@ -503,8 +511,14 @@ def main(argv=None) -> int:
     retry.add_argument("--rates-checked-at", required=True)
     retry.add_argument("--workspace-host", required=True)
     retry.add_argument("--confirm-paid-s6-retry", action="store_true")
+    flash = actions.add_parser("flash", help="Run the approved C53 Qwen3.8 Flash smoke once.")
+    flash.add_argument("--expected-sha", required=True)
+    flash.add_argument("--rates-checked-at", required=True)
+    flash.add_argument("--workspace-host", required=True)
+    flash.add_argument("--confirm-paid-s6-flash", action="store_true")
     offline = actions.add_parser("offline", help="Run the isolated browser rehearsal with a local supplier transport.")
     offline.add_argument("--workspace-host")
+    offline.add_argument("--flash", action="store_true")
     proof = actions.add_parser("snapshot", help="Read a new S6 run database without loading the Key.")
     proof.add_argument("run", type=Path)
     args = parser.parse_args(argv)
@@ -515,8 +529,11 @@ def main(argv=None) -> int:
         elif args.action == "retry":
             start(args.expected_sha, args.rates_checked_at, args.confirm_paid_s6_retry,
                   workspace_host=args.workspace_host)
+        elif args.action == "flash":
+            start(args.expected_sha, args.rates_checked_at, args.confirm_paid_s6_flash,
+                  workspace_host=args.workspace_host, flash=True)
         elif args.action == "offline":
-            start(None, None, False, offline=True, workspace_host=args.workspace_host)
+            start(None, None, False, offline=True, workspace_host=args.workspace_host, flash=args.flash)
         else:
             print(json.dumps(snapshot(args.run.absolute()), ensure_ascii=False, indent=2))
         return 0

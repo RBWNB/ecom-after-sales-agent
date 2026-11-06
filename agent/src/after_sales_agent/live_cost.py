@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from decimal import Decimal
 import hashlib
 import json
 import math
@@ -221,7 +222,8 @@ def _tokens(value: Any, *, maximum: int) -> int:
     return value
 
 
-def settlement(body: dict, *, embedding: bool, qwen_response_model: str | None = None) -> tuple[int, int, int]:
+def settlement(body: dict, *, embedding: bool, qwen_response_model: str | None = None,
+               qwen_policy=COST_POLICY) -> tuple[int, int, int]:
     """验证成功响应usage并向上取整微元；异常由调用者保留完整预留，不能当0。"""
     body = _object(body, "cost_response_invalid")
     if body.get("error") is not None or body.get("code") not in (None, ""):
@@ -237,9 +239,10 @@ def settlement(body: dict, *, embedding: bool, qwen_response_model: str | None =
     allowed_models = _QWEN_RESPONSE_MODELS if qwen_response_model is None else {qwen_response_model}
     if not isinstance(body.get("model"), str) or body["model"] not in allowed_models:
         _reject("cost_response_model_invalid")
-    inputs = _tokens(usage.get("prompt_tokens"), maximum=1_000_000)
-    outputs = _tokens(usage.get("completion_tokens"), maximum=32_768)
-    total = _tokens(usage.get("total_tokens"), maximum=1_032_768)
+    limits = qwen_policy["capacities"]
+    inputs = _tokens(usage.get("prompt_tokens"), maximum=limits["qwen_input"])
+    outputs = _tokens(usage.get("completion_tokens"), maximum=limits["qwen_output"])
+    total = _tokens(usage.get("total_tokens"), maximum=limits["qwen_input"] + limits["qwen_output"])
     if total != inputs + outputs:
         _reject("cost_usage_invalid")
     details = usage.get("completion_tokens_details")
@@ -249,6 +252,7 @@ def settlement(body: dict, *, embedding: bool, qwen_response_model: str | None =
             _reject("cost_usage_invalid")
     if "reasoning_tokens" in usage:
         _tokens(usage["reasoning_tokens"], maximum=0)
-    # 4.8 and 48 yuan/million tokens equal 4.8 and 48 micro-yuan/token.
-    # Integer arithmetic rounds each response upward; discounts are not used.
-    return (inputs * 48 + outputs * 480 + 9) // 10, inputs, outputs
+    rates = qwen_policy["rates_cny_per_million"]
+    # Frozen rates use tenths of a micro-yuan per token. Round each call up.
+    input_rate, output_rate = (int(Decimal(rates[key]) * 10) for key in ("qwen_input", "qwen_output"))
+    return (inputs * input_rate + outputs * output_rate + 9) // 10, inputs, outputs
