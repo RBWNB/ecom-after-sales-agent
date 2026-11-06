@@ -33,3 +33,11 @@ Chrome 156.0.8078.80，桌面 1440 × 1050，窄屏 390 × 844。每行对应新
 | Java 与 MySQL | 五套独立库通过第 2 节真实跨服务核验。Java 单测与独立集成测试套件沿用 S4 报告的历史证据 |
 
 最终五套环境均以无 Key 白名单启动，使用 Fake 文档和查询 Embedding、Fake 证据核验和 Mock 规划，AI 调用日志开启。五套通过场景各记录 8 次本地文档向量化和 1 次本地查询向量化。供应商请求 0、费用 0。库和索引初始化都限定在新 S5 环境。原演示库、历史验证资产和已封存真实账本保留。当前版本真实 Qwen 冒烟待单独授权，S6 效果与性能另列。
+
+## 4. 质检收尾
+
+2026-11-06，基于 `638c457`。S5 启动器仅向 Vite 子进程传递 `S5_VITE_DISABLE_DOTENV=1`，实际 Vite 配置以 `envDir: false` 禁用 dotenv。前端回归在独立临时目录创建合成 `.env` 和 `.env.development.local`，经仓库的 Vite 配置入口解析。修复前合成值会出现在隔离配置中，修复后两值均缺失，普通开发配置仍读到两值。前端测试 37 项通过、0 跳过，生产构建通过。
+
+只读快照从 MySQL 对 `business_operation_receipt.result_json` 的 UTF-8 文本表示计算 SHA-256，导出 `result_json_sha` 及原有回执标识字段。持久化回执原文留在数据库中。新独立库 `main_cjgfwxo7` 用 Chrome 重跑原句主线，确认前退款申请与工单均为 0，显式确认后各 1，刷新只发 GET，恢复相同会话和双回执。刷新前后的 SQL 快照整份一致，退款提交和投诉建单各有一条 64 位十六进制哈希，回执内容只以哈希留证。坐席仍将原工单推进到 RESOLVED，历史 3 条。核对证据见本机 `work/s5/main_cjgfwxo7/` 中的 `sql-confirm.json`、`sql-refresh.json` 及 `qa-receipt-hash-check.json`。
+
+该复跑使用独立 MySQL、SQLite 和 Mock/Fake，AI 调用日志 0 行、供应商请求 0、费用 0。应用进程已停止，独立库与证据保留。本轮前端测试及浏览器复跑是新增结果，Python 292 项仍为第 3 节的历史基线。

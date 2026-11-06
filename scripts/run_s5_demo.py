@@ -33,9 +33,13 @@ SNAPSHOT_FIELDS = {
     "ticket_matter": "matter_id,current_ticket_id,customer_id,order_id,agent_thread_id",
     "ticket_supplement": "supplement_id,ticket_id,turn_id",
     "ticket_status_history": "history_id,ticket_id,from_status,to_status,created_at",
-    "business_operation_receipt": "receipt_id,operation_type,customer_id",
+    "business_operation_receipt": "receipt_id,operation_type,customer_id,result_json_sha",
     "sys_operation_log": "id,operation_type,result,biz_id,agent_thread_id,created_at",
     "ai_llm_call_log": "call_id",
+}
+SNAPSHOT_HASH_EXPRESSIONS = {
+    "context_snapshot_sha": "SHA2(context_snapshot, 256)",
+    "result_json_sha": "SHA2(CAST(result_json AS CHAR CHARACTER SET utf8mb4), 256)",
 }
 
 
@@ -84,7 +88,7 @@ def snapshot(run):
     for table, fields in SNAPSHOT_FIELDS.items():
         columns = fields.split(",")
         pairs = ", ".join(
-            f"'{column}', " + ("SHA2(context_snapshot, 256)" if column == "context_snapshot_sha" else column)
+            f"'{column}', {SNAPSHOT_HASH_EXPRESSIONS.get(column, column)}"
             for column in columns
         )
         queries += [f"SELECT '{table}';", f"SELECT JSON_OBJECT({pairs}) FROM {table} ORDER BY {columns[0]};"]
@@ -215,7 +219,7 @@ def start(scene):
                         f"-Dmaven.repo.local={ROOT / 'work/cache/m2'}", "-Dmaven.test.skip=true", "spring-boot:run"],
                java_env)
         launch("vue", [node, "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "5173", "--strictPort"],
-               env, ROOT / "web")
+               {**env, "S5_VITE_DISABLE_DOTENV": "1"}, ROOT / "web")
         with httpx.Client(trust_env=False, timeout=2) as probe:
             def healthy():
                 with suppress(httpx.HTTPError):
