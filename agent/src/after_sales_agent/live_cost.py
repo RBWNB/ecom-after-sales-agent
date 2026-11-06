@@ -178,7 +178,8 @@ def _tool_choice(value: Any) -> None:
         _reject("cost_tools_invalid")
 
 
-def validate_supplier_request(request: httpx.Request, *, embedding: bool) -> None:
+def validate_supplier_request(request: httpx.Request, *, embedding: bool,
+                              qwen_model: str = "qwen-plus", text_type: str | None = None) -> None:
     """在预留/出站前校验完整JSON计费模式；不估算输入字符对应的Token数。"""
     body = _request_body(request)
     if embedding:
@@ -191,10 +192,11 @@ def validate_supplier_request(request: httpx.Request, *, embedding: bool) -> Non
                 or not _nonempty(texts[0]) or set(parameters) != {"text_type", "dimension"}
                 or not isinstance(parameters.get("text_type"), str)
                 or parameters["text_type"] not in {"query", "document"}
+                or (text_type is not None and parameters["text_type"] != text_type)
                 or type(parameters.get("dimension")) is not int or parameters["dimension"] != 1024):
             _reject("cost_embedding_request_invalid")
         return
-    if set(body) - _QWEN_KEYS or body.get("model") != "qwen-plus":
+    if set(body) - _QWEN_KEYS or body.get("model") != qwen_model:
         _reject("cost_qwen_request_invalid")
     if (body.get("enable_thinking") is not False or type(body.get("max_tokens")) is not int
             or body["max_tokens"] != 1536 or type(body.get("n", 1)) is not int or body.get("n", 1) != 1
@@ -219,7 +221,7 @@ def _tokens(value: Any, *, maximum: int) -> int:
     return value
 
 
-def settlement(body: dict, *, embedding: bool) -> tuple[int, int, int]:
+def settlement(body: dict, *, embedding: bool, qwen_response_model: str | None = None) -> tuple[int, int, int]:
     """验证成功响应usage并向上取整微元；异常由调用者保留完整预留，不能当0。"""
     body = _object(body, "cost_response_invalid")
     if body.get("error") is not None or body.get("code") not in (None, ""):
@@ -232,7 +234,8 @@ def settlement(body: dict, *, embedding: bool) -> tuple[int, int, int]:
         # Native text-embedding-v4 exposes total_tokens, which is its input
         # billing quantity. There are no output tokens for the vector itself.
         return (inputs + 1) // 2, inputs, 0
-    if not isinstance(body.get("model"), str) or body["model"] not in _QWEN_RESPONSE_MODELS:
+    allowed_models = _QWEN_RESPONSE_MODELS if qwen_response_model is None else {qwen_response_model}
+    if not isinstance(body.get("model"), str) or body["model"] not in allowed_models:
         _reject("cost_response_model_invalid")
     inputs = _tokens(usage.get("prompt_tokens"), maximum=1_000_000)
     outputs = _tokens(usage.get("completion_tokens"), maximum=32_768)

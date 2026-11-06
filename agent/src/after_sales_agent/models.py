@@ -72,7 +72,7 @@ class QwenPlusAdapter:
     capabilities = ModelCapabilities(tool_calling=True, streaming=True, structured_output=True)
 
     def __init__(self, *, http_async_client=None, http_client=None, max_output_tokens=None, api_key=None,
-                 disable_thinking=False) -> None:
+                 disable_thinking=False, max_retries=1) -> None:
         self.model = os.getenv("QWEN_MODEL", "qwen-plus")
         api_key = os.getenv("DASHSCOPE_API_KEY") if api_key is None else api_key
         if not api_key:
@@ -97,7 +97,7 @@ class QwenPlusAdapter:
                 "DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"
             ),
             temperature=0,
-            max_retries=1,
+            max_retries=max_retries,
             timeout=30,
             **options,
         )

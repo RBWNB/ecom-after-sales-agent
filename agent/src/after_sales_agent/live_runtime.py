@@ -151,7 +151,7 @@ class SupplierTransport(httpx.AsyncBaseTransport):
                     # argument under the OpenAI name. This Qwen alias needs
                     # the native max_tokens spelling; validate after mapping.
                     request = normalize_qwen_request(request)
-                validate_supplier_request(request, embedding=embedding)
+                self.runtime.validate_dispatch(request, embedding=embedding, invocation=identifier)
             except CostError as error:
                 self.runtime.ledger.halt(error.code)
                 raise AcceptanceError(error.code) from None
@@ -168,12 +168,12 @@ class SupplierTransport(httpx.AsyncBaseTransport):
             try:
                 await response.aread()
                 body = response.json()
-                cost, inputs, outputs = settlement(body, embedding=embedding)
+                cost, inputs, outputs = self.runtime.settle_response(body, embedding=embedding)
                 self.runtime.ledger.settle_http(receipt["attempt_id"], cost,
                     input_tokens=inputs, output_tokens=outputs)
                 self.runtime.response_models.append({
                     "attempt_id": receipt["attempt_id"], "call_id": receipt["call_id"],
-                    "requested_model": "text-embedding-v4" if embedding else "qwen-plus",
+                    "requested_model": self.runtime.manifest["index"]["model"] if embedding else self.runtime.manifest["model"]["name"],
                     # Native Embedding may omit this field; do not invent a snapshot.
                     "response_model": body.get("model"),
                 })
@@ -211,7 +211,8 @@ class GatedModel:
         return await self.runtime.invoke("AGENT_CHAT", lambda: self.adapter.invoke(messages, tools))
 
     async def check_evidence(self, query, candidates):
-        return await self.runtime.invoke("EVIDENCE_CHECK", lambda: self.adapter.check_evidence(query, candidates))
+        result = await self.runtime.invoke("EVIDENCE_CHECK", lambda: self.adapter.check_evidence(query, candidates))
+        return self.runtime.accept_evidence(result, candidates)
 
 
 class GatedEmbedder:
@@ -247,6 +248,7 @@ class GatedSynchronizer:
             if source.content_hash not in self.runtime.source_hashes:
                 self.runtime.ledger.halt("unapproved_source_hash")
                 raise AcceptanceError("unapproved_source_hash")
+            self.runtime.admit_document(source, request)
             identity = hashlib.sha256((request.operation_id + "|" + request.index_fingerprint).encode()).hexdigest()
             turn = self.runtime.ledger.phase_turn(identity, segment=self.runtime.segment,
                 faq_id=request.faq_id, revision=request.revision, content_hash=source.content_hash)
@@ -280,18 +282,29 @@ class AcceptanceRuntime:
                 or inherited.get("run_id") != Path(previous["path"]).parent.name))):
             ledger.halt("acceptance_previous_budget_mismatch")
             raise AcceptanceError("acceptance_previous_budget_mismatch")
-        self.offline, self.transport, self.ledger = offline, transport, ledger
-        self.money_enabled = (not offline or self.manifest["approvals"].get("amount_limit_mode")
-                              == "local_worst_case_reservation")
-        if self.money_enabled:
-            self.ledger.configure_money(limit_micros=10_000_000,
+        money_enabled = (not offline or self.manifest["approvals"].get("amount_limit_mode")
+                         == "local_worst_case_reservation")
+        if money_enabled:
+            ledger.configure_money(limit_micros=10_000_000,
                 qwen_attempt_micros=COST_POLICY["qwen_attempt_micros"],
                 embedding_attempt_micros=COST_POLICY["embedding_attempt_micros"],
                 policy_sha256=policy_digest())
+        execution_paths = (self.manifest["paths"] if not offline else {
+            "checkpoint_db": str(Path(self.manifest["self_test_root"]) / "checkpoints.sqlite"),
+            "chroma": str(Path(self.manifest["self_test_root"]) / "chroma"),
+            "evidence_root": str(Path(self.manifest["self_test_root"]) / "evidence")})
+        self._bind_runtime(ledger, offline=offline, transport=transport, money_enabled=money_enabled,
+                           execution_paths=execution_paths)
+
+    def _bind_runtime(self, ledger, *, offline, transport, money_enabled, execution_paths):
+        """绑定已完成各自清单与预算核验的运行段。"""
+        self.offline, self.transport, self.ledger = offline, transport, ledger
+        self.money_enabled = money_enabled
+        self.execution_paths = execution_paths
         self.segment = ledger.new_segment()
         self.collector = EvidenceCollector(ledger, self.segment)
         self.source_hashes = set(self.manifest["approvals"]["approved_source_hashes"])
-        self.active: set[str] = set()
+        self.active: dict[str, str] = {}
         self.response_models: list[dict[str, Any]] = []
         self.sync_active = 0
         self.admissions = 0
@@ -300,10 +313,21 @@ class AcceptanceRuntime:
         self.stopping = False
         self._clients: list[Any] = []
         self._sync_clients: list[Any] = []
-        self.execution_paths = (self.manifest["paths"] if not offline else {
-            "checkpoint_db": str(Path(self.manifest["self_test_root"]) / "checkpoints.sqlite"),
-            "chroma": str(Path(self.manifest["self_test_root"]) / "chroma"),
-            "evidence_root": str(Path(self.manifest["self_test_root"]) / "evidence")})
+
+    def validate_dispatch(self, request, *, embedding, invocation):
+        validate_supplier_request(request, embedding=embedding)
+
+    def settle_response(self, body, *, embedding):
+        return settlement(body, embedding=embedding)
+
+    def admit_document(self, source, request):
+        """旧批次继续由来源哈希及已开放场景约束索引。"""
+
+    def accept_evidence(self, result, candidates):
+        return result
+
+    async def create_session(self, conversations, request):
+        return await conversations.create(request.user_id, request.order_id)
 
     def _endpoint(self, *, embedding=False):
         model = self.manifest["model"]
@@ -323,7 +347,7 @@ class AcceptanceRuntime:
                                               node=context.node_name)
         identifier = receipt["invocation_id"]
         self.ledger.enter_adapter(identifier)
-        self.active.add(identifier)
+        self.active[identifier] = kind
         token = _invocation.set(identifier)
         error_code = None
         try:
@@ -337,7 +361,7 @@ class AcceptanceRuntime:
             raise
         finally:
             _invocation.reset(token)
-            self.active.discard(identifier)
+            self.active.pop(identifier, None)
             self.ledger.finish_adapter(identifier, error_code=error_code)
 
     def create_model_adapter(self):
@@ -349,6 +373,7 @@ class AcceptanceRuntime:
         adapter = QwenPlusAdapter(http_async_client=self._client(timeout=30),
             http_client=sync_client,
             max_output_tokens=self.manifest["model"]["max_output_tokens"],
+            max_retries=self.manifest["model"]["sdk_max_retries"],
             disable_thinking=True,
             api_key="offline-unusable-key" if self.offline else None)
         return GatedModel(self, adapter)
@@ -430,7 +455,7 @@ class AcceptanceRuntime:
         return not (self.active or self.sync_active or self.admissions or (jobs and jobs.jobs))
 
     @contextmanager
-    def admit(self, *, allow_cancel=False):
+    def admit(self, *, allow_cancel=False, operation=None, request=None):
         """命令受理直到后台job登记均计为活动，封闭等待Java/SQLite时的换场景窗口。"""
         from after_sales_agent.state_contracts import SessionBusy
         if self.stopping or self.quiescing or (self.ledger.snapshot()["halted"] and not allow_cancel):

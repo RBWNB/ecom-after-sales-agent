@@ -23,6 +23,10 @@ import uuid
 
 
 _SCENES = tuple(f"L{number}" for number in range(1, 8))
+S6_SMOKE_PROFILE = "s6-smoke"
+S6_SMOKE_SCENE = "S6_SMOKE"
+S6_SMOKE_LIMIT_MICROS = 7_000_000
+_LEGACY_PROFILE = "s2-s3"
 _QWEN = frozenset({"AGENT_CHAT", "EVIDENCE_CHECK"})
 _KINDS = (*sorted(_QWEN), "INDEX_EMBEDDING", "QUERY_EMBEDDING")
 # C37 permits only the proven L1-L6 prefix. L7 must execute again even when
@@ -89,6 +93,13 @@ def _limits(value: BudgetLimits | Mapping[str, Any] | None) -> BudgetLimits:
         raise BudgetError("invalid_budget_limits") from None
 
 
+# Retain the existing serialized limits shape. The S6 scene uses only the
+# first slot, and no legacy scene can be opened by that profile.
+S6_SMOKE_LIMITS = BudgetLimits(qwen_calls=4, index_calls=2, query_calls=1,
+    qwen_http_attempts=4, total_http_attempts=7, scene_qwen=(4,) * len(_SCENES),
+    qwen_attempts_per_call=1)
+
+
 def _encoded_limits(value: BudgetLimits) -> str:
     return json.dumps(asdict(value), sort_keys=True, separators=(",", ":"))
 
@@ -115,6 +126,16 @@ def _code(value: Any) -> str:
     if not isinstance(value, str) or not _CODE.fullmatch(value):
         raise BudgetError("invalid_budget_metadata")
     return value
+
+
+def _unsafe_smoke_artifact(path: Path) -> bool:
+    try:
+        metadata = path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1
 
 
 def _now() -> str:
@@ -305,12 +326,30 @@ class BudgetLedger:
     """短事务原子领取次数和可选最坏费用，跨重启累计；定价及token上界由入口核实。"""
 
     def __init__(self, path: str | Path, run_id: str,
-                 limits: BudgetLimits | Mapping[str, Any] | None = None):
+                 limits: BudgetLimits | Mapping[str, Any] | None = None, *, profile: str = _LEGACY_PROFILE):
         self.path = Path(path)
         self.run_id = _uuid(run_id)
+        if profile not in (_LEGACY_PROFILE, S6_SMOKE_PROFILE):
+            raise BudgetError("invalid_budget_profile")
+        self._profile = profile
+        self._scenes = (S6_SMOKE_SCENE,) if profile == S6_SMOKE_PROFILE else _SCENES
+        self._schema_version = 2 if profile == S6_SMOKE_PROFILE else 1
+        resolved = self.path.resolve()
+        if profile == S6_SMOKE_PROFILE:
+            expected_suffix = ("work", S6_SMOKE_PROFILE, self.run_id, "budget.sqlite")
+            artifacts = (self.path.with_name(self.path.name + suffix) for suffix in ("", "-wal", "-shm", "-journal"))
+            if (self.path != resolved or self.path.parts[-4:] != expected_suffix
+                    or any(_unsafe_smoke_artifact(path) for path in artifacts)):
+                raise BudgetError("smoke_budget_path_invalid")
+            if limits is not None and _limits(limits) != S6_SMOKE_LIMITS:
+                raise BudgetError("smoke_budget_limits_invalid")
+            limits = S6_SMOKE_LIMITS
+        elif resolved.parts[-4:-2] == ("work", S6_SMOKE_PROFILE):
+            raise BudgetError("budget_profile_mismatch")
         self._lock = threading.RLock()
         self._closed = False
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.parent.mkdir(parents=True, exist_ok=True,
+                               mode=0o700 if profile == S6_SMOKE_PROFILE else 0o777)
         connection = sqlite3.connect(self.path, isolation_level=None, check_same_thread=False, timeout=5)
         connection.row_factory = sqlite3.Row
         self._db = connection
@@ -321,6 +360,16 @@ class BudgetLedger:
             tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if tables and "live_budget_run" not in tables:
                 raise BudgetError("budget_file_not_ledger")
+            # Reject copied or moved ledgers from the other profile before
+            # a writable pragma or schema migration can touch them.
+            if "live_budget_run" in tables:
+                existing = connection.execute("SELECT schema_version FROM live_budget_run WHERE singleton=1").fetchone()
+                if existing and existing["schema_version"] != self._schema_version:
+                    code = ("budget_profile_mismatch" if existing["schema_version"] in (1, 2)
+                            else "budget_schema_unsupported")
+                    raise BudgetError(code)
+                if existing is None and profile == S6_SMOKE_PROFILE:
+                    raise BudgetError("budget_profile_mismatch")
             connection.execute("PRAGMA journal_mode=WAL")
             connection.execute("PRAGMA synchronous=FULL")
             with self._transaction() as db:
@@ -328,8 +377,8 @@ class BudgetLedger:
                     db.execute(statement)
                 existing = db.execute("SELECT * FROM live_budget_run WHERE singleton=1").fetchone()
                 if existing:
-                    if existing["schema_version"] != 1:
-                        raise BudgetError("budget_schema_unsupported")
+                    if existing["schema_version"] != self._schema_version:
+                        raise BudgetError("budget_profile_mismatch")
                     if existing["run_id"] != self.run_id:
                         raise BudgetError("budget_run_mismatch")
                     stored = _limits(json.loads(existing["limits_json"]))
@@ -338,13 +387,17 @@ class BudgetLedger:
                     self.limits = stored
                 else:
                     self.limits = _limits(limits)
-                    db.execute("INSERT INTO live_budget_run VALUES(1,1,?,?,NULL,NULL,?)",
-                               (self.run_id, _encoded_limits(self.limits), _now()))
+                    db.execute("INSERT INTO live_budget_run VALUES(1,?,?,?,NULL,NULL,?)",
+                               (self._schema_version, self.run_id, _encoded_limits(self.limits), _now()))
             self.path.chmod(0o600)
         except BaseException:
             connection.close()
             self._closed = True
             raise
+
+    @property
+    def profile(self) -> str:
+        return self._profile
 
     @contextmanager
     def _transaction(self, *, write: bool = True) -> Iterator[sqlite3.Connection]:
@@ -395,7 +448,8 @@ class BudgetLedger:
     def _open_scene(self, db):
         run = self._running(db)
         scene = run["current_scene"]
-        if not scene or not db.execute("SELECT 1 FROM live_budget_scenes WHERE scene=? AND state='OPEN'", (scene,)).fetchone():
+        if scene not in self._scenes or not db.execute(
+                "SELECT 1 FROM live_budget_scenes WHERE scene=? AND state='OPEN'", (scene,)).fetchone():
             self._deny(db, "scene_not_open", scene=scene)
         return scene
 
@@ -406,6 +460,8 @@ class BudgetLedger:
         if (any(type(value) is not int or not 0 < value <= _SQLITE_INT_MAX for value in amounts)
                 or not isinstance(policy_sha256, str) or not _SHA256.fullmatch(policy_sha256)):
             raise BudgetError("invalid_money_configuration")
+        if self.profile == S6_SMOKE_PROFILE and limit_micros != S6_SMOKE_LIMIT_MICROS:
+            raise BudgetError("smoke_money_limit_invalid")
         with self._transaction() as db:
             existing = db.execute("SELECT * FROM live_budget_money WHERE singleton=1").fetchone()
             if existing:
@@ -424,6 +480,8 @@ class BudgetLedger:
 
     def carry_forward(self, path: str | Path, sha256: str) -> None:
         """Freeze predecessor totals before this run dispatches; never clears its halt."""
+        if self.profile == S6_SMOKE_PROFILE:
+            raise BudgetError("smoke_budget_carry_forbidden")
         if Path(path).resolve() == self.path.resolve():
             raise BudgetError("previous_budget_is_current")
         summary = read_previous_budget(path, sha256)
@@ -517,7 +575,7 @@ class BudgetLedger:
             db.execute("UPDATE live_budget_segments SET sealed=1,sealed_at=? WHERE segment=?", (_now(), segment))
 
     def begin_scene(self, scene: str, segment: str) -> None:
-        if scene not in _SCENES:
+        if scene not in self._scenes:
             raise BudgetError("invalid_budget_scene")
         segment = _uuid(segment)
         with self._transaction() as db:
@@ -529,7 +587,7 @@ class BudgetLedger:
                     self._deny(db, "scene_already_complete", scene=scene, segment=segment)
                 # A restart continues the same open scene, never a new allowance.
                 return
-            ordinal = _SCENES.index(scene)
+            ordinal = self._scenes.index(scene)
             completed = self._count(db, "SELECT COUNT(*) FROM live_budget_scenes WHERE state='COMPLETE'")
             if completed != ordinal or db.execute("SELECT 1 FROM live_budget_scenes WHERE state='OPEN'").fetchone():
                 self._deny(db, "scene_order_conflict", scene=scene, segment=segment)
@@ -546,8 +604,8 @@ class BudgetLedger:
         with self._transaction() as db:
             scene = self._open_scene(db)
             self._segment(db, segment)
-            if ((kind == "INDEX_EMBEDDING" and scene not in ("L2", "L5"))
-                    or (kind == "QUERY_EMBEDDING" and scene not in ("L2", "L4", "L5", "L6"))):
+            if ((kind == "INDEX_EMBEDDING" and scene not in ("L2", "L5", S6_SMOKE_SCENE))
+                    or (kind == "QUERY_EMBEDDING" and scene not in ("L2", "L4", "L5", "L6", S6_SMOKE_SCENE))):
                 self._deny(db, "unexpected_scene_call", halt=True, scene=scene, segment=segment, kind=kind)
             carry = self._carry(db)
             if kind in _QWEN:
@@ -556,7 +614,7 @@ class BudgetLedger:
                 if reserved >= self.limits.qwen_calls:
                     self._deny(db, "adapter_budget_exhausted", halt=True, scene=scene, segment=segment, kind=kind)
                 used = self._count(db, "SELECT COUNT(*) FROM live_budget_invocations WHERE scene=? AND kind IN ('AGENT_CHAT','EVIDENCE_CHECK')", (scene,))
-                if used >= self.limits.scene_qwen[_SCENES.index(scene)]:
+                if used >= self.limits.scene_qwen[self._scenes.index(scene)]:
                     self._deny(db, "scene_budget_exhausted", halt=True, scene=scene, segment=segment, kind=kind)
             else:
                 cap = self.limits.index_calls if kind == "INDEX_EMBEDDING" else self.limits.query_calls
@@ -610,6 +668,10 @@ class BudgetLedger:
                 if qwen_total >= self.limits.qwen_http_attempts:
                     self._deny(db, "qwen_http_budget_exhausted", halt=True, scene=scene, segment=receipt["segment"], kind=kind)
             money = self._money_snapshot(db)
+            if self.profile == S6_SMOKE_PROFILE and (
+                    money is None or money["limit_micros"] != S6_SMOKE_LIMIT_MICROS or carry is not None):
+                self._deny(db, "smoke_money_policy_required", halt=True, scene=scene,
+                           segment=receipt["segment"], kind=kind)
             reserved_micros = None
             if money is not None:
                 reserved_micros = money["qwen_attempt_micros" if kind in _QWEN else "embedding_attempt_micros"]
@@ -664,7 +726,7 @@ class BudgetLedger:
 
     def complete_scene(self, scene: str) -> None:
         """仅供外部证据对账通过后调用；在途适配器存在时禁止切换。"""
-        if scene not in _SCENES:
+        if scene not in self._scenes:
             raise BudgetError("invalid_budget_scene")
         with self._transaction() as db:
             if self._open_scene(db) != scene:
@@ -734,6 +796,8 @@ class BudgetLedger:
 
     def reserve_logistics_fault(self, segment: str) -> bool:
         """L7精确物流读请求的本地503最多注入两次，跨重启累计且不占供应商预算。"""
+        if self.profile == S6_SMOKE_PROFILE:
+            return False
         segment = _uuid(segment)
         with self._transaction() as db:
             run = self._run(db)
@@ -768,7 +832,7 @@ class BudgetLedger:
             cumulative_http = {k: http[k] + (carry["http_attempts"][k] if carry else 0) for k in _KINDS}
             qwen_reserved = sum(cumulative_reserved[kind] for kind in _QWEN)
             total_http, qwen_http = sum(cumulative_http.values()), sum(cumulative_http[kind] for kind in _QWEN)
-            return {"run_id": self.run_id, "schema_version": 1, "limits": asdict(self.limits),
+            return {"run_id": self.run_id, "schema_version": run["schema_version"], "limits": asdict(self.limits),
                     "money": self._money_snapshot(db), "carry_in": carry,
                     "inherited_scenes": [{"scene": row["scene"], "source_run_id": row["source_run_id"],
                         "source_sha256": row["source_sha256"], "evidence": json.loads(row["evidence_json"]),

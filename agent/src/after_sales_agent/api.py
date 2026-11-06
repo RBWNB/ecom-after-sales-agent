@@ -146,6 +146,9 @@ async def sync_faq_index(request: FaqSyncRequest):
 
 @app.post("/agent/sessions")
 async def create_session(request: SessionRequest):
+    runtime = getattr(app.state, "acceptance_runtime", None)
+    if runtime:
+        return await runtime.create_session(app.state.conversations, request)
     return await app.state.conversations.create(request.user_id, request.order_id)
 
 
@@ -170,7 +173,7 @@ def stream(events):
 @app.post("/agent/chat/stream")
 async def chat_stream(request: ChatRequest):
     runtime = getattr(app.state, "acceptance_runtime", None)
-    with (runtime.admit() if runtime else nullcontext()):
+    with (runtime.admit(operation="chat", request=request) if runtime else nullcontext()):
         return stream(await app.state.conversations.chat(message=request.message, thread_id=request.thread_id,
             owner=request.user_id, order=request.order_id, version=request.state_version, question_id=request.question_id))
 
@@ -178,7 +181,8 @@ async def chat_stream(request: ChatRequest):
 @app.post("/agent/resume")
 async def resume(request: ResumeRequest):
     runtime = getattr(app.state, "acceptance_runtime", None)
-    with (runtime.admit(allow_cancel=request.action == "cancel") if runtime else nullcontext()):
+    with (runtime.admit(allow_cancel=request.action == "cancel", operation="resume", request=request)
+          if runtime else nullcontext()):
         return stream(await app.state.conversations.resume(thread_id=request.thread_id,
             owner=request.user_id, order=request.order_id, action=request.action,
             reason=request.reason, notes=request.notes, version=request.state_version, approval_id=request.approval_id))
