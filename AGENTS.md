@@ -23,6 +23,7 @@
 17. [docs/S5_PLAN.md](docs/S5_PLAN.md)：C45批准的组合主线、独立无付费复现及C46毕业交付边界。三项后台差距见[毕业交付清单](docs/PROJECT_BRIEF.md#毕业交付差距清单)。
 18. [docs/S5_REPORT.md](docs/S5_REPORT.md)：两次完整浏览器主线、三个独立对照、刷新与数据库证据及真实调用边界。
 19. [docs/S6_PLAN.md](docs/S6_PLAN.md)：C47/C48评测口径与C49/C50单场冒烟范围；正式付费评测仍须单独授权。
+20. [docs/S6_SMOKE_REPORT.md](docs/S6_SMOKE_REPORT.md)：无付费浏览器演练通过；C49/C50真实首跑Qwen鉴权失败，3次HTTP、无个案写入，保留停止记录与预算预留，不自动重跑。
 
 详细来源按需读取，避免每次加载整个历史：
 

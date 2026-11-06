@@ -14,3 +14,20 @@
 按项目锁定版本准备 Java、Node、Python 虚拟环境、本机 Docker 的 `mysql:8.4.13` 镜像及依赖；确认三个服务端口空闲。执行 `agent/.venv/bin/python scripts/run_s6_smoke.py offline`，出现 `ready` 后，另一终端执行 `node scripts/verify_s6_smoke_browser.cjs <RUN_DIR> --offline`。浏览器脚本可通过 `S6_PLAYWRIGHT_MODULE` 和 `S6_CHROMIUM_EXECUTABLE` 指定本机安装。浏览器通过后在启动器输入 `checkpoint`、`stop`，依次生成联合证据并停止应用。
 
 真实模式只适用于已授权的单场及清洁提交：`agent/.venv/bin/python scripts/run_s6_smoke.py start --expected-sha <SHA> --rates-checked-at <UTC时间> --confirm-paid-s6-smoke`。费率按当天[快照规格及定价](https://help.aliyun.com/zh/model-studio/qwen-plus)、[向量规格](https://help.aliyun.com/zh/model-studio/text-embedding-synchronous-api)和[北京计费表](https://help.aliyun.com/zh/model-studio/model-pricing)重新核对。入口先验证数据库和日志零基线，再持久领取本次一次性授权；任何失败均不得删除领取记录或另建 RUN 重试。浏览器默认由操作者点击确认，也可用 `--operator-stdin` 在确认前证据就绪后输入 `confirm`，由浏览器点击同一按钮。故障时保留首次结果并停止新派发。
+
+## 3. C49/C50 真实首跑：Qwen 鉴权失败，未通过
+
+运行 `a946b621-397e-436a-ab57-74df61073ea3`，冻结提交 `598bcaf`。2026-11-06 19:57:33（北京时间）完成[北京接入](https://help.aliyun.com/zh/model-studio/beijing-access-information)、固定快照规格和费率核对。仅使用项目批准的 Key 来源，新 MySQL 核对 V1–V7 与日志零基线后开跑。两个 `text-embedding-v4` 文档请求成功，合计 320 输入 Token，两个 Java 权威来源 READY。供应商未返回向量响应型号，按未知保留。
+
+Chrome 在新会话发送固定原句。`route_plan` 对 `qwen-plus-2025-12-01` 的第一次 HTTP 请求记录为 `AUTH_FAILED`；账本以 `supplier_http_cost_unknown` 立即停止新派发。公开事件终态为 `WAITING_USER`，无 `approval_required`。浏览器验收在等待确认阶段失败，未点击确认，未进入刷新或坐席流转。现有证据不能区分具体 HTTP 状态及供应商鉴权原因；模型没有成功响应，不能把这次结果归为模型效果失败。可按[百炼错误码说明](https://help.aliyun.com/zh/model-studio/error-code)核对北京业务空间和当前 Key 对固定快照的访问权限。补验如有需要，应独立批准，保留本批全部消费、失败和停止记录。
+
+停机后用合成 Key 和本地替身复核同一 Qwen SDK 请求。冻结端点、快照请求和 `Authorization` 请求头在参数转换后保持正确；复核未读取真实 Key、未新增供应商请求，也不能证明实际账号的模型权限。
+
+| 核对项 | 真实首跑结果 |
+|---|---|
+| 出站和日志 | 3 次 HTTP：2 次文档向量成功、1 次 Qwen 失败；无查询向量、无 FAQ 核验、无重试。停机排空后 3 条日志与出站及独立 MySQL 按 `call_id`、类型、状态和轮次逐条核对一致，pending/dropped/undelivered 均为 0。日志对账通过不代表业务冒烟通过。 |
+| 业务写入 | MySQL 预检、退款申请、工单、事项、状态历史及业务回执均为 0。两条 FAQ 和两条对应审计保留。 |
+| 费用 | 成功文档请求费用上界 ¥0.000161；Qwen 用量未知，继续保留 ¥6.372864 整笔预留。账本占用上界合计 ¥6.373025，低于 ¥7.00 硬限，未把预留当实际账单。 |
+| 时延 | 失败的 Qwen 适配器 272 ms，仅供诊断；未取得有效的端到端确认段或 HITL 等待样本，不计入正式 3 秒指标。 |
+
+受控应用服务已停，运行段已封存，首次场景 `OPEN` 和持久 halt 保留。证据仅在本机 `work/s6-smoke/<RUN_ID>/`（含 `browser-error.json`、`stopped-snapshot.json`、`evidence/`）。未改原演示库或 S2/S3 账本与历史记录。S6 正式题单、实际覆盖率、完成率和时延仍待验收。
