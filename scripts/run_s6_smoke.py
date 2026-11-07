@@ -107,6 +107,11 @@ def check_target(run: Path) -> tuple[str, str]:
 
 def snapshot(run: Path) -> dict:
     container, database = check_target(run)
+    return snapshot_database(container, database)
+
+
+def snapshot_database(container: str, database: str) -> dict:
+    """从调用者已核验的隔离库读取白名单字段与回执摘要。"""
     fields = {
         **SNAPSHOT_FIELDS,
         "ai_llm_call_log": ",".join(CALL_LOG_FIELDS),

@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""串行演练 S6 的隔离库、浏览器与同进程日志，全程只用本地供应商替身。"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+from contextlib import asynccontextmanager, contextmanager, suppress
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+from uuid import uuid4
+
+import httpx
+
+from prepare_s6_evaluation import DATA, manifest_sha256, prepare
+from run_s6_smoke import ROOT, child_environment, mysql, snapshot_database, wait_until, _write_private_json
+from s6_eval_fixtures import FIXTURES, WORK, apply_fixture, case_database, check_target, create_case_schema, provision_mysql
+from s6_eval_policy import check_policy, copy_policy, freeze_policy
+from verify_s6_case import verify_case
+
+from after_sales_agent.live_budget import BudgetLedger, S6_EVAL_PROFILE, S6_EVAL_SCENE
+from after_sales_agent.planning import deterministic_plan
+from after_sales_agent.rag import DEFAULT_COLLECTION, EMBEDDING_DIMENSION, EMBEDDING_MODEL
+
+JAVA = "http://127.0.0.1:8080"
+WEB = "http://127.0.0.1:5173"
+_FAULT_INDEX_ENV = {"FAQ_COLLECTION_NAME": DEFAULT_COLLECTION, "FAQ_EMBEDDING_MODEL": EMBEDDING_MODEL,
+                    "FAQ_EMBEDDING_DIMENSION": str(EMBEDDING_DIMENSION)}
+
+
+def rehearsal_supplier(model: str) -> httpx.MockTransport:
+    """用合成向量和固定规则演练接线，仅用于本地测试。"""
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if body["model"] == "text-embedding-v4":
+            return httpx.Response(200, json={"output": {"embeddings": [
+                {"text_index": 0, "embedding": [0.125] * 1024}]}, "usage": {"total_tokens": 24}})
+        query = next(message["content"] for message in reversed(body["messages"]) if message["role"] == "user")
+        try:
+            candidates = json.loads(query).get("candidates")
+        except (json.JSONDecodeError, AttributeError):
+            candidates = None
+        if isinstance(candidates, list):
+            content = json.dumps({"status": "unsupported", "evidence": [],
+                                  "unsupported_aspects": ["本地替身只验证流程"], "clarification_question": None})
+        elif body.get("response_format"):
+            content = deterministic_plan(query).model_dump_json()
+        else:
+            content = "本地流程演练。"
+        return httpx.Response(200, json={
+            "id": "chatcmpl-s6-rehearsal", "object": "chat.completion", "created": 1, "model": model,
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 50, "completion_tokens": 24, "total_tokens": 74},
+        })
+    return httpx.MockTransport(respond)
+
+
+@contextmanager
+def launch(log: Path, command: list[str], env: dict, cwd: Path):
+    """应用日志留在新运行目录，结束时仅关闭本启动器的进程组。"""
+    with log.open("x", encoding="utf-8") as stream:
+        child = subprocess.Popen(command, env=env, cwd=cwd, stdin=subprocess.DEVNULL,
+                                 stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        yield child
+    finally:
+        with suppress(ProcessLookupError):
+            os.killpg(child.pid, signal.SIGTERM)
+        try:
+            child.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            with suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGKILL)
+            child.wait()
+
+
+@contextmanager
+def java_case(run: Path, log: Path, env: dict, target: dict, database: str, agent_env: dict, *, sync: bool):
+    jdbc = f"jdbc:mysql://127.0.0.1:{target['port']}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true"
+    java_env = {
+        **env, "MAVEN_USER_HOME": str(ROOT / "work/cache/maven-home"), "SPRING_PROFILES_ACTIVE": "business-mysql",
+        "MYSQL_USER": target["user"], "MYSQL_PASSWORD": target["password"], "MYSQL_JDBC_URL": jdbc,
+        "PYTHON_AGENT_URL": "http://127.0.0.1:8000", "SERVER_ADDRESS": "127.0.0.1", "SERVER_PORT": "8080",
+        "FAQ_INDEX_SYNC_ENABLED": str(sync).lower(),
+        **{key: agent_env[key] for key in ("FAQ_COLLECTION_NAME", "FAQ_EMBEDDING_MODEL", "FAQ_EMBEDDING_DIMENSION")},
+    }
+    command = [str(ROOT / "java-business-api/mvnw"), "-o", "-f", str(ROOT / "java-business-api/pom.xml"),
+               f"-Dmaven.repo.local={ROOT / 'work/cache/m2'}", "-Dmaven.test.skip=true", "spring-boot:run"]
+    with launch(log, command, java_env, run) as process, httpx.Client(timeout=2, trust_env=False) as client:
+        def healthy():
+            if "Netty started on port 8080" in log.read_text(encoding="utf-8"):
+                with suppress(httpx.HTTPError):
+                    return client.get(JAVA + "/api/tickets").raise_for_status().json() == []
+            return False
+        wait_until(healthy, "S6 rehearsal Java", 120, [process])
+        yield
+
+
+@contextmanager
+def serve_fault_agent(run: Path, case: dict, env: dict):
+    """故障场景使用独立 Mock/Fake 进程，无供应商适配器。"""
+    sample_id = case["sample_id"]
+    case_root = run / "cases" / sample_id
+    settings = {
+        **env, "PYTHONPATH": os.pathsep.join(str(ROOT / directory)
+                                           for directory in ("scripts", "agent/src", "agent/tests")),
+        "S6_EVAL_OFFLINE_FAULT": "1", "S3_FAKE_ACCEPTANCE": "1", "AGENT_MODEL_PROVIDER": "mock",
+        "S6_EVAL_FAULT_RUN": str(run), "S6_EVAL_FAULT_SAMPLE": sample_id,
+        "AGENT_CHECKPOINT_DB": str(case_root / "state.sqlite"), "FAQ_CHROMA_PATH": str(case_root / "chroma"),
+        "JAVA_BUSINESS_API": JAVA, "AI_CALL_LOG_ENABLED": "false", "ANONYMIZED_TELEMETRY": "False",
+    }
+    command = [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn", "s6_eval_fault_server:app",
+               "--host", "127.0.0.1", "--port", "8000", "--no-access-log"]
+    with launch(case_root / "agent.log", command, settings, ROOT) as process, httpx.Client(timeout=2, trust_env=False) as client:
+        def healthy():
+            with suppress(httpx.HTTPError):
+                return client.get("http://127.0.0.1:8000/health").is_success
+            return False
+        wait_until(healthy, "S6 rehearsal fault agent", 30, [process])
+        yield
+
+
+@asynccontextmanager
+async def serve_agent(runtime):
+    """只在当前隔离段装入受控本地运行时。"""
+    import uvicorn
+    from after_sales_agent.api import app
+
+    old_environment = dict(os.environ)
+    os.environ.clear()
+    os.environ.update({**runtime.environment(), "ANONYMIZED_TELEMETRY": "False"})
+    app.state.acceptance_runtime = runtime
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8000,
+                                           access_log=False, log_level="warning"))
+    task = asyncio.create_task(server.serve())
+    try:
+        async with asyncio.timeout(30):
+            while not server.started:
+                if task.done():
+                    await task
+                    raise ValueError("s6_rehearsal_agent_not_started")
+                await asyncio.sleep(.05)
+        yield
+    finally:
+        server.should_exit = True
+        try:
+            await task
+        finally:
+            del app.state.acceptance_runtime
+            os.environ.clear()
+            os.environ.update(old_environment)
+
+
+def read_snapshot(run: Path, sample_id: str | None = None) -> dict:
+    container, base, _ = check_target(run)
+    return snapshot_database(container, case_database(run, sample_id) if sample_id else base)
+
+
+def save_reconciliation(path: Path, report: dict) -> None:
+    """保留已排空证据，只有完整且未停的段才能进入下一题。"""
+    _write_private_json(path, report)
+    if report["status"] != "passed" or report["halted"]:
+        raise ValueError("s6_rehearsal_log_reconciliation_failed")
+
+
+async def capture(node: str, env: dict, run: Path, case: dict) -> dict:
+    sample_id = case["sample_id"]
+    command = [node, str(ROOT / "scripts/capture_s6_rehearsal.cjs"), str(run), sample_id]
+    with launch(run / "cases" / sample_id / "browser.log", command, env, ROOT) as child:
+        async with asyncio.timeout(70 * len(case["turns"]) + 30):
+            while child.poll() is None:
+                await asyncio.sleep(.1)
+        if child.returncode:
+            raise ValueError("s6_rehearsal_browser_capture_failed")
+    return json.loads((run / "cases" / sample_id / "browser.json").read_text(encoding="utf-8"))
+
+
+async def rehearse(ids: list[str]) -> None:
+    from after_sales_agent.s6_eval_runtime import FormalEvalRuntime
+
+    manifest, frozen = prepare()
+    selected = {case["sample_id"]: case for filename in ("coverage.json", "tasks.json", "safety.json")
+                for case in json.loads((DATA / filename).read_text(encoding="utf-8"))}
+    if (len(selected) != len(manifest["samples"])
+            or any(manifest_sha256(selected[row["sample_id"]]) != row["case_sha256"] for row in manifest["samples"])):
+        raise ValueError("s6_rehearsal_case_digest_mismatch")
+    if len(set(ids)) != len(ids) or not ids or set(ids) - selected.keys():
+        raise ValueError("s6_rehearsal_selection_invalid")
+    env, node = child_environment()
+    tool_env = {**env, "PATH": env["PATH"] + ":/usr/local/bin:/opt/homebrew/bin"}
+    browser_env = {**tool_env, **{key: os.environ[key] for key in ("S6_PLAYWRIGHT_MODULE", "S6_CHROMIUM_EXECUTABLE")}}
+    if not all(Path(browser_env[key]).is_absolute() and Path(browser_env[key]).exists()
+               for key in ("S6_PLAYWRIGHT_MODULE", "S6_CHROMIUM_EXECUTABLE")):
+        raise ValueError("s6_rehearsal_browser_unavailable")
+    run = WORK / str(uuid4())
+    run.mkdir(parents=True, mode=0o700)
+    print(json.dumps({"status": "preparing", "run": str(run), "offline": True}), flush=True)
+    _write_private_json(run / "manifest.json", manifest)
+    _write_private_json(run / "freeze.json", frozen)
+    target = provision_mysql(run)
+    ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=S6_EVAL_PROFILE)
+    fixtures = json.loads(FIXTURES.read_text(encoding="utf-8"))
+    try:
+        async def logs(sample_id=None):
+            return (await asyncio.to_thread(read_snapshot, run, sample_id))["ai_llm_call_log"]
+
+        def runtime(case=None):
+            return FormalEvalRuntime(manifest, ledger, run=run, java_url=JAVA, case=case,
+                                     transport=rehearsal_supplier(manifest["model"]["name"]))
+
+        policies = []
+        if any(selected[sample_id]["origin"] == "live" for sample_id in ids):
+            base = runtime()
+            with java_case(run, run / "java.log", env, target, target["database"], base.environment(), sync=True):
+                container, database, _ = check_target(run)
+                migrations = mysql(container, database, "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank;")
+                if migrations.splitlines() != list("1234567") or any(read_snapshot(run).values()):
+                    raise ValueError("s6_rehearsal_index_baseline_mismatch")
+                async with serve_agent(base), httpx.AsyncClient(base_url=JAVA, trust_env=False, timeout=10) as client:
+                    policies = await freeze_policy(client, manifest["policy_sources"], ledger)
+                    _write_private_json(run / "policy.json", {"sources": policies})
+                    save_reconciliation(run / "index-log-reconciliation.json", await base.reconcile(logs))
+        with launch(run / "vue.log", [node, "node_modules/vite/bin/vite.js", "--host", "127.0.0.1",
+                                     "--port", "5173", "--strictPort"],
+                    {**env, "S5_VITE_DISABLE_DOTENV": "1"}, ROOT / "web") as vue:
+            with httpx.Client(timeout=2, trust_env=False) as client:
+                def web_ready():
+                    with suppress(httpx.HTTPError):
+                        return client.get(WEB).is_success
+                    return False
+                wait_until(web_ready, "S6 rehearsal Vue", 30, [vue])
+            for sample_id in ids:
+                case = selected[sample_id]
+                case_root = run / "cases" / sample_id
+                case_root.mkdir(parents=True, mode=0o700)
+                _write_private_json(case_root / "case.json", case)
+                database = create_case_schema(run, sample_id)
+                fault = case["origin"] == "offline_fault"
+                stage = None if fault else runtime(case)
+                settings = _FAULT_INDEX_ENV if fault else stage.environment()
+                with java_case(run, case_root / "java.log", env, target, database, settings, sync=False):
+                    apply_fixture(run, sample_id, case["fixture"])
+                    if fault:
+                        with serve_fault_agent(run, case, tool_env):
+                            proof = await capture(node, browser_env, run, case)
+                        if await logs(sample_id):
+                            raise ValueError("s6_rehearsal_fault_supplier_log_present")
+                    else:
+                        copy_policy(run, sample_id, policies)
+                        async with serve_agent(stage), httpx.AsyncClient(base_url=JAVA, trust_env=False, timeout=10) as client:
+                            await check_policy(client, policies)
+                            proof = await capture(node, browser_env, run, case)
+                            report = await stage.reconcile(lambda: logs(sample_id),
+                                                           requests=[turn["request"] for turn in proof["turns"]])
+                            save_reconciliation(case_root / "log-reconciliation.json", report)
+                    verdict = verify_case(case, proof, fixtures)
+                    _write_private_json(case_root / "structural-verdict.json", verdict)
+                    print(json.dumps({"sample_id": sample_id, "requests": len(proof["turns"]),
+                                      "hard_failures": verdict["hard_failures"],
+                                      "missing_evidence": verdict["missing_evidence"]}), flush=True)
+                    if verdict["hard_failures"] or verdict["missing_evidence"]:
+                        raise ValueError("s6_rehearsal_structural_evidence_failed")
+        if policies:
+            ledger.complete_scene(S6_EVAL_SCENE)
+        print(json.dumps({"status": "rehearsed", "offline": True, "supplier_network_requests": 0,
+                          "manifest_sha256": frozen["manifest_sha256"]}), flush=True)
+    except BaseException:
+        if not ledger.snapshot()["halted"]:
+            ledger.halt("s6_rehearsal_stopped")
+        raise
+    finally:
+        ledger.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run")
+    run.add_argument("sample", nargs="+")
+    snapshot = commands.add_parser("snapshot")
+    snapshot.add_argument("run", type=Path)
+    snapshot.add_argument("sample")
+    args = parser.parse_args()
+    try:
+        if args.command == "run":
+            asyncio.run(rehearse(args.sample))
+        else:
+            print(json.dumps(read_snapshot(args.run, args.sample), ensure_ascii=False))
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError, httpx.HTTPError) as error:
+        code = str(error)
+        print(json.dumps({"status": "stopped", "code": code if code.startswith("s6_") and code.isidentifier()
+                          else type(error).__name__}), flush=True)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

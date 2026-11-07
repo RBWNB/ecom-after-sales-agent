@@ -1,0 +1,209 @@
+"""验证正式评测出站与日志边界，所有供应商和 Java 日志响应均为本地替身。"""
+
+import asyncio
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+import httpx
+from langchain_core.messages import HumanMessage
+
+from after_sales_agent.api import ChatRequest, ResumeRequest, SessionRequest
+from after_sales_agent.call_logging import call_context, set_active_call_log_sink
+from after_sales_agent.live_budget import BudgetLedger, S6_EVAL_PROFILE
+from after_sales_agent.live_runtime import AcceptanceError
+from after_sales_agent.s6_eval_runtime import FormalEvalRuntime
+from after_sales_agent.s6_metrics import manifest_sha256
+from after_sales_agent.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA
+from after_sales_agent.state_contracts import SessionBusy
+from test_live_runtime import LocalSink
+
+
+class FormalEvalRuntimeTest(unittest.IsolatedAsyncioTestCase):
+    """使用真实账本、SDK 和日志收集器测试离线请求绑定与逐条对账。"""
+
+    async def asyncSetUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.run_id = str(uuid4())
+        self.run = Path(directory.name).resolve() / "work" / S6_EVAL_PROFILE / self.run_id
+        self.ledger = BudgetLedger(self.run / "budget.sqlite", self.run_id, profile=S6_EVAL_PROFILE)
+        self.addCleanup(self.ledger.close)
+        self.thread_id, self.turn_id = str(uuid4()), str(uuid4())
+        self.case = {"sample_id": "T11", "turns": [{"kind": "chat", "message": "我要退款，请做预检。"},
+                     {"kind": "resume", "action": "confirm", "reason": "已停运", "notes": ""}]}
+        self.manifest = {"model": {"name": FLASH_MODEL, "region": "cn-beijing", "enable_thinking": False,
+                                  "temperature": 0, "max_output_tokens": 1536, "sdk_max_retries": 0},
+                         "cost_policy_sha256": FLASH_POLICY_SHA,
+                         "policy_sources": [{"content_hash": f"{i:064x}"} for i in range(6)],
+                         "samples": [{"sample_id": "T11", "origin": "live", "case_sha256": manifest_sha256(self.case)}]}
+        self.sink = LocalSink()
+        self.http = []
+        self.status = 200
+        self.events = []
+        self.requests = []
+        self.conversations = SimpleNamespace(jobs={}, create=AsyncMock(return_value={"thread_id": self.thread_id}))
+        self.store = SimpleNamespace(list_events=AsyncMock(side_effect=self.read_events))
+        self.app = SimpleNamespace(state=SimpleNamespace(conversations=self.conversations, session_store=self.store))
+        self.addCleanup(set_active_call_log_sink, None)
+
+    def runtime(self, *, case=True):
+        runtime = FormalEvalRuntime(self.manifest, self.ledger, run=self.run, java_url="http://127.0.0.1:8080",
+                                 case=self.case if case else None, transport=httpx.MockTransport(self.supplier))
+        runtime.app = self.app
+        return runtime
+
+    async def read_events(self, *args, **options):
+        return {"events": self.events, "has_more": False}
+
+    async def sql(self):
+        return [dict(row) for row in self.sink.rows]
+
+    def supplier(self, request):
+        self.http.append(request)
+        if self.status != 200:
+            return httpx.Response(self.status, json={"error": {"message": "offline supplier failure"}})
+        if request.url.path.endswith("text-embedding"):
+            return httpx.Response(200, json={"output": {"embeddings": [{"text_index": 0, "embedding": [1.0] * 1024}]},
+                                              "usage": {"total_tokens": 8}})
+        return httpx.Response(200, json={"id": "synthetic", "object": "chat.completion", "created": 1,
+            "model": FLASH_MODEL, "choices": [{"index": 0, "finish_reason": "stop",
+            "message": {"role": "assistant", "content": "离线响应"}}],
+            "usage": {"prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15}})
+
+    def chat(self, message=None):
+        return ChatRequest(thread_id=self.thread_id, message=message or self.case["turns"][0]["message"])
+
+    def done(self, *, kind="chat", turn_id=None, status="WAITING_APPROVAL"):
+        turn_id = turn_id or self.turn_id
+        self.events.append({"type": "done", "turn_id": turn_id, "status": status})
+        self.requests.append({"kind": kind, "turn_id": turn_id, "terminal_status": status})
+
+    async def test_exact_chat_binding_and_unmetered_resume_reconcile_separately(self):
+        runtime = self.runtime()
+        set_active_call_log_sink(self.sink)
+        with patch.dict("os.environ", runtime.environment()):
+            runtime.verify_environment()
+            async with runtime.lifecycle(self.app, self.sink):
+                await runtime.create_session(self.conversations, SessionRequest())
+                adapter = runtime.create_model_adapter()
+                with runtime.admit(operation="chat", request=self.chat()):
+                    with call_context(agent_thread_id=self.thread_id, turn_id=self.turn_id, node_name="agent"):
+                        task = asyncio.create_task(adapter.invoke([HumanMessage(content="离线请求")], []))
+                await task
+                self.done()
+                resume_id = str(uuid4())
+                with runtime.admit(operation="resume", request=ResumeRequest(thread_id=self.thread_id, action="confirm",
+                                   approval_id="approval-test", reason="已停运", notes="")):
+                    self.done(kind="resume", turn_id=resume_id, status="IDLE")
+                report = await runtime.reconcile(self.sql, requests=self.requests)
+                self.assertEqual(report["status"], "passed", report["errors"])
+                self.assertEqual(report["requests"], [{"ordinal": 0, "kind": "chat", "turn_id": self.turn_id},
+                    {"ordinal": 1, "kind": "resume", "turn_id": resume_id}])
+                self.assertEqual(report["http_attempts"][0]["input_tokens"], 12)
+                self.assertEqual(report["http_attempts"][0]["output_tokens"], 3)
+                self.assertEqual(report["http_attempts"][0]["call_id"], self.sink.rows[0]["call_id"])
+        self.assertTrue(self.ledger.snapshot()["segments"][0]["sealed"])
+        self.assertFalse(self.ledger.snapshot()["halted"])
+
+    async def test_modified_input_denied_before_adapter_or_http(self):
+        runtime = self.runtime()
+        await runtime.create_session(self.conversations, SessionRequest())
+        with self.assertRaises(SessionBusy), runtime.admit(operation="chat", request=self.chat("额外输入")):
+            self.fail("unexpected admission")
+        self.assertEqual(self.ledger.snapshot()["halt_code"], "s6_eval_command_denied")
+        self.assertEqual(self.ledger.records(), [])
+        self.assertEqual(self.http, [])
+
+    async def test_outside_request_scope_cannot_dispatch(self):
+        runtime = self.runtime()
+        await runtime.create_session(self.conversations, SessionRequest())
+        with call_context(agent_thread_id=self.thread_id, turn_id=self.turn_id, node_name="agent"):
+            with self.assertRaisesRegex(AcceptanceError, "s6_eval_request_invocation_not_bound"):
+                await runtime.invoke("AGENT_CHAT", AsyncMock())
+        self.assertEqual(self.ledger.records(), [])
+
+    async def test_fifth_qwen_invocation_is_rejected_before_reservation(self):
+        runtime = self.runtime()
+        await runtime.create_session(self.conversations, SessionRequest())
+        fake_adapter = AsyncMock()
+        with runtime.admit(operation="chat", request=self.chat()):
+            with call_context(agent_thread_id=self.thread_id, turn_id=self.turn_id, node_name="agent"):
+                for _ in range(4):
+                    await runtime.invoke("AGENT_CHAT", fake_adapter)
+                with self.assertRaisesRegex(AcceptanceError, "s6_eval_request_provider_cap"):
+                    await runtime.invoke("EVIDENCE_CHECK", fake_adapter)
+        self.assertEqual(fake_adapter.await_count, 4)
+        self.assertEqual(len(self.ledger.records()), 4)
+        self.assertEqual(self.ledger.http_records(), [])
+
+    async def test_index_stage_gates_supplier_type_and_reconciles_six_rows(self):
+        runtime = self.runtime(case=False)
+        set_active_call_log_sink(self.sink)
+        with patch.dict("os.environ", runtime.environment()):
+            async with runtime.lifecycle(self.app, self.sink):
+                embedder = runtime.prepare_synchronizer(SimpleNamespace()).inner.embedder
+                for index, digest in enumerate(sorted(runtime.source_hashes)):
+                    runtime.sync_active = 1
+                    runtime.admit_document(SimpleNamespace(content_hash=digest), SimpleNamespace(action="UPSERT"))
+                    turn_id = self.ledger.phase_turn(f"{index:064x}", segment=runtime.segment,
+                        faq_id=f"FAQ-{index}", revision=1, content_hash=digest)
+                    try:
+                        with call_context(turn_id=turn_id, node_name="faq_index_sync"):
+                            await embedder.embed_documents(["合成正文"])
+                    finally:
+                        runtime.sync_active = 0
+                report = await runtime.reconcile(self.sql)
+                self.assertEqual(report["status"], "passed", report["errors"])
+                self.assertEqual(len(report["index_phases"]), 6)
+                self.assertEqual(len(report["http_attempts"]), 6)
+        self.assertEqual(len(self.http), 6)
+
+    async def test_sql_mismatch_halts_even_with_equal_counts(self):
+        runtime = self.runtime()
+        set_active_call_log_sink(self.sink)
+        with patch.dict("os.environ", runtime.environment()):
+            async with runtime.lifecycle(self.app, self.sink):
+                await runtime.create_session(self.conversations, SessionRequest())
+                with runtime.admit(operation="chat", request=self.chat()):
+                    with call_context(agent_thread_id=self.thread_id, turn_id=self.turn_id, node_name="agent"):
+                        await runtime.create_model_adapter().invoke([HumanMessage(content="离线请求")], [])
+                self.done()
+
+                async def altered_sql():
+                    return [{**row, "input_tokens": row["input_tokens"] + 1} for row in await self.sql()]
+
+                report = await runtime.reconcile(altered_sql, requests=self.requests)
+                self.assertEqual(report["errors"], ["s6_eval_sql_call_mismatch"])
+                self.assertTrue(report["halted"])
+
+    async def test_supplier_error_keeps_reservation_and_reconciles_failed_record(self):
+        runtime = self.runtime()
+        self.status = 403
+        set_active_call_log_sink(self.sink)
+        with patch.dict("os.environ", runtime.environment()):
+            async with runtime.lifecycle(self.app, self.sink):
+                await runtime.create_session(self.conversations, SessionRequest())
+                with runtime.admit(operation="chat", request=self.chat()):
+                    with call_context(agent_thread_id=self.thread_id, turn_id=self.turn_id, node_name="agent"):
+                        with self.assertRaisesRegex(Exception, "403"):
+                            await runtime.create_model_adapter().invoke([HumanMessage(content="离线请求")], [])
+                self.done(status="WAITING_USER")
+                report = await runtime.reconcile(self.sql, requests=self.requests)
+        self.assertEqual(report["status"], "passed", report["errors"])
+        self.assertTrue(report["halted"])
+        self.assertEqual(report["halt_code"], "supplier_http_cost_unknown")
+        self.assertEqual(report["supplier_models"][0]["http_status"], 403)
+        self.assertEqual(report["collector"]["records"][0]["error_code"], "AUTH_FAILED")
+        self.assertIsNone(report["http_attempts"][0]["cost_micros"])
+        self.assertEqual(len(self.http), 1)
+
+    async def test_attempted_sample_cannot_claim_another_segment(self):
+        self.runtime()
+        with self.assertRaisesRegex(AcceptanceError, "s6_eval_segment_already_claimed"):
+            self.runtime()
+        self.assertEqual(len(self.ledger.snapshot()["segments"]), 1)
+        self.assertEqual(self.ledger.snapshot()["halt_code"], "s6_eval_segment_already_claimed")

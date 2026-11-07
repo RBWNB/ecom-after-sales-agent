@@ -1,0 +1,12 @@
+{
+  "owner": "demo-user",
+  "order": "OD20261015001",
+  "item": "无线耳机",
+  "paid_amount": "199.00",
+  "paid_at_utc": "2026-10-10T02:20:00Z",
+  "profiles": {
+    "stalled_eligible": {"order_status": "WAITING_FOR_DELIVERY", "logistics_status": "STALLED", "hours_since_event": 96, "event_summary": "包裹运输中断，物流轨迹暂无后续更新"},
+    "moving_ineligible": {"order_status": "WAITING_FOR_DELIVERY", "logistics_status": "IN_TRANSIT", "hours_since_event": 4, "event_summary": "包裹在运输途中"},
+    "delivered": {"order_status": "DELIVERED", "logistics_status": "DELIVERED", "hours_since_event": 24, "event_summary": "物流记录显示已签收"}
+  }
+}
