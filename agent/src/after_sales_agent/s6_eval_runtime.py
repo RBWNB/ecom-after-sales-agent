@@ -31,6 +31,7 @@ _OFFLINE_KEY = "offline-unusable-key"
 _QWEN = {"AGENT_CHAT", "EVIDENCE_CHECK"}
 _EMBEDDING = {"INDEX_EMBEDDING": "document", "QUERY_EMBEDDING": "query"}
 _READS = {"orders/query", "logistics/query", "refunds/preview-status", "tickets/context"}
+_WRITE_KINDS = {"preview", "refund", "ticket", "supplement"}
 
 
 @dataclass
@@ -51,6 +52,16 @@ def _uuid(value):
         return isinstance(value, str) and str(UUID(value)) == value
     except ValueError:
         return False
+
+
+def case_write_limits(case: dict) -> list[dict]:
+    """将单轮总限额与多轮限额归一为逐轮 Java 出站额度。"""
+    rubric = case["rubric"]
+    limits = rubric["turn_writes"] if "turn_writes" in rubric else [rubric["writes"]]
+    if (len(limits) != len(case["turns"]) or any(set(row) != _WRITE_KINDS
+            or any(type(value) is not int or value < 0 for value in row.values()) for row in limits)):
+        raise AcceptanceError("s6_eval_case_write_limits_invalid")
+    return [dict(row) for row in limits]
 
 
 class EvalBusinessTransport(httpx.AsyncBaseTransport):
@@ -174,7 +185,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
                            and item["case_sha256"] == self.case_sha for item in manifest["samples"])):
             raise AcceptanceError("s6_eval_case_not_frozen")
         self.turns = json.loads(json.dumps(case["turns"])) if case is not None else []
-        self.write_limits = json.loads(json.dumps(case["rubric"]["turn_writes"])) if case and "rubric" in case else []
+        self.write_limits = case_write_limits(case) if case and ("rubric" in case or not offline) else []
         self.preview_token = None
         self.open_matters: set[str] = set()
         self.thread_id = None

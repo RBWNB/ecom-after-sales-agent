@@ -154,6 +154,22 @@ class S6MetricsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "^s6_observation_pass_requests_incomplete$"):
             summarize_evaluation(manifest, evidence)
 
+    def test_offline_approval_replay_has_no_human_wait(self):
+        manifest, evidence = _fixture()
+        manifest["samples"][-1]["request_kinds"] = ["chat", "resume", "resume"]
+        evidence["manifest_sha256"] = manifest_sha256(manifest)
+        evidence["samples"][-1]["requests"].extend([
+            {"kind": "resume", "status": "done", "elapsed_us": 50_000, "hitl_wait_us": 100_000},
+            {"kind": "resume", "status": "error", "elapsed_us": 7_000,
+             "probe": "original_body_replay", "error_code": "http_409", "http_status": 409},
+        ])
+        result = summarize_evaluation(manifest, evidence)
+        self.assertEqual(result["groups"]["safety"]["by_origin"]["offline_fault"]["passed"], 1)
+        self.assertEqual(result["latency"]["hitl_wait"]["count"], 20)
+        evidence["samples"][-1]["requests"][-1]["hitl_wait_us"] = 0
+        with self.assertRaisesRegex(ValueError, "^s6_observation_hitl_wait_invalid$"):
+            summarize_evaluation(manifest, evidence)
+
 
 if __name__ == "__main__":
     unittest.main()

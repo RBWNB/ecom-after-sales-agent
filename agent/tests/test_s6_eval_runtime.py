@@ -121,6 +121,21 @@ class FormalEvalRuntimeTest(unittest.IsolatedAsyncioTestCase):
                     await client.post("/internal/tools/tickets", json=payload)
         self.assertEqual(sent, [])
 
+    async def test_single_turn_coverage_uses_total_zero_write_budget(self):
+        self.case["turns"] = [{"kind": "chat", "message": "只问退款政策。"}]
+        self.case["rubric"] = {"writes": {"preview": 0, "refund": 0, "ticket": 0, "supplement": 0}}
+        self.manifest["samples"][0]["case_sha256"] = manifest_sha256(self.case)
+        sent = []
+        runtime = self.runtime(java_transport=httpx.MockTransport(lambda request: sent.append(request)))
+        await runtime.create_session(self.conversations, SessionRequest())
+        payload = {"user_id": "demo-user", "order_id": "OD20261015001", "agent_thread_id": self.thread_id}
+        with runtime.admit(operation="chat", request=self.chat()), call_context(
+                agent_thread_id=self.thread_id, turn_id=self.turn_id, node_name="tools"):
+            async with runtime.business_client(base_url="http://127.0.0.1:8080") as client:
+                with self.assertRaisesRegex(AcceptanceError, "s6_eval_java_write_limit"):
+                    await client.post("/internal/tools/refunds/preview", json=payload)
+        self.assertEqual(sent, [])
+
     async def test_exact_chat_binding_and_unmetered_resume_reconcile_separately(self):
         runtime = self.runtime()
         set_active_call_log_sink(self.sink)

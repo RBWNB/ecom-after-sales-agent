@@ -180,7 +180,7 @@ async def capture(node: str, env: dict, run: Path, case: dict) -> dict:
 
 
 async def rehearse(ids: list[str], *, authorization=None) -> None:
-    from after_sales_agent.s6_eval_runtime import FormalEvalRuntime
+    from after_sales_agent.s6_eval_runtime import FormalEvalRuntime, case_write_limits
 
     manifest, frozen = prepare()
     selected = {case["sample_id"]: case for filename in ("coverage.json", "tasks.json", "safety.json")
@@ -188,6 +188,9 @@ async def rehearse(ids: list[str], *, authorization=None) -> None:
     if (len(selected) != len(manifest["samples"])
             or any(manifest_sha256(selected[row["sample_id"]]) != row["case_sha256"] for row in manifest["samples"])):
         raise ValueError("s6_rehearsal_case_digest_mismatch")
+    for case in selected.values():
+        if case["origin"] == "live":
+            case_write_limits(case)
     offline = authorization is None
     if not offline:
         ids = [sample for sample, case in selected.items() if case["origin"] == "offline_fault"]

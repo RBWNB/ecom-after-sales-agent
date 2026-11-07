@@ -84,10 +84,10 @@ def _manifest_cases(manifest: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]
     return indexed
 
 
-def _validate_requests(segments: Any, expected: list[str]) -> None:
+def _validate_requests(segments: Any, expected: list[str], *, offline_fault: bool) -> None:
     if not isinstance(segments, list) or len(segments) > len(expected):
         raise ValueError("s6_observation_requests_invalid")
-    for segment, kind in zip(segments, expected):
+    for index, (segment, kind) in enumerate(zip(segments, expected)):
         if (not isinstance(segment, Mapping) or segment.get("kind") != kind
                 or segment.get("status") not in ("done", "timeout", "error")
                 or not _is_duration(segment.get("elapsed_us"))):
@@ -95,7 +95,14 @@ def _validate_requests(segments: Any, expected: list[str]) -> None:
         if segment["status"] != "done" and not _is_identifier(segment.get("error_code")):
             raise ValueError("s6_observation_request_error_code_required")
         if kind == "resume":
-            if not _is_duration(segment.get("hitl_wait_us")):
+            replay = (offline_fault and index == len(expected) - 1 and index > 0
+                      and expected[index - 1] == "resume" and segment.get("probe") == "original_body_replay"
+                      and segment["status"] == "error" and segment.get("error_code") == "http_409"
+                      and segment.get("http_status") == 409)
+            if replay:
+                if "hitl_wait_us" in segment:
+                    raise ValueError("s6_observation_hitl_wait_invalid")
+            elif not _is_duration(segment.get("hitl_wait_us")):
                 raise ValueError("s6_observation_hitl_wait_required")
         elif "hitl_wait_us" in segment:
             raise ValueError("s6_observation_hitl_wait_invalid")
@@ -129,7 +136,7 @@ def _observation_rows(
             raise ValueError("s6_observation_evidence_invalid")
         segments = row.get("requests")
         expected = case["request_kinds"]
-        _validate_requests(segments, expected)
+        _validate_requests(segments, expected, offline_fault=case["origin"] == "offline_fault")
         overall = row.get("task_total_us")
         if overall is not None and (case["group"] != "task" or not _is_duration(overall)
                                     or overall < sum(segment["elapsed_us"] for segment in segments)
