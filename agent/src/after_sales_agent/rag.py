@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 from pathlib import Path
@@ -14,6 +15,43 @@ from after_sales_agent.faq_contracts import (
     DEFAULT_COLLECTION, EMBEDDING_API_URL, EMBEDDING_DIMENSION, EMBEDDING_MODEL,
     FAQContractError, FAQSource, IndexConfig, JavaFAQAuthority, citation_reference,
 )
+
+
+_LOGGER = logging.getLogger(__name__)
+_POLICY_TOPICS = {
+    "delivery_stall": re.compile(r"(?:物流|快递|轨迹)[^，。；？！,.;?!]{0,10}(?:停滞|中断|[没未不](?:有)?更新)"),
+    "product_quality": re.compile(r"质量|故障|破损|损坏|瑕疵|坏[了的]"),
+    "return_exchange": re.compile(r"退换|(?:退|换)货(?!的?(?:运费|邮费|快递费))"),
+    "return_shipping": re.compile(r"运费|邮费|快递费|寄回费用"),
+    "warranty": re.compile(r"保修|质保|维修"),
+    "refund_confirmation": re.compile(r"退款确认|确认退款|退款进度|退款到账|退款时效|已有(?:退款|申请)|重复(?:退款|申请)"),
+}
+
+
+def _policy_topics(text: str) -> set[str]:
+    return {topic for topic, pattern in _POLICY_TOPICS.items() if pattern.search(text)}
+
+
+def _cover_policy_topics(query_topics: set[str], eligible: dict[str, set[str]], limit: int) -> list[str]:
+    """保留最邻近来源，仅在覆盖更多明确政策主题时替换靠后的候选。"""
+    ordered = list(eligible)
+    selected = ordered[:limit]
+    if len(query_topics) < 2 or len(selected) < 2:
+        return selected
+
+    covered = set().union(*(eligible[faq_id] for faq_id in selected))
+    for faq_id in ordered[limit:]:
+        if not eligible[faq_id] - covered:
+            continue
+        for offset in range(len(selected) - 1, 0, -1):
+            proposed = selected[:offset] + selected[offset + 1:] + [faq_id]
+            coverage = set().union(*(eligible[item] for item in proposed))
+            if covered < coverage:
+                selected, covered = proposed, coverage
+                break
+        if covered == query_topics:
+            break
+    return selected
 
 
 class FAQRetriever(Protocol):
@@ -156,16 +194,32 @@ class ChromaFAQRetriever:
             if source.faq_id in checked:
                 raise FAQContractError("FAQ_DUPLICATE_CANDIDATE")
             checked[source.faq_id] = source
-        candidates = []
+        query_topics = _policy_topics(query)
+        eligible = {}
         for record_id in references:
-            source = checked.get(record_id)
-            if source:
-                candidates.append(EvidenceCandidate(doc_id=source.faq_id, title=source.title,
-                    version=source.version, source=source.source_location, text=source.answer,
-                    distance=distances_by_id[record_id], content_version=source.content_version,
-                    content_hash=source.content_hash, index_fingerprint=source.index_fingerprint,
-                    synthetic=source.synthetic))
-        return candidates[:max(1, min(top_k, 3))]
+            if record_id in checked:
+                source = checked[record_id]
+                eligible[record_id] = query_topics & _policy_topics(f"{source.title} {source.category} {source.tags}")
+        selected = _cover_policy_topics(query_topics, eligible, max(1, min(top_k, 3)))
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            diagnostics = []
+            for rank, record_id in enumerate(references, 1):
+                decision = "selected" if record_id in selected else "not_selected"
+                if record_id not in checked:
+                    decision = "authority_filtered"
+                diagnostics.append((record_id, rank, round(distances_by_id[record_id], 4),
+                                    sorted(eligible.get(record_id, ())), decision))
+            _LOGGER.debug("FAQ candidate ranking: %s", diagnostics)
+
+        candidates = []
+        for record_id in selected:
+            source = checked[record_id]
+            candidates.append(EvidenceCandidate(doc_id=source.faq_id, title=source.title,
+                version=source.version, source=source.source_location, text=source.answer,
+                distance=distances_by_id[record_id], content_version=source.content_version,
+                content_hash=source.content_hash, index_fingerprint=source.index_fingerprint,
+                synthetic=source.synthetic))
+        return candidates
 
     async def revalidate(self, citations: list[dict[str, Any]]) -> bool:
         if not citations:

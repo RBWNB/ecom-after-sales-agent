@@ -17,6 +17,10 @@ from after_sales_agent.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA, validate_w
 
 _CLAIM = WORK / "c54.claim.json"
 _APPROVED_MANIFEST = "e659281495dc6e0a03b713bc6c763b95a974c71892540d2ec5e8f3d5a08a7042"
+_HISTORICAL_EXECUTION = {
+    "C54": "8a1c487b2f212a4dd71f8a735a2b95ddb32ff434",
+    "C55": "5601848891b214bcfb68fdea2ef191bc36854693",
+}
 
 
 def check_rates(value: str) -> None:
@@ -34,6 +38,9 @@ class FormalAuthorization:
     """绑定本批独立账本。跨题复用同一 Key，拒绝磁盘上的凭据更换。"""
 
     def __init__(self, git_sha: str, rates_checked_at: str, *, continuation: bool = False):
+        self.reference = "C55" if continuation else "C54"
+        if git_sha != _HISTORICAL_EXECUTION[self.reference]:
+            raise ValueError("s6_eval_historical_execution_version_required")
         require_clean(git_sha)
         check_rates(rates_checked_at)
         self.continuation = continuation
@@ -64,7 +71,7 @@ class FormalAuthorization:
                     or parent["host"] != host or parent["ledger"]["sha256"] != S6_EVAL_PARENT_SHA):
                 raise ValueError("s6_eval_continuation_claim_mismatch")
         record = {
-            "authorization": "C55" if self.continuation else "C54", "run_id": run.name, "freeze": _freeze(ROOT),
+            "authorization": self.reference, "run_id": run.name, "freeze": _freeze(ROOT),
             "manifest_sha256": manifest_sha, "model": FLASH_MODEL, "workspace_host": host,
             "rates_checked_at": self.rates_checked_at, "cost_policy_sha256": FLASH_POLICY_SHA,
             "limit_micros": S6_EVAL_LIMIT_MICROS, "http_limit": S6_EVAL_LIMITS.total_http_attempts,

@@ -8,9 +8,8 @@ from langgraph.graph import END, START, StateGraph
 from after_sales_agent.call_logging import call_context
 from after_sales_agent.evidence import (
     EvidenceCandidate,
-    EvidenceDecision,
     EvidenceModelAdapter,
-    validate_evidence_decision,
+    evidence_result_errors,
 )
 
 
@@ -82,11 +81,13 @@ def build_evidence_check_graph(adapter: EvidenceModelAdapter):
                 ],
             }
 
-        errors = validate_evidence_decision(result.decision, candidates)
-        status = result.decision.status if not errors else "verification_error"
+        errors = evidence_result_errors(result, candidates)
+        decision = result.decision if not errors else None
+        status = decision.status if decision is not None else "verification_error"
+        evidence_ids = [item.doc_id for item in decision.evidence] if decision is not None else []
         return {
             "status": status,
-            "decision": result.decision.model_dump(mode="json"),
+            "decision": decision.model_dump(mode="json") if decision is not None else {},
             "validation_errors": errors,
             "provider": result.provider,
             "model": result.model,
@@ -99,8 +100,8 @@ def build_evidence_check_graph(adapter: EvidenceModelAdapter):
                     "provider": result.provider,
                     "model": result.model,
                     "candidate_ids": [candidate.doc_id for candidate in candidates],
-                    "evidence_ids": [item.doc_id for item in result.decision.evidence],
-                    "evidence_count": len(result.decision.evidence),
+                    "evidence_ids": evidence_ids,
+                    "evidence_count": len(evidence_ids),
                     "validated": not errors,
                     "validation_errors": errors,
                     "summary": (

@@ -15,7 +15,7 @@ from uuid import UUID
 
 import httpx
 
-from after_sales_agent.evidence import validate_evidence_decision
+from after_sales_agent.evidence import evidence_result_errors
 from after_sales_agent.faq_contracts import content_hash
 from after_sales_agent.live_budget import S6_SMOKE_LIMIT_MICROS, S6_SMOKE_PROFILE, S6_SMOKE_SCENE
 from after_sales_agent.live_config import EMBEDDING_URL, QWEN_BASE_URL, _freeze
@@ -268,9 +268,9 @@ class SmokeRuntime(AcceptanceRuntime):
 
     def accept_evidence(self, result, candidates):
         """停止无有效引用的场景，后续不会派发预检或申请。"""
-        if (result.decision.status not in {"supported", "partial"}
-                or any(candidate.content_hash not in self.source_hashes for candidate in candidates)
-                or validate_evidence_decision(result.decision, candidates)):
+        if (evidence_result_errors(result, candidates)
+                or result.decision.status not in {"supported", "partial"}
+                or any(candidate.content_hash not in self.source_hashes for candidate in candidates)):
             self.reject("s6_smoke_faq_evidence_invalid")
         self.faq_checked = True
         return result

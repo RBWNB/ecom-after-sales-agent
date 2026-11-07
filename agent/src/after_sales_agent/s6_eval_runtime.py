@@ -15,7 +15,7 @@ from uuid import UUID
 import httpx
 
 from after_sales_agent.call_logging import get_call_context
-from after_sales_agent.evidence import validate_evidence_decision
+from after_sales_agent.evidence import evidence_result_errors
 from after_sales_agent.live_budget import (S6_EVAL_CONTINUATION_PROFILE, S6_EVAL_LIMIT_MICROS, S6_EVAL_PARENT_ID,
                                           S6_EVAL_PARENT_SHA, S6_EVAL_PROFILE, S6_EVAL_SCENE)
 from after_sales_agent.live_cost import settlement, validate_supplier_request
@@ -321,7 +321,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
     def accept_evidence(self, result, candidates):
         if any(candidate.content_hash not in self.source_hashes for candidate in candidates):
             self.reject("s6_eval_faq_candidate_outside_freeze")
-        errors = validate_evidence_decision(result.decision, candidates)
+        errors = evidence_result_errors(result, candidates)
         if errors:
             # Stable validators' codes distinguish bad IDs, excerpts and
             # response structure without retaining the rejected model text.

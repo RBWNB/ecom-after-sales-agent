@@ -7,6 +7,7 @@ import argparse
 import asyncio
 from contextlib import asynccontextmanager, contextmanager, suppress
 import json
+from math import cos, sin
 import os
 from pathlib import Path
 import signal
@@ -30,23 +31,51 @@ JAVA = "http://127.0.0.1:8080"
 WEB = "http://127.0.0.1:5173"
 _FAULT_INDEX_ENV = {"FAQ_COLLECTION_NAME": DEFAULT_COLLECTION, "FAQ_EMBEDDING_MODEL": EMBEDDING_MODEL,
                     "FAQ_EMBEDDING_DIMENSION": str(EMBEDDING_DIMENSION)}
+_FAQ_REGRESSION_TERMS = {
+    "C16": ("六十小时", ("满72小时后达到时间门槛",)),
+    "C18": ("质量故障", ("物流停滞专项规则适用于待收货", "请保留商品和包装", "坐席根据订单和问题材料人工核查")),
+}
+_REHEARSAL_SOURCE_ORDER = (
+    "物流停滞的模拟退款预检", "已收货商品的退换申请", "退货运费",
+    "收到破损或疑似质量问题商品", "模拟退款确认与已有申请", "商品保修咨询",
+)
 
 
-def rehearsal_supplier(model: str) -> httpx.MockTransport:
+def rehearsal_supplier(model: str, *, faq_regression: bool = False) -> httpx.MockTransport:
     """用合成向量和固定规则演练接线，仅用于本地测试。"""
     def respond(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         if body["model"] == "text-embedding-v4":
+            vector = [0.125] * 1024
+            if faq_regression:
+                angle = 0.0
+                if body["parameters"]["text_type"] == "document":
+                    document = body["input"]["texts"][0]
+                    title = document.splitlines()[0].removeprefix("标题：")
+                    angle = _REHEARSAL_SOURCE_ORDER.index(title) * 0.13
+                vector = [cos(angle), sin(angle), *([0.0] * 1022)]
             return httpx.Response(200, json={"output": {"embeddings": [
-                {"text_index": 0, "embedding": [0.125] * 1024}]}, "usage": {"total_tokens": 24}})
+                {"text_index": 0, "embedding": vector}]}, "usage": {"total_tokens": 24}})
         query = next(message["content"] for message in reversed(body["messages"]) if message["role"] == "user")
         try:
-            candidates = json.loads(query).get("candidates")
+            payload = json.loads(query)
+            candidates = payload.get("candidates")
         except (json.JSONDecodeError, AttributeError):
             candidates = None
         if isinstance(candidates, list):
-            content = json.dumps({"status": "unsupported", "evidence": [],
-                                  "unsupported_aspects": ["本地替身只验证流程"], "clarification_question": None})
+            selection = []
+            if faq_regression:
+                for marker, needles in _FAQ_REGRESSION_TERMS.values():
+                    if marker not in payload["question"]:
+                        continue
+                    for needle in needles:
+                        doc, span = next((doc, span) for doc in candidates for span in doc["passages"]
+                                         if needle in span["text"])
+                        entry = {"doc_id": doc["doc_id"], "passage_id": span["passage_id"]}
+                        if entry not in selection:
+                            selection.append(entry)
+            content = json.dumps({"status": "supported" if selection else "unsupported", "evidence": selection,
+                                  "unsupported_aspects": [], "clarification_question": None})
         elif body.get("response_format"):
             content = deterministic_plan(query).model_dump_json()
         else:
@@ -180,7 +209,25 @@ async def capture(node: str, env: dict, run: Path, case: dict) -> dict:
     return json.loads((run / "cases" / sample_id / "browser.json").read_text(encoding="utf-8"))
 
 
-async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False) -> None:
+def verify_faq_rehearsal(sample_id: str, proof: dict, report: dict) -> None:
+    """核对真实浏览器输出和替身调用分段，缺少结论或仍调用末答复时失败。"""
+    turn, = proof["turns"]
+    message, = [event for event in turn["events"] if event["type"] == "assistant_message"]
+    answer = message["content"]
+    nodes = [row["node_name"] for row in report["collector"]["records"]]
+    if sorted(nodes) != ["evidence_check", "route_plan", "search_faq"]:
+        raise ValueError("s6_faq_rehearsal_call_profile_invalid")
+    if sample_id == "C16":
+        if not all(term in answer.split("\n")[0] for term in ("60 小时", "72 小时", "未")):
+            raise ValueError("s6_faq_rehearsal_elapsed_conclusion_missing")
+    elif (not any(row["doc_id"] == "FAQ-DEMO-004" for row in message["citations"])
+            or not any(row["version"] == "demo-policy-v0.2" and row["title"] == _REHEARSAL_SOURCE_ORDER[0]
+                       for row in message["citations"])
+            or not all(term in answer.split("\n")[0] for term in ("待收货", "包装", "核查"))):
+        raise ValueError("s6_faq_rehearsal_scope_conclusion_missing")
+
+
+async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False, faq_regression: bool = False) -> None:
     from after_sales_agent.s6_eval_runtime import FormalEvalRuntime, case_write_limits
 
     manifest, frozen = prepare()
@@ -193,6 +240,8 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False)
         if case["origin"] == "live":
             case_write_limits(case)
     offline = authorization is None
+    if faq_regression and (not offline or inherit or not _FAQ_REGRESSION_TERMS.keys() <= set(ids)):
+        raise ValueError("s6_faq_rehearsal_scope_invalid")
     continuation = not offline and authorization.continuation
     inherit = inherit or continuation
     parent = None
@@ -264,7 +313,7 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False)
             return (await asyncio.to_thread(read_snapshot, run, sample_id))["ai_llm_call_log"]
 
         def runtime(case=None):
-            transport = rehearsal_supplier(manifest["model"]["name"]) if offline else None
+            transport = rehearsal_supplier(manifest["model"]["name"], faq_regression=faq_regression) if offline else None
             return FormalEvalRuntime(manifest, ledger, run=run, java_url=JAVA, case=case,
                                      transport=transport, authorization=authorization, inherited_index=inherit)
 
@@ -320,6 +369,8 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False)
                                       "missing_evidence": verdict["missing_evidence"]}), flush=True)
                     if not fault and (report["status"] != "passed" or report["halted"]):
                         raise ValueError("s6_eval_log_reconciliation_failed")
+                    if faq_regression and sample_id in _FAQ_REGRESSION_TERMS:
+                        verify_faq_rehearsal(sample_id, proof, report)
                     if verdict["hard_failures"] or (offline or fault) and verdict["missing_evidence"]:
                         raise ValueError("s6_rehearsal_structural_evidence_failed")
                     if {"fixture_authority_missing_or_mismatch", "write_audit_missing", "write_receipt_delta_mismatch",
@@ -357,6 +408,7 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run")
     run.add_argument("sample", nargs="+")
+    run.add_argument("--faq-regression", action="store_true")
     inherit = commands.add_parser("inherit-check")
     inherit.add_argument("sample", nargs="+")
     formal = commands.add_parser("formal")
@@ -371,7 +423,8 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.command in ("run", "inherit-check"):
-            asyncio.run(rehearse(args.sample, inherit=args.command == "inherit-check"))
+            asyncio.run(rehearse(args.sample, inherit=args.command == "inherit-check",
+                                 faq_regression=args.command == "run" and args.faq_regression))
         elif args.command == "formal":
             from s6_eval_authorization import FormalAuthorization
             asyncio.run(rehearse([], authorization=FormalAuthorization(args.git_sha, args.rates_checked_at,

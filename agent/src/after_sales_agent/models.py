@@ -16,6 +16,10 @@ from after_sales_agent.evidence import (
     EvidenceCandidate,
     EvidenceDecision,
     EvidenceModelResult,
+    EvidenceSelectionDecision,
+    EvidenceSelectionError,
+    numbered_evidence_candidates,
+    resolve_evidence_selection,
 )
 
 
@@ -102,7 +106,7 @@ class QwenPlusAdapter:
             **options,
         )
         self._evidence_model = self._client.with_structured_output(
-            EvidenceDecision,
+            EvidenceSelectionDecision,
             method="json_mode",
             include_raw=True,
         )
@@ -159,10 +163,8 @@ class QwenPlusAdapter:
     async def check_evidence(
         self, query: str, candidates: list[EvidenceCandidate]
     ) -> EvidenceModelResult:
-        payload = {
-            "question": query,
-            "candidates": [candidate.model_dump(mode="json") for candidate in candidates],
-        }
+        numbered = numbered_evidence_candidates(candidates)
+        payload = {"question": query, "candidates": numbered}
         timer = CallTimer(provider=self.provider, model_name=self.model, call_type="EVIDENCE_CHECK")
         usage: dict[str, Any] = {}
         try:
@@ -174,28 +176,23 @@ class QwenPlusAdapter:
             )
             raw_message = response.get("raw")
             usage = dict(getattr(raw_message, "usage_metadata", None) or {})
-            decision = response.get("parsed")
-            if not isinstance(decision, EvidenceDecision):
-                error = response.get("parsing_error")
-                raise ValueError(
-                    "Qwen Plus returned an invalid evidence decision"
-                    if error is None
-                    else f"Qwen Plus evidence JSON could not be parsed: {type(error).__name__}"
-                )
-            result = EvidenceModelResult(
-                decision=decision,
-                provider=self.provider,
-                model=self.model,
-                usage=usage,
-            )
         except asyncio.CancelledError as exc:
             timer.finish(usage=usage, error=exc)
             raise
         except Exception as exc:
             timer.finish(usage=usage, error=exc)
             raise
+        # A billable response with known usage can succeed at the provider
+        # while the local evidence selection is rejected.
         timer.finish(usage=usage)
-        return result
+        selection = response.get("parsed")
+        if not isinstance(selection, EvidenceSelectionDecision):
+            return EvidenceModelResult(None, self.provider, self.model, usage, ("evidence_selection_schema_invalid",))
+        try:
+            decision = resolve_evidence_selection(selection, numbered)
+        except EvidenceSelectionError as exc:
+            return EvidenceModelResult(None, self.provider, self.model, usage, (str(exc),))
+        return EvidenceModelResult(decision, self.provider, self.model, usage)
 
 
 class MockModelAdapter:

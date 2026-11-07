@@ -13,7 +13,7 @@ from langchain_core.messages import HumanMessage
 
 from after_sales_agent.api import ChatRequest, ResumeRequest, SessionRequest
 from after_sales_agent.call_logging import call_context, set_active_call_log_sink
-from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision
+from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, EvidenceModelResult
 from after_sales_agent.live_budget import BudgetLedger, S6_EVAL_PROFILE
 from after_sales_agent.live_runtime import AcceptanceError
 from after_sales_agent.s6_eval_runtime import FormalEvalRuntime
@@ -95,6 +95,14 @@ class FormalEvalRuntimeTest(unittest.IsolatedAsyncioTestCase):
         snapshot = self.ledger.snapshot()
         self.assertEqual(snapshot["halt_code"], "s6_eval_evidence_quote_not_exact_source_substring")
         self.assertNotIn("只有原句", str(snapshot))
+
+    def test_invalid_passage_stops_with_resolver_code(self):
+        runtime = self.runtime()
+        result = EvidenceModelResult(None, "fixture", "fixture", {},
+                                     ("evidence_passage_doc_id_mismatch",))
+        with self.assertRaisesRegex(AcceptanceError, "s6_eval_evidence_passage_doc_id_mismatch"):
+            runtime.accept_evidence(result, [])
+        self.assertEqual(self.ledger.snapshot()["halt_code"], "s6_eval_evidence_passage_doc_id_mismatch")
 
     async def test_java_gate_consumes_preview_slot_and_rejects_duplicate_before_dispatch(self):
         self.case["rubric"] = {"turn_writes": [{"preview": 1, "refund": 0, "ticket": 0, "supplement": 0},

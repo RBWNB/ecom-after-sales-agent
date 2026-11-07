@@ -24,8 +24,10 @@ def offline_supplier(model=MODEL) -> httpx.MockTransport:
         else:
             payload = json.loads(query)
             quote = "满72小时后达到时间门槛。"
-            doc = next(item for item in payload["candidates"] if quote in item["text"])
-            content = json.dumps({"status": "partial", "evidence": [{"doc_id": doc["doc_id"], "quote": quote}],
+            doc, span = next((item, span) for item in payload["candidates"] for span in item["passages"]
+                             if quote in span["text"])
+            content = json.dumps({"status": "partial", "evidence": [{"doc_id": doc["doc_id"],
+                                                                    "passage_id": span["passage_id"]}],
                                   "unsupported_aspects": ["当前订单事实和投诉办理须查业务系统"],
                                   "clarification_question": None}, ensure_ascii=False)
         return httpx.Response(200, json={"id": "chatcmpl-s6-offline", "object": "chat.completion",

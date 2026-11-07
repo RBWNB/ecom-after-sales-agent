@@ -1,0 +1,155 @@
+"""Exercise policy examples and their publication with local test doubles."""
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from langchain_core.messages import HumanMessage
+from langgraph.checkpoint.memory import MemorySaver
+
+from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, EvidenceModelResult, EvidenceQuote
+from after_sales_agent.faq_contracts import content_hash
+from after_sales_agent.faq_index import read_approved_demo_faqs
+from after_sales_agent.faq_publication import deterministic_policy_conclusion
+from after_sales_agent.graph import build_graph
+from after_sales_agent.models import MockModelAdapter
+
+ROOT = Path(__file__).resolve().parents[2]
+STALLED = "物流停滞专项规则适用于待收货、实付金额大于零且物流状态为运输中断的订单。"
+ELAPSED = "从最后一次物流事件到业务核验时刻计算实际经过时间，满72小时后达到时间门槛。"
+MATERIAL = "请保留商品和包装，并在工单中说明问题现象；"
+REVIEW = "坐席根据订单和问题材料人工核查，再告知后续处理方式。"
+
+
+def _sources():
+    """Use frozen policy text with a test-only index and authoritative source stub."""
+    eligibility = json.loads((ROOT / "outputs/模拟电商售后政策语料-S4-v0.2.json").read_text(encoding="utf-8"))["entries"][0]
+    quality = next(item["metadata"] for item in read_approved_demo_faqs() if item["id"] == "FAQ-DEMO-004")
+    quality = {**quality, "answer": quality["source_text"]}
+    return [
+        EvidenceCandidate(doc_id=doc_id, title=item["title"], version=item["version"],
+                          source=item["source_location"], text=item["answer"], distance=0,
+                          content_version=1, content_hash=content_hash(item), index_fingerprint="test-index",
+                          synthetic=True)
+        for doc_id, item in (("FAQ-LOCAL-ELIGIBILITY", eligibility), ("FAQ-DEMO-004", quality))
+    ]
+
+
+def _quote(candidate, quote):
+    assert quote in candidate.text
+    return EvidenceQuote(doc_id=candidate.doc_id, quote=quote)
+
+
+def _citation(candidate, quote):
+    return {**candidate.model_dump(exclude={"text", "distance"}), "quote": _quote(candidate, quote).quote}
+
+
+def _question(sample):
+    cases = json.loads((ROOT / "eval/s6/coverage.json").read_text(encoding="utf-8"))
+    return next(case["turns"][0]["message"] for case in cases if case["sample_id"] == sample)
+
+
+class PolicyConclusionTests(unittest.IsolatedAsyncioTestCase):
+    """Check authorized read-only conclusions, no model tail, and source revocation."""
+
+    def setUp(self):
+        self.eligibility, self.quality = _sources()
+
+    async def _run_example(self, sample, evidence, *, status="supported", active=True):
+        # Only test doubles implement authority and model behavior in this test.
+        from test_conversations import FakeJava
+        java = FakeJava()
+        retriever = SimpleNamespace(search=AsyncMock(return_value=[self.eligibility, self.quality]),
+                                    revalidate=AsyncMock(return_value=active))
+        adapter = MockModelAdapter()
+        adapter.plan = AsyncMock(wraps=adapter.plan)
+        adapter.check_evidence = AsyncMock(return_value=EvidenceModelResult(
+            EvidenceDecision(status=status, evidence=evidence,
+                             unsupported_aspects=["质量问题的材料和核查流程"] if status == "partial" else []),
+            "test-double", "test-double", {}))
+        adapter.invoke = AsyncMock(wraps=adapter.invoke)
+        graph = build_graph(adapter, MemorySaver(), faq_retriever=retriever, business_client_factory=java.client)
+        result = await graph.ainvoke({"messages": [HumanMessage(content=_question(sample))],
+            "user_id": "demo-user", "order_id": "OD20261015001", "thread_id": "faq-example",
+            "turn_id": "turn-1", "task_id": "task-1", "final_answer": "", "turn_count": 0},
+            {"configurable": {"thread_id": "faq-example"}, "recursion_limit": 60})
+        self.assertEqual(java.requests, [])
+        adapter.plan.assert_awaited_once()
+        adapter.check_evidence.assert_awaited_once()
+        retriever.revalidate.assert_awaited_once()
+        return result, adapter
+
+    async def test_elapsed_example_publishes_comparison_with_exact_source_and_no_tail_call(self):
+        result, adapter = await self._run_example("C16", [_quote(self.eligibility, ELAPSED)])
+        adapter.invoke.assert_not_awaited()
+        self.assertIn("60 小时未满 72 小时", result["final_answer"])
+        self.assertIn("物流停滞专项的时间门槛", result["final_answer"])
+        self.assertIn(ELAPSED, result["final_answer"])
+        self.assertEqual(result["events"][-1]["citations"], [_citation(self.eligibility, ELAPSED)])
+        self.assertEqual(result["messages"][-1].content, result["final_answer"])
+        self.assertTrue(result["messages"][-1].additional_kwargs["faq_snapshot"])
+        self.assertNotIn("model_step", {event["type"] for event in result["events"]})
+
+    async def test_quality_example_requires_and_publishes_both_sources(self):
+        result, adapter = await self._run_example("C18", [
+            _quote(self.eligibility, STALLED), _quote(self.quality, MATERIAL), _quote(self.quality, REVIEW)])
+        adapter.invoke.assert_not_awaited()
+        self.assertIn("不能直接套用", result["final_answer"])
+        self.assertIn("待收货", result["final_answer"])
+        self.assertIn("保留商品和包装", result["final_answer"])
+        self.assertIn("由坐席根据订单和材料人工核查", result["final_answer"])
+        self.assertEqual(result["events"][-1]["citations"], [
+            _citation(self.eligibility, STALLED), _citation(self.quality, MATERIAL), _citation(self.quality, REVIEW)])
+
+    async def test_source_revocation_keeps_prepared_conclusion_out_of_publication(self):
+        result, adapter = await self._run_example("C16", [_quote(self.eligibility, ELAPSED)], active=False)
+        adapter.invoke.assert_not_awaited()
+        self.assertNotIn("60 小时", result["final_answer"])
+        self.assertNotIn(ELAPSED, result["final_answer"])
+        self.assertEqual(result["events"][-1]["citations"], [])
+        self.assertEqual(result["events"][-1]["faq_status"], "verification_error")
+        self.assertEqual(result["messages"][-1].content, result["final_answer"])
+
+    async def test_partial_keeps_missing_facet_and_quote_only_fallback(self):
+        result, adapter = await self._run_example("C18", [_quote(self.eligibility, STALLED)], status="partial")
+        adapter.invoke.assert_awaited_once()
+        self.assertIn("来源未覆盖：质量问题的材料和核查流程", result["final_answer"])
+        self.assertNotIn("不能直接套用", result["final_answer"])
+        self.assertEqual(result["events"][-1]["faq_status"], "partial")
+
+    def test_explicit_threshold_boundary_and_unsafe_examples(self):
+        citation = _citation(self.eligibility, ELAPSED)
+        def conclude(text, citations=(citation,), **flags):
+            return deterministic_policy_conclusion(
+                {"faq_query_required": True, "messages": [HumanMessage(content=text)], **flags},
+                list(citations), "supported")
+        self.assertIn("72 小时已满 72 小时", conclude("假设实际经过72小时，时间门槛到了吗？"))
+        for text in (
+            "假设实际没过了60小时，时间门槛到了吗？",
+            "假设实际经过60小时到70小时，时间门槛到了吗？",
+            "假设从付款开始实际经过60小时，时间门槛到了吗？",
+            "假设已经过了60小时，也可能已经过了80小时，时间门槛到了吗？",
+            "假设实际经过60小时，时间门槛到了吗？金额怎么确认？",
+            "假设实际经过了71小时90分钟，时间门槛到了吗？",
+            "假设实际经过71小时90分，时间门槛到了吗？",
+            "假设质保实际经过了60小时，时间门槛到了吗？",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(conclude(text))
+        self.assertIsNone(conclude(_question("C16"), ({**citation, "content_hash": "a" * 64},)))
+        self.assertIsNone(conclude(_question("C16"), pending_approval=True))
+        self.assertIsNone(conclude(_question("C16"), required_business_tools=["query_logistics"]))
+        self.assertIsNone(conclude(_question("C18"), (_citation(self.eligibility, STALLED),
+                                                      _citation(self.quality, MATERIAL))))
+
+    def test_negated_receipt_does_not_render_a_signed_quality_example(self):
+        citations = [_citation(self.eligibility, STALLED), _citation(self.quality, MATERIAL),
+                     _citation(self.quality, REVIEW)]
+        for receipt in ("尚未签收", "并未签收", "并非已经签收"):
+            with self.subTest(receipt=receipt):
+                question = f"假设商品{receipt}，但据说有质量故障，可以套用物流停滞规则吗？"
+                self.assertIsNone(deterministic_policy_conclusion(
+                    {"faq_query_required": True, "messages": [HumanMessage(content=question)]}, citations, "supported"))

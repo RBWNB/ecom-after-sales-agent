@@ -18,7 +18,7 @@ from after_sales_agent.business_routing import requested_ticket_kind, resolve_bu
 from after_sales_agent.call_logging import call_context
 from after_sales_agent.evidence import EvidenceCandidate
 from after_sales_agent.evidence_graph import build_evidence_check_graph
-from after_sales_agent.faq_publication import guard_policy_answer, has_current_ticket_receipt
+from after_sales_agent.faq_publication import deterministic_policy_conclusion, guard_policy_answer, has_current_ticket_receipt
 from after_sales_agent.models import ModelAdapter, TOOLS, system_message
 from after_sales_agent.rag import FAQRetriever, create_faq_retriever
 from after_sales_agent.execution import bounded, execute, failure, execution_window, operation_id_for, remaining_seconds
@@ -480,6 +480,17 @@ def build_graph(
             }
 
         current_status = state.get("business_check_status", "not_required")
+        faq_status = state.get("faq_support_status", "not_checked")
+        citations = state.get("faq_evidence", [])
+        conclusion = (deterministic_policy_conclusion(state, citations, faq_status)
+                      if current_status == "not_required" else None)
+        if conclusion:
+            # scoped_node still performs Java's final source admission before
+            # either the answer or the corresponding history can be published.
+            return {"messages": [AIMessage(content=conclusion)], "final_answer": conclusion,
+                    "tool_call_queue": [], "turn_count": turn_count,
+                    "events": [_event("assistant_message", content=conclusion, faq_status=faq_status,
+                                      citations=citations)]}
         if (current_status == "completed" and not state.get("tool_call_queue")
                 and not state.get("pending_approval") and (has_current_ticket_receipt(state)
                     or any(name in current_results for name in ("submit_refund", "cancel_refund"))
