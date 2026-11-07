@@ -319,9 +319,13 @@ class FormalEvalRuntime(AcceptanceRuntime):
         self.indexed.add(source.content_hash)
 
     def accept_evidence(self, result, candidates):
-        if (any(candidate.content_hash not in self.source_hashes for candidate in candidates)
-                or validate_evidence_decision(result.decision, candidates)):
-            self.reject("s6_eval_faq_evidence_invalid")
+        if any(candidate.content_hash not in self.source_hashes for candidate in candidates):
+            self.reject("s6_eval_faq_candidate_outside_freeze")
+        errors = validate_evidence_decision(result.decision, candidates)
+        if errors:
+            # Stable validators' codes distinguish bad IDs, excerpts and
+            # response structure without retaining the rejected model text.
+            self.reject("s6_eval_" + errors[0])
         return result
 
     async def invoke(self, kind, callback):

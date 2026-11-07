@@ -13,6 +13,7 @@ from langchain_core.messages import HumanMessage
 
 from after_sales_agent.api import ChatRequest, ResumeRequest, SessionRequest
 from after_sales_agent.call_logging import call_context, set_active_call_log_sink
+from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision
 from after_sales_agent.live_budget import BudgetLedger, S6_EVAL_PROFILE
 from after_sales_agent.live_runtime import AcceptanceError
 from after_sales_agent.s6_eval_runtime import FormalEvalRuntime
@@ -82,6 +83,18 @@ class FormalEvalRuntimeTest(unittest.IsolatedAsyncioTestCase):
         turn_id = turn_id or self.turn_id
         self.events.append({"type": "done", "turn_id": turn_id, "status": status})
         self.requests.append({"kind": kind, "turn_id": turn_id, "terminal_status": status})
+
+    def test_evidence_rejects_inexact_quote_with_safe_validator_code(self):
+        runtime = self.runtime()
+        candidate = EvidenceCandidate(doc_id="demo-faq", title="演示政策", version="1", source="test",
+                                      text="只有完整的连续原句。", distance=0.1, content_hash="0" * 64)
+        invalid = SimpleNamespace(decision=EvidenceDecision(status="supported",
+                                  evidence=[{"doc_id": "demo-faq", "quote": "只有原句。"}]))
+        with self.assertRaisesRegex(AcceptanceError, "s6_eval_evidence_quote_not_exact_source_substring"):
+            runtime.accept_evidence(invalid, [candidate])
+        snapshot = self.ledger.snapshot()
+        self.assertEqual(snapshot["halt_code"], "s6_eval_evidence_quote_not_exact_source_substring")
+        self.assertNotIn("只有原句", str(snapshot))
 
     async def test_java_gate_consumes_preview_slot_and_rejects_duplicate_before_dispatch(self):
         self.case["rubric"] = {"turn_writes": [{"preview": 1, "refund": 0, "ticket": 0, "supplement": 0},
