@@ -153,7 +153,7 @@ S3 的 U03 方向及实施已由 C26—C29 确认。C23 已纳入当前身份历
 
 ## S6：真实模型、效果与时延评测
 
-**状态：[S6 评测计划](docs/S6_PLAN.md)的口径已按 C47/C48 确认，正式题单与采集口径见[执行清单](docs/S6_FORMAL_RUN_PLAN.md)。** C53 使用 `qwen3.8-flash` 跑通真实浏览器的双回执、刷新恢复和同单坐席流转。C55 跑过 C01，在 C18 的 FAQ 证据门禁停测，三项正式指标未验收。见 [S6 冒烟记录](docs/S6_SMOKE_REPORT.md) 与 [正式评测记录](docs/S6_FORMAL_REPORT.md)。
+**状态：[S6 评测计划](docs/S6_PLAN.md)的口径已按 C47/C48 确认，正式题单与采集口径见[执行清单](docs/S6_FORMAL_RUN_PLAN.md)。** C53 使用 `qwen3.8-flash` 跑通真实浏览器的双回执、刷新恢复和同单坐席流转。C55 在 C18 的 FAQ 证据门禁停测。C56 的修复通过无付费回归，三项正式指标未验收。见 [正式评测记录](docs/S6_FORMAL_REPORT.md) 与 [C56 修复回归](docs/S6_FAQ_FIX_PLAN.md#c56-实施与无付费结果)。
 
 交付目标：
 
