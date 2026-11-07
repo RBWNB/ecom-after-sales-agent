@@ -48,7 +48,9 @@ async function main() {
       },
     })
     proof.manifest_sha256 = freeze.manifest_sha256
-    proof.evidence_mode = 'offline_rehearsal'
+    proof.evidence_mode = process.env.S6_EVIDENCE_MODE === 'formal'
+      ? (caseData.origin === 'offline_fault' ? 'offline_fault' : 'live')
+      : 'offline_rehearsal'
     proof.fixture_proof = JSON.parse(fs.readFileSync(path.join(caseRoot, 'fixture.json'), 'utf8'))
     fs.writeFileSync(path.join(caseRoot, 'browser.json'), JSON.stringify(proof), { flag: 'wx', mode: 0o600 })
   } finally {

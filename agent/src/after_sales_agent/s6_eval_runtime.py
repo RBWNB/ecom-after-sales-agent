@@ -1,4 +1,4 @@
-"""S6 正式评测的单进程段适配器。当前入口只接受本地供应商替身。"""
+"""S6 正式评测的单进程段、出站边界与证据对账。"""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from after_sales_agent.live_cost import settlement, validate_supplier_request
 from after_sales_agent.live_evidence import EvidenceError, _write_private_json
 from after_sales_agent.live_runtime import AcceptanceError, AcceptanceRuntime
 from after_sales_agent.s6_metrics import manifest_sha256
-from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_MODEL, FLASH_POLICY_SHA, ORDER, OWNER
+from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_MODEL, FLASH_POLICY_SHA, ORDER, OWNER, validate_workspace_host
 from after_sales_agent.state_contracts import SessionBusy
 
 
@@ -30,6 +30,7 @@ CALL_LOG_FIELDS = ("call_id", "call_type", "agent_thread_id", "turn_id", "node_n
 _OFFLINE_KEY = "offline-unusable-key"
 _QWEN = {"AGENT_CHAT", "EVIDENCE_CHECK"}
 _EMBEDDING = {"INDEX_EMBEDDING": "document", "QUERY_EMBEDDING": "query"}
+_READS = {"orders/query", "logistics/query", "refunds/preview-status", "tickets/context"}
 
 
 @dataclass
@@ -52,12 +53,100 @@ def _uuid(value):
         return False
 
 
+class EvalBusinessTransport(httpx.AsyncBaseTransport):
+    """仅将当前会话和请求已获准的模拟写入派发给独立 Java。"""
+
+    def __init__(self, runtime, inner=None):
+        self.runtime = runtime
+        self.inner = inner or httpx.AsyncHTTPTransport(retries=0, trust_env=False)
+
+    async def handle_async_request(self, request):
+        runtime = self.runtime
+        prefix = runtime.manifest["services"]["java_url"] + "/internal/tools/"
+        url = str(request.url)
+        name = url.removeprefix(prefix)
+        try:
+            body = json.loads(request.content)
+        except (TypeError, ValueError):
+            body = None
+        if (request.method != "POST" or not url.startswith(prefix)
+                or name not in _READS | {"refunds/preview", "refunds/submit", "refunds/cancel", "tickets"}
+                or not isinstance(body, dict) or body.get("user_id") != OWNER
+                or (name != "tickets/context" and body.get("order_id") != ORDER)
+                or not runtime.thread_id
+                or (name != "refunds/preview-status" and body.get("agent_thread_id") != runtime.thread_id)):
+            runtime.reject("s6_eval_java_request_denied")
+        if name in _READS:
+            return await self.inner.handle_async_request(request)
+        binding = _scope.get()
+        context = get_call_context()
+        if (binding is None or not runtime.commands or binding is not runtime.commands[-1] or not _uuid(context.turn_id)
+                or context.agent_thread_id != runtime.thread_id or binding.turn_id not in (None, context.turn_id)
+                or runtime.quiescing or runtime.stopping or runtime.ledger.snapshot()["halted"]):
+            runtime.reject("s6_eval_java_write_out_of_scope")
+        binding.turn_id = context.turn_id
+        expected = runtime.write_limits[binding.ordinal]
+        plan = runtime.turns[binding.ordinal]
+        if name == "tickets":
+            matter = body.get("matter_id")
+            action = body.get("matter_action")
+            ticket_turns = {context.turn_id}
+            if binding.kind == "resume" and binding.ordinal:
+                prior = runtime.commands[binding.ordinal - 1]
+                if prior.kind == "chat" and prior.turn_id:
+                    # The resumed graph can preserve the original complaint turn.
+                    ticket_turns.add(prior.turn_id)
+            if (body.get("turn_id") not in ticket_turns or not _uuid(matter)
+                    or action not in {"create", "continue"}
+                    or (action == "continue" and matter not in runtime.open_matters)):
+                runtime.reject("s6_eval_ticket_binding_invalid")
+            kind = "ticket" if action == "create" else "supplement"
+            limit = expected[kind]
+        elif name == "refunds/preview":
+            kind, limit = "preview", expected["preview"]
+        else:
+            kind = "refund" if name == "refunds/submit" else "cancel"
+            action = "confirm" if kind == "refund" else "cancel"
+            if plan.get("action") != action or not runtime.preview_token or body.get("preview_token") != runtime.preview_token:
+                runtime.reject("s6_eval_approval_binding_invalid")
+            limit = expected["refund"] if kind == "refund" else 1
+        slot = "write:" + kind
+        if binding.counts[slot] >= limit:
+            runtime.reject("s6_eval_java_write_limit")
+        # Consume before I/O. An unknown result never reopens the slot.
+        binding.counts[slot] += 1
+        try:
+            response = await self.inner.handle_async_request(request)
+            await response.aread()
+            result = response.json()
+            if response.is_success and result.get("ok") is True:
+                if kind == "preview":
+                    draft = result.get("draft") or {}
+                    runtime.preview_token = draft.get("preview_token") if result.get("eligible") else None
+                elif kind in {"refund", "cancel"}:
+                    runtime.preview_token = None
+                elif kind == "ticket" and result.get("result_kind") == "created" and result.get("status") == "待处理":
+                    runtime.open_matters.add(matter)
+                elif kind == "ticket" or result.get("result_kind") != "reused":
+                    runtime.reject("s6_eval_ticket_result_out_of_scope")
+            elif response.status_code >= 500:
+                runtime.reject("s6_eval_java_write_outcome_unknown")
+            return response
+        except BaseException:
+            runtime.ledger.halt("s6_eval_java_write_outcome_unknown")
+            raise
+
+    async def aclose(self):
+        await self.inner.aclose()
+
+
 class FormalEvalRuntime(AcceptanceRuntime):
-    """复用真实适配器和持久账本，在隔离库按冻结题单串行运行离线演练。"""
+    """复用真实适配器和持久账本，在隔离库按冻结题单串行运行。"""
 
     def __init__(self, manifest, ledger, *, run: Path, java_url: str, case: dict | None,
-                 transport: httpx.MockTransport, java_transport=None):
-        if not isinstance(transport, httpx.MockTransport):
+                 transport: httpx.MockTransport | None, java_transport=None, authorization=None):
+        offline = authorization is None
+        if offline and not isinstance(transport, httpx.MockTransport):
             raise AcceptanceError("s6_eval_offline_transport_required")
         if (not re.fullmatch(r"http://127\.0\.0\.1:\d{1,5}", java_url)
                 or not 1024 <= int(java_url.rsplit(":", 1)[1]) <= 65535):
@@ -67,6 +156,11 @@ class FormalEvalRuntime(AcceptanceRuntime):
                 or ledger.path.resolve().parent != run):
             raise AcceptanceError("s6_eval_run_mismatch")
         self.manifest_sha = manifest_sha256(manifest)
+        host = "offline-s6.invalid"
+        if not offline:
+            host = validate_workspace_host(authorization.validate(run, self.manifest_sha))
+            if transport is not None or java_transport is not None:
+                raise AcceptanceError("s6_eval_live_transport_invalid")
         expected_model = {"name": FLASH_MODEL, "region": "cn-beijing", "enable_thinking": False,
                           "temperature": 0, "max_output_tokens": 1536, "sdk_max_retries": 0}
         source_hashes = {source["content_hash"] for source in manifest["policy_sources"]}
@@ -80,20 +174,24 @@ class FormalEvalRuntime(AcceptanceRuntime):
                            and item["case_sha256"] == self.case_sha for item in manifest["samples"])):
             raise AcceptanceError("s6_eval_case_not_frozen")
         self.turns = json.loads(json.dumps(case["turns"])) if case is not None else []
+        self.write_limits = json.loads(json.dumps(case["rubric"]["turn_writes"])) if case and "rubric" in case else []
+        self.preview_token = None
+        self.open_matters: set[str] = set()
         self.thread_id = None
         self.creating_session = False
         self.commands: list[_RequestScope] = []
         self.indexed: set[str] = set()
         self.reconciled = False
         self.java_transport = java_transport
+        self.authorization = authorization
         self.evidence_dir = run / "cases" / (self.sample_id or "index") / "provider"
         paths = {"checkpoint_db": str(self.evidence_dir / "checkpoints.sqlite"),
                  "chroma": str(run / "chroma"), "evidence_root": str(self.evidence_dir)}
         if any(Path(path).resolve() != Path(path) for path in paths.values()):
             raise AcceptanceError("s6_eval_path_not_isolated")
         self.manifest = {"run_id": ledger.run_id,
-                         "model": {**expected_model, "base_url": "https://offline-s6.invalid/compatible-mode/v1",
-                                   "embedding_url": "https://offline-s6.invalid/api/v1/services/embeddings/text-embedding/text-embedding"},
+                         "model": {**expected_model, "base_url": f"https://{host}/compatible-mode/v1",
+                                   "embedding_url": f"https://{host}/api/v1/services/embeddings/text-embedding/text-embedding"},
                          "index": {"model": "text-embedding-v4", "dimension": 1024,
                                    "collection": "after_sales_faq_s6_eval_" + ledger.run_id.replace("-", "")},
                          "services": {"java_url": java_url}, "sync_enabled": case is None,
@@ -107,7 +205,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
         ledger.configure_money(limit_micros=S6_EVAL_LIMIT_MICROS,
             qwen_attempt_micros=FLASH_COST_POLICY["qwen_attempt_micros"],
             embedding_attempt_micros=FLASH_COST_POLICY["embedding_attempt_micros"], policy_sha256=FLASH_POLICY_SHA)
-        self._bind_runtime(ledger, offline=True, transport=transport, money_enabled=True, execution_paths=paths)
+        self._bind_runtime(ledger, offline=offline, transport=transport, money_enabled=True, execution_paths=paths)
         self.ledger.begin_scene(S6_EVAL_SCENE, self.segment)
         _write_private_json(self.evidence_dir / "scope.json", self._scope_fields())
 
@@ -116,9 +214,10 @@ class FormalEvalRuntime(AcceptanceRuntime):
                 "manifest_sha256": self.manifest_sha, "case_sha256": self.case_sha}
 
     def environment(self):
-        """调用方在启动 FastAPI 前设置的冻结配置，含不能用于真实服务的合成 Key。"""
-        return {"AGENT_MODEL_PROVIDER": "qwen", "QWEN_MODEL": FLASH_MODEL,
-                "DASHSCOPE_API_KEY": _OFFLINE_KEY, "DASHSCOPE_BASE_URL": self.manifest["model"]["base_url"],
+        """冻结公开配置。离线演练附带不能访问供应商的合成 Key。"""
+        return {**({"DASHSCOPE_API_KEY": _OFFLINE_KEY} if self.offline else {}),
+                "AGENT_MODEL_PROVIDER": "qwen", "QWEN_MODEL": FLASH_MODEL,
+                "DASHSCOPE_BASE_URL": self.manifest["model"]["base_url"],
                 "DASHSCOPE_EMBEDDING_URL": self.manifest["model"]["embedding_url"],
                 "JAVA_BUSINESS_API": self.manifest["services"]["java_url"],
                 "AGENT_CHECKPOINT_DB": self.execution_paths["checkpoint_db"],
@@ -128,8 +227,13 @@ class FormalEvalRuntime(AcceptanceRuntime):
                 "AI_CALL_LOG_ENABLED": "true", "FAQ_INDEX_SYNC_ENABLED": str(self.sample_id is None).lower()}
 
     def verify_environment(self):
-        if any(os.getenv(key) != value for key, value in self.environment().items()):
+        if (any(os.getenv(key) != value for key, value in self.environment().items())
+                or not os.getenv("DASHSCOPE_API_KEY")
+                or (os.getenv("DASHSCOPE_API_KEY") == _OFFLINE_KEY) != self.offline):
             self.reject("s6_eval_environment_mismatch")
+
+    def agent_key(self):
+        return _OFFLINE_KEY if self.offline else self.authorization.read_key()
 
     def reject(self, code):
         self.ledger.halt(code)
@@ -138,7 +242,8 @@ class FormalEvalRuntime(AcceptanceRuntime):
     def business_client(self, **options):
         if options.get("base_url") != self.manifest["services"]["java_url"]:
             self.reject("s6_eval_business_endpoint_mismatch")
-        client = httpx.AsyncClient(transport=self.java_transport, trust_env=False, follow_redirects=False, **options)
+        transport = EvalBusinessTransport(self, self.java_transport) if self.write_limits or not self.offline else self.java_transport
+        client = httpx.AsyncClient(transport=transport, trust_env=False, follow_redirects=False, **options)
         self._clients.append(client)
         return client
 
@@ -210,7 +315,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
                     or any(row["turn_id"] == context.turn_id for row in self.ledger.records(self.segment))):
                 self.reject("s6_eval_index_invocation_not_bound")
         else:
-            if (binding is None or binding is not self.commands[-1] or context.agent_thread_id != self.thread_id
+            if (binding is None or not self.commands or binding is not self.commands[-1] or context.agent_thread_id != self.thread_id
                     or binding.turn_id not in (None, context.turn_id)
                     or any(item.turn_id == context.turn_id for item in self.commands[:-1])):
                 self.reject("s6_eval_request_invocation_not_bound")
@@ -339,7 +444,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
         if errors:
             self.ledger.halt(sorted(errors)[0])
         snapshot = self.ledger.snapshot()
-        report = {**self._scope_fields(), "schema_version": 1, "origin": "offline_rehearsal",
+        report = {**self._scope_fields(), "schema_version": 1, "origin": "offline_rehearsal" if self.offline else "live",
                   "status": "failed" if errors else "passed", "errors": sorted(errors),
                   "halted": snapshot["halted"], "halt_code": snapshot["halt_code"],
                   "thread_id": self.thread_id, "requests": observed, "collector": checkpoint,

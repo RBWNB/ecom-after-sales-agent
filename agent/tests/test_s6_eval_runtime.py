@@ -50,9 +50,10 @@ class FormalEvalRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.app = SimpleNamespace(state=SimpleNamespace(conversations=self.conversations, session_store=self.store))
         self.addCleanup(set_active_call_log_sink, None)
 
-    def runtime(self, *, case=True):
+    def runtime(self, *, case=True, java_transport=None):
         runtime = FormalEvalRuntime(self.manifest, self.ledger, run=self.run, java_url="http://127.0.0.1:8080",
-                                 case=self.case if case else None, transport=httpx.MockTransport(self.supplier))
+                                 case=self.case if case else None, transport=httpx.MockTransport(self.supplier),
+                                 java_transport=java_transport)
         runtime.app = self.app
         return runtime
 
@@ -81,6 +82,44 @@ class FormalEvalRuntimeTest(unittest.IsolatedAsyncioTestCase):
         turn_id = turn_id or self.turn_id
         self.events.append({"type": "done", "turn_id": turn_id, "status": status})
         self.requests.append({"kind": kind, "turn_id": turn_id, "terminal_status": status})
+
+    async def test_java_gate_consumes_preview_slot_and_rejects_duplicate_before_dispatch(self):
+        self.case["rubric"] = {"turn_writes": [{"preview": 1, "refund": 0, "ticket": 0, "supplement": 0},
+                                               {"preview": 0, "refund": 1, "ticket": 0, "supplement": 0}]}
+        self.manifest["samples"][0]["case_sha256"] = manifest_sha256(self.case)
+        sent = []
+
+        def java(request):
+            sent.append(request.url.path)
+            return httpx.Response(200, json={"ok": True, "eligible": True, "draft": {"preview_token": "test-preview"}})
+
+        runtime = self.runtime(java_transport=httpx.MockTransport(java))
+        await runtime.create_session(self.conversations, SessionRequest())
+        payload = {"user_id": "demo-user", "order_id": "OD20261015001", "agent_thread_id": self.thread_id}
+        with runtime.admit(operation="chat", request=self.chat()), call_context(
+                agent_thread_id=self.thread_id, turn_id=self.turn_id, node_name="tools"):
+            async with runtime.business_client(base_url="http://127.0.0.1:8080") as client:
+                await client.post("/internal/tools/refunds/preview", json=payload)
+                with self.assertRaisesRegex(AcceptanceError, "s6_eval_java_write_limit"):
+                    await client.post("/internal/tools/refunds/preview", json=payload)
+        self.assertEqual(sent, ["/internal/tools/refunds/preview"])
+        self.assertEqual(self.ledger.snapshot()["halt_code"], "s6_eval_java_write_limit")
+
+    async def test_java_gate_rejects_continue_without_bound_open_matter(self):
+        self.case["rubric"] = {"turn_writes": [{"preview": 0, "refund": 0, "ticket": 0, "supplement": 1},
+                                               {"preview": 0, "refund": 0, "ticket": 0, "supplement": 0}]}
+        self.manifest["samples"][0]["case_sha256"] = manifest_sha256(self.case)
+        sent = []
+        runtime = self.runtime(java_transport=httpx.MockTransport(lambda request: sent.append(request)))
+        await runtime.create_session(self.conversations, SessionRequest())
+        payload = {"user_id": "demo-user", "order_id": "OD20261015001", "agent_thread_id": self.thread_id,
+                   "turn_id": self.turn_id, "matter_action": "continue", "matter_id": str(uuid4())}
+        with runtime.admit(operation="chat", request=self.chat()), call_context(
+                agent_thread_id=self.thread_id, turn_id=self.turn_id, node_name="tools"):
+            async with runtime.business_client(base_url="http://127.0.0.1:8080") as client:
+                with self.assertRaisesRegex(AcceptanceError, "s6_eval_ticket_binding_invalid"):
+                    await client.post("/internal/tools/tickets", json=payload)
+        self.assertEqual(sent, [])
 
     async def test_exact_chat_binding_and_unmetered_resume_reconcile_separately(self):
         runtime = self.runtime()

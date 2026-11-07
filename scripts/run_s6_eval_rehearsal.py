@@ -125,13 +125,14 @@ def serve_fault_agent(run: Path, case: dict, env: dict):
 
 @asynccontextmanager
 async def serve_agent(runtime):
-    """只在当前隔离段装入受控本地运行时。"""
+    """只在当前隔离段装入受控运行时，Key 只交给 Python。"""
     import uvicorn
     from after_sales_agent.api import app
 
     old_environment = dict(os.environ)
+    settings = {**runtime.environment(), "DASHSCOPE_API_KEY": runtime.agent_key(), "ANONYMIZED_TELEMETRY": "False"}
     os.environ.clear()
-    os.environ.update({**runtime.environment(), "ANONYMIZED_TELEMETRY": "False"})
+    os.environ.update(settings)
     app.state.acceptance_runtime = runtime
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8000,
                                            access_log=False, log_level="warning"))
@@ -178,7 +179,7 @@ async def capture(node: str, env: dict, run: Path, case: dict) -> dict:
     return json.loads((run / "cases" / sample_id / "browser.json").read_text(encoding="utf-8"))
 
 
-async def rehearse(ids: list[str]) -> None:
+async def rehearse(ids: list[str], *, authorization=None) -> None:
     from after_sales_agent.s6_eval_runtime import FormalEvalRuntime
 
     manifest, frozen = prepare()
@@ -187,6 +188,10 @@ async def rehearse(ids: list[str]) -> None:
     if (len(selected) != len(manifest["samples"])
             or any(manifest_sha256(selected[row["sample_id"]]) != row["case_sha256"] for row in manifest["samples"])):
         raise ValueError("s6_rehearsal_case_digest_mismatch")
+    offline = authorization is None
+    if not offline:
+        ids = [sample for sample, case in selected.items() if case["origin"] == "offline_fault"]
+        ids.extend(sample for sample, case in selected.items() if case["origin"] == "live")
     if len(set(ids)) != len(ids) or not ids or set(ids) - selected.keys():
         raise ValueError("s6_rehearsal_selection_invalid")
     env, node = child_environment()
@@ -197,19 +202,28 @@ async def rehearse(ids: list[str]) -> None:
         raise ValueError("s6_rehearsal_browser_unavailable")
     run = WORK / str(uuid4())
     run.mkdir(parents=True, mode=0o700)
-    print(json.dumps({"status": "preparing", "run": str(run), "offline": True}), flush=True)
+    print(json.dumps({"status": "preparing", "run": str(run), "offline": offline}), flush=True)
     _write_private_json(run / "manifest.json", manifest)
     _write_private_json(run / "freeze.json", frozen)
     target = provision_mysql(run)
     ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=S6_EVAL_PROFILE)
     fixtures = json.loads(FIXTURES.read_text(encoding="utf-8"))
+    finished = []
+    current_sample = None
+    failure = None
     try:
+        if not offline:
+            claim = authorization.claim(run, frozen["manifest_sha256"])
+            _write_private_json(run / "execution-claim.json", claim)
+            browser_env["S6_EVIDENCE_MODE"] = "formal"
+
         async def logs(sample_id=None):
             return (await asyncio.to_thread(read_snapshot, run, sample_id))["ai_llm_call_log"]
 
         def runtime(case=None):
+            transport = rehearsal_supplier(manifest["model"]["name"]) if offline else None
             return FormalEvalRuntime(manifest, ledger, run=run, java_url=JAVA, case=case,
-                                     transport=rehearsal_supplier(manifest["model"]["name"]))
+                                     transport=transport, authorization=authorization)
 
         policies = []
         if any(selected[sample_id]["origin"] == "live" for sample_id in ids):
@@ -233,6 +247,7 @@ async def rehearse(ids: list[str]) -> None:
                     return False
                 wait_until(web_ready, "S6 rehearsal Vue", 30, [vue])
             for sample_id in ids:
+                current_sample = sample_id
                 case = selected[sample_id]
                 case_root = run / "cases" / sample_id
                 case_root.mkdir(parents=True, mode=0o700)
@@ -255,24 +270,44 @@ async def rehearse(ids: list[str]) -> None:
                             proof = await capture(node, browser_env, run, case)
                             report = await stage.reconcile(lambda: logs(sample_id),
                                                            requests=[turn["request"] for turn in proof["turns"]])
-                            save_reconciliation(case_root / "log-reconciliation.json", report)
+                            _write_private_json(case_root / "log-reconciliation.json", report)
                     verdict = verify_case(case, proof, fixtures)
                     _write_private_json(case_root / "structural-verdict.json", verdict)
                     print(json.dumps({"sample_id": sample_id, "requests": len(proof["turns"]),
                                       "hard_failures": verdict["hard_failures"],
                                       "missing_evidence": verdict["missing_evidence"]}), flush=True)
-                    if verdict["hard_failures"] or verdict["missing_evidence"]:
+                    if not fault and (report["status"] != "passed" or report["halted"]):
+                        raise ValueError("s6_eval_log_reconciliation_failed")
+                    if verdict["hard_failures"] or (offline or fault) and verdict["missing_evidence"]:
                         raise ValueError("s6_rehearsal_structural_evidence_failed")
+                    if {"fixture_authority_missing_or_mismatch", "write_audit_missing", "write_receipt_delta_mismatch",
+                        "receipt_hash_missing", "read_audit_missing", "request_terminal_missing"} & set(verdict["missing_evidence"]):
+                        raise ValueError("s6_eval_required_capture_failed")
+                    finished.append(sample_id)
+                    current_sample = None
         if policies:
             ledger.complete_scene(S6_EVAL_SCENE)
-        print(json.dumps({"status": "rehearsed", "offline": True, "supplier_network_requests": 0,
+        print(json.dumps({"status": "rehearsed" if offline else "captured", "offline": offline,
+                          "supplier_network_requests": 0 if offline else len(ledger.http_records()),
                           "manifest_sha256": frozen["manifest_sha256"]}), flush=True)
-    except BaseException:
+    except BaseException as error:
+        failure = stable_code(error)
         if not ledger.snapshot()["halted"]:
-            ledger.halt("s6_rehearsal_stopped")
+            ledger.halt("s6_eval_execution_stopped" if not offline else "s6_rehearsal_stopped")
         raise
     finally:
-        ledger.close()
+        try:
+            if not offline:
+                _write_private_json(run / "run-summary.json", {"run_id": run.name, "offline": False,
+                                    "finished": finished, "planned": ids, "budget": ledger.snapshot(),
+                                    "failed_sample": current_sample, "stop_code": failure})
+        finally:
+            ledger.close()
+
+
+def stable_code(error: BaseException) -> str:
+    code = str(error)
+    return code if code.startswith("s6_") and code.isidentifier() else type(error).__name__
 
 
 def main() -> int:
@@ -280,6 +315,10 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run")
     run.add_argument("sample", nargs="+")
+    formal = commands.add_parser("formal")
+    formal.add_argument("--confirm-c54", required=True, action="store_true")
+    formal.add_argument("--git-sha", required=True)
+    formal.add_argument("--rates-checked-at", required=True)
     snapshot = commands.add_parser("snapshot")
     snapshot.add_argument("run", type=Path)
     snapshot.add_argument("sample")
@@ -287,12 +326,13 @@ def main() -> int:
     try:
         if args.command == "run":
             asyncio.run(rehearse(args.sample))
+        elif args.command == "formal":
+            from s6_eval_authorization import FormalAuthorization
+            asyncio.run(rehearse([], authorization=FormalAuthorization(args.git_sha, args.rates_checked_at)))
         else:
             print(json.dumps(read_snapshot(args.run, args.sample), ensure_ascii=False))
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError, httpx.HTTPError) as error:
-        code = str(error)
-        print(json.dumps({"status": "stopped", "code": code if code.startswith("s6_") and code.isidentifier()
-                          else type(error).__name__}), flush=True)
+        print(json.dumps({"status": "stopped", "code": stable_code(error)}), flush=True)
         return 1
     return 0
 

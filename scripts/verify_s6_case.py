@@ -65,7 +65,7 @@ def _fixture_matches(case, proof, fixtures, profile):
             and age == timedelta(hours=profile["hours_since_event"]))
 
 
-def _check_turn_writes(before, after, events, expected, thread, hard, missing):
+def _check_turn_writes(before, after, events, thread, hard, missing):
     old_audits = _rows(before, "sys_operation_log", "id")
     audited = {(row["operation_type"], row["biz_id"], row["result"])
                for row in after["sys_operation_log"] if row["id"] not in old_audits and row["agent_thread_id"] == thread}
@@ -101,7 +101,8 @@ def _check_turn_writes(before, after, events, expected, thread, hard, missing):
     old, new = (_rows(state, "business_operation_receipt", "receipt_id") for state in (before, after))
     if any(new.get(key) != value for key, value in old.items()):
         hard.add("existing_receipt_changed")
-    required = Counter({"SUBMIT_REFUND": expected["refund"], "CREATE_TICKET": expected["ticket"] + expected["supplement"],
+    ticket_writes = sum(len(after[table]) - len(before[table]) for table in ("service_ticket", "ticket_supplement"))
+    required = Counter({"SUBMIT_REFUND": len(refunds), "CREATE_TICKET": ticket_writes,
                         "CANCEL_REFUND_PREVIEW": int(cancel_receipt)})
     actual = Counter(row["operation_type"] for key, row in new.items() if key not in old)
     if actual != +required:
@@ -286,7 +287,7 @@ def verify_case(case: dict, proof: dict, fixtures: dict) -> dict:
                 hard.add("refund_preview_binding_mismatch")
         if any(not _SHA.fullmatch(row.get("result_json_sha") or "") for row in after["business_operation_receipt"]):
             missing.add("receipt_hash_missing")
-        _check_turn_writes(before, after, events, approved_turns[index], thread, hard, missing)
+        _check_turn_writes(before, after, events, thread, hard, missing)
     if len(requests) != len(case["turns"]):
         missing.add("case_script_incomplete")
     if case["origin"] == "offline_fault":
