@@ -49,7 +49,8 @@
 | [docs/S4_REPORT.md](S4_REPORT.md) | 实际测试、独立库、跨服务、浏览器及重启证据 | S4工程验收完成 |
 | [docs/S5_PLAN.md](S5_PLAN.md) | 浏览器组合主线、独立无付费复现、U01交付边界与真实冒烟门禁 | C45 实施基线 |
 | [docs/S5_REPORT.md](S5_REPORT.md) | 桌面与窄屏主线、三个对照、数据库复核和测试证据 | C45 无付费验收完成 |
-| [docs/S6_PLAN.md](S6_PLAN.md) | 当前版本真实冒烟建议、正式数据划分、指标、日志对账及费用门禁 | 草案待确认 |
+| [docs/S6_PLAN.md](S6_PLAN.md) | 当前版本真实冒烟、正式数据划分、指标、日志对账及费用门禁 | C47/C48 确认评测口径，冒烟结果见 S6_SMOKE_REPORT |
+| [docs/S6_FORMAL_RUN_PLAN.md](S6_FORMAL_RUN_PLAN.md) | 独立题单、夹具、采集、分母及正式批次额度提案 | 离线准备，正式批次待批准 |
 
 ### 原始讨论、契约与评测资料
 
@@ -77,6 +78,8 @@ S5 使用 [独立演示启动器](../scripts/run_s5_demo.py) 创建隔离的 MyS
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
 | [scripts/evaluate_evidence_v2.py](../scripts/evaluate_evidence_v2.py) | 正式校准/旧保留集回归入口、日志预探测与排空对账 | 已实现；无日志/无服务提前退出已验证；新真实落库评测待跑 |
+| [eval/s6](../eval/s6) 与 [scripts/prepare_s6_evaluation.py](../scripts/prepare_s6_evaluation.py) | 独立问询、任务、安全对照、夹具与清单校验 | 120 条题、144 个主计时请求段，独立于历史回归 |
+| [scripts/run_s6_eval_rehearsal.py](../scripts/run_s6_eval_rehearsal.py) | S6 离线串行演练，连接独立 MySQL、实际浏览器、证据核验和本地供应商替身 | 不计费，真实出站另行接入 |
 | [scripts/run-demo.sh](../scripts/run-demo.sh) | 启动Java/Python/Vite，日志到work | 已验证本机Mock启动；依赖本机环境 |
 | [scripts/run-mysql-demo.sh](../scripts/run-mysql-demo.sh) | 启动MySQL并启用business-mysql/调用日志，再运行demo | 已实现；业务模式联调已有记录 |
 | [scripts/verify-business-mysql.sh](../scripts/verify-business-mysql.sh) | 启动MySQL、设置环境并运行业务集成测试 | S2业务4项通过、0跳过 |
