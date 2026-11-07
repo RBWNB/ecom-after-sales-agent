@@ -5,11 +5,13 @@ from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from after_sales_agent.live_budget import (
     BudgetError,
     BudgetLedger,
+    S6_EVAL_CONTINUATION_PROFILE,
     S6_EVAL_LIMIT_MICROS,
     S6_EVAL_LIMITS,
     S6_EVAL_PROFILE,
@@ -98,6 +100,48 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
         resumed = self.open_eval()
         self.configure_money(resumed)
         self.assert_code("run_halted", resumed.new_segment)
+
+    def test_continuation_carries_six_attempts_and_settled_cost_without_reopening_parent(self):
+        parent = self.open_eval()
+        self.configure_money(parent)
+        segment = self.begin(parent)
+        for cost in (65, 65, 65, 65, 70, 70):
+            invocation = self.enter(parent, segment, "INDEX_EMBEDDING")
+            attempt = parent.reserve_http(invocation)
+            parent.settle_http(attempt["attempt_id"], cost, input_tokens=cost * 2, output_tokens=0)
+            parent.finish_adapter(invocation)
+        parent.seal_segment(segment)
+        parent.halt("s6_eval_execution_stopped")
+        parent.close()
+        original = self.path.read_bytes()
+        digest = hashlib.sha256(original).hexdigest()
+
+        def new_child():
+            identifier = str(uuid4())
+            ledger = BudgetLedger(self.path.parent.parent / identifier / "budget.sqlite", identifier,
+                                  profile=S6_EVAL_CONTINUATION_PROFILE)
+            self.addCleanup(ledger.close)
+            self.configure_money(ledger)
+            return ledger
+
+        missing = new_child()
+        self.assert_code("eval_money_policy_required", self.reserve, missing, self.begin(missing), "AGENT_CHAT")
+        with patch("after_sales_agent.live_budget.S6_EVAL_PARENT_ID", self.run_id), patch(
+                "after_sales_agent.live_budget.S6_EVAL_PARENT_SHA", digest):
+            child = new_child()
+            child.carry_forward(self.path, digest)
+            child.carry_forward(self.path, digest)
+            other = new_child()
+            self.assert_code("successor_already_claimed", other.carry_forward, self.path, digest)
+            self.assertEqual(child.snapshot()["cumulative_total_http_attempts"], 6)
+            self.assertEqual(child.snapshot()["money"]["remaining_micros"], 6_999_600)
+            self.assertEqual(child.records(), [])
+            child_segment = self.begin(child)
+            self.finish_one(child, child_segment, "AGENT_CHAT")
+            self.assertEqual(child.snapshot()["cumulative_total_http_attempts"], 7)
+            self.assertEqual(child.snapshot()["money"]["committed_upper_micros"], 410)
+            self.assert_code("adapter_budget_exhausted", self.reserve, child, child_segment, "INDEX_EMBEDDING")
+            self.assertEqual(self.path.read_bytes(), original)
 
     def test_all_http_limits_preserved_across_reopen(self):
         ledger = self.open_eval()

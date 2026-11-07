@@ -16,7 +16,8 @@ import httpx
 
 from after_sales_agent.call_logging import get_call_context
 from after_sales_agent.evidence import validate_evidence_decision
-from after_sales_agent.live_budget import S6_EVAL_LIMIT_MICROS, S6_EVAL_PROFILE, S6_EVAL_SCENE
+from after_sales_agent.live_budget import (S6_EVAL_CONTINUATION_PROFILE, S6_EVAL_LIMIT_MICROS, S6_EVAL_PARENT_ID,
+                                          S6_EVAL_PARENT_SHA, S6_EVAL_PROFILE, S6_EVAL_SCENE)
 from after_sales_agent.live_cost import settlement, validate_supplier_request
 from after_sales_agent.live_evidence import EvidenceError, _write_private_json
 from after_sales_agent.live_runtime import AcceptanceError, AcceptanceRuntime
@@ -155,17 +156,24 @@ class FormalEvalRuntime(AcceptanceRuntime):
     """复用真实适配器和持久账本，在隔离库按冻结题单串行运行。"""
 
     def __init__(self, manifest, ledger, *, run: Path, java_url: str, case: dict | None,
-                 transport: httpx.MockTransport | None, java_transport=None, authorization=None):
+                 transport: httpx.MockTransport | None, java_transport=None, authorization=None,
+                 inherited_index: bool = False):
         offline = authorization is None
+        continuation = not offline and authorization.continuation
         if offline and not isinstance(transport, httpx.MockTransport):
             raise AcceptanceError("s6_eval_offline_transport_required")
         if (not re.fullmatch(r"http://127\.0\.0\.1:\d{1,5}", java_url)
                 or not 1024 <= int(java_url.rsplit(":", 1)[1]) <= 65535):
             raise AcceptanceError("s6_eval_java_endpoint_invalid")
         run = Path(run)
-        if (run.resolve() != run or run.name != ledger.run_id or ledger.profile != S6_EVAL_PROFILE
+        expected_profile = S6_EVAL_CONTINUATION_PROFILE if continuation else S6_EVAL_PROFILE
+        if (run.resolve() != run or run.name != ledger.run_id or ledger.profile != expected_profile
                 or ledger.path.resolve().parent != run):
             raise AcceptanceError("s6_eval_run_mismatch")
+        if ((inherited_index and case is None) or (not offline and inherited_index != continuation)):
+            raise AcceptanceError("s6_eval_inherited_index_scope_invalid")
+        if continuation and (ledger.snapshot()["carry_in"] or {}).get("sha256") != S6_EVAL_PARENT_SHA:
+            raise AcceptanceError("s6_eval_parent_budget_required")
         self.manifest_sha = manifest_sha256(manifest)
         host = "offline-s6.invalid"
         if not offline:
@@ -204,7 +212,8 @@ class FormalEvalRuntime(AcceptanceRuntime):
                          "model": {**expected_model, "base_url": f"https://{host}/compatible-mode/v1",
                                    "embedding_url": f"https://{host}/api/v1/services/embeddings/text-embedding/text-embedding"},
                          "index": {"model": "text-embedding-v4", "dimension": 1024,
-                                   "collection": "after_sales_faq_s6_eval_" + ledger.run_id.replace("-", "")},
+                                   "collection": "after_sales_faq_s6_eval_" + (
+                                       S6_EVAL_PARENT_ID if inherited_index else ledger.run_id).replace("-", "")},
                          "services": {"java_url": java_url}, "sync_enabled": case is None,
                          "approvals": {"approved_source_hashes": sorted(source_hashes)}}
         # A crashed or previously attempted sample cannot be opened as a fresh trial.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从 C54 的隔离取证和逐题复核汇总正式 S6 指标。"""
+"""从 C54/C55 的隔离取证和逐题复核汇总正式 S6 指标。"""
 
 import argparse
 import json
@@ -33,8 +33,9 @@ def score(run: Path, reviews: dict | None = None) -> dict:
     digest = manifest_sha256(manifest)
     claim = _read(run / "execution-claim.json")
     summary = _read(run / "run-summary.json")
-    if (claim["authorization"], claim["run_id"], claim["manifest_sha256"], summary["run_id"], summary["offline"]) != (
-            "C54", run.name, digest, run.name, False):
+    if (claim["authorization"] not in {"C54", "C55"}
+            or (claim["run_id"], claim["manifest_sha256"], summary["run_id"], summary["offline"])
+            != (run.name, digest, run.name, False)):
         raise ValueError("s6_formal_run_binding_invalid")
     if reviews is not None and (reviews["run_id"], reviews["manifest_sha256"]) != (run.name, digest):
         raise ValueError("s6_formal_review_binding_invalid")
@@ -49,6 +50,26 @@ def score(run: Path, reviews: dict | None = None) -> dict:
         if _check_log(log, run, digest, None):
             settled["index"] = manifest_sha256(log)
     rows, pending = [], []
+    inherited = None
+    if claim["authorization"] == "C55":
+        from s6_eval_parent import FINGERPRINT, PARENT, read_parent
+        parent = read_parent(manifest, verify_mysql=False)
+        record = claim["parent"]
+        check = _read(run / "inherited-index.json")
+        if (record["run_id"], record["ledger_sha256"], record["http_attempts"], record["settled_micros"],
+                check["parent_run_id"], check["copy_sha256"], check["checked"]["index_fingerprint"]) != (
+                PARENT.name, parent["ledger"]["sha256"], 6, 400, PARENT.name, record["index_copy_sha256"], FINGERPRINT
+                ) or (summary["budget"]["carry_in"] != parent["ledger"] or index.exists()
+                      or check["checked"]["sources"] != {item["faq_id"]: item["content_hash"] for item in parent["policies"]}):
+            raise ValueError("s6_formal_parent_binding_invalid")
+        settled["index"] = manifest_sha256(parent["index"])
+        inherited = {"run_id": PARENT.name, "offline_faults": sorted(parent["safety"]),
+                     "initial_c01": "pre_dispatch_runner_error"}
+        for sample, verdict in parent["safety"].items():
+            if (run / "cases" / sample).exists():
+                raise ValueError("s6_formal_fault_counted_twice")
+            rows.append({"sample_id": sample, "origin": "offline_fault", "verdict": "pass",
+                         "requests": verdict["requests"], "evidence_sha256": verdict["evidence_sha256"]})
     for item in manifest["samples"]:
         sample = item["sample_id"]
         folder = run / "cases" / sample
@@ -90,7 +111,7 @@ def score(run: Path, reviews: dict | None = None) -> dict:
     log_digest = manifest_sha256(settled) if set(settled) == live_samples | {"index"} and not pending else None
     evidence = {"schema_version": 1, "manifest_sha256": digest, "halted": summary["budget"]["halted"],
                 "log_reconciliation_sha256": log_digest, "samples": rows}
-    return {"run_id": run.name, "budget": summary["budget"], "reconciled_segments": sorted(settled),
+    return {"run_id": run.name, "budget": summary["budget"], "inherited": inherited, "reconciled_segments": sorted(settled),
             "semantic_review_pending": pending, "metrics": summarize_evaluation(manifest, evidence)}
 
 

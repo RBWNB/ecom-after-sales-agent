@@ -52,7 +52,7 @@ def case_database(run: Path, sample_id: str) -> str:
     return target(run)[1] + sample_id.lower()
 
 
-def check_target(run: Path) -> tuple[str, str, int]:
+def check_target(run: Path, *, allow_loopback_rebind: bool = False) -> tuple[str, str, int]:
     """确认容器、镜像、数据卷、回环端口和基础库均属于本次隔离运行。"""
     container, database = target(run)
     info_path = run / "target.json"
@@ -62,14 +62,18 @@ def check_target(run: Path) -> tuple[str, str, int]:
     volume = container + "-data"
     actual = docker("inspect", "--format", '{{.Id}} {{.Image}} {{index .Config.Labels "' + _LABEL + '"}} '
                     '{{range .Mounts}}{{if eq .Destination "/var/lib/mysql"}}{{.Type}} {{.Name}}{{end}}{{end}}', container)
+    published = docker("port", container, "3306/tcp")
+    port_match = re.fullmatch(r"127\.0\.0\.1:([0-9]{1,5})", published)
+    current_port = int(port_match[1]) if port_match else 0
     if (actual != f"{info['container_id']} {info['image_id']} {run.name} volume {volume}"
             or info["database"] != database or type(info["port"]) is not int
             or not 1 <= info["port"] <= 65535
             or docker("volume", "inspect", "--format", '{{index .Labels "' + _LABEL + '"}}', volume) != run.name
-            or docker("port", container, "3306/tcp") != f"127.0.0.1:{info['port']}"
+            or not 1 <= current_port <= 65535
+            or (not allow_loopback_rebind and current_port != info["port"])
             or mysql(container, database, "SELECT DATABASE(), VERSION();") != f"{database}\t{MYSQL_VERSION}"):
         raise ValueError("s6_eval_target_mismatch")
-    return container, database, info["port"]
+    return container, database, current_port
 
 
 def provision_mysql(run: Path) -> dict:

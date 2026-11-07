@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""串行演练 S6 的隔离库、浏览器与同进程日志，全程只用本地供应商替身。"""
+"""在隔离库串行演练或经明确授权运行 S6，采集浏览器与同进程日志。"""
 
 from __future__ import annotations
 
@@ -21,7 +21,8 @@ from s6_eval_fixtures import FIXTURES, WORK, apply_fixture, case_database, check
 from s6_eval_policy import check_policy, copy_policy, freeze_policy
 from verify_s6_case import verify_case
 
-from after_sales_agent.live_budget import BudgetLedger, S6_EVAL_PROFILE, S6_EVAL_SCENE
+from after_sales_agent.live_budget import (BudgetLedger, S6_EVAL_CONTINUATION_PROFILE, S6_EVAL_LIMIT_MICROS,
+                                          S6_EVAL_PARENT_SHA, S6_EVAL_PROFILE, S6_EVAL_SCENE)
 from after_sales_agent.planning import deterministic_plan
 from after_sales_agent.rag import DEFAULT_COLLECTION, EMBEDDING_DIMENSION, EMBEDDING_MODEL
 
@@ -179,7 +180,7 @@ async def capture(node: str, env: dict, run: Path, case: dict) -> dict:
     return json.loads((run / "cases" / sample_id / "browser.json").read_text(encoding="utf-8"))
 
 
-async def rehearse(ids: list[str], *, authorization=None) -> None:
+async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False) -> None:
     from after_sales_agent.s6_eval_runtime import FormalEvalRuntime, case_write_limits
 
     manifest, frozen = prepare()
@@ -192,10 +193,17 @@ async def rehearse(ids: list[str], *, authorization=None) -> None:
         if case["origin"] == "live":
             case_write_limits(case)
     offline = authorization is None
+    continuation = not offline and authorization.continuation
+    inherit = inherit or continuation
+    parent = None
+    if inherit:
+        from s6_eval_parent import COLLECTION, PARENT, inherit_index, install_parent_policy, read_parent
+        parent = read_parent(manifest)
     if not offline:
-        ids = [sample for sample, case in selected.items() if case["origin"] == "offline_fault"]
+        ids = [] if continuation else [sample for sample, case in selected.items() if case["origin"] == "offline_fault"]
         ids.extend(sample for sample, case in selected.items() if case["origin"] == "live")
-    if len(set(ids)) != len(ids) or not ids or set(ids) - selected.keys():
+    if (len(set(ids)) != len(ids) or not ids or set(ids) - selected.keys()
+            or (inherit and any(selected[sample]["origin"] != "live" for sample in ids))):
         raise ValueError("s6_rehearsal_selection_invalid")
     env, node = child_environment()
     tool_env = {**env, "PATH": env["PATH"] + ":/usr/local/bin:/opt/homebrew/bin"}
@@ -209,14 +217,46 @@ async def rehearse(ids: list[str], *, authorization=None) -> None:
     _write_private_json(run / "manifest.json", manifest)
     _write_private_json(run / "freeze.json", frozen)
     target = provision_mysql(run)
-    ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=S6_EVAL_PROFILE)
+    profile = S6_EVAL_CONTINUATION_PROFILE if continuation else S6_EVAL_PROFILE
+    ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=profile)
     fixtures = json.loads(FIXTURES.read_text(encoding="utf-8"))
     finished = []
     current_sample = None
     failure = None
     try:
+        policies = []
+        index_sha = None
+        if inherit:
+            from after_sales_agent.faq_contracts import IndexConfig, JavaFAQAuthority
+            from after_sales_agent.faq_index import check_managed_index
+            index_sha = inherit_index(run)
+            index_env = {**_FAULT_INDEX_ENV, "FAQ_COLLECTION_NAME": COLLECTION, "FAQ_EMBEDDING_DIMENSION": "1024"}
+            with java_case(run, run / "java.log", env, target, target["database"], index_env, sync=False):
+                container, database, _ = check_target(run)
+                migrations = mysql(container, database, "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank;")
+                if migrations.splitlines() != list("1234567") or any(read_snapshot(run).values()):
+                    raise ValueError("s6_eval_continuation_baseline_invalid")
+                install_parent_policy(run, parent)
+                policies = parent["policies"]
+                async with httpx.AsyncClient(base_url=JAVA, trust_env=False, timeout=10) as client:
+                    await check_policy(client, policies)
+                checked = await check_managed_index(run / "chroma", IndexConfig("text-embedding-v4", 1024, COLLECTION),
+                                                    JavaFAQAuthority(JAVA))
+                if checked["sources"] != {row["faq_id"]: row["content_hash"] for row in policies}:
+                    raise ValueError("s6_eval_continuation_index_invalid")
+                _write_private_json(run / "inherited-index.json", {
+                    "parent_run_id": PARENT.name, "copy_sha256": index_sha, "checked": checked,
+                })
+                _write_private_json(run / "policy.json", {"sources": policies})
+
+        if continuation:
+            from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
+            ledger.configure_money(limit_micros=S6_EVAL_LIMIT_MICROS,
+                qwen_attempt_micros=FLASH_COST_POLICY["qwen_attempt_micros"],
+                embedding_attempt_micros=FLASH_COST_POLICY["embedding_attempt_micros"], policy_sha256=FLASH_POLICY_SHA)
+            ledger.carry_forward(PARENT / "budget.sqlite", S6_EVAL_PARENT_SHA)
         if not offline:
-            claim = authorization.claim(run, frozen["manifest_sha256"])
+            claim = authorization.claim(run, frozen["manifest_sha256"], parent=parent, index_sha=index_sha)
             _write_private_json(run / "execution-claim.json", claim)
             browser_env["S6_EVIDENCE_MODE"] = "formal"
 
@@ -226,10 +266,9 @@ async def rehearse(ids: list[str], *, authorization=None) -> None:
         def runtime(case=None):
             transport = rehearsal_supplier(manifest["model"]["name"]) if offline else None
             return FormalEvalRuntime(manifest, ledger, run=run, java_url=JAVA, case=case,
-                                     transport=transport, authorization=authorization)
+                                     transport=transport, authorization=authorization, inherited_index=inherit)
 
-        policies = []
-        if any(selected[sample_id]["origin"] == "live" for sample_id in ids):
+        if not inherit and any(selected[sample_id]["origin"] == "live" for sample_id in ids):
             base = runtime()
             with java_case(run, run / "java.log", env, target, target["database"], base.environment(), sync=True):
                 container, database, _ = check_target(run)
@@ -318,8 +357,12 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run")
     run.add_argument("sample", nargs="+")
+    inherit = commands.add_parser("inherit-check")
+    inherit.add_argument("sample", nargs="+")
     formal = commands.add_parser("formal")
-    formal.add_argument("--confirm-c54", required=True, action="store_true")
+    approval = formal.add_mutually_exclusive_group(required=True)
+    approval.add_argument("--confirm-c54", action="store_true")
+    approval.add_argument("--confirm-c55", action="store_true")
     formal.add_argument("--git-sha", required=True)
     formal.add_argument("--rates-checked-at", required=True)
     snapshot = commands.add_parser("snapshot")
@@ -327,11 +370,12 @@ def main() -> int:
     snapshot.add_argument("sample")
     args = parser.parse_args()
     try:
-        if args.command == "run":
-            asyncio.run(rehearse(args.sample))
+        if args.command in ("run", "inherit-check"):
+            asyncio.run(rehearse(args.sample, inherit=args.command == "inherit-check"))
         elif args.command == "formal":
             from s6_eval_authorization import FormalAuthorization
-            asyncio.run(rehearse([], authorization=FormalAuthorization(args.git_sha, args.rates_checked_at)))
+            asyncio.run(rehearse([], authorization=FormalAuthorization(args.git_sha, args.rates_checked_at,
+                                                                      continuation=args.confirm_c55)))
         else:
             print(json.dumps(read_snapshot(args.run, args.sample), ensure_ascii=False))
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError, httpx.HTTPError) as error:

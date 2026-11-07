@@ -27,8 +27,11 @@ S6_SMOKE_PROFILE = "s6-smoke"
 S6_SMOKE_SCENE = "S6_SMOKE"
 S6_SMOKE_LIMIT_MICROS = 7_000_000
 S6_EVAL_PROFILE = "s6-eval"
+S6_EVAL_CONTINUATION_PROFILE = "s6-eval-continuation"
 S6_EVAL_SCENE = "S6_EVAL"
 S6_EVAL_LIMIT_MICROS = 7_000_000
+S6_EVAL_PARENT_ID = "45ff0a6f-0668-4a8c-8ef3-16fe4cc5784b"
+S6_EVAL_PARENT_SHA = "79ab439307c8e18caeb33f0217819c15b3c5e49cb21ee95fc384a595fb759cef"
 _LEGACY_PROFILE = "s2-s3"
 _QWEN = frozenset({"AGENT_CHAT", "EVIDENCE_CHECK"})
 _KINDS = (*sorted(_QWEN), "INDEX_EMBEDDING", "QUERY_EMBEDDING")
@@ -120,6 +123,7 @@ class _IsolatedProfile:
 _ISOLATED_PROFILES = {
     S6_SMOKE_PROFILE: _IsolatedProfile(2, S6_SMOKE_SCENE, S6_SMOKE_LIMITS, S6_SMOKE_LIMIT_MICROS, "smoke"),
     S6_EVAL_PROFILE: _IsolatedProfile(3, S6_EVAL_SCENE, S6_EVAL_LIMITS, S6_EVAL_LIMIT_MICROS, "eval"),
+    S6_EVAL_CONTINUATION_PROFILE: _IsolatedProfile(4, S6_EVAL_SCENE, S6_EVAL_LIMITS, S6_EVAL_LIMIT_MICROS, "eval_continuation"),
 }
 
 
@@ -192,7 +196,7 @@ def _valid_inherited_scene_evidence(scene: str, evidence: Any, ancestry: list[di
             and sum(nodes.values()) == kinds["AGENT_CHAT"]["entered"])
 
 
-def read_previous_budget(path: str | Path, sha256: str) -> dict[str, Any]:
+def read_previous_budget(path: str | Path, sha256: str, *, _c54: bool = False) -> dict[str, Any]:
     """Read a frozen predecessor from an in-memory copy; never reopen it writable.
 
     Closed WAL state, sealed segments and settled costs are required. Ancestor
@@ -217,7 +221,7 @@ def read_previous_budget(path: str | Path, sha256: str) -> dict[str, Any]:
             db.deserialize(memory_data)
             db.execute("PRAGMA query_only=ON")
             run = db.execute("SELECT * FROM live_budget_run WHERE singleton=1").fetchone()
-            if run is None or run["schema_version"] != 1 or not run["halt_code"]:
+            if run is None or run["schema_version"] != (3 if _c54 else 1) or not run["halt_code"]:
                 raise BudgetError("previous_budget_not_stopped")
             if (db.execute("SELECT 1 FROM live_budget_segments WHERE sealed=0").fetchone()
                     or db.execute("SELECT 1 FROM live_budget_invocations WHERE state!='FINISHED'").fetchone()):
@@ -236,6 +240,11 @@ def read_previous_budget(path: str | Path, sha256: str) -> dict[str, Any]:
             cost += previous["committed_upper_micros"] if previous else 0
             ancestry = previous["ancestry"] if previous else []
             run_id = _uuid(run["run_id"])
+            if _c54 and (previous is not None or run_id != S6_EVAL_PARENT_ID
+                    or run["halt_code"] != "s6_eval_execution_stopped" or cost != 400
+                    or reserved != http or http["INDEX_EMBEDDING"] != 6 or sum(http.values()) != 6
+                    or run["limits_json"] != _encoded_limits(S6_EVAL_LIMITS)):
+                raise BudgetError("eval_continuation_parent_totals_invalid")
             if run_id in {item["run_id"] for item in ancestry}:
                 raise BudgetError("previous_budget_cycle")
             completed_scenes = []
@@ -345,6 +354,16 @@ def _claim_successor(path: Path, summary: dict[str, Any], child_run_id: str) -> 
                 os.close(descriptor)
 
 
+def read_s6_eval_parent(path: Path, sha256: str) -> dict[str, Any]:
+    """核对固定 C54 账本，保持原 SQLite 只读及原 halt。"""
+    if (sha256 != S6_EVAL_PARENT_SHA or path != path.resolve()
+            or path.parts[-4:] != ("work", S6_EVAL_PROFILE, S6_EVAL_PARENT_ID, "budget.sqlite")
+            or _unsafe_budget_artifact(path)
+            or any(os.path.lexists(str(path) + suffix) for suffix in ("-wal", "-shm", "-journal"))):
+        raise BudgetError("eval_continuation_parent_path_invalid")
+    return read_previous_budget(path, sha256, _c54=True)
+
+
 class BudgetLedger:
     """短事务原子领取次数和可选最坏费用，跨重启累计；定价及token上界由入口核实。"""
 
@@ -360,7 +379,8 @@ class BudgetLedger:
         self._schema_version = isolated.schema_version if isolated else 1
         resolved = self.path.resolve()
         if isolated:
-            expected_suffix = ("work", profile, self.run_id, "budget.sqlite")
+            folder = S6_EVAL_PROFILE if profile == S6_EVAL_CONTINUATION_PROFILE else profile
+            expected_suffix = ("work", folder, self.run_id, "budget.sqlite")
             artifacts = (self.path.with_name(self.path.name + suffix) for suffix in ("", "-wal", "-shm", "-journal"))
             if (self.path != resolved or self.path.parts[-4:] != expected_suffix
                     or any(_unsafe_budget_artifact(path) for path in artifacts)):
@@ -388,7 +408,7 @@ class BudgetLedger:
             if "live_budget_run" in tables:
                 existing = connection.execute("SELECT schema_version FROM live_budget_run WHERE singleton=1").fetchone()
                 if existing and existing["schema_version"] != self._schema_version:
-                    code = ("budget_profile_mismatch" if existing["schema_version"] in (1, 2, 3)
+                    code = ("budget_profile_mismatch" if existing["schema_version"] in (1, 2, 3, 4)
                             else "budget_schema_unsupported")
                     raise BudgetError(code)
                 if existing is None and isolated:
@@ -503,11 +523,14 @@ class BudgetLedger:
 
     def carry_forward(self, path: str | Path, sha256: str) -> None:
         """Freeze predecessor totals before this run dispatches; never clears its halt."""
-        if self._isolated:
+        continuation = self.profile == S6_EVAL_CONTINUATION_PROFILE
+        if self._isolated and not continuation:
             raise BudgetError(f"{self._isolated.error_prefix}_budget_carry_forbidden")
         if Path(path).resolve() == self.path.resolve():
             raise BudgetError("previous_budget_is_current")
-        summary = read_previous_budget(path, sha256)
+        if continuation and Path(path).parent.parent != self.path.parent.parent:
+            raise BudgetError("eval_continuation_parent_path_invalid")
+        summary = read_s6_eval_parent(Path(path), sha256) if continuation else read_previous_budget(path, sha256)
         encoded = json.dumps(summary, sort_keys=True, separators=(",", ":"))
         with self._transaction() as db:
             existing = self._carry(db)
@@ -632,9 +655,10 @@ class BudgetLedger:
                     or (kind == "QUERY_EMBEDDING" and scene not in ("L2", "L4", "L5", "L6"))):
                 self._deny(db, "unexpected_scene_call", halt=True, scene=scene, segment=segment, kind=kind)
             carry = self._carry(db)
-            if self.profile == S6_EVAL_PROFILE:
+            if self.profile in (S6_EVAL_PROFILE, S6_EVAL_CONTINUATION_PROFILE):
                 money_limit = db.execute("SELECT limit_micros FROM live_budget_money WHERE singleton=1").fetchone()
-                if money_limit is None or money_limit[0] != S6_EVAL_LIMIT_MICROS or carry is not None:
+                if (money_limit is None or money_limit[0] != S6_EVAL_LIMIT_MICROS
+                        or (carry is not None) != (self.profile == S6_EVAL_CONTINUATION_PROFILE)):
                     self._deny(db, "eval_money_policy_required", halt=True, scene=scene, segment=segment, kind=kind)
             if kind in _QWEN:
                 reserved = self._count(db, "SELECT COUNT(*) FROM live_budget_invocations WHERE kind IN ('AGENT_CHAT','EVIDENCE_CHECK')")
@@ -697,7 +721,8 @@ class BudgetLedger:
                     self._deny(db, "qwen_http_budget_exhausted", halt=True, scene=scene, segment=receipt["segment"], kind=kind)
             money = self._money_snapshot(db)
             if self._isolated and (
-                    money is None or money["limit_micros"] != self._isolated.money_limit_micros or carry is not None):
+                    money is None or money["limit_micros"] != self._isolated.money_limit_micros
+                    or (carry is not None) != (self.profile == S6_EVAL_CONTINUATION_PROFILE)):
                 self._deny(db, f"{self._isolated.error_prefix}_money_policy_required", halt=True, scene=scene,
                            segment=receipt["segment"], kind=kind)
             reserved_micros = None
