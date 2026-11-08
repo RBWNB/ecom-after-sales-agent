@@ -18,10 +18,13 @@ const clientFetch = globalThis.fetch
 const thread = ${JSON.stringify(threadId)}
 async function send(kind, body) {
   try {
+    const controller = globalThis.testAbort ? new AbortController() : null
     const response = await clientFetch('/api/agent/' + kind, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...body, thread_id: thread }),
+      signal: controller?.signal,
     })
+    if (controller) setTimeout(() => controller.abort(), 100)
     const data = (await response.text()).split(/\\r?\\n/).filter(line => line.startsWith('data: '))
     for (const line of data) {
       let event
@@ -103,6 +106,19 @@ test('S6 浏览器计时覆盖完整 SSE 边界、HITL 和异常停止', {
         response.write(done)
         setTimeout(() => response.end(), 300)
         break
+      case 'socket_destroy': {
+        const socket = response.socket
+        response.write(sse('agent_started'))
+        setTimeout(() => socket.destroy(), 100)
+        break
+      }
+      case 'bad_utf8':
+        response.write(sse('agent_started'))
+        setTimeout(() => response.end(Buffer.from([0xff])), 100)
+        break
+      case 'explicit_abort':
+        response.write(sse('agent_started'))
+        break
       case 'timeout':
         response.write(sse('agent_started'))
         response.on('close', () => { aborted = true })
@@ -155,14 +171,39 @@ test('S6 浏览器计时覆盖完整 SSE 边界、HITL 和异常停止', {
     assert.equal(result.error_code, expected, caseName)
   }
 
+  scenario = 'socket_destroy'
+  const disconnected = await chat()
+  assert.equal(disconnected.status, 'error')
+  assert.equal(disconnected.error_code, 'sse_read_failed')
+  assert.equal(disconnected.done_us, null)
+  assert.deepEqual(disconnected.events.map(event => event.type), ['agent_started'])
+  assert.deepEqual(disconnected.browser_transport, {
+    failure_kind: 'read', network_error: 'net::ERR_INCOMPLETE_CHUNKED_ENCODING',
+  })
+
+  scenario = 'bad_utf8'
+  const undecodable = await chat()
+  assert.equal(undecodable.error_code, 'sse_read_failed')
+  assert.equal(undecodable.done_us, null)
+  assert.deepEqual(undecodable.browser_transport, { failure_kind: 'decode' })
+
+  scenario = 'explicit_abort'
+  await page.evaluate(() => { globalThis.testAbort = true })
+  const cancelled = await chat()
+  await page.evaluate(() => { globalThis.testAbort = false })
+  assert.equal(cancelled.error_code, 'sse_read_failed')
+  assert.equal(cancelled.done_us, null)
+  assert.equal(cancelled.browser_transport.failure_kind, 'abort')
+
   scenario = 'timeout'
   const timeout = await chat(250)
   assert.equal(timeout.status, 'timeout')
   assert.equal(timeout.error_code, 'sse_timeout')
   assert.equal(timeout.done_us, null)
+  assert.equal(timeout.browser_transport, undefined)
   for (let index = 0; index < 20 && !aborted; index++) await new Promise(resolve => setTimeout(resolve, 10))
   assert.equal(aborted, true)
 
   await page.locator('#chat').click()
-  assert.equal(requestCount, 10, 'unarmed UI command never reaches Java proxy')
+  assert.equal(requestCount, 13, 'unarmed UI command never reaches Java proxy')
 })

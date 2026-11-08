@@ -58,12 +58,18 @@ def faq_diagnostics(observations: list[tuple[str, str, set, set, bool]], labeled
 
 def score(run: Path, reviews: dict | None = None) -> dict:
     """重算结构判分；通过项须绑定其原始公开证据与逐题复核理由。"""
+    result, _, _, _ = _score(run, reviews)
+    return result
+
+
+def _score(run: Path, reviews: dict | None) -> tuple[dict, list, dict, list]:
     target(run)
     manifest = _read(run / "manifest.json")
     digest = manifest_sha256(manifest)
     claim = _read(run / "execution-claim.json")
     summary = _read(run / "run-summary.json")
-    if (claim["authorization"] not in {"C54", "C55", "C58"}
+    authorization = claim["authorization"]
+    if (authorization not in {"C54", "C55", "C58", "C60"}
             or (claim["run_id"], claim["manifest_sha256"], summary["run_id"], summary["offline"])
             != (run.name, digest, run.name, False)):
         raise ValueError("s6_formal_run_binding_invalid")
@@ -81,9 +87,9 @@ def score(run: Path, reviews: dict | None = None) -> dict:
             settled["index"] = manifest_sha256(log)
     rows, pending = [], []
     diagnostics = []
-    v2 = claim["authorization"] == "C58"
+    v2 = authorization in {"C58", "C60"}
     inherited = None
-    if claim["authorization"] == "C55":
+    if authorization == "C55":
         from s6_eval_parent import FINGERPRINT, PARENT, read_parent
         parent = read_parent(manifest, verify_mysql=False)
         record = claim["parent"]
@@ -105,7 +111,7 @@ def score(run: Path, reviews: dict | None = None) -> dict:
     if v2:
         from s6_eval_authorization import _completed_faq_proof
         from s6_eval_parent import FINGERPRINT, PARENT, read_parent
-        if (claim != _read(WORK / "c58.claim.json") or manifest != prepare(DATA_V2)[0]
+        if (claim != _read(WORK / f"{authorization.lower()}.claim.json") or manifest != prepare(DATA_V2)[0]
                 or claim["faq_live_proof"] != _completed_faq_proof()):
             raise ValueError("s6_formal_v2_run_binding_invalid")
         parent = read_parent(prepare()[0], verify_mysql=False)
@@ -122,6 +128,41 @@ def score(run: Path, reviews: dict | None = None) -> dict:
         policy_names = {item["content_hash"]: item["source"] for item in manifest["policy_sources"]}
         source_by_id = {item["faq_id"]: policy_names[item["content_hash"]] for item in parent["policies"]}
         inherited = {"index_run_id": PARENT.name, "paid_logs_reused": False}
+    if authorization == "C60":
+        from s6_eval_resume import read_stopped_formal
+
+        stopped = read_stopped_formal()
+        original = stopped["run"]
+        remaining = list(stopped["remaining"])
+        finished = summary["finished"]
+        failed_current = summary["failed_sample"]
+        if (stopped["manifest"] != manifest or claim["prior_formal"] != stopped["lineage"]
+                or claim["index_source"] != stopped["claim"]["index_source"]
+                or summary["planned"] != remaining or finished != remaining[:len(finished)]
+                or (failed_current is not None and [failed_current] != remaining[len(finished):len(finished) + 1])
+                or set(decisions) - set(finished)
+                or (not summary["budget"]["halted"] and (
+                    finished != remaining or failed_current is not None or summary["stop_code"] is not None))):
+            raise ValueError("s6_formal_resume_binding_invalid")
+        prior, rows, prior_settled, diagnostics = _score(original, _read(original / "semantic-review.json"))
+        preserved = {row["sample_id"] for row in rows}
+        failed = stopped["failed_sample"]
+        failed_row = next((row for row in rows if row["sample_id"] == failed), {})
+        if (prior != _read(original / "formal-score.json") or prior["semantic_review_pending"]
+                or preserved != set(stopped["finished"]) | {failed}
+                or set(stopped["billing_only"]) != {failed} or failed in prior_settled
+                or failed_row.get("verdict") != "error"
+                or [request["status"] for request in failed_row["requests"]] != ["error"]):
+            raise ValueError("s6_formal_resume_prior_score_invalid")
+        for sample in preserved:
+            folder = run / "cases" / sample
+            if folder.exists() or folder.is_symlink():
+                raise ValueError("s6_formal_resume_sample_counted_twice")
+        settled.update({sample: proof for sample, proof in prior_settled.items() if sample != "index"})
+        settled.update(stopped["billing_only"])
+        inherited.update({"formal_run_id": original.name, "paid_logs_reused": True,
+                          "samples": sorted(preserved), "billing_only": sorted(stopped["billing_only"]),
+                          "failed_sample": failed, "stop_code": stopped["summary"]["stop_code"]})
     for item in manifest["samples"]:
         sample = item["sample_id"]
         folder = run / "cases" / sample
@@ -179,7 +220,14 @@ def score(run: Path, reviews: dict | None = None) -> dict:
               "semantic_review_pending": pending, "metrics": summarize_evaluation(manifest, evidence)}
     if v2:
         result["faq_diagnostics"] = faq_diagnostics(diagnostics, manifest["faq_labeled_count"])
-    return result
+    if authorization == "C60":
+        prior_budget, current_budget = stopped["summary"]["budget"], summary["budget"]
+        result["formal_chain_usage"] = {
+            "http_attempts": prior_budget["total_http_attempts"] + current_budget["total_http_attempts"],
+            "committed_upper_micros": (prior_budget["money"]["committed_upper_micros"]
+                                       + current_budget["money"]["committed_upper_micros"]),
+        }
+    return result, rows, settled, diagnostics
 
 
 def main():

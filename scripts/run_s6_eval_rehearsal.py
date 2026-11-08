@@ -241,10 +241,11 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
     offline = authorization is None
     reference = None if offline else authorization.reference
     correction = reference == "C59"
+    formal_resume = reference == "C60"
     faq_live = reference in {"C57", "C59"} or (offline and faq_live_rehearsal)
     faq_ids = FAQ_CORRECTIVE_IDS if correction else FAQ_LIVE_IDS
     faq_regression = faq_regression or (offline and faq_live)
-    v2 = v2 or reference == "C58"
+    v2 = v2 or reference in {"C58", "C60"}
     data = DATA_V2 if v2 else DATA
     manifest, frozen = prepare_faq_live(correction=correction) if faq_live else prepare(data)
     if faq_live:
@@ -268,7 +269,9 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
     if inherit:
         from s6_eval_parent import COLLECTION, PARENT, inherit_index, install_parent_policy, read_parent
         parent = read_parent(prepare()[0] if faq_live or v2 else manifest)
-    if not offline:
+    if formal_resume:
+        ids = list(authorization.resume_remaining)
+    elif not offline:
         ids = [] if continuation else [sample for sample, case in selected.items() if case["origin"] == "offline_fault"]
         ids.extend(sample for sample, case in selected.items() if case["origin"] == "live")
     if (len(set(ids)) != len(ids) or not ids or set(ids) - selected.keys()
@@ -455,6 +458,7 @@ def main() -> int:
     approval.add_argument("--confirm-c57", action="store_true")
     approval.add_argument("--confirm-c58", action="store_true")
     approval.add_argument("--confirm-c59", action="store_true")
+    approval.add_argument("--confirm-c60", action="store_true")
     formal.add_argument("--git-sha", required=True)
     formal.add_argument("--rates-checked-at", required=True)
     snapshot = commands.add_parser("snapshot")
@@ -469,9 +473,11 @@ def main() -> int:
                                  faq_live_rehearsal=args.command == "run" and args.faq_live))
         elif args.command == "formal":
             from s6_eval_authorization import FormalAuthorization
-            reference = "C59" if args.confirm_c59 else "C58" if args.confirm_c58 else "C57" if args.confirm_c57 else None
+            reference = next((number for number in ("C57", "C58", "C59", "C60")
+                              if getattr(args, "confirm_" + number.lower())), None)
             if reference:
-                _, frozen = prepare(DATA_V2) if reference == "C58" else prepare_faq_live(correction=reference == "C59")
+                _, frozen = (prepare(DATA_V2) if reference in {"C58", "C60"}
+                             else prepare_faq_live(correction=reference == "C59"))
                 authorization = FormalAuthorization(args.git_sha, args.rates_checked_at, reference=reference,
                                                     manifest_sha=frozen["manifest_sha256"])
             else:

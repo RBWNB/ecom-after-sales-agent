@@ -30,11 +30,13 @@ S6_EVAL_PROFILE = "s6-eval"
 S6_EVAL_CONTINUATION_PROFILE = "s6-eval-continuation"
 S6_FAQ_LIVE_PROFILE = "s6-faq-live"
 S6_EVAL_V2_PROFILE = "s6-eval-v2"
+S6_EVAL_RESUME_PROFILE = "s6-eval-resume"
 S6_FAQ_CORRECTIVE_PROFILE = "s6-faq-corrective"
 S6_EVAL_SCENE = "S6_EVAL"
 S6_EVAL_LIMIT_MICROS = 7_000_000
 S6_FAQ_LIVE_LIMIT_MICROS = 3_000_000
 S6_EVAL_V2_LIMIT_MICROS = 5_000_000
+S6_EVAL_RESUME_LIMIT_MICROS = S6_EVAL_V2_LIMIT_MICROS - 29_236
 S6_FAQ_CORRECTIVE_LIMIT_MICROS = 2_990_000
 S6_EVAL_PARENT_ID = "45ff0a6f-0668-4a8c-8ef3-16fe4cc5784b"
 S6_EVAL_PARENT_SHA = "79ab439307c8e18caeb33f0217819c15b3c5e49cb21ee95fc384a595fb759cef"
@@ -120,6 +122,9 @@ S6_FAQ_LIVE_LIMITS = BudgetLimits(qwen_calls=12, index_calls=0, query_calls=4,
 S6_EVAL_V2_LIMITS = BudgetLimits(qwen_calls=640, index_calls=0, query_calls=148,
     qwen_http_attempts=640, total_http_attempts=788, scene_qwen=(640,) * len(_SCENES),
     qwen_attempts_per_call=1)
+S6_EVAL_RESUME_LIMITS = BudgetLimits(qwen_calls=611, index_calls=0, query_calls=145,
+    qwen_http_attempts=611, total_http_attempts=756, scene_qwen=(611,) * len(_SCENES),
+    qwen_attempts_per_call=1)
 S6_FAQ_CORRECTIVE_LIMITS = BudgetLimits(qwen_calls=6, index_calls=0, query_calls=3,
     qwen_http_attempts=6, total_http_attempts=9, scene_qwen=(6,) * len(_SCENES),
     qwen_attempts_per_call=1)
@@ -144,6 +149,8 @@ _ISOLATED_PROFILES = {
     S6_EVAL_V2_PROFILE: _IsolatedProfile(6, S6_EVAL_SCENE, S6_EVAL_V2_LIMITS, S6_EVAL_V2_LIMIT_MICROS, "eval_v2"),
     S6_FAQ_CORRECTIVE_PROFILE: _IsolatedProfile(7, S6_EVAL_SCENE, S6_FAQ_CORRECTIVE_LIMITS,
                                                S6_FAQ_CORRECTIVE_LIMIT_MICROS, "faq_corrective"),
+    S6_EVAL_RESUME_PROFILE: _IsolatedProfile(8, S6_EVAL_SCENE, S6_EVAL_RESUME_LIMITS,
+                                             S6_EVAL_RESUME_LIMIT_MICROS, "eval_resume"),
 }
 _BUDGET_SCHEMA_VERSIONS = {1, *(profile.schema_version for profile in _ISOLATED_PROFILES.values())}
 

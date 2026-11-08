@@ -184,6 +184,38 @@ class FormalEvalRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.ledger.snapshot()["segments"][0]["sealed"])
         self.assertFalse(self.ledger.snapshot()["halted"])
 
+    async def test_browser_disconnect_drains_late_backend_done_without_passing(self):
+        runtime = self.runtime()
+        set_active_call_log_sink(self.sink)
+        environment = patch.dict("os.environ", runtime.environment())
+        environment.start()
+        self.addCleanup(environment.stop)
+        async with runtime.lifecycle(self.app, self.sink):
+            await runtime.create_session(self.conversations, SessionRequest())
+            adapter = runtime.create_model_adapter()
+            with runtime.admit(operation="chat", request=self.chat()), call_context(
+                    agent_thread_id=self.thread_id, turn_id=self.turn_id, node_name="agent"):
+                task = asyncio.create_task(adapter.invoke([HumanMessage(content="离线请求")], []))
+            await task
+            self.conversations.jobs[self.thread_id] = task
+
+            async def finish_backend():
+                await asyncio.sleep(.01)
+                self.assertTrue(runtime.quiescing)
+                self.done(status="IDLE")
+                self.conversations.jobs.clear()
+
+            finishing = asyncio.create_task(finish_backend())
+            report = await runtime.reconcile(self.sql, requests=[{"kind": "chat", "status": "error",
+                "error_code": "sse_read_failed", "turn_id": self.turn_id, "terminal_status": None}])
+            await finishing
+            self.assertEqual(report["errors"], ["s6_eval_browser_terminal_missing"])
+            self.assertEqual(report["collector"]["status"], "passed")
+            self.assertEqual(len(report["collector"]["records"]), 1)
+            self.assertEqual(report["http_attempts"][0]["call_id"], self.sink.rows[0]["call_id"])
+            self.assertTrue(report["halted"])
+        self.assertTrue(self.ledger.snapshot()["segments"][0]["sealed"])
+
     async def test_modified_input_denied_before_adapter_or_http(self):
         runtime = self.runtime()
         await runtime.create_session(self.conversations, SessionRequest())

@@ -149,3 +149,39 @@ class FreshFormalAuthorizationTest(TestCase):
         self.assertEqual(record["faq_live_proof"]["prior_stopped"]["run_id"], stopped.name)
         self.assertEqual((stopped / "budget.sqlite").read_bytes(), original_budget)
         self.assertNotIn("parent", record)
+
+    def test_c60_requires_matching_immutable_lineage_and_debits_c58_usage(self):
+        manifest, frozen = prepare(DATA_V2)
+        digest = frozen["manifest_sha256"]
+        faq = {"workspace_host": self.host, "git_sha": "d" * 40}
+        lineage = {"run_id": str(uuid4()), "http_attempts": 32, "settled_upper_micros": 29_236}
+        prior = {"lineage": lineage, "remaining": ("C14", "S16"), "claim": {
+            "faq_live_proof": faq, "manifest_sha256": digest, "workspace_host": self.host,
+            "freeze": {"lock_sha256": {}}, "index_source": {"run_id": auth.S6_EVAL_PARENT_ID,
+                "ledger_sha256": auth.S6_EVAL_PARENT_SHA, "index_copy_sha256": self.index_sha},
+        }}
+        self.enterContext(patch.object(auth, "_completed_faq_proof", return_value=faq))
+        source_check = self.enterContext(patch.object(auth, "require_formal_resume_source"))
+        predecessor = self.enterContext(patch.object(auth, "read_stopped_formal", return_value=prior))
+        self.enterContext(patch.object(auth, "_freeze", return_value={
+            "head": self.head, "worktree_clean": True, "lock_sha256": {},
+        }))
+        run = self.new_run(manifest)
+        authority = auth.FormalAuthorization(self.head, self.rates, reference="C60", manifest_sha=digest)
+        source_check.assert_called_once_with(self.head)
+        self.assertTrue(authority.inherit_index)
+        self.assertFalse(authority.continuation)
+        self.assertEqual(authority.resume_remaining, ("C14", "S16"))
+        predecessor.return_value = {**prior, "lineage": {**lineage, "http_attempts": 31}}
+        with self.assertRaisesRegex(ValueError, "s6_eval_resume_claim_mismatch"):
+            authority.claim(run, digest, parent=self.parent, index_sha=self.index_sha)
+        self.assertFalse(authority.claim_path.exists())
+        predecessor.return_value = prior
+        record = authority.claim(run, digest, parent=self.parent, index_sha=self.index_sha)
+        self.assertEqual(record["prior_formal"], lineage)
+        self.assertEqual(record["faq_live_proof"], faq)
+        self.assertEqual((record["limit_micros"], record["http_limit"]), (4_970_764, 756))
+        self.assertEqual((authority.limits.qwen_calls, authority.limits.query_calls, authority.limits.index_calls),
+                         (611, 145, 0))
+        with self.assertRaisesRegex(ValueError, "s6_eval_authorization_already_claimed"):
+            auth.FormalAuthorization(self.head, self.rates, reference="C60", manifest_sha=digest)

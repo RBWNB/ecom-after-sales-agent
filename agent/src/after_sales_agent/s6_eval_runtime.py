@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import Counter
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
@@ -188,6 +189,8 @@ class FormalEvalRuntime(AcceptanceRuntime):
             raise AcceptanceError("s6_eval_model_config_mismatch")
         self.sample_id = case["sample_id"] if case is not None else None
         self.case_sha = manifest_sha256(case) if case is not None else None
+        if not offline and authorization.reference == "C60" and self.sample_id not in authorization.resume_remaining:
+            raise AcceptanceError("s6_eval_resume_sample_not_authorized")
         if case is not None and (not re.fullmatch(r"[CTS][0-9]{2}", self.sample_id)
                 or not any(item["sample_id"] == self.sample_id and item["origin"] == "live"
                            and item["case_sha256"] == self.case_sha for item in manifest["samples"])):
@@ -399,8 +402,12 @@ class FormalEvalRuntime(AcceptanceRuntime):
             self.reject("s6_eval_request_evidence_incomplete")
         for binding, request, terminal in zip(self.commands, requests, done):
             turn_id = terminal["turn_id"]
+            # A failed browser segment may still identify the persisted turn for
+            # billing. Its missing browser terminal remains a separate error.
+            browser_terminal_missing = (request.get("status") in {"error", "timeout"}
+                                        and request.get("terminal_status") is None)
             if (request.get("kind") != binding.kind or request.get("turn_id") != turn_id
-                    or request.get("terminal_status") != terminal["status"]
+                    or (not browser_terminal_missing and request.get("terminal_status") != terminal["status"])
                     or binding.turn_id not in (None, turn_id) or not _uuid(turn_id)):
                 self.reject("s6_eval_request_evidence_mismatch")
             binding.turn_id = turn_id
@@ -408,10 +415,19 @@ class FormalEvalRuntime(AcceptanceRuntime):
 
     async def reconcile(self, read_sql_logs, *, requests=()):
         """停收新请求后，排空当前 sink 并按实际轮次核对独立 MySQL 及出站记录。"""
-        if self.quiescing or self.stopping or not self.is_idle() or self.creating_session:
+        if self.quiescing or self.stopping or self.creating_session:
             raise AcceptanceError("s6_eval_reconciliation_not_idle")
         self.quiescing = True
+        try:
+            async with asyncio.timeout(10):
+                while not self.is_idle():
+                    await asyncio.sleep(.05)
+        except TimeoutError:
+            self.reject("s6_eval_drain_timeout")
         errors = set()
+        if any(request.get("status") in {"error", "timeout"} and request.get("terminal_status") is None
+               for request in requests):
+            errors.add("s6_eval_browser_terminal_missing")
         try:
             observed = await self._observed_turns(requests)
         except AcceptanceError as error:

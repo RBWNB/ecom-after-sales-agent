@@ -71,6 +71,7 @@ function installS6Timing() {
       elapsed_us: at(status === 'done' ? doneAt : now()) ?? 0,
       ...(status === 'done' ? { case_elapsed_us: micros(doneAt, firstStartedAt) } : {}),
       ...(errorCode ? { error_code: errorCode } : {}),
+      ...(current.transportFailure ? { browser_transport: { failure_kind: current.transportFailure } } : {}),
       ...(current.hitl ? { hitl_wait_us: current.hitl.elapsed_us, hitl_evidence: current.hitl } : {}),
       done_us: at(doneAt), close_us: at(closeAt), first_feedback_us: at(firstFeedback),
       first_answer_us: at(firstAnswer), final_visible_us: at(finalVisible ?? null),
@@ -156,18 +157,25 @@ function installS6Timing() {
       }
       reader = response.body.getReader()
       const decoder = new TextDecoder('utf-8', { fatal: true })
+      function decode(bytes, options) {
+        try { return decoder.decode(bytes, options) }
+        catch (error) {
+          current.transportFailure = 'decode'
+          throw error
+        }
+      }
       let buffer = ''
       let bytes = 0
       while (!current.finished) {
         const { value, done } = await reader.read()
         if (done) {
           current.closeAt = now()
-          buffer += decoder.decode()
+          buffer += decode()
           break
         }
         bytes += value.byteLength
         if (bytes > 8_000_000) throw new Error('sse_stream_too_large')
-        buffer += decoder.decode(value, { stream: true })
+        buffer += decode(value, { stream: true })
         const frames = buffer.split(/(?:\r\n|\n){2}/)
         buffer = frames.pop()
         for (const frame of frames) readFrame(current, frame)
@@ -179,6 +187,9 @@ function installS6Timing() {
       finish(current, current.eventError ? 'error' : 'done', current.eventError)
     } catch (error) {
       const code = /^(sse_[a-z_]+|http_\d{3})$/.test(error?.message) ? error.message : 'sse_read_failed'
+      if (code === 'sse_read_failed' && !current.finished) {
+        current.transportFailure ??= current.clientSignal?.aborted || error?.name === 'AbortError' ? 'abort' : 'read'
+      }
       finish(current, 'error', code)
     } finally {
       reader?.releaseLock()
@@ -217,7 +228,8 @@ function installS6Timing() {
     approval = null
     clearTimeout(current.timer)
     current.timer = setTimeout(() => finish(current, 'timeout', 'sse_timeout'), current.timeoutMs)
-    const signal = init?.signal ? AbortSignal.any([current.controller.signal, init.signal]) : current.controller.signal
+    current.clientSignal = init?.signal
+    const signal = current.clientSignal ? AbortSignal.any([current.controller.signal, current.clientSignal]) : current.controller.signal
     try {
       current.started = now()
       firstStartedAt ??= current.started
@@ -225,6 +237,9 @@ function installS6Timing() {
       if (!current.finished) void observeResponse(current, response.clone())
       return response
     } catch (error) {
+      if (!current.finished) {
+        current.transportFailure = current.clientSignal?.aborted || error?.name === 'AbortError' ? 'abort' : 'fetch'
+      }
       finish(current, 'error', 'sse_fetch_failed')
       throw error
     }
@@ -257,12 +272,37 @@ async function prepareS6Timing(page) {
 
 /** Time one real UI command. The caller supplies a Vue interaction, not a direct API request. */
 async function measureUiRequest(page, options, trigger) {
+  const endpoint = new URL(`/api/agent/${options.kind}`, page.url()).href
+  let observedRequest
+  let notifyFailure
+  const failed = new Promise(resolve => { notifyFailure = resolve })
+  const observe = request => {
+    if (!observedRequest && request.method() === 'POST' && request.url() === endpoint) observedRequest = request
+  }
+  const observeFailure = request => {
+    if (request !== observedRequest) return
+    const code = request.failure()?.errorText
+    notifyFailure(/^net::ERR_[A-Z0-9_]{1,80}$/.test(code ?? '') ? code : null)
+  }
   await page.evaluate(spec => globalThis.__s6Timing.arm(spec), { timeoutMs: 60_000, ...options })
+  page.on('request', observe)
+  page.on('requestfailed', observeFailure)
   try {
     try { await trigger() }
     catch { await page.evaluate(() => globalThis.__s6Timing.triggerFailed()) }
-    return await page.evaluate(() => globalThis.__s6Timing.result())
+    const result = await page.evaluate(() => globalThis.__s6Timing.result())
+    if (observedRequest && result.browser_transport && result.browser_transport.failure_kind !== 'decode') {
+      // Playwright may report transport failure just after the browser reader.
+      // This diagnostic wait is outside the request's measured interval.
+      let timer
+      const code = await Promise.race([failed, new Promise(resolve => { timer = setTimeout(resolve, 125) })])
+      clearTimeout(timer)
+      if (code) result.browser_transport.network_error = code
+    }
+    return result
   } finally {
+    page.off('request', observe)
+    page.off('requestfailed', observeFailure)
     await page.evaluate(() => globalThis.__s6Timing.release())
   }
 }
