@@ -19,6 +19,9 @@ from after_sales_agent.live_budget import (
     S6_EVAL_V2_LIMIT_MICROS,
     S6_EVAL_V2_LIMITS,
     S6_EVAL_V2_PROFILE,
+    S6_FAQ_CORRECTIVE_LIMIT_MICROS,
+    S6_FAQ_CORRECTIVE_LIMITS,
+    S6_FAQ_CORRECTIVE_PROFILE,
     S6_FAQ_LIVE_LIMIT_MICROS,
     S6_FAQ_LIVE_LIMITS,
     S6_FAQ_LIVE_PROFILE,
@@ -173,7 +176,8 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
 
     def test_fresh_profiles_block_document_embedding_before_reserving_an_attempt(self):
         profiles = [(S6_FAQ_LIVE_PROFILE, S6_FAQ_LIVE_LIMITS, 5, S6_FAQ_LIVE_LIMIT_MICROS, "faq_live"),
-                    (S6_EVAL_V2_PROFILE, S6_EVAL_V2_LIMITS, 6, S6_EVAL_V2_LIMIT_MICROS, "eval_v2")]
+                    (S6_EVAL_V2_PROFILE, S6_EVAL_V2_LIMITS, 6, S6_EVAL_V2_LIMIT_MICROS, "eval_v2"),
+                    (S6_FAQ_CORRECTIVE_PROFILE, S6_FAQ_CORRECTIVE_LIMITS, 7, S6_FAQ_CORRECTIVE_LIMIT_MICROS, "faq_corrective")]
         for profile, limits, schema_version, cap, prefix in profiles:
             with self.subTest(profile=profile):
                 run_id = str(uuid4())

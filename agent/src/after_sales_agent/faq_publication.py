@@ -9,6 +9,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, EvidenceQuote, numbered_evidence_candidates
 
 # Narrow deductions are reviewed against these exact source revisions. Editing a
 # source changes its hash and returns the turn to the general evidence renderer.
@@ -23,6 +24,11 @@ _RULE_EXAMPLE = re.compile(r"演示(?:规则|政策)|政策(?:例子|示例)|假
 _RECEIVED_EXAMPLE = re.compile(
     r"(?<!未)(?<!没)(?<!不)(?<!没有)(?<!不是)(?<!并非)"
     r"(?:(?:已经|已)(?:签收|收货|收到)|(?:收到商品|签收|收货|到货)(?:之后|后|时))"
+)
+_AMBIGUOUS_QUALITY_EXAMPLE = re.compile(
+    r"(?:并非|不是|没有|尚未|不确定|不清楚|是否|可能|好像).{0,4}(?:签收|收货|收到|到货)"
+    r"|(?:签收|收货|收到|到货).{0,6}(?:或|也可能).{0,6}(?:运输|未收|未签|没到)"
+    r"|另外|同时|顺便|再问|还想|也想|保修|质保|运费|赔偿|补偿|到账|多久|几天|多少钱"
 )
 _TIME_QUESTION = re.compile(r"(?:时间|时长|停滞)门槛|时间条件|(?:达到|满足|超过).{0,4}门槛")
 _ELAPSED = re.compile(
@@ -90,11 +96,8 @@ def _pure_policy_turn(state: dict[str, Any], business_summary: str) -> bool:
     return not any(isinstance(message, ToolMessage) for message in messages[start:])
 
 
-def deterministic_policy_conclusion(
-    state: dict[str, Any], citations: list[dict[str, Any]], status: str,
-) -> str | None:
-    """Derive a read-only conclusion from a known policy excerpt and explicit example."""
-    if (status != "supported" or not _pure_policy_turn(state, "")
+def _policy_example(state: dict[str, Any]) -> str | None:
+    if (not _pure_policy_turn(state, "")
             or state.get("pending_question") or state.get("user_requested_human")):
         return None
     question = next((message.content for message in reversed(state.get("messages", []))
@@ -102,6 +105,53 @@ def deterministic_policy_conclusion(
     if (not isinstance(question, str) or question.count("？") + question.count("?") > 1
             or not _RULE_EXAMPLE.search(question)
             or not re.search(r"吗|么|是否|算不算|够不够", question)):
+        return None
+    return question
+
+
+def _quality_scope_example(question: str) -> bool:
+    return bool(_RECEIVED_EXAMPLE.search(question)
+                and not _AMBIGUOUS_QUALITY_EXAMPLE.search(question)
+                and re.search(r"质量|故障|破损|损坏|坏了", question)
+                and re.search(r"(?:物流|快递).{0,5}(?:停滞|中断|停运|不更新)", question)
+                and re.search(r"(?:套用|适用|同一套|同样|一样|照搬)[^。！？!?]{0,35}(?:吗|么)[？?。]?\s*$", question))
+
+
+def complete_quality_scope_evidence(
+    state: dict[str, Any], candidates: list[EvidenceCandidate], decision: EvidenceDecision,
+) -> EvidenceDecision:
+    """补齐单一政策对照所需的原文。只用本轮已入选且版本匹配的来源。"""
+    question = _policy_example(state)
+    if decision.status != "supported" or question is None or not _quality_scope_example(question):
+        return decision
+    revisions = {(item.version, item.content_hash): item for item in candidates
+                 if item.synthetic is True and item.content_version == 1 and item.index_fingerprint}
+    stalled, quality = revisions.get(_STALLED_POLICY), revisions.get(_QUALITY_POLICY)
+    if stalled is None:
+        return decision
+    scope = next((item for item in decision.evidence
+                  if item.doc_id == stalled.doc_id and _STALLED_SCOPE in item.quote), None)
+    if scope is None:
+        return decision
+    if quality is not None and quality.index_fingerprint == stalled.index_fingerprint:
+        if all(any(item.doc_id == quality.doc_id and anchor in item.quote for item in decision.evidence)
+               for anchor in (_QUALITY_MATERIAL, _QUALITY_REVIEW)):
+            return decision
+        passages = numbered_evidence_candidates([quality])[0]["passages"]
+        quotes = [next((item["text"] for item in passages if anchor in item["text"]), None)
+                  for anchor in (_QUALITY_MATERIAL, _QUALITY_REVIEW)]
+        if all(quotes):
+            quality_quotes = [EvidenceQuote(doc_id=quality.doc_id, quote=quote) for quote in dict.fromkeys(quotes)]
+            return EvidenceDecision(status="supported", evidence=[scope, *quality_quotes])
+    return EvidenceDecision(status="partial", evidence=[scope], unsupported_aspects=["签收后质量问题的材料和核查流程"])
+
+
+def deterministic_policy_conclusion(
+    state: dict[str, Any], citations: list[dict[str, Any]], status: str,
+) -> str | None:
+    """Derive a read-only conclusion from a known policy excerpt and explicit example."""
+    question = _policy_example(state)
+    if status != "supported" or question is None:
         return None
     excerpts: dict[tuple[str, str], list[str]] = {}
     for item in citations:
@@ -112,10 +162,7 @@ def deterministic_policy_conclusion(
 
     stalled = excerpts.get(_STALLED_POLICY, [])
     quality = excerpts.get(_QUALITY_POLICY, [])
-    if (_RECEIVED_EXAMPLE.search(question)
-            and re.search(r"质量|故障|破损|损坏|坏了", question)
-            and re.search(r"(?:物流|快递).{0,5}(?:停滞|中断|停运|不更新)", question)
-            and re.search(r"套用|适用|同一套|同样|一样|照搬", question)):
+    if _quality_scope_example(question):
         if (any(_STALLED_SCOPE in quote for quote in stalled)
                 and all(any(anchor in quote for quote in quality) for anchor in (_QUALITY_MATERIAL, _QUALITY_REVIEW))):
             return (

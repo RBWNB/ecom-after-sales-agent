@@ -8,13 +8,14 @@ from pathlib import Path
 import re
 from uuid import UUID
 
-from prepare_s6_evaluation import DATA_V2, FAQ_LIVE_IDS, prepare, prepare_faq_live
+from prepare_s6_evaluation import DATA_V2, FAQ_CORRECTIVE_IDS, FAQ_LIVE_IDS, prepare, prepare_faq_live
 from run_s6_smoke import ROOT, WORK as SMOKE_WORK, require_clean
 from s6_eval_fixtures import WORK, check_target
 
 from after_sales_agent.live_budget import (
     S6_EVAL_CONTINUATION_PROFILE, S6_EVAL_LIMIT_MICROS, S6_EVAL_LIMITS, S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA,
     S6_EVAL_PROFILE, S6_EVAL_V2_LIMIT_MICROS, S6_EVAL_V2_LIMITS, S6_EVAL_V2_PROFILE,
+    S6_FAQ_CORRECTIVE_LIMIT_MICROS, S6_FAQ_CORRECTIVE_LIMITS, S6_FAQ_CORRECTIVE_PROFILE,
     S6_FAQ_LIVE_LIMIT_MICROS, S6_FAQ_LIVE_LIMITS, S6_FAQ_LIVE_PROFILE, read_completed_faq_budget,
 )
 from after_sales_agent.live_config import _freeze
@@ -32,7 +33,12 @@ _HISTORICAL_EXECUTION = {
 _FRESH_PROFILES = {
     "C57": (S6_FAQ_LIVE_PROFILE, S6_FAQ_LIVE_LIMITS, S6_FAQ_LIVE_LIMIT_MICROS),
     "C58": (S6_EVAL_V2_PROFILE, S6_EVAL_V2_LIMITS, S6_EVAL_V2_LIMIT_MICROS),
+    "C59": (S6_FAQ_CORRECTIVE_PROFILE, S6_FAQ_CORRECTIVE_LIMITS, S6_FAQ_CORRECTIVE_LIMIT_MICROS),
 }
+_STOPPED_FAQ_RUN = "5c63c98a-c2bc-4f49-9294-c0c7923b52c5"
+_STOPPED_FAQ_CLAIM_SHA = "651cfce4236c036858eca3957111841cc115ccfa23bdd2968a3540b0bf37548f"
+_STOPPED_FAQ_SUMMARY_SHA = "5769fef230c91a5e7f3682d709fa3b0a3bf7736287e7b96c995445ed15e590d8"
+_STOPPED_FAQ_LEDGER_SHA = "aac9cf177e0f751690434e4585ef14844d7e5c0f413ab5961b8cf2dbf0525cfd"
 _SHA256 = re.compile(r"[a-f0-9]{64}")
 _GIT_SHA = re.compile(r"[a-f0-9]{40}")
 
@@ -58,9 +64,42 @@ def _read_artifact(path: Path) -> tuple[dict, str]:
     return record, sha256(data).hexdigest()
 
 
-def _completed_faq_proof() -> dict:
-    """C58 requires the persisted C57 claim, completed run and settled ledger."""
+def _stopped_faq_proof() -> dict:
+    """Verify the original C57 seal and debit its actual usage against the shared cap."""
+    run = WORK / _STOPPED_FAQ_RUN
     claim, claim_sha = _read_artifact(WORK / "c57.claim.json")
+    local_claim, local_sha = _read_artifact(run / "execution-claim.json")
+    summary, summary_sha = _read_artifact(run / "run-summary.json")
+    ledger = run / "budget.sqlite"
+    if (ledger.resolve() != ledger or not ledger.is_file() or ledger.stat().st_nlink != 1
+            or any(os.path.lexists(str(ledger) + suffix) for suffix in ("-wal", "-shm", "-journal"))
+            or os.path.lexists(run / "faq-live-result.json")):
+        raise ValueError("s6_eval_stopped_faq_artifact_invalid")
+    ledger_sha = sha256(ledger.read_bytes()).hexdigest()
+    budget, money = summary["budget"], summary["budget"]["money"]
+    attempts, cost = budget["total_http_attempts"], money["committed_upper_micros"]
+    if (claim != local_claim or claim_sha != _STOPPED_FAQ_CLAIM_SHA or local_sha != claim_sha
+            or summary_sha != _STOPPED_FAQ_SUMMARY_SHA or ledger_sha != _STOPPED_FAQ_LEDGER_SHA
+            or (claim["authorization"], claim["run_id"], summary["run_id"], budget["run_id"])
+                != ("C57", _STOPPED_FAQ_RUN, _STOPPED_FAQ_RUN, _STOPPED_FAQ_RUN)
+            or summary["planned"] != list(FAQ_LIVE_IDS) or summary["finished"] != ["C16"]
+            or summary["failed_sample"] != "C18" or summary["stop_code"] != "s6_faq_rehearsal_call_profile_invalid"
+            or budget["halted"] is not True or budget["halt_code"] != "s6_eval_execution_stopped"
+            or budget["carry_in"] is not None or not all(item["sealed"] for item in budget["segments"])
+            or money["unsettled_reserved_micros"] != 0 or money["local_settled_micros"] != cost
+            or (attempts, cost) != (7, 6_828)
+            or attempts + S6_FAQ_CORRECTIVE_LIMITS.total_http_attempts + S6_EVAL_V2_LIMITS.total_http_attempts > 804
+            or cost + S6_FAQ_CORRECTIVE_LIMIT_MICROS + S6_EVAL_V2_LIMIT_MICROS > 8_000_000):
+        raise ValueError("s6_eval_stopped_faq_proof_invalid")
+    return {"run_id": _STOPPED_FAQ_RUN, "workspace_host": validate_workspace_host(claim["workspace_host"]),
+        "claim_sha256": claim_sha, "summary_sha256": summary_sha, "ledger_sha256": ledger_sha,
+        "http_attempts": attempts, "settled_upper_micros": cost}
+
+
+def _completed_faq_proof() -> dict:
+    """C58 requires a successful corrective C59 and the original stopped C57 seal."""
+    prior = _stopped_faq_proof()
+    claim, claim_sha = _read_artifact(WORK / "c59.claim.json")
     run_id = UUID(claim["run_id"])
     if run_id.version != 4 or str(run_id) != claim["run_id"]:
         raise ValueError("s6_eval_faq_live_proof_invalid")
@@ -69,26 +108,27 @@ def _completed_faq_proof() -> dict:
     manifest, _ = _read_artifact(run / "manifest.json")
     result, result_sha = _read_artifact(run / "faq-live-result.json")
     summary, summary_sha = _read_artifact(run / "run-summary.json")
-    expected_manifest, expected = prepare_faq_live()
+    expected_manifest, expected = prepare_faq_live(correction=True)
     digest = expected["manifest_sha256"]
     host = validate_workspace_host(claim["workspace_host"])
     head = claim["freeze"]["head"]
-    if (claim != local_claim or claim.get("authorization") != "C57"
+    if (claim != local_claim or claim.get("authorization") != "C59" or claim.get("prior_stopped") != prior
+            or prior["workspace_host"] != host
             or claim.get("manifest_sha256") != digest or manifest != expected_manifest
             or claim.get("model") != FLASH_MODEL or claim.get("cost_policy_sha256") != FLASH_POLICY_SHA
-            or claim.get("ledger_profile") != S6_FAQ_LIVE_PROFILE
-            or claim.get("limit_micros") != S6_FAQ_LIVE_LIMIT_MICROS
-            or claim.get("http_limit") != S6_FAQ_LIVE_LIMITS.total_http_attempts
+            or claim.get("ledger_profile") != S6_FAQ_CORRECTIVE_PROFILE
+            or claim.get("limit_micros") != S6_FAQ_CORRECTIVE_LIMIT_MICROS
+            or claim.get("http_limit") != S6_FAQ_CORRECTIVE_LIMITS.total_http_attempts
             or not isinstance(head, str) or not _GIT_SHA.fullmatch(head) or claim["freeze"].get("worktree_clean") is not True):
         raise ValueError("s6_eval_faq_live_claim_invalid")
-    ledger = read_completed_faq_budget(run / "budget.sqlite", str(run_id), FLASH_POLICY_SHA)
-    expected_result = {"schema_version": 1, "authorization": "C57", "run_id": str(run_id), "status": "passed",
-        "cases": list(FAQ_LIVE_IDS), "manifest_sha256": digest, "http_attempts": ledger["http_attempts"],
+    ledger = read_completed_faq_budget(run / "budget.sqlite", str(run_id), FLASH_POLICY_SHA, profile=S6_FAQ_CORRECTIVE_PROFILE)
+    expected_result = {"schema_version": 1, "authorization": "C59", "run_id": str(run_id), "status": "passed",
+        "cases": list(FAQ_CORRECTIVE_IDS), "manifest_sha256": digest, "http_attempts": ledger["http_attempts"],
         "settled_upper_micros": ledger["settled_upper_micros"]}
     budget = summary["budget"]
     money = budget["money"]
     if (result != expected_result or summary.get("run_id") != str(run_id) or summary.get("offline") is not False
-            or summary.get("finished") != list(FAQ_LIVE_IDS) or summary.get("planned") != list(FAQ_LIVE_IDS)
+            or summary.get("finished") != list(FAQ_CORRECTIVE_IDS) or summary.get("planned") != list(FAQ_CORRECTIVE_IDS)
             or summary.get("failed_sample") is not None or summary.get("stop_code") is not None
             or budget.get("run_id") != str(run_id) or budget.get("halted") is not False
             or budget.get("carry_in") is not None or budget.get("total_http_attempts") != ledger["http_attempts"]
@@ -96,7 +136,8 @@ def _completed_faq_proof() -> dict:
             or money.get("unsettled_reserved_micros") != 0):
         raise ValueError("s6_eval_faq_live_proof_invalid")
     return {"run_id": str(run_id), "workspace_host": host, "git_sha": head, "claim_sha256": claim_sha,
-        "result_sha256": result_sha, "summary_sha256": summary_sha, "manifest_sha256": digest, **ledger}
+        "result_sha256": result_sha, "summary_sha256": summary_sha, "manifest_sha256": digest,
+        "prior_stopped": prior, **ledger}
 
 
 class FormalAuthorization:
@@ -121,6 +162,7 @@ class FormalAuthorization:
         self.ledger_profile, self.limits, self.limit_micros = _FRESH_PROFILES.get(self.reference, (
             S6_EVAL_CONTINUATION_PROFILE if continuation else S6_EVAL_PROFILE, S6_EVAL_LIMITS, S6_EVAL_LIMIT_MICROS))
         self.manifest_sha = manifest_sha if self._fresh else _APPROVED_MANIFEST
+        self._stopped_proof = _stopped_faq_proof() if self.reference == "C59" else None
         self._faq_proof = _completed_faq_proof() if self.reference == "C58" else None
         if self._faq_proof and self._faq_proof["git_sha"] != git_sha:
             raise ValueError("s6_eval_faq_live_git_mismatch")
@@ -158,7 +200,8 @@ class FormalAuthorization:
                                 "index_copy_sha256": index_sha, "http_attempts": 6, "settled_micros": 400}
         if self._fresh:
             manifest, _ = _read_artifact(run / "manifest.json")
-            expected, _ = prepare_faq_live() if self.reference == "C57" else prepare(DATA_V2)
+            expected, _ = (prepare(DATA_V2) if self.reference == "C58" else
+                           prepare_faq_live(correction=self.reference == "C59"))
             if manifest != expected or manifest_sha256(manifest) != manifest_sha:
                 raise ValueError("s6_eval_authorized_manifest_mismatch")
             index, _ = _read_artifact(run / "inherited-index.json")
@@ -172,6 +215,11 @@ class FormalAuthorization:
             record["ledger_profile"] = self.ledger_profile
             record["index_source"] = {"run_id": S6_EVAL_PARENT_ID, "ledger_sha256": S6_EVAL_PARENT_SHA,
                                       "index_copy_sha256": index_sha}
+            if self._stopped_proof:
+                proof = _stopped_faq_proof()
+                if proof != self._stopped_proof or proof["workspace_host"] != host:
+                    raise ValueError("s6_eval_stopped_faq_proof_changed")
+                record["prior_stopped"] = proof
             if self._faq_proof:
                 proof = _completed_faq_proof()
                 if proof != self._faq_proof or proof["workspace_host"] != host:

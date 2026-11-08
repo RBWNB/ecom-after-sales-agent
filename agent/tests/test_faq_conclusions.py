@@ -58,11 +58,11 @@ class PolicyConclusionTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.eligibility, self.quality = _sources()
 
-    async def _run_example(self, sample, evidence, *, status="supported", active=True):
+    async def _run_example(self, sample, evidence, *, status="supported", active=True, candidates=None):
         # Only test doubles implement authority and model behavior in this test.
         from test_conversations import FakeJava
         java = FakeJava()
-        retriever = SimpleNamespace(search=AsyncMock(return_value=[self.eligibility, self.quality]),
+        retriever = SimpleNamespace(search=AsyncMock(return_value=[self.eligibility, self.quality] if candidates is None else candidates),
                                     revalidate=AsyncMock(return_value=active))
         adapter = MockModelAdapter()
         adapter.plan = AsyncMock(wraps=adapter.plan)
@@ -103,6 +103,30 @@ class PolicyConclusionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("由坐席根据订单和材料人工核查", result["final_answer"])
         self.assertEqual(result["events"][-1]["citations"], [
             _citation(self.eligibility, STALLED), _citation(self.quality, MATERIAL), _citation(self.quality, REVIEW)])
+
+    async def test_quality_example_completes_model_omission_before_authority_revalidation(self):
+        result, adapter = await self._run_example("C18", [
+            _quote(self.eligibility, STALLED), _quote(self.eligibility, "其他订单状态不适用本条专项规则")])
+        adapter.invoke.assert_not_awaited()
+        event = next(event for event in result["events"] if event["type"] == "evidence_check_result")
+        self.assertEqual(event["evidence_ids"], [self.eligibility.doc_id, self.quality.doc_id, self.quality.doc_id])
+        self.assertEqual(event["evidence_count"], 3)
+        self.assertEqual(event["evidence"], result["events"][-1]["citations"])
+        self.assertIn("不能直接套用", result["final_answer"])
+        self.assertIn("人工核查", result["final_answer"])
+
+        revoked, adapter = await self._run_example("C18", [_quote(self.eligibility, STALLED)], active=False)
+        adapter.invoke.assert_not_awaited()
+        self.assertEqual(revoked["events"][-1]["faq_status"], "verification_error")
+        self.assertEqual(revoked["events"][-1]["citations"], [])
+
+    async def test_quality_example_missing_current_quality_source_is_partial(self):
+        revised = self.quality.model_copy(update={"content_hash": "a" * 64})
+        for candidates in ([self.eligibility], [self.eligibility, revised]):
+            with self.subTest(candidates=len(candidates)):
+                result, _ = await self._run_example("C18", [_quote(self.eligibility, STALLED)], candidates=candidates)
+                self.assertEqual(result["events"][-1]["faq_status"], "partial")
+                self.assertEqual(result["events"][-1]["citations"], [_citation(self.eligibility, STALLED)])
 
     async def test_source_revocation_keeps_prepared_conclusion_out_of_publication(self):
         result, adapter = await self._run_example("C16", [_quote(self.eligibility, ELAPSED)], active=False)
@@ -148,8 +172,11 @@ class PolicyConclusionTests(unittest.IsolatedAsyncioTestCase):
     def test_negated_receipt_does_not_render_a_signed_quality_example(self):
         citations = [_citation(self.eligibility, STALLED), _citation(self.quality, MATERIAL),
                      _citation(self.quality, REVIEW)]
-        for receipt in ("尚未签收", "并未签收", "并非已经签收"):
+        for receipt in ("尚未签收", "并未签收", "并非已经签收", "并非在签收后", "是否签收后", "已签收或仍在运输"):
             with self.subTest(receipt=receipt):
                 question = f"假设商品{receipt}，但据说有质量故障，可以套用物流停滞规则吗？"
                 self.assertIsNone(deterministic_policy_conclusion(
                     {"faq_query_required": True, "messages": [HumanMessage(content=question)]}, citations, "supported"))
+        mixed = "假设签收后发现质量故障，能套用物流停滞规则吗，另外赔偿怎么算"
+        self.assertIsNone(deterministic_policy_conclusion(
+            {"faq_query_required": True, "messages": [HumanMessage(content=mixed)]}, citations, "supported"))

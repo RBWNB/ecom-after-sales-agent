@@ -16,9 +16,11 @@ from langgraph.types import Command, Overwrite, interrupt
 
 from after_sales_agent.business_routing import requested_ticket_kind, resolve_business_plan
 from after_sales_agent.call_logging import call_context
-from after_sales_agent.evidence import EvidenceCandidate
+from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision
 from after_sales_agent.evidence_graph import build_evidence_check_graph
-from after_sales_agent.faq_publication import deterministic_policy_conclusion, guard_policy_answer, has_current_ticket_receipt
+from after_sales_agent.faq_publication import (
+    complete_quality_scope_evidence, deterministic_policy_conclusion, guard_policy_answer, has_current_ticket_receipt,
+)
 from after_sales_agent.models import ModelAdapter, TOOLS, system_message
 from after_sales_agent.rag import FAQRetriever, create_faq_retriever
 from after_sales_agent.execution import bounded, execute, failure, execution_window, operation_id_for, remaining_seconds
@@ -387,6 +389,12 @@ def build_graph(
         ))
         status = result.get("status", "verification_error")
         decision = result.get("decision") or {}
+        evidence_completed = False
+        if status == "supported":
+            selected = EvidenceDecision.model_validate(decision)
+            complete = complete_quality_scope_evidence(state, candidates, selected)
+            evidence_completed = complete is not selected and complete.status == "supported"
+            status, decision = complete.status, complete.model_dump(mode="json")
         candidate_by_id = {item.doc_id: item for item in candidates}
         verified: list[dict[str, Any]] = []
         if status in ("supported", "partial"):
@@ -419,10 +427,14 @@ def build_graph(
                 {
                     "status": status,
                     "validated": status != "verification_error",
+                    "evidence_ids": [item["doc_id"] for item in verified],
+                    "evidence_count": len(verified),
                     "evidence": verified,
                     "unsupported_aspects": unsupported,
                     "summary": (
-                        "候选来源支持用户询问的政策点"
+                        "当前来源支持政策对照，已核对范围和质量处理原文"
+                        if evidence_completed and status == "supported"
+                        else "候选来源支持用户询问的政策点"
                         if status == "supported"
                         else "来源提供了直接有用的政策事实，但仍有未覆盖点"
                         if status == "partial"

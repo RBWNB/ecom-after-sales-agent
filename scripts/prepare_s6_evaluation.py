@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "eval/s6"
 DATA_V2 = ROOT / "eval/s6_v2"
 FAQ_LIVE_IDS = ("C16", "C18", "C61", "C62")
+FAQ_CORRECTIVE_IDS = FAQ_LIVE_IDS[1:]
 sys.path.insert(0, str(ROOT / "agent/src"))
 
 from after_sales_agent.faq_contracts import content_hash
@@ -98,20 +99,27 @@ def faq_live_cases() -> dict[str, dict]:
     return selected
 
 
-def prepare_faq_live() -> tuple[dict, dict]:
+def prepare_faq_live(*, correction: bool = False) -> tuple[dict, dict]:
     """把真实回归单独冻结，避免与正式分母相混。"""
     from after_sales_agent.live_budget import S6_FAQ_LIVE_LIMIT_MICROS, S6_FAQ_LIVE_LIMITS
 
     old, _ = prepare()
     cases = faq_live_cases()
+    if correction:
+        from after_sales_agent.live_budget import S6_FAQ_CORRECTIVE_LIMIT_MICROS, S6_FAQ_CORRECTIVE_LIMITS
+
+        cases = {key: cases[key] for key in FAQ_CORRECTIVE_IDS}
+        limits, limit_micros = S6_FAQ_CORRECTIVE_LIMITS, S6_FAQ_CORRECTIVE_LIMIT_MICROS
+    else:
+        limits, limit_micros = S6_FAQ_LIVE_LIMITS, S6_FAQ_LIVE_LIMIT_MICROS
     original = {item["sample_id"]: item for item in old["samples"]}
     samples = [{**original["C16" if sample == "C61" else "C18" if sample == "C62" else sample],
                 "sample_id": sample, "case_sha256": manifest_sha256(case)} for sample, case in cases.items()]
-    limits = S6_FAQ_LIVE_LIMITS
     caps = {"qwen_http": limits.qwen_http_attempts, "document_embedding_http": 0,
             "query_embedding_http": limits.query_calls, "total_http": limits.total_http_attempts,
-            "limit_micros": S6_FAQ_LIVE_LIMIT_MICROS}
-    manifest = {**old, "dataset_version": "s6-faq-live-v1", "samples": samples, "proposed_caps": caps}
+            "limit_micros": limit_micros}
+    version = "s6-faq-live-v2" if correction else "s6-faq-live-v1"
+    manifest = {**old, "dataset_version": version, "samples": samples, "proposed_caps": caps}
     return manifest, {"manifest_sha256": manifest_sha256(manifest), "samples": len(samples), "proposed_caps": caps}
 
 
@@ -232,9 +240,11 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--v2", action="store_true")
     mode.add_argument("--faq-live", action="store_true")
+    mode.add_argument("--faq-corrective", action="store_true")
     args = parser.parse_args()
     try:
-        manifest, summary = prepare_faq_live() if args.faq_live else prepare(DATA_V2 if args.v2 else DATA)
+        manifest, summary = (prepare_faq_live(correction=args.faq_corrective) if args.faq_live or args.faq_corrective
+                             else prepare(DATA_V2 if args.v2 else DATA))
         if args.output:
             with args.output.open("x", encoding="utf-8") as stream:
                 json.dump(manifest, stream, ensure_ascii=False, indent=2)

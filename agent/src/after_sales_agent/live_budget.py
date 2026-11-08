@@ -30,10 +30,12 @@ S6_EVAL_PROFILE = "s6-eval"
 S6_EVAL_CONTINUATION_PROFILE = "s6-eval-continuation"
 S6_FAQ_LIVE_PROFILE = "s6-faq-live"
 S6_EVAL_V2_PROFILE = "s6-eval-v2"
+S6_FAQ_CORRECTIVE_PROFILE = "s6-faq-corrective"
 S6_EVAL_SCENE = "S6_EVAL"
 S6_EVAL_LIMIT_MICROS = 7_000_000
 S6_FAQ_LIVE_LIMIT_MICROS = 3_000_000
 S6_EVAL_V2_LIMIT_MICROS = 5_000_000
+S6_FAQ_CORRECTIVE_LIMIT_MICROS = 2_990_000
 S6_EVAL_PARENT_ID = "45ff0a6f-0668-4a8c-8ef3-16fe4cc5784b"
 S6_EVAL_PARENT_SHA = "79ab439307c8e18caeb33f0217819c15b3c5e49cb21ee95fc384a595fb759cef"
 _LEGACY_PROFILE = "s2-s3"
@@ -118,6 +120,9 @@ S6_FAQ_LIVE_LIMITS = BudgetLimits(qwen_calls=12, index_calls=0, query_calls=4,
 S6_EVAL_V2_LIMITS = BudgetLimits(qwen_calls=640, index_calls=0, query_calls=148,
     qwen_http_attempts=640, total_http_attempts=788, scene_qwen=(640,) * len(_SCENES),
     qwen_attempts_per_call=1)
+S6_FAQ_CORRECTIVE_LIMITS = BudgetLimits(qwen_calls=6, index_calls=0, query_calls=3,
+    qwen_http_attempts=6, total_http_attempts=9, scene_qwen=(6,) * len(_SCENES),
+    qwen_attempts_per_call=1)
 
 
 @dataclass(frozen=True)
@@ -137,6 +142,8 @@ _ISOLATED_PROFILES = {
     S6_EVAL_CONTINUATION_PROFILE: _IsolatedProfile(4, S6_EVAL_SCENE, S6_EVAL_LIMITS, S6_EVAL_LIMIT_MICROS, "eval_continuation"),
     S6_FAQ_LIVE_PROFILE: _IsolatedProfile(5, S6_EVAL_SCENE, S6_FAQ_LIVE_LIMITS, S6_FAQ_LIVE_LIMIT_MICROS, "faq_live"),
     S6_EVAL_V2_PROFILE: _IsolatedProfile(6, S6_EVAL_SCENE, S6_EVAL_V2_LIMITS, S6_EVAL_V2_LIMIT_MICROS, "eval_v2"),
+    S6_FAQ_CORRECTIVE_PROFILE: _IsolatedProfile(7, S6_EVAL_SCENE, S6_FAQ_CORRECTIVE_LIMITS,
+                                               S6_FAQ_CORRECTIVE_LIMIT_MICROS, "faq_corrective"),
 }
 _BUDGET_SCHEMA_VERSIONS = {1, *(profile.schema_version for profile in _ISOLATED_PROFILES.values())}
 
@@ -183,8 +190,11 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
-def read_completed_faq_budget(path: Path, run_id: str, policy_sha256: str) -> dict[str, Any]:
-    """Bind the smoke result to a sealed, settled, read-only C57 ledger."""
+def read_completed_faq_budget(path: Path, run_id: str, policy_sha256: str, *, profile: str = S6_FAQ_LIVE_PROFILE) -> dict[str, Any]:
+    """Bind a FAQ smoke result to a sealed, settled, read-only ledger."""
+    if profile not in (S6_FAQ_LIVE_PROFILE, S6_FAQ_CORRECTIVE_PROFILE):
+        raise BudgetError("faq_live_budget_profile_invalid")
+    budget = _ISOLATED_PROFILES[profile]
     try:
         if (run_id != _uuid(run_id) or path.parent.name != run_id or path.name != "budget.sqlite"
                 or path.resolve() != path or _unsafe_budget_artifact(path) or not path.is_file()
@@ -194,10 +204,9 @@ def read_completed_faq_budget(path: Path, run_id: str, policy_sha256: str) -> di
             run = db.execute("SELECT run_id,schema_version,limits_json,halt_code FROM live_budget_run").fetchone()
             scene = db.execute("SELECT scene,state FROM live_budget_scenes").fetchall()
             money = db.execute("SELECT limit_micros,policy_sha256 FROM live_budget_money").fetchone()
-            if (run != (run_id, _ISOLATED_PROFILES[S6_FAQ_LIVE_PROFILE].schema_version,
-                        _encoded_limits(S6_FAQ_LIVE_LIMITS), None)
+            if (run != (run_id, budget.schema_version, _encoded_limits(budget.limits), None)
                     or scene != [(S6_EVAL_SCENE, "COMPLETE")]
-                    or money != (S6_FAQ_LIVE_LIMIT_MICROS, policy_sha256)
+                    or money != (budget.money_limit_micros, policy_sha256)
                     or db.execute("SELECT 1 FROM live_budget_carry").fetchone()
                     or db.execute("SELECT 1 FROM live_budget_segments WHERE sealed=0").fetchone()
                     or db.execute("SELECT 1 FROM live_budget_invocations WHERE state!='FINISHED' OR error_code IS NOT NULL").fetchone()):
@@ -209,12 +218,12 @@ def read_completed_faq_budget(path: Path, run_id: str, policy_sha256: str) -> di
             expected_calls = {("AGENT_CHAT", "route_plan"), ("EVIDENCE_CHECK", "evidence_check"),
                               ("QUERY_EMBEDDING", "search_faq")}
             expected = {(segment, kind, node) for segment in segments for kind, node in expected_calls}
-            if (len(segments) != S6_FAQ_LIVE_LIMITS.query_calls or len(rows) != len(expected)
+            if (len(segments) != budget.limits.query_calls or len(rows) != len(expected)
                     or {(segment, kind, node) for segment, kind, node, *_ in rows} != expected
                     or any(count != 1 or settled != 1 for _, _, _, count, settled, _ in rows)):
                 raise BudgetError("faq_live_budget_attempts_invalid")
             cost = sum(row[-1] for row in rows)
-            if not 0 <= cost <= S6_FAQ_LIVE_LIMIT_MICROS:
+            if not 0 <= cost <= budget.money_limit_micros:
                 raise BudgetError("faq_live_budget_cost_invalid")
         return {"http_attempts": len(rows), "settled_upper_micros": cost,
                 "ledger_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}

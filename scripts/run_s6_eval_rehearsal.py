@@ -16,7 +16,9 @@ from uuid import uuid4
 
 import httpx
 
-from prepare_s6_evaluation import DATA, DATA_V2, FAQ_LIVE_IDS, faq_live_cases, load_cases, manifest_sha256, prepare, prepare_faq_live
+from prepare_s6_evaluation import (
+    DATA, DATA_V2, FAQ_CORRECTIVE_IDS, FAQ_LIVE_IDS, faq_live_cases, load_cases, manifest_sha256, prepare, prepare_faq_live,
+)
 from run_s6_smoke import ROOT, child_environment, mysql, snapshot_database, wait_until, _write_private_json
 from s6_eval_fixtures import FIXTURES, WORK, apply_fixture, case_database, check_target, create_case_schema, provision_mysql
 from s6_eval_policy import check_policy, copy_policy, freeze_policy
@@ -33,7 +35,8 @@ _FAULT_INDEX_ENV = {"FAQ_COLLECTION_NAME": DEFAULT_COLLECTION, "FAQ_EMBEDDING_MO
                     "FAQ_EMBEDDING_DIMENSION": str(EMBEDDING_DIMENSION)}
 _FAQ_REGRESSION_TERMS = {
     "C16": ("六十小时", ("满72小时后达到时间门槛",)),
-    "C18": ("质量故障", ("物流停滞专项规则适用于待收货", "请保留商品和包装", "坐席根据订单和问题材料人工核查")),
+    # C57 returned valid eligibility quotes and omitted the quality source.
+    "C18": ("质量故障", ("物流停滞专项规则适用于待收货", "其他订单状态不适用本条专项规则")),
 }
 _FAQ_REGRESSION_TERMS["C61"] = ("七十二小时", _FAQ_REGRESSION_TERMS["C16"][1])
 _FAQ_REGRESSION_TERMS["C62"] = ("外壳破损", _FAQ_REGRESSION_TERMS["C18"][1])
@@ -237,12 +240,18 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
 
     offline = authorization is None
     reference = None if offline else authorization.reference
-    faq_live = reference == "C57" or (offline and faq_live_rehearsal)
+    correction = reference == "C59"
+    faq_live = reference in {"C57", "C59"} or (offline and faq_live_rehearsal)
+    faq_ids = FAQ_CORRECTIVE_IDS if correction else FAQ_LIVE_IDS
     faq_regression = faq_regression or (offline and faq_live)
     v2 = v2 or reference == "C58"
     data = DATA_V2 if v2 else DATA
-    manifest, frozen = prepare_faq_live() if faq_live else prepare(data)
-    selected = faq_live_cases() if faq_live else {case["sample_id"]: case for case in load_cases(data)}
+    manifest, frozen = prepare_faq_live(correction=correction) if faq_live else prepare(data)
+    if faq_live:
+        cases = faq_live_cases()
+        selected = {key: cases[key] for key in faq_ids}
+    else:
+        selected = {case["sample_id"]: case for case in load_cases(data)}
     if (len(selected) != len(manifest["samples"])
             or any(manifest_sha256(selected[row["sample_id"]]) != row["case_sha256"] for row in manifest["samples"])):
         raise ValueError("s6_rehearsal_case_digest_mismatch")
@@ -380,6 +389,10 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                                       "missing_evidence": verdict["missing_evidence"]}), flush=True)
                     if not fault and (report["status"] != "passed" or report["halted"]):
                         raise ValueError("s6_eval_log_reconciliation_failed")
+                    if v2 and not fault and any(
+                            event["type"] == "assistant_message" and event.get("faq_status") == "verification_error"
+                            for turn in proof["turns"] for event in turn["events"]):
+                        raise ValueError("s6_eval_final_faq_verification_error")
                     if faq_live or (faq_regression and sample_id in _FAQ_REGRESSION_TERMS):
                         if verdict["missing_evidence"]:
                             raise ValueError("s6_faq_live_required_evidence_missing")
@@ -395,9 +408,9 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
             ledger.complete_scene(S6_EVAL_SCENE)
         if faq_live and not offline:
             snapshot = ledger.snapshot()
-            if tuple(finished) != FAQ_LIVE_IDS:
+            if tuple(finished) != faq_ids:
                 raise ValueError("s6_faq_live_case_order_mismatch")
-            _write_private_json(run / "faq-live-result.json", {"schema_version": 1, "authorization": "C57",
+            _write_private_json(run / "faq-live-result.json", {"schema_version": 1, "authorization": reference,
                 "run_id": run.name, "status": "passed", "cases": finished,
                 "manifest_sha256": frozen["manifest_sha256"], "http_attempts": snapshot["total_http_attempts"],
                 "settled_upper_micros": snapshot["money"]["local_settled_micros"]})
@@ -441,6 +454,7 @@ def main() -> int:
     approval.add_argument("--confirm-c55", action="store_true")
     approval.add_argument("--confirm-c57", action="store_true")
     approval.add_argument("--confirm-c58", action="store_true")
+    approval.add_argument("--confirm-c59", action="store_true")
     formal.add_argument("--git-sha", required=True)
     formal.add_argument("--rates-checked-at", required=True)
     snapshot = commands.add_parser("snapshot")
@@ -455,9 +469,9 @@ def main() -> int:
                                  faq_live_rehearsal=args.command == "run" and args.faq_live))
         elif args.command == "formal":
             from s6_eval_authorization import FormalAuthorization
-            reference = "C57" if args.confirm_c57 else "C58" if args.confirm_c58 else None
+            reference = "C59" if args.confirm_c59 else "C58" if args.confirm_c58 else "C57" if args.confirm_c57 else None
             if reference:
-                _, frozen = prepare_faq_live() if reference == "C57" else prepare(DATA_V2)
+                _, frozen = prepare(DATA_V2) if reference == "C58" else prepare_faq_live(correction=reference == "C59")
                 authorization = FormalAuthorization(args.git_sha, args.rates_checked_at, reference=reference,
                                                     manifest_sha=frozen["manifest_sha256"])
             else:
