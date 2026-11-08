@@ -1,0 +1,122 @@
+"""在临时运行目录核对付费批次的一次性领取及证据门禁。"""
+
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+from uuid import uuid4
+
+from prepare_s6_evaluation import DATA_V2, FAQ_LIVE_IDS, prepare, prepare_faq_live
+import s6_eval_authorization as auth
+
+from after_sales_agent.live_budget import BudgetLedger, S6_EVAL_SCENE, S6_FAQ_LIVE_PROFILE
+from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_MODEL, FLASH_POLICY_SHA
+
+
+class FreshFormalAuthorizationTest(TestCase):
+    """验证授权链、封存账本和持久领取，Git、容器及密钥入口使用替身。"""
+
+    def setUp(self):
+        self.work = Path(self.enterContext(TemporaryDirectory())).resolve() / "work/s6-eval"
+        self.work.mkdir(parents=True)
+        self.head = "a" * 40
+        self.rates = datetime.now(timezone.utc).isoformat()
+        self.host = "test-only-host"
+        self.index_sha = "b" * 64
+        self.policies = [{"faq_id": f"test-{number}", "content_hash": "c" * 64} for number in range(6)]
+        self.parent = {"host": self.host, "ledger": {"sha256": auth.S6_EVAL_PARENT_SHA}, "policies": self.policies}
+        self.enterContext(patch.multiple(auth, WORK=self.work, _CLAIM=self.work / "c54.claim.json"))
+        self.enterContext(patch.object(auth, "require_clean"))
+        self.enterContext(patch.object(auth, "check_target"))
+        self.enterContext(patch.object(auth, "validate_workspace_host", side_effect=lambda host: host))
+        self.enterContext(patch.object(auth, "_freeze", return_value={"head": self.head, "worktree_clean": True}))
+        self.write(self.work / "c54.claim.json", {"authorization": "C54", "run_id": auth.S6_EVAL_PARENT_ID,
+            "manifest_sha256": auth._APPROVED_MANIFEST, "model": FLASH_MODEL, "workspace_host": self.host})
+
+    @staticmethod
+    def write(path, value):
+        path.write_text(json.dumps(value), encoding="utf-8")
+
+    def new_run(self, manifest):
+        run = self.work / str(uuid4())
+        run.mkdir()
+        self.write(run / "manifest.json", manifest)
+        self.write(run / "inherited-index.json", {"parent_run_id": auth.S6_EVAL_PARENT_ID,
+            "copy_sha256": self.index_sha, "checked": {"sources": {row["faq_id"]: row["content_hash"] for row in self.policies}}})
+        return run
+
+    def claim_faq(self):
+        manifest, frozen = prepare_faq_live()
+        digest = frozen["manifest_sha256"]
+        run = self.new_run(manifest)
+        authority = auth.FormalAuthorization(self.head, self.rates, reference="C57", manifest_sha=digest)
+        claim = authority.claim(run, digest, parent=self.parent, index_sha=self.index_sha)
+        self.write(run / "execution-claim.json", claim)
+        return run, digest
+
+    def complete_faq(self, run, digest):
+        ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=S6_FAQ_LIVE_PROFILE)
+        self.addCleanup(ledger.close)
+        ledger.configure_money(limit_micros=auth.S6_FAQ_LIVE_LIMIT_MICROS,
+            qwen_attempt_micros=FLASH_COST_POLICY["qwen_attempt_micros"],
+            embedding_attempt_micros=FLASH_COST_POLICY["embedding_attempt_micros"], policy_sha256=FLASH_POLICY_SHA)
+        for _ in FAQ_LIVE_IDS:
+            segment = ledger.new_segment()
+            ledger.begin_scene(S6_EVAL_SCENE, segment)
+            for kind, node in (("AGENT_CHAT", "route_plan"), ("QUERY_EMBEDDING", "search_faq"),
+                               ("EVIDENCE_CHECK", "evidence_check")):
+                invocation = ledger.reserve_adapter(kind, segment=segment, turn_id=str(uuid4()), node=node)["invocation_id"]
+                ledger.enter_adapter(invocation)
+                attempt = ledger.reserve_http(invocation)
+                ledger.settle_http(attempt["attempt_id"], 10, input_tokens=10, output_tokens=0)
+                ledger.finish_adapter(invocation)
+            ledger.seal_segment(segment)
+        ledger.complete_scene(S6_EVAL_SCENE)
+        summary = {"run_id": run.name, "offline": False, "planned": list(FAQ_LIVE_IDS),
+            "finished": list(FAQ_LIVE_IDS), "budget": ledger.snapshot(), "failed_sample": None, "stop_code": None}
+        ledger.close()
+        self.write(run / "run-summary.json", summary)
+        self.write(run / "faq-live-result.json", {"schema_version": 1, "authorization": "C57", "run_id": run.name,
+            "status": "passed", "cases": list(FAQ_LIVE_IDS), "manifest_sha256": digest,
+            "http_attempts": 12, "settled_upper_micros": 120})
+        return summary
+
+    def test_claim_rejects_wrong_index_and_cannot_be_reused(self):
+        manifest, frozen = prepare_faq_live()
+        digest = frozen["manifest_sha256"]
+        run = self.new_run(manifest)
+        first = auth.FormalAuthorization(self.head, self.rates, reference="C57", manifest_sha=digest)
+        second = auth.FormalAuthorization(self.head, self.rates, reference="C57", manifest_sha=digest)
+        with self.assertRaisesRegex(ValueError, "s6_eval_authorization_required"):
+            first.read_key()
+        with self.assertRaisesRegex(ValueError, "s6_eval_fresh_index_claim_mismatch"):
+            first.claim(run, digest, parent=self.parent, index_sha="e" * 64)
+        record = first.claim(run, digest, parent=self.parent, index_sha=self.index_sha)
+        self.assertEqual(record["http_limit"], 16)
+        self.assertEqual(first.validate(run, digest), self.host)
+        with self.assertRaises(FileExistsError):
+            second.claim(run, digest, parent=self.parent, index_sha=self.index_sha)
+        with self.assertRaisesRegex(ValueError, "s6_eval_authorization_already_claimed"):
+            auth.FormalAuthorization(self.head, self.rates, reference="C57", manifest_sha=digest)
+
+    def test_formal_claim_requires_completed_faq_summary_and_preserves_separate_limits(self):
+        manifest, frozen = prepare(DATA_V2)
+        digest = frozen["manifest_sha256"]
+        smoke, smoke_digest = self.claim_faq()
+        with self.assertRaisesRegex(ValueError, "s6_eval_authorization_artifact_invalid"):
+            auth.FormalAuthorization(self.head, self.rates, reference="C58", manifest_sha=digest)
+        summary = self.complete_faq(smoke, smoke_digest)
+        with self.assertRaisesRegex(ValueError, "s6_eval_faq_live_git_mismatch"):
+            auth.FormalAuthorization("d" * 40, self.rates, reference="C58", manifest_sha=digest)
+        authority = auth.FormalAuthorization(self.head, self.rates, reference="C58", manifest_sha=digest)
+        formal = self.new_run(manifest)
+        self.write(smoke / "run-summary.json", {**summary, "finished": list(FAQ_LIVE_IDS[:-1])})
+        with self.assertRaisesRegex(ValueError, "s6_eval_faq_live_proof_invalid"):
+            authority.claim(formal, digest, parent=self.parent, index_sha=self.index_sha)
+        self.write(smoke / "run-summary.json", summary)
+        record = authority.claim(formal, digest, parent=self.parent, index_sha=self.index_sha)
+        self.assertEqual((record["limit_micros"], record["http_limit"]), (5_000_000, 788))
+        self.assertEqual(record["faq_live_proof"]["run_id"], smoke.name)
+        self.assertNotIn("parent", record)

@@ -1,17 +1,25 @@
-"""一次性领取 C54 或 C55，绑定冻结题单、源码和北京工作空间。"""
+"""一次性领取 S6 批次，绑定冻结题单、源码和北京工作空间。"""
 
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
+from uuid import UUID
 
+from prepare_s6_evaluation import DATA_V2, FAQ_LIVE_IDS, prepare, prepare_faq_live
 from run_s6_smoke import ROOT, WORK as SMOKE_WORK, require_clean
 from s6_eval_fixtures import WORK, check_target
 
-from after_sales_agent.live_budget import S6_EVAL_LIMIT_MICROS, S6_EVAL_LIMITS, S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA
+from after_sales_agent.live_budget import (
+    S6_EVAL_CONTINUATION_PROFILE, S6_EVAL_LIMIT_MICROS, S6_EVAL_LIMITS, S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA,
+    S6_EVAL_PROFILE, S6_EVAL_V2_LIMIT_MICROS, S6_EVAL_V2_LIMITS, S6_EVAL_V2_PROFILE,
+    S6_FAQ_LIVE_LIMIT_MICROS, S6_FAQ_LIVE_LIMITS, S6_FAQ_LIVE_PROFILE, read_completed_faq_budget,
+)
 from after_sales_agent.live_config import _freeze
 from after_sales_agent.live_launcher import _read_project_key
+from after_sales_agent.s6_metrics import manifest_sha256
 from after_sales_agent.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA, validate_workspace_host
 
 
@@ -21,6 +29,12 @@ _HISTORICAL_EXECUTION = {
     "C54": "8a1c487b2f212a4dd71f8a735a2b95ddb32ff434",
     "C55": "5601848891b214bcfb68fdea2ef191bc36854693",
 }
+_FRESH_PROFILES = {
+    "C57": (S6_FAQ_LIVE_PROFILE, S6_FAQ_LIVE_LIMITS, S6_FAQ_LIVE_LIMIT_MICROS),
+    "C58": (S6_EVAL_V2_PROFILE, S6_EVAL_V2_LIMITS, S6_EVAL_V2_LIMIT_MICROS),
+}
+_SHA256 = re.compile(r"[a-f0-9]{64}")
+_GIT_SHA = re.compile(r"[a-f0-9]{40}")
 
 
 def check_rates(value: str) -> None:
@@ -34,19 +48,82 @@ def check_rates(value: str) -> None:
         raise ValueError("s6_eval_rate_check_required")
 
 
+def _read_artifact(path: Path) -> tuple[dict, str]:
+    if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
+        raise ValueError("s6_eval_authorization_artifact_invalid")
+    data = path.read_bytes()
+    record = json.loads(data)
+    if not isinstance(record, dict):
+        raise ValueError("s6_eval_authorization_artifact_invalid")
+    return record, sha256(data).hexdigest()
+
+
+def _completed_faq_proof() -> dict:
+    """C58 requires the persisted C57 claim, completed run and settled ledger."""
+    claim, claim_sha = _read_artifact(WORK / "c57.claim.json")
+    run_id = UUID(claim["run_id"])
+    if run_id.version != 4 or str(run_id) != claim["run_id"]:
+        raise ValueError("s6_eval_faq_live_proof_invalid")
+    run = WORK / str(run_id)
+    local_claim, _ = _read_artifact(run / "execution-claim.json")
+    manifest, _ = _read_artifact(run / "manifest.json")
+    result, result_sha = _read_artifact(run / "faq-live-result.json")
+    summary, summary_sha = _read_artifact(run / "run-summary.json")
+    expected_manifest, expected = prepare_faq_live()
+    digest = expected["manifest_sha256"]
+    host = validate_workspace_host(claim["workspace_host"])
+    head = claim["freeze"]["head"]
+    if (claim != local_claim or claim.get("authorization") != "C57"
+            or claim.get("manifest_sha256") != digest or manifest != expected_manifest
+            or claim.get("model") != FLASH_MODEL or claim.get("cost_policy_sha256") != FLASH_POLICY_SHA
+            or claim.get("ledger_profile") != S6_FAQ_LIVE_PROFILE
+            or claim.get("limit_micros") != S6_FAQ_LIVE_LIMIT_MICROS
+            or claim.get("http_limit") != S6_FAQ_LIVE_LIMITS.total_http_attempts
+            or not isinstance(head, str) or not _GIT_SHA.fullmatch(head) or claim["freeze"].get("worktree_clean") is not True):
+        raise ValueError("s6_eval_faq_live_claim_invalid")
+    ledger = read_completed_faq_budget(run / "budget.sqlite", str(run_id), FLASH_POLICY_SHA)
+    expected_result = {"schema_version": 1, "authorization": "C57", "run_id": str(run_id), "status": "passed",
+        "cases": list(FAQ_LIVE_IDS), "manifest_sha256": digest, "http_attempts": ledger["http_attempts"],
+        "settled_upper_micros": ledger["settled_upper_micros"]}
+    budget = summary["budget"]
+    money = budget["money"]
+    if (result != expected_result or summary.get("run_id") != str(run_id) or summary.get("offline") is not False
+            or summary.get("finished") != list(FAQ_LIVE_IDS) or summary.get("planned") != list(FAQ_LIVE_IDS)
+            or summary.get("failed_sample") is not None or summary.get("stop_code") is not None
+            or budget.get("run_id") != str(run_id) or budget.get("halted") is not False
+            or budget.get("carry_in") is not None or budget.get("total_http_attempts") != ledger["http_attempts"]
+            or money.get("local_settled_micros") != ledger["settled_upper_micros"]
+            or money.get("unsettled_reserved_micros") != 0):
+        raise ValueError("s6_eval_faq_live_proof_invalid")
+    return {"run_id": str(run_id), "workspace_host": host, "git_sha": head, "claim_sha256": claim_sha,
+        "result_sha256": result_sha, "summary_sha256": summary_sha, "manifest_sha256": digest, **ledger}
+
+
 class FormalAuthorization:
     """绑定本批独立账本。跨题复用同一 Key，拒绝磁盘上的凭据更换。"""
 
-    def __init__(self, git_sha: str, rates_checked_at: str, *, continuation: bool = False):
-        self.reference = "C55" if continuation else "C54"
-        if git_sha != _HISTORICAL_EXECUTION[self.reference]:
+    def __init__(self, git_sha: str, rates_checked_at: str, *, continuation: bool = False,
+                 reference: str | None = None, manifest_sha: str | None = None):
+        self.reference = reference if reference is not None else "C55" if continuation else "C54"
+        self._fresh = self.reference in _FRESH_PROFILES
+        if not self._fresh and (self.reference != ("C55" if continuation else "C54")
+                                or git_sha != _HISTORICAL_EXECUTION[self.reference]):
             raise ValueError("s6_eval_historical_execution_version_required")
+        if self._fresh and (continuation or not isinstance(manifest_sha, str) or not _SHA256.fullmatch(manifest_sha)):
+            raise ValueError("s6_eval_authorized_manifest_mismatch")
         require_clean(git_sha)
         check_rates(rates_checked_at)
         self.continuation = continuation
-        self.claim_path = WORK / "c55.claim.json" if continuation else _CLAIM
+        self.inherit_index = self._fresh or continuation
+        self.claim_path = WORK / f"{self.reference.lower()}.claim.json"
         if WORK.resolve() != WORK or self.claim_path.exists() or self.claim_path.is_symlink():
             raise ValueError("s6_eval_authorization_already_claimed")
+        self.ledger_profile, self.limits, self.limit_micros = _FRESH_PROFILES.get(self.reference, (
+            S6_EVAL_CONTINUATION_PROFILE if continuation else S6_EVAL_PROFILE, S6_EVAL_LIMITS, S6_EVAL_LIMIT_MICROS))
+        self.manifest_sha = manifest_sha if self._fresh else _APPROVED_MANIFEST
+        self._faq_proof = _completed_faq_proof() if self.reference == "C58" else None
+        if self._faq_proof and self._faq_proof["git_sha"] != git_sha:
+            raise ValueError("s6_eval_faq_live_git_mismatch")
         self.git_sha = git_sha
         self.rates_checked_at = rates_checked_at
         self.record = None
@@ -55,10 +132,10 @@ class FormalAuthorization:
     def claim(self, run: Path, manifest_sha: str, *, parent: dict | None = None, index_sha: str | None = None) -> dict:
         require_clean(self.git_sha)
         check_rates(self.rates_checked_at)
-        if manifest_sha != _APPROVED_MANIFEST or run.parent != WORK or run.resolve() != run:
+        if manifest_sha != self.manifest_sha or run.parent != WORK or run.resolve() != run:
             raise ValueError("s6_eval_authorized_manifest_mismatch")
         check_target(run)
-        historical = _CLAIM if self.continuation else SMOKE_WORK / "c53.claim.json"
+        historical = _CLAIM if self.inherit_index else SMOKE_WORK / "c53.claim.json"
         if historical.is_symlink():
             raise ValueError("s6_eval_workspace_reference_invalid")
         prior = json.loads(historical.read_text(encoding="utf-8"))
@@ -74,11 +151,32 @@ class FormalAuthorization:
             "authorization": self.reference, "run_id": run.name, "freeze": _freeze(ROOT),
             "manifest_sha256": manifest_sha, "model": FLASH_MODEL, "workspace_host": host,
             "rates_checked_at": self.rates_checked_at, "cost_policy_sha256": FLASH_POLICY_SHA,
-            "limit_micros": S6_EVAL_LIMIT_MICROS, "http_limit": S6_EVAL_LIMITS.total_http_attempts,
+            "limit_micros": self.limit_micros, "http_limit": self.limits.total_http_attempts,
         }
         if self.continuation:
             record["parent"] = {"run_id": S6_EVAL_PARENT_ID, "ledger_sha256": S6_EVAL_PARENT_SHA,
                                 "index_copy_sha256": index_sha, "http_attempts": 6, "settled_micros": 400}
+        if self._fresh:
+            manifest, _ = _read_artifact(run / "manifest.json")
+            expected, _ = prepare_faq_live() if self.reference == "C57" else prepare(DATA_V2)
+            if manifest != expected or manifest_sha256(manifest) != manifest_sha:
+                raise ValueError("s6_eval_authorized_manifest_mismatch")
+            index, _ = _read_artifact(run / "inherited-index.json")
+            if (parent is None or not isinstance(index_sha, str) or not _SHA256.fullmatch(index_sha)
+                    or prior["authorization"] != "C54" or prior["run_id"] != S6_EVAL_PARENT_ID
+                    or prior["manifest_sha256"] != _APPROVED_MANIFEST or parent["host"] != host
+                    or parent["ledger"]["sha256"] != S6_EVAL_PARENT_SHA
+                    or index["parent_run_id"] != S6_EVAL_PARENT_ID or index["copy_sha256"] != index_sha
+                    or index["checked"]["sources"] != {row["faq_id"]: row["content_hash"] for row in parent["policies"]}):
+                raise ValueError("s6_eval_fresh_index_claim_mismatch")
+            record["ledger_profile"] = self.ledger_profile
+            record["index_source"] = {"run_id": S6_EVAL_PARENT_ID, "ledger_sha256": S6_EVAL_PARENT_SHA,
+                                      "index_copy_sha256": index_sha}
+            if self._faq_proof:
+                proof = _completed_faq_proof()
+                if proof != self._faq_proof or proof["workspace_host"] != host:
+                    raise ValueError("s6_eval_faq_live_proof_changed")
+                record["faq_live_proof"] = proof
         if record["freeze"]["head"] != self.git_sha or not record["freeze"]["worktree_clean"]:
             raise ValueError("s6_eval_git_freeze_changed")
         descriptor = os.open(self.claim_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)

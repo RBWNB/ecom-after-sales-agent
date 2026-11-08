@@ -28,8 +28,12 @@ S6_SMOKE_SCENE = "S6_SMOKE"
 S6_SMOKE_LIMIT_MICROS = 7_000_000
 S6_EVAL_PROFILE = "s6-eval"
 S6_EVAL_CONTINUATION_PROFILE = "s6-eval-continuation"
+S6_FAQ_LIVE_PROFILE = "s6-faq-live"
+S6_EVAL_V2_PROFILE = "s6-eval-v2"
 S6_EVAL_SCENE = "S6_EVAL"
 S6_EVAL_LIMIT_MICROS = 7_000_000
+S6_FAQ_LIVE_LIMIT_MICROS = 3_000_000
+S6_EVAL_V2_LIMIT_MICROS = 5_000_000
 S6_EVAL_PARENT_ID = "45ff0a6f-0668-4a8c-8ef3-16fe4cc5784b"
 S6_EVAL_PARENT_SHA = "79ab439307c8e18caeb33f0217819c15b3c5e49cb21ee95fc384a595fb759cef"
 _LEGACY_PROFILE = "s2-s3"
@@ -76,7 +80,8 @@ class BudgetLimits:
         scalar_names = set(asdict(self)) - {"scene_qwen"}
         for name in scalar_names:
             value = getattr(self, name)
-            if type(value) is not int or value <= 0:
+            minimum = 0 if name == "index_calls" else 1
+            if type(value) is not int or value < minimum:
                 raise BudgetError("invalid_budget_limits")
         if (not isinstance(self.scene_qwen, (tuple, list)) or len(self.scene_qwen) != 7
                 or any(type(value) is not int or value <= 0 for value in self.scene_qwen)):
@@ -107,6 +112,12 @@ S6_SMOKE_LIMITS = BudgetLimits(qwen_calls=4, index_calls=2, query_calls=1,
 S6_EVAL_LIMITS = BudgetLimits(qwen_calls=640, index_calls=6, query_calls=148,
     qwen_http_attempts=640, total_http_attempts=794, scene_qwen=(640,) * len(_SCENES),
     qwen_attempts_per_call=1)
+S6_FAQ_LIVE_LIMITS = BudgetLimits(qwen_calls=12, index_calls=0, query_calls=4,
+    qwen_http_attempts=12, total_http_attempts=16, scene_qwen=(12,) * len(_SCENES),
+    qwen_attempts_per_call=1)
+S6_EVAL_V2_LIMITS = BudgetLimits(qwen_calls=640, index_calls=0, query_calls=148,
+    qwen_http_attempts=640, total_http_attempts=788, scene_qwen=(640,) * len(_SCENES),
+    qwen_attempts_per_call=1)
 
 
 @dataclass(frozen=True)
@@ -124,7 +135,10 @@ _ISOLATED_PROFILES = {
     S6_SMOKE_PROFILE: _IsolatedProfile(2, S6_SMOKE_SCENE, S6_SMOKE_LIMITS, S6_SMOKE_LIMIT_MICROS, "smoke"),
     S6_EVAL_PROFILE: _IsolatedProfile(3, S6_EVAL_SCENE, S6_EVAL_LIMITS, S6_EVAL_LIMIT_MICROS, "eval"),
     S6_EVAL_CONTINUATION_PROFILE: _IsolatedProfile(4, S6_EVAL_SCENE, S6_EVAL_LIMITS, S6_EVAL_LIMIT_MICROS, "eval_continuation"),
+    S6_FAQ_LIVE_PROFILE: _IsolatedProfile(5, S6_EVAL_SCENE, S6_FAQ_LIVE_LIMITS, S6_FAQ_LIVE_LIMIT_MICROS, "faq_live"),
+    S6_EVAL_V2_PROFILE: _IsolatedProfile(6, S6_EVAL_SCENE, S6_EVAL_V2_LIMITS, S6_EVAL_V2_LIMIT_MICROS, "eval_v2"),
 }
+_BUDGET_SCHEMA_VERSIONS = {1, *(profile.schema_version for profile in _ISOLATED_PROFILES.values())}
 
 
 def _encoded_limits(value: BudgetLimits) -> str:
@@ -167,6 +181,45 @@ def _unsafe_budget_artifact(path: Path) -> bool:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def read_completed_faq_budget(path: Path, run_id: str, policy_sha256: str) -> dict[str, Any]:
+    """Bind the smoke result to a sealed, settled, read-only C57 ledger."""
+    try:
+        if (run_id != _uuid(run_id) or path.parent.name != run_id or path.name != "budget.sqlite"
+                or path.resolve() != path or _unsafe_budget_artifact(path) or not path.is_file()
+                or any(os.path.lexists(str(path) + suffix) for suffix in ("-wal", "-shm", "-journal"))):
+            raise BudgetError("faq_live_budget_not_closed")
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            run = db.execute("SELECT run_id,schema_version,limits_json,halt_code FROM live_budget_run").fetchone()
+            scene = db.execute("SELECT scene,state FROM live_budget_scenes").fetchall()
+            money = db.execute("SELECT limit_micros,policy_sha256 FROM live_budget_money").fetchone()
+            if (run != (run_id, _ISOLATED_PROFILES[S6_FAQ_LIVE_PROFILE].schema_version,
+                        _encoded_limits(S6_FAQ_LIVE_LIMITS), None)
+                    or scene != [(S6_EVAL_SCENE, "COMPLETE")]
+                    or money != (S6_FAQ_LIVE_LIMIT_MICROS, policy_sha256)
+                    or db.execute("SELECT 1 FROM live_budget_carry").fetchone()
+                    or db.execute("SELECT 1 FROM live_budget_segments WHERE sealed=0").fetchone()
+                    or db.execute("SELECT 1 FROM live_budget_invocations WHERE state!='FINISHED' OR error_code IS NOT NULL").fetchone()):
+                raise BudgetError("faq_live_budget_not_completed")
+            rows = db.execute("SELECT i.segment,i.kind,i.node,COUNT(a.attempt_id),COUNT(c.cost_micros),SUM(c.cost_micros) "
+                              "FROM live_budget_invocations i LEFT JOIN live_budget_attempts a USING(invocation_id) "
+                              "LEFT JOIN live_budget_attempt_costs c USING(attempt_id) GROUP BY i.invocation_id").fetchall()
+            segments = [row[0] for row in db.execute("SELECT segment FROM live_budget_segments")]
+            expected_calls = {("AGENT_CHAT", "route_plan"), ("EVIDENCE_CHECK", "evidence_check"),
+                              ("QUERY_EMBEDDING", "search_faq")}
+            expected = {(segment, kind, node) for segment in segments for kind, node in expected_calls}
+            if (len(segments) != S6_FAQ_LIVE_LIMITS.query_calls or len(rows) != len(expected)
+                    or {(segment, kind, node) for segment, kind, node, *_ in rows} != expected
+                    or any(count != 1 or settled != 1 for _, _, _, count, settled, _ in rows)):
+                raise BudgetError("faq_live_budget_attempts_invalid")
+            cost = sum(row[-1] for row in rows)
+            if not 0 <= cost <= S6_FAQ_LIVE_LIMIT_MICROS:
+                raise BudgetError("faq_live_budget_cost_invalid")
+        return {"http_attempts": len(rows), "settled_upper_micros": cost,
+                "ledger_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    except (OSError, sqlite3.Error, ValueError):
+        raise BudgetError("faq_live_budget_invalid") from None
 
 
 def _valid_inherited_scene_evidence(scene: str, evidence: Any, ancestry: list[dict[str, Any]]) -> bool:
@@ -379,7 +432,7 @@ class BudgetLedger:
         self._schema_version = isolated.schema_version if isolated else 1
         resolved = self.path.resolve()
         if isolated:
-            folder = S6_EVAL_PROFILE if profile == S6_EVAL_CONTINUATION_PROFILE else profile
+            folder = S6_EVAL_PROFILE if isolated.scene == S6_EVAL_SCENE else profile
             expected_suffix = ("work", folder, self.run_id, "budget.sqlite")
             artifacts = (self.path.with_name(self.path.name + suffix) for suffix in ("", "-wal", "-shm", "-journal"))
             if (self.path != resolved or self.path.parts[-4:] != expected_suffix
@@ -390,6 +443,8 @@ class BudgetLedger:
             limits = isolated.limits
         elif resolved.parts[-4:-3] == ("work",) and resolved.parts[-3] in _ISOLATED_PROFILES:
             raise BudgetError("budget_profile_mismatch")
+        elif limits is not None and _limits(limits).index_calls == 0:
+            raise BudgetError("invalid_budget_limits")
         self._lock = threading.RLock()
         self._closed = False
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700 if isolated else 0o777)
@@ -408,7 +463,7 @@ class BudgetLedger:
             if "live_budget_run" in tables:
                 existing = connection.execute("SELECT schema_version FROM live_budget_run WHERE singleton=1").fetchone()
                 if existing and existing["schema_version"] != self._schema_version:
-                    code = ("budget_profile_mismatch" if existing["schema_version"] in (1, 2, 3, 4)
+                    code = ("budget_profile_mismatch" if existing["schema_version"] in _BUDGET_SCHEMA_VERSIONS
                             else "budget_schema_unsupported")
                     raise BudgetError(code)
                 if existing is None and isolated:
@@ -655,9 +710,9 @@ class BudgetLedger:
                     or (kind == "QUERY_EMBEDDING" and scene not in ("L2", "L4", "L5", "L6"))):
                 self._deny(db, "unexpected_scene_call", halt=True, scene=scene, segment=segment, kind=kind)
             carry = self._carry(db)
-            if self.profile in (S6_EVAL_PROFILE, S6_EVAL_CONTINUATION_PROFILE):
+            if self._isolated and self._isolated.scene == S6_EVAL_SCENE:
                 money_limit = db.execute("SELECT limit_micros FROM live_budget_money WHERE singleton=1").fetchone()
-                if (money_limit is None or money_limit[0] != S6_EVAL_LIMIT_MICROS
+                if (money_limit is None or money_limit[0] != self._isolated.money_limit_micros
                         or (carry is not None) != (self.profile == S6_EVAL_CONTINUATION_PROFILE)):
                     self._deny(db, "eval_money_policy_required", halt=True, scene=scene, segment=segment, kind=kind)
             if kind in _QWEN:

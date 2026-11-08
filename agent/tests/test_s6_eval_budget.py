@@ -16,9 +16,16 @@ from after_sales_agent.live_budget import (
     S6_EVAL_LIMITS,
     S6_EVAL_PROFILE,
     S6_EVAL_SCENE,
+    S6_EVAL_V2_LIMIT_MICROS,
+    S6_EVAL_V2_LIMITS,
+    S6_EVAL_V2_PROFILE,
+    S6_FAQ_LIVE_LIMIT_MICROS,
+    S6_FAQ_LIVE_LIMITS,
+    S6_FAQ_LIVE_PROFILE,
     S6_SMOKE_LIMITS,
     S6_SMOKE_PROFILE,
     S6_SMOKE_SCENE,
+    read_completed_faq_budget,
     read_previous_budget,
 )
 
@@ -52,16 +59,16 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
         ledger.begin_scene(S6_EVAL_SCENE, segment)
         return segment
 
-    def reserve(self, ledger, segment, kind):
-        return ledger.reserve_adapter(kind, segment=segment, turn_id=str(uuid4()))["invocation_id"]
+    def reserve(self, ledger, segment, kind, *, node=None):
+        return ledger.reserve_adapter(kind, segment=segment, turn_id=str(uuid4()), node=node)["invocation_id"]
 
-    def enter(self, ledger, segment, kind):
-        invocation = self.reserve(ledger, segment, kind)
+    def enter(self, ledger, segment, kind, *, node=None):
+        invocation = self.reserve(ledger, segment, kind, node=node)
         ledger.enter_adapter(invocation)
         return invocation
 
-    def finish_one(self, ledger, segment, kind):
-        invocation = self.enter(ledger, segment, kind)
+    def finish_one(self, ledger, segment, kind, *, node=None):
+        invocation = self.enter(ledger, segment, kind, node=node)
         attempt = ledger.reserve_http(invocation)
         ledger.settle_http(attempt["attempt_id"], 10, input_tokens=10, output_tokens=0)
         ledger.finish_adapter(invocation)
@@ -163,6 +170,51 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
         self.assertEqual(snapshot["money"]["settled_micros"], 7_940)
         self.assert_code("adapter_budget_exhausted", self.reserve, resumed, self.begin(resumed), "EVIDENCE_CHECK")
         self.assertEqual(resumed.snapshot()["halt_code"], "adapter_budget_exhausted")
+
+    def test_fresh_profiles_block_document_embedding_before_reserving_an_attempt(self):
+        profiles = [(S6_FAQ_LIVE_PROFILE, S6_FAQ_LIVE_LIMITS, 5, S6_FAQ_LIVE_LIMIT_MICROS, "faq_live"),
+                    (S6_EVAL_V2_PROFILE, S6_EVAL_V2_LIMITS, 6, S6_EVAL_V2_LIMIT_MICROS, "eval_v2")]
+        for profile, limits, schema_version, cap, prefix in profiles:
+            with self.subTest(profile=profile):
+                run_id = str(uuid4())
+                path = self.path.parent.parent / run_id / self.path.name
+                ledger = BudgetLedger(path, run_id, profile=profile)
+                self.addCleanup(ledger.close)
+                self.assertEqual(ledger.limits, limits)
+                self.assertEqual(ledger.snapshot()["schema_version"], schema_version)
+                self.assert_code(f"{prefix}_money_limit_invalid", self.configure_money, ledger, limit=cap + 1)
+                self.configure_money(ledger, limit=cap)
+                self.assert_code(f"{prefix}_budget_carry_forbidden", ledger.carry_forward,
+                                 self.root / "absent.sqlite", "b" * 64)
+                segment = self.begin(ledger)
+                self.finish_one(ledger, segment, "QUERY_EMBEDDING")
+                self.assert_code("adapter_budget_exhausted", self.reserve, ledger, segment, "INDEX_EMBEDDING")
+                self.assertEqual(ledger.snapshot()["http_attempts"]["INDEX_EMBEDDING"], 0)
+                self.assertEqual(ledger.snapshot()["money"]["carried_micros"], 0)
+                ledger.close()
+                reopened = BudgetLedger(path, run_id, profile=profile)
+                self.addCleanup(reopened.close)
+                self.assert_code("run_halted", reopened.new_segment)
+                self.assert_code("budget_profile_mismatch", BudgetLedger, path, run_id, profile=S6_EVAL_PROFILE)
+
+    def test_completed_faq_ledger_requires_seal_settlement_and_three_calls_per_case(self):
+        ledger = BudgetLedger(self.path, self.run_id, profile=S6_FAQ_LIVE_PROFILE)
+        self.addCleanup(ledger.close)
+        self.configure_money(ledger, limit=S6_FAQ_LIVE_LIMIT_MICROS)
+        for _ in range(4):
+            segment = self.begin(ledger)
+            self.finish_one(ledger, segment, "QUERY_EMBEDDING", node="search_faq")
+            self.finish_one(ledger, segment, "AGENT_CHAT", node="route_plan")
+            self.finish_one(ledger, segment, "EVIDENCE_CHECK", node="evidence_check")
+            ledger.seal_segment(segment)
+        self.assert_code("faq_live_budget_not_closed", read_completed_faq_budget, self.path, self.run_id, "a" * 64)
+        ledger.complete_scene(S6_EVAL_SCENE)
+        ledger.close()
+        original = self.path.read_bytes()
+        self.assertEqual(read_completed_faq_budget(self.path, self.run_id, "a" * 64), {
+            "http_attempts": 12, "settled_upper_micros": 120, "ledger_sha256": hashlib.sha256(original).hexdigest()})
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assert_code("faq_live_budget_not_completed", read_completed_faq_budget, self.path, self.run_id, "b" * 64)
 
     def test_sdk_retry_cannot_reserve_second_attempt(self):
         ledger = self.open_eval()

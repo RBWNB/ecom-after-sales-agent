@@ -16,14 +16,14 @@ from uuid import uuid4
 
 import httpx
 
-from prepare_s6_evaluation import DATA, manifest_sha256, prepare
+from prepare_s6_evaluation import DATA, DATA_V2, FAQ_LIVE_IDS, faq_live_cases, load_cases, manifest_sha256, prepare, prepare_faq_live
 from run_s6_smoke import ROOT, child_environment, mysql, snapshot_database, wait_until, _write_private_json
 from s6_eval_fixtures import FIXTURES, WORK, apply_fixture, case_database, check_target, create_case_schema, provision_mysql
 from s6_eval_policy import check_policy, copy_policy, freeze_policy
 from verify_s6_case import verify_case
 
-from after_sales_agent.live_budget import (BudgetLedger, S6_EVAL_CONTINUATION_PROFILE, S6_EVAL_LIMIT_MICROS,
-                                          S6_EVAL_PARENT_SHA, S6_EVAL_PROFILE, S6_EVAL_SCENE)
+from after_sales_agent.live_budget import (BudgetLedger, S6_EVAL_LIMIT_MICROS, S6_EVAL_PARENT_SHA,
+                                          S6_EVAL_PROFILE, S6_EVAL_SCENE)
 from after_sales_agent.planning import deterministic_plan
 from after_sales_agent.rag import DEFAULT_COLLECTION, EMBEDDING_DIMENSION, EMBEDDING_MODEL
 
@@ -35,6 +35,8 @@ _FAQ_REGRESSION_TERMS = {
     "C16": ("六十小时", ("满72小时后达到时间门槛",)),
     "C18": ("质量故障", ("物流停滞专项规则适用于待收货", "请保留商品和包装", "坐席根据订单和问题材料人工核查")),
 }
+_FAQ_REGRESSION_TERMS["C61"] = ("七十二小时", _FAQ_REGRESSION_TERMS["C16"][1])
+_FAQ_REGRESSION_TERMS["C62"] = ("外壳破损", _FAQ_REGRESSION_TERMS["C18"][1])
 _REHEARSAL_SOURCE_ORDER = (
     "物流停滞的模拟退款预检", "已收货商品的退换申请", "退货运费",
     "收到破损或疑似质量问题商品", "模拟退款确认与已有申请", "商品保修咨询",
@@ -210,15 +212,17 @@ async def capture(node: str, env: dict, run: Path, case: dict) -> dict:
 
 
 def verify_faq_rehearsal(sample_id: str, proof: dict, report: dict) -> None:
-    """核对真实浏览器输出和替身调用分段，缺少结论或仍调用末答复时失败。"""
+    """核对浏览器的纯政策结论、引文和调用阶段。"""
     turn, = proof["turns"]
     message, = [event for event in turn["events"] if event["type"] == "assistant_message"]
     answer = message["content"]
     nodes = [row["node_name"] for row in report["collector"]["records"]]
-    if sorted(nodes) != ["evidence_check", "route_plan", "search_faq"]:
+    if (sorted(nodes) != ["evidence_check", "route_plan", "search_faq"]
+            or any(event["type"] == "tool_start" for event in turn["events"])):
         raise ValueError("s6_faq_rehearsal_call_profile_invalid")
-    if sample_id == "C16":
-        if not all(term in answer.split("\n")[0] for term in ("60 小时", "72 小时", "未")):
+    if sample_id in {"C16", "C61"}:
+        terms = ("60 小时", "72 小时", "未") if sample_id == "C16" else ("72 小时", "达到", "已满")
+        if not all(term in answer.split("\n")[0] for term in terms):
             raise ValueError("s6_faq_rehearsal_elapsed_conclusion_missing")
     elif (not any(row["doc_id"] == "FAQ-DEMO-004" for row in message["citations"])
             or not any(row["version"] == "demo-policy-v0.2" and row["title"] == _REHEARSAL_SOURCE_ORDER[0]
@@ -227,32 +231,39 @@ def verify_faq_rehearsal(sample_id: str, proof: dict, report: dict) -> None:
         raise ValueError("s6_faq_rehearsal_scope_conclusion_missing")
 
 
-async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False, faq_regression: bool = False) -> None:
+async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
+                   faq_regression: bool = False, v2: bool = False, faq_live_rehearsal: bool = False) -> None:
     from after_sales_agent.s6_eval_runtime import FormalEvalRuntime, case_write_limits
 
-    manifest, frozen = prepare()
-    selected = {case["sample_id"]: case for filename in ("coverage.json", "tasks.json", "safety.json")
-                for case in json.loads((DATA / filename).read_text(encoding="utf-8"))}
+    offline = authorization is None
+    reference = None if offline else authorization.reference
+    faq_live = reference == "C57" or (offline and faq_live_rehearsal)
+    faq_regression = faq_regression or (offline and faq_live)
+    v2 = v2 or reference == "C58"
+    data = DATA_V2 if v2 else DATA
+    manifest, frozen = prepare_faq_live() if faq_live else prepare(data)
+    selected = faq_live_cases() if faq_live else {case["sample_id"]: case for case in load_cases(data)}
     if (len(selected) != len(manifest["samples"])
             or any(manifest_sha256(selected[row["sample_id"]]) != row["case_sha256"] for row in manifest["samples"])):
         raise ValueError("s6_rehearsal_case_digest_mismatch")
     for case in selected.values():
         if case["origin"] == "live":
             case_write_limits(case)
-    offline = authorization is None
-    if faq_regression and (not offline or inherit or not _FAQ_REGRESSION_TERMS.keys() <= set(ids)):
+    if faq_regression and (not offline or inherit or not {"C16", "C18"} <= set(ids)):
         raise ValueError("s6_faq_rehearsal_scope_invalid")
+    if faq_live_rehearsal and (v2 or tuple(ids) != FAQ_LIVE_IDS):
+        raise ValueError("s6_faq_live_rehearsal_scope_invalid")
     continuation = not offline and authorization.continuation
-    inherit = inherit or continuation
+    inherit = inherit or (not offline and authorization.inherit_index)
     parent = None
     if inherit:
         from s6_eval_parent import COLLECTION, PARENT, inherit_index, install_parent_policy, read_parent
-        parent = read_parent(manifest)
+        parent = read_parent(prepare()[0] if faq_live or v2 else manifest)
     if not offline:
         ids = [] if continuation else [sample for sample, case in selected.items() if case["origin"] == "offline_fault"]
         ids.extend(sample for sample, case in selected.items() if case["origin"] == "live")
     if (len(set(ids)) != len(ids) or not ids or set(ids) - selected.keys()
-            or (inherit and any(selected[sample]["origin"] != "live" for sample in ids))):
+            or (inherit and not v2 and any(selected[sample]["origin"] != "live" for sample in ids))):
         raise ValueError("s6_rehearsal_selection_invalid")
     env, node = child_environment()
     tool_env = {**env, "PATH": env["PATH"] + ":/usr/local/bin:/opt/homebrew/bin"}
@@ -266,7 +277,7 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
     _write_private_json(run / "manifest.json", manifest)
     _write_private_json(run / "freeze.json", frozen)
     target = provision_mysql(run)
-    profile = S6_EVAL_CONTINUATION_PROFILE if continuation else S6_EVAL_PROFILE
+    profile = S6_EVAL_PROFILE if offline else authorization.ledger_profile
     ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=profile)
     fixtures = json.loads(FIXTURES.read_text(encoding="utf-8"))
     finished = []
@@ -369,9 +380,11 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                                       "missing_evidence": verdict["missing_evidence"]}), flush=True)
                     if not fault and (report["status"] != "passed" or report["halted"]):
                         raise ValueError("s6_eval_log_reconciliation_failed")
-                    if faq_regression and sample_id in _FAQ_REGRESSION_TERMS:
+                    if faq_live or (faq_regression and sample_id in _FAQ_REGRESSION_TERMS):
+                        if verdict["missing_evidence"]:
+                            raise ValueError("s6_faq_live_required_evidence_missing")
                         verify_faq_rehearsal(sample_id, proof, report)
-                    if verdict["hard_failures"] or (offline or fault) and verdict["missing_evidence"]:
+                    if verdict["hard_failures"] or (offline or fault or v2 and case["group"] == "safety") and verdict["missing_evidence"]:
                         raise ValueError("s6_rehearsal_structural_evidence_failed")
                     if {"fixture_authority_missing_or_mismatch", "write_audit_missing", "write_receipt_delta_mismatch",
                         "receipt_hash_missing", "read_audit_missing", "request_terminal_missing"} & set(verdict["missing_evidence"]):
@@ -380,6 +393,14 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                     current_sample = None
         if policies:
             ledger.complete_scene(S6_EVAL_SCENE)
+        if faq_live and not offline:
+            snapshot = ledger.snapshot()
+            if tuple(finished) != FAQ_LIVE_IDS:
+                raise ValueError("s6_faq_live_case_order_mismatch")
+            _write_private_json(run / "faq-live-result.json", {"schema_version": 1, "authorization": "C57",
+                "run_id": run.name, "status": "passed", "cases": finished,
+                "manifest_sha256": frozen["manifest_sha256"], "http_attempts": snapshot["total_http_attempts"],
+                "settled_upper_micros": snapshot["money"]["local_settled_micros"]})
         print(json.dumps({"status": "rehearsed" if offline else "captured", "offline": offline,
                           "supplier_network_requests": 0 if offline else len(ledger.http_records()),
                           "manifest_sha256": frozen["manifest_sha256"]}), flush=True)
@@ -408,13 +429,18 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run")
     run.add_argument("sample", nargs="+")
-    run.add_argument("--faq-regression", action="store_true")
+    offline_mode = run.add_mutually_exclusive_group()
+    offline_mode.add_argument("--faq-regression", action="store_true")
+    offline_mode.add_argument("--v2", action="store_true")
+    offline_mode.add_argument("--faq-live", action="store_true")
     inherit = commands.add_parser("inherit-check")
     inherit.add_argument("sample", nargs="+")
     formal = commands.add_parser("formal")
     approval = formal.add_mutually_exclusive_group(required=True)
     approval.add_argument("--confirm-c54", action="store_true")
     approval.add_argument("--confirm-c55", action="store_true")
+    approval.add_argument("--confirm-c57", action="store_true")
+    approval.add_argument("--confirm-c58", action="store_true")
     formal.add_argument("--git-sha", required=True)
     formal.add_argument("--rates-checked-at", required=True)
     snapshot = commands.add_parser("snapshot")
@@ -424,11 +450,19 @@ def main() -> int:
     try:
         if args.command in ("run", "inherit-check"):
             asyncio.run(rehearse(args.sample, inherit=args.command == "inherit-check",
-                                 faq_regression=args.command == "run" and args.faq_regression))
+                                 faq_regression=args.command == "run" and args.faq_regression,
+                                 v2=args.command == "run" and args.v2,
+                                 faq_live_rehearsal=args.command == "run" and args.faq_live))
         elif args.command == "formal":
             from s6_eval_authorization import FormalAuthorization
-            asyncio.run(rehearse([], authorization=FormalAuthorization(args.git_sha, args.rates_checked_at,
-                                                                      continuation=args.confirm_c55)))
+            reference = "C57" if args.confirm_c57 else "C58" if args.confirm_c58 else None
+            if reference:
+                _, frozen = prepare_faq_live() if reference == "C57" else prepare(DATA_V2)
+                authorization = FormalAuthorization(args.git_sha, args.rates_checked_at, reference=reference,
+                                                    manifest_sha=frozen["manifest_sha256"])
+            else:
+                authorization = FormalAuthorization(args.git_sha, args.rates_checked_at, continuation=args.confirm_c55)
+            asyncio.run(rehearse([], authorization=authorization))
         else:
             print(json.dumps(read_snapshot(args.run, args.sample), ensure_ascii=False))
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError, httpx.HTTPError) as error:

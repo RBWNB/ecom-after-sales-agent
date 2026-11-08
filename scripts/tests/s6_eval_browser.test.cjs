@@ -136,6 +136,8 @@ test('S6 浏览器计时覆盖完整 SSE 边界、HITL 和异常停止', {
   assert.notEqual(resume.turn_id, waiting.turn_id)
   assert.equal(resume.hitl_evidence.source, 'vue_enabled_button_and_trusted_click')
   assert.ok(resume.hitl_wait_us > 0)
+  assert.equal(waiting.case_elapsed_us, waiting.elapsed_us)
+  assert.ok(resume.case_elapsed_us > waiting.elapsed_us + resume.elapsed_us)
 
   scenario = 'late_close'
   const lateClose = await chat(200)

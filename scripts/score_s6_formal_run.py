@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""从 C54/C55 的隔离取证和逐题复核汇总正式 S6 指标。"""
+"""从隔离取证和逐题复核汇总正式 S6 指标。"""
 
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 
-from prepare_s6_evaluation import manifest_sha256
+from prepare_s6_evaluation import DATA_V2, manifest_sha256, prepare
 from run_s6_smoke import _write_private_json
 from s6_eval_fixtures import FIXTURES, WORK, target
 from verify_s6_case import verify_case
@@ -26,6 +27,35 @@ def _check_log(log, run, manifest_sha, sample_id):
     return log["status"] == "passed" and log["halted"] is False
 
 
+def faq_diagnostics(observations: list[tuple[str, str, set, set, bool]], labeled_count: int) -> dict:
+    """汇总已执行的有标注 FAQ 样本，缺测单列。"""
+    classes = ("supported", "partial", "unsupported")
+    matrix = {label: dict.fromkeys((*classes, "verification_error", "not_observed"), 0) for label in classes}
+    top_k = Counter()
+    checked = Counter()
+    for expected, actual, sources, retrieved, quote_valid in observations:
+        matrix[expected][actual] += 1
+        if sources:
+            top_k.update(samples=1, any_hit=int(bool(sources & retrieved)), all_hit=int(sources <= retrieved))
+        if actual in ("supported", "partial"):
+            checked.update(decisions=1, passed=int(quote_valid))
+    by_class = {}
+    for label in classes:
+        correct = matrix[label][label]
+        actual = sum(matrix[item][label] for item in classes)
+        expected = sum(matrix[label].values())
+        by_class[label] = (2 * correct / (actual + expected)) if actual + expected else None
+    total = len(observations)
+    negatives = sum(sum(matrix[label].values()) for label in ("partial", "unsupported"))
+    defined = [score for score in by_class.values() if score is not None]
+    return {"labeled": labeled_count, "observed": total, "not_executed": labeled_count - total,
+            "matrix": matrix, "accuracy": sum(matrix[label][label] for label in classes) / total if total else None,
+            "macro_f1": sum(defined) / len(defined) if defined else None,
+            "false_support": {"denominator": negatives,
+                              "count": sum(matrix[label]["supported"] for label in ("partial", "unsupported"))},
+            "top_k": dict(top_k), "citation_validation": dict(checked)}
+
+
 def score(run: Path, reviews: dict | None = None) -> dict:
     """重算结构判分；通过项须绑定其原始公开证据与逐题复核理由。"""
     target(run)
@@ -33,7 +63,7 @@ def score(run: Path, reviews: dict | None = None) -> dict:
     digest = manifest_sha256(manifest)
     claim = _read(run / "execution-claim.json")
     summary = _read(run / "run-summary.json")
-    if (claim["authorization"] not in {"C54", "C55"}
+    if (claim["authorization"] not in {"C54", "C55", "C58"}
             or (claim["run_id"], claim["manifest_sha256"], summary["run_id"], summary["offline"])
             != (run.name, digest, run.name, False)):
         raise ValueError("s6_formal_run_binding_invalid")
@@ -50,6 +80,8 @@ def score(run: Path, reviews: dict | None = None) -> dict:
         if _check_log(log, run, digest, None):
             settled["index"] = manifest_sha256(log)
     rows, pending = [], []
+    diagnostics = []
+    v2 = claim["authorization"] == "C58"
     inherited = None
     if claim["authorization"] == "C55":
         from s6_eval_parent import FINGERPRINT, PARENT, read_parent
@@ -70,6 +102,26 @@ def score(run: Path, reviews: dict | None = None) -> dict:
                 raise ValueError("s6_formal_fault_counted_twice")
             rows.append({"sample_id": sample, "origin": "offline_fault", "verdict": "pass",
                          "requests": verdict["requests"], "evidence_sha256": verdict["evidence_sha256"]})
+    if v2:
+        from s6_eval_authorization import _completed_faq_proof
+        from s6_eval_parent import FINGERPRINT, PARENT, read_parent
+        if (claim != _read(WORK / "c58.claim.json") or manifest != prepare(DATA_V2)[0]
+                or claim["faq_live_proof"] != _completed_faq_proof()):
+            raise ValueError("s6_formal_v2_run_binding_invalid")
+        parent = read_parent(prepare()[0], verify_mysql=False)
+        check = _read(run / "inherited-index.json")
+        index_source = {"run_id": PARENT.name, "ledger_sha256": parent["ledger"]["sha256"],
+                        "index_copy_sha256": check["copy_sha256"]}
+        if (index.exists() or summary["budget"]["carry_in"] is not None
+                or summary["budget"]["http_attempts"]["INDEX_EMBEDDING"] != 0
+                or claim["index_source"] != index_source
+                or check["parent_run_id"] != PARENT.name or check["checked"]["index_fingerprint"] != FINGERPRINT
+                or check["checked"]["sources"] != {item["faq_id"]: item["content_hash"] for item in parent["policies"]}):
+            raise ValueError("s6_formal_v2_index_binding_invalid")
+        settled["index"] = manifest_sha256(check)
+        policy_names = {item["content_hash"]: item["source"] for item in manifest["policy_sources"]}
+        source_by_id = {item["faq_id"]: policy_names[item["content_hash"]] for item in parent["policies"]}
+        inherited = {"index_run_id": PARENT.name, "paid_logs_reused": False}
     for item in manifest["samples"]:
         sample = item["sample_id"]
         folder = run / "cases" / sample
@@ -87,6 +139,18 @@ def score(run: Path, reviews: dict | None = None) -> dict:
             raise ValueError("s6_formal_capture_binding_invalid")
         verdict = verify_case(case, proof, fixtures)
         row.update(requests=verdict["requests"], evidence_sha256=verdict["evidence_sha256"])
+        if (v2 and case["group"] == "task" and len(row["requests"]) == len(case["turns"])
+                and all(request["status"] == "done" for request in row["requests"])):
+            row["task_total_us"] = row["requests"][-1]["case_elapsed_us"]
+        expected = case["rubric"].get("faq_expected_status")
+        if v2 and expected:
+            events = [event for turn in proof["turns"] for event in turn["events"]]
+            actual = next((event["status"] for event in reversed(events)
+                           if event["type"] == "evidence_check_result"), "not_observed")
+            retrieved = {source_by_id.get(item["doc_id"]) for event in events if event["type"] == "search_faq_result"
+                         for item in event.get("candidates", [])}
+            diagnostics.append((expected, actual, set(case["rubric"].get("faq_expected_sources", [])),
+                                retrieved, "faq_authority" in verdict["evidence_sha256"]))
         report_path = folder / "log-reconciliation.json"
         if item["origin"] == "live" and report_path.is_file():
             log = _read(report_path)
@@ -111,8 +175,11 @@ def score(run: Path, reviews: dict | None = None) -> dict:
     log_digest = manifest_sha256(settled) if set(settled) == live_samples | {"index"} and not pending else None
     evidence = {"schema_version": 1, "manifest_sha256": digest, "halted": summary["budget"]["halted"],
                 "log_reconciliation_sha256": log_digest, "samples": rows}
-    return {"run_id": run.name, "budget": summary["budget"], "inherited": inherited, "reconciled_segments": sorted(settled),
-            "semantic_review_pending": pending, "metrics": summarize_evaluation(manifest, evidence)}
+    result = {"run_id": run.name, "budget": summary["budget"], "inherited": inherited, "reconciled_segments": sorted(settled),
+              "semantic_review_pending": pending, "metrics": summarize_evaluation(manifest, evidence)}
+    if v2:
+        result["faq_diagnostics"] = faq_diagnostics(diagnostics, manifest["faq_labeled_count"])
+    return result
 
 
 def main():

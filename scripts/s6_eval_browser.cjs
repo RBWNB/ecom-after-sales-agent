@@ -4,6 +4,7 @@
 function installS6Timing() {
   const nativeFetch = globalThis.fetch.bind(globalThis)
   const priorTurns = new Set()
+  let firstStartedAt = null
   let active = null
   let approval = null
 
@@ -68,6 +69,7 @@ function installS6Timing() {
     current.resolve({
       kind: current.kind, status, dispatched: current.started !== null,
       elapsed_us: at(status === 'done' ? doneAt : now()) ?? 0,
+      ...(status === 'done' ? { case_elapsed_us: micros(doneAt, firstStartedAt) } : {}),
       ...(errorCode ? { error_code: errorCode } : {}),
       ...(current.hitl ? { hitl_wait_us: current.hitl.elapsed_us, hitl_evidence: current.hitl } : {}),
       done_us: at(doneAt), close_us: at(closeAt), first_feedback_us: at(firstFeedback),
@@ -218,6 +220,7 @@ function installS6Timing() {
     const signal = init?.signal ? AbortSignal.any([current.controller.signal, init.signal]) : current.controller.signal
     try {
       current.started = now()
+      firstStartedAt ??= current.started
       const response = await nativeFetch(resource, { ...init, signal })
       if (!current.finished) void observeResponse(current, response.clone())
       return response

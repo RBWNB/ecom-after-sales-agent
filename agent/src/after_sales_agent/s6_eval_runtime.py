@@ -16,8 +16,8 @@ import httpx
 
 from after_sales_agent.call_logging import get_call_context
 from after_sales_agent.evidence import evidence_result_errors
-from after_sales_agent.live_budget import (S6_EVAL_CONTINUATION_PROFILE, S6_EVAL_LIMIT_MICROS, S6_EVAL_PARENT_ID,
-                                          S6_EVAL_PARENT_SHA, S6_EVAL_PROFILE, S6_EVAL_SCENE)
+from after_sales_agent.live_budget import (S6_EVAL_LIMIT_MICROS, S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA,
+                                          S6_EVAL_PROFILE, S6_EVAL_SCENE)
 from after_sales_agent.live_cost import settlement, validate_supplier_request
 from after_sales_agent.live_evidence import EvidenceError, _write_private_json
 from after_sales_agent.live_runtime import AcceptanceError, AcceptanceRuntime
@@ -166,11 +166,11 @@ class FormalEvalRuntime(AcceptanceRuntime):
                 or not 1024 <= int(java_url.rsplit(":", 1)[1]) <= 65535):
             raise AcceptanceError("s6_eval_java_endpoint_invalid")
         run = Path(run)
-        expected_profile = S6_EVAL_CONTINUATION_PROFILE if continuation else S6_EVAL_PROFILE
+        expected_profile = (authorization.ledger_profile if not offline else S6_EVAL_PROFILE)
         if (run.resolve() != run or run.name != ledger.run_id or ledger.profile != expected_profile
                 or ledger.path.resolve().parent != run):
             raise AcceptanceError("s6_eval_run_mismatch")
-        if ((inherited_index and case is None) or (not offline and inherited_index != continuation)):
+        if ((inherited_index and case is None) or (not offline and inherited_index != authorization.inherit_index)):
             raise AcceptanceError("s6_eval_inherited_index_scope_invalid")
         if continuation and (ledger.snapshot()["carry_in"] or {}).get("sha256") != S6_EVAL_PARENT_SHA:
             raise AcceptanceError("s6_eval_parent_budget_required")
@@ -222,7 +222,8 @@ class FormalEvalRuntime(AcceptanceRuntime):
         except FileExistsError:
             ledger.halt("s6_eval_segment_already_claimed")
             raise AcceptanceError("s6_eval_segment_already_claimed") from None
-        ledger.configure_money(limit_micros=S6_EVAL_LIMIT_MICROS,
+        money_limit = authorization.limit_micros if not offline else S6_EVAL_LIMIT_MICROS
+        ledger.configure_money(limit_micros=money_limit,
             qwen_attempt_micros=FLASH_COST_POLICY["qwen_attempt_micros"],
             embedding_attempt_micros=FLASH_COST_POLICY["embedding_attempt_micros"], policy_sha256=FLASH_POLICY_SHA)
         self._bind_runtime(ledger, offline=offline, transport=transport, money_enabled=True, execution_paths=paths)
