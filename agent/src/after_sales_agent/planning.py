@@ -88,6 +88,12 @@ def validate_plan(plan: TaskPlan, query: str) -> tuple[TaskPlan, list[str]]:
     required = REGISTRY.expand([*proposed, *route.required_business_tools])
     corrections = [*("removed:" + name for name in dict.fromkeys(removed)),
                    *(name for name in required if name not in proposed)]
+    if (authorized_refund and route.user_requested_human
+            and required.index("create_ticket") < required.index("refund_preview")):
+        # A combined request must reach any refund confirmation before dispatching its ticket.
+        required.remove("create_ticket")
+        required.insert(required.index("refund_preview") + 1, "create_ticket")
+        corrections.append("ordered:refund_preview_before_create_ticket")
     plan.steps = [PlanStep(tool=name, args=args_by_name.get(name, {})) for name in required]
     plan.needs_faq = plan.needs_faq or route.faq_query_required or plan.intent in ("policy", "refund")
     if plan.intent == "clarify" and not plan.question:

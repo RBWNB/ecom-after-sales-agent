@@ -56,6 +56,7 @@ class FakeJava:
         self.tokens: set[str] = set()
         self.preview_reads: list[dict] = []
         self.submit_timeout = False
+        self.preview_eligible = True
         self.preview_valid = True
         self.cancel_timeout = False
         self.matters: dict[str, dict] = {}
@@ -83,6 +84,8 @@ class FakeJava:
         if path == "/internal/tools/logistics/query":
             return Response({"ok": True, "order_id": ORDER, "status": "STALLED", "stalled_days": 5, "summary": "物流连续5天未更新"})
         if path == "/internal/tools/refunds/preview":
+            if not self.preview_eligible:
+                return Response({"ok": True, "eligible": False, "reason": "模拟预检不合格"})
             token = f"private-preview-{len(self.tokens) + 1}"
             self.tokens.add(token)
             return Response({"ok": True, "eligible": True, "reason": "符合模拟退款条件", "draft": {
@@ -345,6 +348,38 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("已按你的要求创建演示人工工单 TK-1", ticket)
         history = await self.detail(thread)
         self.assertEqual(history["messages"][-1]["text"], answer)
+
+    async def test_reversed_combination_proposal_waits_for_refund_decision_before_ticket(self):
+        query = "帮我投诉配送记录长时间没动静。对这笔未收到的订单，我也要求帮我退款，先出表单。"
+        reversed_steps = ["query_order", "query_logistics", "create_ticket", "refund_preview"]
+        proposal = TaskPlan(goal=query, intent="refund", steps=[PlanStep(tool=name) for name in reversed_steps])
+        with patch.object(MockModelAdapter, "plan", return_value=proposal):
+            for action in ("confirm", "cancel", None):
+                with self.subTest(action=action):
+                    self.java.preview_eligible = action is not None
+                    thread = await self.create()
+                    start = len(self.java.requests)
+                    events = await self.chat(thread, query)
+                    proposed = next(event for event in events if event["type"] == "plan_proposed")
+                    self.assertEqual([step["tool"] for step in proposed["plan"]["steps"]], reversed_steps)
+                    validated = next(event for event in events if event["type"] == "plan_validated")
+                    self.assertIn("ordered:refund_preview_before_create_ticket", validated["corrections"])
+                    before = (await self.detail(thread))["approval"]
+                    expected_paths = ["/internal/tools/orders/query", "/internal/tools/logistics/query",
+                                      "/internal/tools/refunds/preview"]
+                    if action is None:
+                        self.assertIsNone(before)
+                    else:
+                        self.assertEqual([path for path, _ in self.java.requests[start:]], expected_paths)
+                        self.assertTrue(before["complaint_pending"])
+                        self.assertEqual(events[-1]["status"], "WAITING_APPROVAL")
+                        await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+                            action=action, approval_id=before["approval_id"]))
+                        expected_paths.append("/internal/tools/refunds/submit" if action == "confirm"
+                                              else "/internal/tools/refunds/cancel")
+                    expected_paths.append("/internal/tools/tickets")
+                    self.assertEqual([path for path, _ in self.java.requests[start:]], expected_paths)
+                    self.assertEqual(self.java.requests[-1][1]["issue_type"], "投诉")
 
     async def test_cancel_timeout_preserves_original_operation_without_complaint_dispatch(self):
         thread = await self.create()
