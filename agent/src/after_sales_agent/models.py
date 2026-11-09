@@ -8,6 +8,7 @@ from typing import Any, Protocol
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_openai import ChatOpenAI
+from pydantic import ValidationError
 
 from after_sales_agent.business_routing import resolve_business_plan
 from after_sales_agent.call_logging import CallTimer
@@ -143,6 +144,7 @@ class QwenPlusAdapter:
             prompt += "\n上次计划校验错误码:" + feedback
         timer = CallTimer(provider=self.provider, model_name=self.model, call_type="AGENT_CHAT")
         usage = {}
+        parse_code = None
         try:
             context = build_model_context(
                 prompt + "\n" + "\n".join(str(item.content) for item in messages if isinstance(item, SystemMessage)),
@@ -153,9 +155,19 @@ class QwenPlusAdapter:
             usage = dict(getattr(result.get("raw"), "usage_metadata", None) or {})
             plan = result.get("parsed")
             if not isinstance(plan, TaskPlan):
+                # LangChain wraps JSON and schema errors. Inspect their types only.
+                parse_error = result.get("parsing_error")
+                if isinstance(parse_error, BaseException) and parse_error.__cause__ is not None:
+                    parse_error = parse_error.__cause__
+                if isinstance(parse_error, json.JSONDecodeError):
+                    parse_code = "PLAN_JSON_INVALID"
+                elif isinstance(parse_error, ValidationError):
+                    parse_code = "PLAN_SCHEMA_INVALID"
+                else:
+                    parse_code = "PLAN_PARSE_INVALID"
                 raise ValueError("invalid_plan_schema")
         except BaseException as error:
-            timer.finish(usage=usage, error=error)
+            timer.finish(usage=usage, error=error, plan_parse_code=parse_code)
             raise
         timer.finish(usage=usage)
         return plan

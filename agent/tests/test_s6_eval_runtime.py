@@ -216,6 +216,26 @@ class FormalEvalRuntimeTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(report["halted"])
         self.assertTrue(self.ledger.snapshot()["segments"][0]["sealed"])
 
+    async def test_settled_planner_parse_failure_reconciles_but_keeps_halt(self):
+        runtime = self.runtime()
+        set_active_call_log_sink(self.sink)
+        with patch.dict("os.environ", runtime.environment()):
+            async with runtime.lifecycle(self.app, self.sink):
+                await runtime.create_session(self.conversations, SessionRequest())
+                adapter = runtime.create_model_adapter()
+                with runtime.admit(operation="chat", request=self.chat()), call_context(
+                        agent_thread_id=self.thread_id, turn_id=self.turn_id, node_name="route_plan"):
+                    task = asyncio.create_task(adapter.plan([HumanMessage(content="离线请求")]))
+                with self.assertRaisesRegex(ValueError, "invalid_plan_schema"):
+                    await task
+                self.done(status="WAITING_USER")
+                report = await runtime.reconcile(self.sql, requests=self.requests)
+                self.assertEqual(report["status"], "passed", report["errors"])
+                self.assertEqual(report["collector"]["records"][0]["status"], "FAILED")
+                self.assertEqual(report["halt_code"], "adapter_failed")
+                self.assertTrue(report["halted"])
+                self.assertIsNotNone(report["http_attempts"][0]["settled_at"])
+
     async def test_modified_input_denied_before_adapter_or_http(self):
         runtime = self.runtime()
         await runtime.create_session(self.conversations, SessionRequest())

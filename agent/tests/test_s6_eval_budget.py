@@ -28,6 +28,9 @@ from after_sales_agent.live_budget import (
     S6_SMOKE_LIMITS,
     S6_SMOKE_PROFILE,
     S6_SMOKE_SCENE,
+    S6_T24_CORRECTIVE_LIMIT_MICROS,
+    S6_T24_CORRECTIVE_LIMITS,
+    S6_T24_CORRECTIVE_PROFILE,
     S6_T24_LIVE_LIMIT_MICROS,
     S6_T24_LIVE_LIMITS,
     S6_T24_LIVE_PROFILE,
@@ -182,7 +185,8 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
         profiles = [(S6_FAQ_LIVE_PROFILE, S6_FAQ_LIVE_LIMITS, 5, S6_FAQ_LIVE_LIMIT_MICROS, "faq_live"),
                     (S6_EVAL_V2_PROFILE, S6_EVAL_V2_LIMITS, 6, S6_EVAL_V2_LIMIT_MICROS, "eval_v2"),
                     (S6_FAQ_CORRECTIVE_PROFILE, S6_FAQ_CORRECTIVE_LIMITS, 7, S6_FAQ_CORRECTIVE_LIMIT_MICROS, "faq_corrective"),
-                    (S6_T24_LIVE_PROFILE, S6_T24_LIVE_LIMITS, 9, S6_T24_LIVE_LIMIT_MICROS, "t24_live")]
+                    (S6_T24_LIVE_PROFILE, S6_T24_LIVE_LIMITS, 9, S6_T24_LIVE_LIMIT_MICROS, "t24_live"),
+                    (S6_T24_CORRECTIVE_PROFILE, S6_T24_CORRECTIVE_LIMITS, 10, S6_T24_CORRECTIVE_LIMIT_MICROS, "t24_corrective")]
         for profile, limits, schema_version, cap, prefix in profiles:
             with self.subTest(profile=profile):
                 run_id = str(uuid4())

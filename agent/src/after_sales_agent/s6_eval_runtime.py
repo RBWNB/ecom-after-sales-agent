@@ -15,7 +15,7 @@ from uuid import UUID
 
 import httpx
 
-from after_sales_agent.call_logging import get_call_context
+from after_sales_agent.call_logging import PLAN_PARSE_ERROR_CODES, get_call_context
 from after_sales_agent.evidence import evidence_result_errors
 from after_sales_agent.live_budget import (S6_EVAL_LIMIT_MICROS, S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA,
                                           S6_EVAL_PROFILE, S6_EVAL_SCENE)
@@ -33,6 +33,7 @@ _OFFLINE_KEY = "offline-unusable-key"
 _QWEN = {"AGENT_CHAT", "EVIDENCE_CHECK"}
 _EMBEDDING = {"INDEX_EMBEDDING": "document", "QUERY_EMBEDDING": "query"}
 _READS = {"orders/query", "logistics/query", "refunds/preview-status", "tickets/context"}
+_PLANNER_PARSE_ERRORS = {"BAD_RESPONSE", *PLAN_PARSE_ERROR_CODES}
 _WRITE_KINDS = {"preview", "refund", "ticket", "supplement"}
 
 
@@ -456,6 +457,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
         scope_ids = {row["turn_id"] for row in (phases if self.sample_id is None else observed)}
         logs = {row["call_id"]: row for row in records}
         models = {row["attempt_id"]: row for row in self.response_models}
+        halted_on_adapter = self.ledger.snapshot()["halt_code"] == "adapter_failed"
         if (len(outbound) != len(attempts) or len(logs) != len(records) or set(outbound) != set(logs)
                 or set(models) - {row["attempt_id"] for row in attempts} or len(models) != len(self.response_models)):
             errors.add("s6_eval_dispatch_log_mismatch")
@@ -471,9 +473,13 @@ class FormalEvalRuntime(AcceptanceRuntime):
                 errors.add("s6_eval_cross_scope_call")
             if sent["settled_at"]:
                 outputs = logged["output_tokens"]
+                # Known usage can settle even when the local planner rejects the reply.
+                # The persistent halt still prevents this case from passing.
+                accounted_failure = (halted_on_adapter and sent["node"] == "route_plan"
+                                     and logged["status"] == "FAILED" and logged["error_code"] in _PLANNER_PARSE_ERRORS)
                 if (model.get("call_id") != identifier or model.get("requested_model") != model_name
                         or model.get("response_model") not in ({None, model_name} if embedding else {model_name})
-                        or logged["status"] != "SUCCESS" or logged["error_code"] is not None
+                        or (not accounted_failure and (logged["status"] != "SUCCESS" or logged["error_code"] is not None))
                         or logged["input_tokens"] != sent["input_tokens"]
                         or (0 if embedding and outputs is None else outputs) != sent["output_tokens"]):
                     errors.add("s6_eval_usage_or_status_mismatch")

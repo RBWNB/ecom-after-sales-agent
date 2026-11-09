@@ -129,18 +129,24 @@ def t24_live_case() -> dict:
     return next(case for case in load_cases(DATA_V2) if case["sample_id"] == "T24")
 
 
-def prepare_t24_live() -> tuple[dict, dict]:
+def prepare_t24_live(*, correction: bool = False) -> tuple[dict, dict]:
     """冻结单条真实业务回归，不混入正式效果分母。"""
     from after_sales_agent.live_budget import S6_T24_LIVE_LIMIT_MICROS, S6_T24_LIVE_LIMITS
 
     formal, _ = prepare(DATA_V2)
     sample = next(row for row in formal["samples"] if row["sample_id"] == "T24")
-    limits = S6_T24_LIVE_LIMITS
+    if correction:
+        from after_sales_agent.live_budget import S6_T24_CORRECTIVE_LIMIT_MICROS, S6_T24_CORRECTIVE_LIMITS
+
+        limits, money = S6_T24_CORRECTIVE_LIMITS, S6_T24_CORRECTIVE_LIMIT_MICROS
+    else:
+        limits, money = S6_T24_LIVE_LIMITS, S6_T24_LIVE_LIMIT_MICROS
     caps = {"qwen_http": limits.qwen_http_attempts, "document_embedding_http": 0,
             "query_embedding_http": limits.query_calls, "total_http": limits.total_http_attempts,
-            "limit_micros": S6_T24_LIVE_LIMIT_MICROS}
+            "limit_micros": money}
     manifest = {key: value for key, value in formal.items() if key != "faq_labeled_count"}
-    manifest.update(dataset_version="s6-t24-live-v1", samples=[sample], proposed_caps=caps)
+    manifest.update(dataset_version="s6-t24-live-v2" if correction else "s6-t24-live-v1",
+                    samples=[sample], proposed_caps=caps)
     return manifest, {"manifest_sha256": manifest_sha256(manifest), "samples": 1, "proposed_caps": caps}
 
 
@@ -279,10 +285,11 @@ def main() -> int:
     mode.add_argument("--faq-live", action="store_true")
     mode.add_argument("--faq-corrective", action="store_true")
     mode.add_argument("--t24-live", action="store_true")
+    mode.add_argument("--t24-corrective", action="store_true")
     args = parser.parse_args()
     try:
-        if args.t24_live:
-            manifest, summary = prepare_t24_live()
+        if args.t24_live or args.t24_corrective:
+            manifest, summary = prepare_t24_live(correction=args.t24_corrective)
         elif args.faq_live or args.faq_corrective:
             manifest, summary = prepare_faq_live(correction=args.faq_corrective)
         else:

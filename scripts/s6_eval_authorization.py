@@ -20,6 +20,7 @@ from after_sales_agent.live_budget import (
     S6_EVAL_RESUME_LIMIT_MICROS, S6_EVAL_RESUME_LIMITS, S6_EVAL_RESUME_PROFILE,
     S6_FAQ_CORRECTIVE_LIMIT_MICROS, S6_FAQ_CORRECTIVE_LIMITS, S6_FAQ_CORRECTIVE_PROFILE,
     S6_FAQ_LIVE_LIMIT_MICROS, S6_FAQ_LIVE_LIMITS, S6_FAQ_LIVE_PROFILE,
+    S6_T24_CORRECTIVE_LIMIT_MICROS, S6_T24_CORRECTIVE_LIMITS, S6_T24_CORRECTIVE_PROFILE,
     S6_T24_LIVE_LIMIT_MICROS, S6_T24_LIVE_LIMITS, S6_T24_LIVE_PROFILE,
     read_completed_faq_budget, read_completed_t24_budget,
 )
@@ -42,11 +43,19 @@ _FRESH_PROFILES = {
     "C60": (S6_EVAL_RESUME_PROFILE, S6_EVAL_RESUME_LIMITS, S6_EVAL_RESUME_LIMIT_MICROS),
     "C61": (S6_T24_LIVE_PROFILE, S6_T24_LIVE_LIMITS, S6_T24_LIVE_LIMIT_MICROS),
     "C62": (S6_EVAL_V2_PROFILE, S6_EVAL_V2_LIMITS, S6_EVAL_V2_LIMIT_MICROS),
+    "C63": (S6_T24_CORRECTIVE_PROFILE, S6_T24_CORRECTIVE_LIMITS, S6_T24_CORRECTIVE_LIMIT_MICROS),
 }
 _STOPPED_FAQ_RUN = "5c63c98a-c2bc-4f49-9294-c0c7923b52c5"
 _STOPPED_FAQ_CLAIM_SHA = "651cfce4236c036858eca3957111841cc115ccfa23bdd2968a3540b0bf37548f"
 _STOPPED_FAQ_SUMMARY_SHA = "5769fef230c91a5e7f3682d709fa3b0a3bf7736287e7b96c995445ed15e590d8"
 _STOPPED_FAQ_LEDGER_SHA = "aac9cf177e0f751690434e4585ef14844d7e5c0f413ab5961b8cf2dbf0525cfd"
+_STOPPED_T24_RUN = "df82fc1e-93e5-454d-a8fc-f42859c64a6e"
+_STOPPED_T24_HEAD = "a40889fcaf801338e9dd53fe77bcac5de56fefa1"
+_STOPPED_T24_CLAIM_SHA = "6ab52e40081be5c4c17874ff6a6cecafbe9b54e8fedd24082758d325dea4fa2f"
+_STOPPED_T24_SUMMARY_SHA = "c3a5e97e860a0d3adf91b843ce6a21c3fac99bd790a755c9d3ddd6a3cf087d96"
+_STOPPED_T24_LEDGER_SHA = "c35a13665e0c19cd98443b2360a47783503865d9eb12245b329712d17e8ea267"
+_STOPPED_T24_LOG_SHA = "404eba13ae2f1136a04577d6290884b43e318caa00db06c28f7df7b9bff124ca"
+_STOPPED_T24_BROWSER_SHA = "7f18dded1a3ea89896ffae3e0f1dc48f3acd182cc41195b8fc14d49df70c0d09"
 _SHA256 = re.compile(r"[a-f0-9]{64}")
 _GIT_SHA = re.compile(r"[a-f0-9]{40}")
 
@@ -189,12 +198,64 @@ def _verify_t24_reconciliation(log: dict, attempts: list[dict], requests: list[d
             raise ValueError("s6_eval_t24_reconciliation_invalid")
 
 
+def _stopped_t24_proof() -> dict:
+    """保留 C61 首次停测，扣除已结清调用，供 C63 领取及后续复核。"""
+    run = WORK / _STOPPED_T24_RUN
+    claim, claim_sha = _read_artifact(WORK / "c61.claim.json")
+    local_claim, local_sha = _read_artifact(run / "execution-claim.json")
+    summary, summary_sha = _read_artifact(run / "run-summary.json")
+    log, log_sha = _read_artifact(run / "cases/T24/log-reconciliation.json")
+    browser, browser_sha = _read_artifact(run / "cases/T24/browser.json")
+    ledger = run / "budget.sqlite"
+    if (ledger.resolve() != ledger or not ledger.is_file() or ledger.stat().st_nlink != 1
+            or any(os.path.lexists(str(ledger) + suffix) for suffix in ("-wal", "-shm", "-journal"))
+            or os.path.lexists(run / "t24-live-result.json")):
+        raise ValueError("s6_eval_stopped_t24_artifact_invalid")
+    ledger_sha = sha256(ledger.read_bytes()).hexdigest()
+    if ((claim_sha, local_sha, summary_sha, ledger_sha, log_sha, browser_sha)
+            != (_STOPPED_T24_CLAIM_SHA, _STOPPED_T24_CLAIM_SHA, _STOPPED_T24_SUMMARY_SHA,
+                _STOPPED_T24_LEDGER_SHA, _STOPPED_T24_LOG_SHA, _STOPPED_T24_BROWSER_SHA)):
+        raise ValueError("s6_eval_stopped_t24_proof_invalid")
+    budget, money = summary["budget"], summary["budget"]["money"]
+    attempts, cost = budget["total_http_attempts"], money["committed_upper_micros"]
+    http, = log["http_attempts"]
+    record, = log["collector"]["records"]
+    turn, = browser["turns"]
+    segment, = budget["segments"]
+    if (claim != local_claim or claim.get("authorization") != "C61" or claim["freeze"]["head"] != _STOPPED_T24_HEAD
+            or (claim["run_id"], summary["run_id"], budget["run_id"], log["run_id"]) != (run.name,) * 4
+            or summary["planned"] != ["T24"] or summary["finished"] or summary["failed_sample"] != "T24"
+            or summary["stop_code"] != "s6_eval_log_reconciliation_failed"
+            or budget["halted"] is not True or budget["halt_code"] != "adapter_failed" or budget["carry_in"] is not None
+            or segment["sealed"] is not True or segment["segment"] != http["segment"]
+            or log["status"] != "failed" or log["errors"] != ["s6_eval_usage_or_status_mismatch"]
+            or not log["collector"]["snapshot"]["reconciled"]
+            or (record["status"], record["error_code"], record["node_name"]) != ("FAILED", "BAD_RESPONSE", "route_plan")
+            or (http["kind"], http["node"], http["call_id"]) != ("AGENT_CHAT", "route_plan", record["call_id"])
+            or not http["settled_at"] or http["cost_micros"] != cost
+            or (http["input_tokens"], http["output_tokens"]) != (record["input_tokens"], record["output_tokens"])
+            or turn["request"]["terminal_status"] != "WAITING_USER"
+            or any(turn["sql"][key] for key in ("refund_preview", "refund_application", "service_ticket",
+                                                "ticket_supplement", "business_operation_receipt", "sys_operation_log"))
+            or money["unsettled_reserved_micros"] != 0 or money["local_settled_micros"] != cost
+            or (attempts, cost) != (1, 1_113)
+            or attempts + S6_T24_CORRECTIVE_LIMITS.total_http_attempts != S6_T24_LIVE_LIMITS.total_http_attempts
+            or attempts + S6_T24_CORRECTIVE_LIMITS.qwen_http_attempts != S6_T24_LIVE_LIMITS.qwen_http_attempts
+            or cost + S6_T24_CORRECTIVE_LIMIT_MICROS != S6_T24_LIVE_LIMIT_MICROS):
+        raise ValueError("s6_eval_stopped_t24_proof_invalid")
+    return {"run_id": run.name, "workspace_host": validate_workspace_host(claim["workspace_host"]),
+        "claim_sha256": claim_sha, "summary_sha256": summary_sha, "ledger_sha256": ledger_sha,
+        "reconciliation_sha256": log_sha, "browser_sha256": browser_sha, "index_source": claim["index_source"],
+        "lock_sha256": claim["freeze"]["lock_sha256"], "http_attempts": attempts, "settled_upper_micros": cost}
+
+
 def _completed_t24_proof() -> dict:
-    """重新验证 C61 已通过的隔离证据，供 C62 领取及计分时锁定。"""
+    """重新验证 C63 隔离证据和 C61 首次停测，供 C62 领取及计分时锁定。"""
     from run_s6_eval_rehearsal import verify_t24_live
     from verify_s6_case import verify_case
 
-    claim, claim_sha = _read_artifact(WORK / "c61.claim.json")
+    prior = _stopped_t24_proof()
+    claim, claim_sha = _read_artifact(WORK / "c63.claim.json")
     run_id = UUID(claim["run_id"])
     if run_id.version != 4 or str(run_id) != claim["run_id"]:
         raise ValueError("s6_eval_t24_live_proof_invalid")
@@ -210,18 +271,20 @@ def _completed_t24_proof() -> dict:
     structural, structural_sha = _read_artifact(case_root / "structural-verdict.json")
     log, log_sha = _read_artifact(case_root / "log-reconciliation.json")
     fixtures, _ = _read_artifact(FIXTURES)
-    expected_manifest, expected = prepare_t24_live()
+    expected_manifest, expected = prepare_t24_live(correction=True)
     digest = expected["manifest_sha256"]
     host = validate_workspace_host(claim["workspace_host"])
     head = claim["freeze"]["head"]
     index_source = {"run_id": S6_EVAL_PARENT_ID, "ledger_sha256": S6_EVAL_PARENT_SHA,
                     "index_copy_sha256": index["copy_sha256"]}
-    if (claim != local_claim or claim.get("authorization") != "C61"
+    if (claim != local_claim or claim.get("authorization") != "C63" or claim.get("prior_stopped") != prior
+            or prior["workspace_host"] != host or prior["index_source"] != index_source
+            or prior["lock_sha256"] != claim["freeze"]["lock_sha256"]
             or claim.get("manifest_sha256") != digest or manifest != expected_manifest
             or claim.get("model") != FLASH_MODEL or claim.get("cost_policy_sha256") != FLASH_POLICY_SHA
-            or claim.get("ledger_profile") != S6_T24_LIVE_PROFILE
-            or claim.get("limit_micros") != S6_T24_LIVE_LIMIT_MICROS
-            or claim.get("http_limit") != S6_T24_LIVE_LIMITS.total_http_attempts
+            or claim.get("ledger_profile") != S6_T24_CORRECTIVE_PROFILE
+            or claim.get("limit_micros") != S6_T24_CORRECTIVE_LIMIT_MICROS
+            or claim.get("http_limit") != S6_T24_CORRECTIVE_LIMITS.total_http_attempts
             or not isinstance(head, str) or not _GIT_SHA.fullmatch(head) or claim["freeze"].get("worktree_clean") is not True
             or claim.get("index_source") != index_source or index.get("parent_run_id") != S6_EVAL_PARENT_ID
             or not _SHA256.fullmatch(index["copy_sha256"]) or case != t24_live_case()
@@ -237,9 +300,10 @@ def _completed_t24_proof() -> dict:
     verify_t24_live(browser)
     requests = [{"ordinal": ordinal, "kind": row["kind"], "turn_id": row["turn_id"]}
                 for ordinal, row in enumerate(verified["requests"])]
-    ledger, attempts = read_completed_t24_budget(run / "budget.sqlite", run.name, FLASH_POLICY_SHA)
+    ledger, attempts = read_completed_t24_budget(run / "budget.sqlite", run.name, FLASH_POLICY_SHA,
+                                                  profile_name=S6_T24_CORRECTIVE_PROFILE)
     _verify_t24_reconciliation(log, attempts, requests, browser["thread_id"])
-    expected_result = {"schema_version": 1, "authorization": "C61", "run_id": run.name, "status": "passed",
+    expected_result = {"schema_version": 1, "authorization": "C63", "run_id": run.name, "status": "passed",
         "sample_id": "T24", "manifest_sha256": digest, "http_attempts": ledger["http_attempts"],
         "settled_upper_micros": ledger["settled_upper_micros"]}
     budget, money = summary["budget"], summary["budget"]["money"]
@@ -254,7 +318,7 @@ def _completed_t24_proof() -> dict:
     return {"run_id": run.name, "workspace_host": host, "git_sha": head, "claim_sha256": claim_sha,
         "result_sha256": result_sha, "summary_sha256": summary_sha, "manifest_sha256": digest,
         "browser_sha256": browser_sha, "structural_sha256": structural_sha, "reconciliation_sha256": log_sha,
-        "index_source": index_source, "lock_sha256": claim["freeze"]["lock_sha256"], **ledger}
+        "index_source": index_source, "lock_sha256": claim["freeze"]["lock_sha256"], "prior_stopped": prior, **ledger}
 
 
 class FormalAuthorization:
@@ -269,6 +333,8 @@ class FormalAuthorization:
             raise ValueError("s6_eval_historical_execution_version_required")
         if self._fresh and (continuation or not isinstance(manifest_sha, str) or not _SHA256.fullmatch(manifest_sha)):
             raise ValueError("s6_eval_authorized_manifest_mismatch")
+        if self.reference == "C61" and git_sha != _STOPPED_T24_HEAD:
+            raise ValueError("s6_eval_historical_execution_version_required")
         require_clean(git_sha)
         check_rates(rates_checked_at)
         self.continuation = continuation
@@ -280,6 +346,7 @@ class FormalAuthorization:
             S6_EVAL_CONTINUATION_PROFILE if continuation else S6_EVAL_PROFILE, S6_EVAL_LIMITS, S6_EVAL_LIMIT_MICROS))
         self.manifest_sha = manifest_sha if self._fresh else _APPROVED_MANIFEST
         self._stopped_proof = _stopped_faq_proof() if self.reference == "C59" else None
+        self._stopped_t24_proof = _stopped_t24_proof() if self.reference == "C63" else None
         self._faq_proof = _completed_faq_proof() if self.reference in {"C58", "C60"} else None
         self._t24_proof = _completed_t24_proof() if self.reference == "C62" else None
         if self._t24_proof and self._t24_proof["git_sha"] != git_sha:
@@ -331,8 +398,8 @@ class FormalAuthorization:
             manifest, _ = _read_artifact(run / "manifest.json")
             if self.reference in {"C58", "C60", "C62"}:
                 expected, _ = prepare(DATA_V3 if self.reference == "C62" else DATA_V2)
-            elif self.reference == "C61":
-                expected, _ = prepare_t24_live()
+            elif self.reference in {"C61", "C63"}:
+                expected, _ = prepare_t24_live(correction=self.reference == "C63")
             else:
                 expected, _ = prepare_faq_live(correction=self.reference == "C59")
             if manifest != expected or manifest_sha256(manifest) != manifest_sha:
@@ -348,6 +415,13 @@ class FormalAuthorization:
             record["ledger_profile"] = self.ledger_profile
             record["index_source"] = {"run_id": S6_EVAL_PARENT_ID, "ledger_sha256": S6_EVAL_PARENT_SHA,
                                       "index_copy_sha256": index_sha}
+            if self._stopped_t24_proof:
+                proof = _stopped_t24_proof()
+                if (proof != self._stopped_t24_proof or proof["workspace_host"] != host
+                        or proof["index_source"] != record["index_source"]
+                        or proof["lock_sha256"] != record["freeze"]["lock_sha256"]):
+                    raise ValueError("s6_eval_stopped_t24_proof_changed")
+                record["prior_stopped"] = proof
             if self._t24_proof:
                 proof = _completed_t24_proof()
                 if (proof != self._t24_proof or proof["workspace_host"] != host

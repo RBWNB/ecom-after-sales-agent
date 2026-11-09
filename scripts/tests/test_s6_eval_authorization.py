@@ -13,7 +13,8 @@ from prepare_s6_evaluation import (DATA_V2, DATA_V3, FAQ_CORRECTIVE_IDS, FAQ_LIV
                                    prepare_faq_live, prepare_t24_live, t24_live_case)
 import s6_eval_authorization as auth
 
-from after_sales_agent.live_budget import BudgetLedger, S6_EVAL_SCENE, S6_FAQ_CORRECTIVE_PROFILE, S6_T24_LIVE_PROFILE
+from after_sales_agent.live_budget import (BudgetLedger, S6_EVAL_SCENE, S6_FAQ_CORRECTIVE_PROFILE,
+                                          S6_T24_CORRECTIVE_PROFILE, S6_T24_LIVE_PROFILE)
 from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_MODEL, FLASH_POLICY_SHA
 
 
@@ -189,6 +190,50 @@ class FreshFormalAuthorizationTest(TestCase):
         with self.assertRaisesRegex(ValueError, "s6_eval_authorization_already_claimed"):
             auth.FormalAuthorization(self.head, self.rates, reference="C60", manifest_sha=digest)
 
+    def stop_t24(self, run, digest):
+        """构造仅含一次已结算规划失败的 C61 封存测试记录。"""
+        case_root = run / "cases/T24"
+        case_root.mkdir(parents=True)
+        ledger_path = run / "budget.sqlite"
+        ledger = BudgetLedger(ledger_path, run.name, profile=S6_T24_LIVE_PROFILE)
+        self.addCleanup(ledger.close)
+        ledger.configure_money(limit_micros=auth.S6_T24_LIVE_LIMIT_MICROS,
+            qwen_attempt_micros=FLASH_COST_POLICY["qwen_attempt_micros"],
+            embedding_attempt_micros=FLASH_COST_POLICY["embedding_attempt_micros"], policy_sha256=FLASH_POLICY_SHA)
+        segment = ledger.new_segment()
+        ledger.begin_scene(S6_EVAL_SCENE, segment)
+        invocation = ledger.reserve_adapter("AGENT_CHAT", segment=segment, turn_id=str(uuid4()),
+                                            node="route_plan")["invocation_id"]
+        ledger.enter_adapter(invocation)
+        attempt = ledger.reserve_http(invocation)
+        ledger.settle_http(attempt["attempt_id"], 1_113, input_tokens=939, output_tokens=134)
+        ledger.finish_adapter(invocation, error_code="adapter_failed")
+        ledger.halt("adapter_failed")
+        ledger.seal_segment(segment)
+        attempts = ledger.http_records(segment)
+        self.write(run / "run-summary.json", {"run_id": run.name, "planned": ["T24"], "finished": [],
+            "failed_sample": "T24", "stop_code": "s6_eval_log_reconciliation_failed", "budget": ledger.snapshot()})
+        ledger.close()
+        self.write(case_root / "log-reconciliation.json", {"run_id": run.name, "status": "failed",
+            "errors": ["s6_eval_usage_or_status_mismatch"], "http_attempts": attempts,
+            "collector": {"snapshot": {"reconciled": True}, "records": [{"status": "FAILED",
+                "error_code": "BAD_RESPONSE", "node_name": "route_plan", "call_id": attempts[0]["call_id"],
+                "input_tokens": 939, "output_tokens": 134}]}})
+        self.write(case_root / "browser.json", {"manifest_sha256": digest,
+            "turns": [{"request": {"terminal_status": "WAITING_USER"}, "sql": {key: [] for key in
+                ("refund_preview", "refund_application", "service_ticket", "ticket_supplement",
+                 "business_operation_receipt", "sys_operation_log")}}]})
+
+        def digest_of(path):
+            return sha256(path.read_bytes()).hexdigest()
+
+        self.enterContext(patch.multiple(auth, _STOPPED_T24_RUN=run.name,
+            _STOPPED_T24_CLAIM_SHA=digest_of(run / "execution-claim.json"),
+            _STOPPED_T24_SUMMARY_SHA=digest_of(run / "run-summary.json"), _STOPPED_T24_LEDGER_SHA=digest_of(ledger_path),
+            _STOPPED_T24_LOG_SHA=digest_of(case_root / "log-reconciliation.json"),
+            _STOPPED_T24_BROWSER_SHA=digest_of(case_root / "browser.json")))
+        return ledger_path
+
     def complete_t24(self, run, digest):
         case_root = run / "cases/T24"
         case_root.mkdir(parents=True)
@@ -204,9 +249,9 @@ class FreshFormalAuthorizationTest(TestCase):
         self.write(case_root / "structural-verdict.json", structural)
         self.enterContext(patch("verify_s6_case.verify_case", return_value=structural))
         self.enterContext(patch("run_s6_eval_rehearsal.verify_t24_live"))
-        ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=S6_T24_LIVE_PROFILE)
+        ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=S6_T24_CORRECTIVE_PROFILE)
         self.addCleanup(ledger.close)
-        ledger.configure_money(limit_micros=auth.S6_T24_LIVE_LIMIT_MICROS,
+        ledger.configure_money(limit_micros=auth.S6_T24_CORRECTIVE_LIMIT_MICROS,
             qwen_attempt_micros=FLASH_COST_POLICY["qwen_attempt_micros"],
             embedding_attempt_micros=FLASH_COST_POLICY["embedding_attempt_micros"], policy_sha256=FLASH_POLICY_SHA)
         segment = ledger.new_segment()
@@ -225,7 +270,7 @@ class FreshFormalAuthorizationTest(TestCase):
                    "budget": ledger.snapshot(), "failed_sample": None, "stop_code": None}
         ledger.close()
         self.write(run / "run-summary.json", summary)
-        self.write(run / "t24-live-result.json", {"schema_version": 1, "authorization": "C61", "run_id": run.name,
+        self.write(run / "t24-live-result.json", {"schema_version": 1, "authorization": "C63", "run_id": run.name,
             "status": "passed", "sample_id": "T24", "manifest_sha256": digest,
             "http_attempts": len(attempts), "settled_upper_micros": 30})
         records = []
@@ -256,19 +301,39 @@ class FreshFormalAuthorizationTest(TestCase):
     def test_c62_claim_requires_same_commit_and_verifiable_t24_receipts(self):
         regression, frozen = prepare_t24_live()
         digest = frozen["manifest_sha256"]
-        run = self.new_run(regression)
+        stopped = self.new_run(regression)
+        self.enterContext(patch.object(auth, "_STOPPED_T24_HEAD", self.head))
         authority = auth.FormalAuthorization(self.head, self.rates, reference="C61", manifest_sha=digest)
-        c61 = authority.claim(run, digest, parent=self.parent, index_sha=self.index_sha)
+        c61 = authority.claim(stopped, digest, parent=self.parent, index_sha=self.index_sha)
         self.assertEqual((c61["http_limit"], c61["limit_micros"], authority.limits.index_calls), (7, 2_000_000, 0))
-        self.write(run / "execution-claim.json", c61)
+        (stopped / "execution-claim.json").write_bytes(authority.claim_path.read_bytes())
         with self.assertRaisesRegex(ValueError, "s6_eval_authorization_already_claimed"):
             auth.FormalAuthorization(self.head, self.rates, reference="C61", manifest_sha=digest)
+
+        old_budget = self.stop_t24(stopped, digest)
+        original = old_budget.read_bytes()
+        correction, frozen = prepare_t24_live(correction=True)
+        corrective_digest = frozen["manifest_sha256"]
+        run = self.new_run(correction)
+        old_budget.write_bytes(original + b"test-only tampering")
+        with self.assertRaisesRegex(ValueError, "s6_eval_stopped_t24_proof_invalid"):
+            auth.FormalAuthorization(self.head, self.rates, reference="C63", manifest_sha=corrective_digest)
+        old_budget.write_bytes(original)
+        corrective = auth.FormalAuthorization(self.head, self.rates, reference="C63", manifest_sha=corrective_digest)
+        c63 = corrective.claim(run, corrective_digest, parent=self.parent, index_sha=self.index_sha)
+        prior = c63["prior_stopped"]
+        self.assertEqual(prior["run_id"], stopped.name)
+        self.assertEqual((c63["http_limit"] + prior["http_attempts"],
+                          c63["limit_micros"] + prior["settled_upper_micros"]), (7, 2_000_000))
+        self.write(run / "execution-claim.json", c63)
+        with self.assertRaisesRegex(ValueError, "s6_eval_authorization_already_claimed"):
+            auth.FormalAuthorization(self.head, self.rates, reference="C63", manifest_sha=corrective_digest)
 
         formal, frozen = prepare(DATA_V3)
         formal_digest = frozen["manifest_sha256"]
         with self.assertRaisesRegex(ValueError, "s6_eval_authorization_artifact_invalid"):
             auth.FormalAuthorization(self.head, self.rates, reference="C62", manifest_sha=formal_digest)
-        log = self.complete_t24(run, digest)
+        log = self.complete_t24(run, corrective_digest)
         with self.assertRaisesRegex(ValueError, "s6_eval_t24_live_git_mismatch"):
             auth.FormalAuthorization("d" * 40, self.rates, reference="C62", manifest_sha=formal_digest)
         c62_authority = auth.FormalAuthorization(self.head, self.rates, reference="C62", manifest_sha=formal_digest)
@@ -282,3 +347,4 @@ class FreshFormalAuthorizationTest(TestCase):
         c62 = c62_authority.claim(formal_run, formal_digest, parent=self.parent, index_sha=self.index_sha)
         self.assertEqual((c62["http_limit"], c62["limit_micros"], c62_authority.limits.index_calls), (788, 5_000_000, 0))
         self.assertEqual(c62["t24_live_proof"], auth._completed_t24_proof())
+        self.assertEqual(old_budget.read_bytes(), original)

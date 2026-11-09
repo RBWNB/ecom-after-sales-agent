@@ -24,6 +24,7 @@ import httpx
 
 LOGGER = logging.getLogger(__name__)
 _BATCH_PATH = "/internal/telemetry/llm-calls/batch"
+PLAN_PARSE_ERROR_CODES = frozenset({"PLAN_JSON_INVALID", "PLAN_SCHEMA_INVALID", "PLAN_PARSE_INVALID"})
 
 
 @dataclass(frozen=True)
@@ -118,6 +119,7 @@ class CallTimer:
         *,
         usage: Mapping[str, Any] | None = None,
         error: BaseException | None = None,
+        plan_parse_code: str | None = None,
     ) -> None:
         if self._finished:
             return
@@ -127,6 +129,8 @@ class CallTimer:
             return
         context = _call_context.get()
         error_code, error_message = _safe_error(error) if error is not None else (None, None)
+        if self.call_type == "AGENT_CHAT" and error_code == "BAD_RESPONSE" and plan_parse_code in PLAN_PARSE_ERROR_CODES:
+            error_code = plan_parse_code
         finished_at = _utc_now()
         if finished_at < self.started_at:
             finished_at = self.started_at

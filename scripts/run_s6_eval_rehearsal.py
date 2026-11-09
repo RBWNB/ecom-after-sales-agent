@@ -266,7 +266,7 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
     reference = None if offline else authorization.reference
     correction = reference == "C59"
     formal_resume = reference == "C60"
-    t24 = reference == "C61" or (offline and t24_rehearsal)
+    t24 = reference in {"C61", "C63"} or (offline and t24_rehearsal)
     faq_live = reference in {"C57", "C59"} or (offline and faq_live_rehearsal)
     faq_ids = FAQ_CORRECTIVE_IDS if correction else FAQ_LIVE_IDS
     faq_regression = faq_regression or (offline and faq_live)
@@ -275,7 +275,7 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
     revised = v2 or v3 or t24
     data = DATA_V3 if v3 else DATA_V2 if v2 else DATA
     if t24:
-        manifest, frozen = prepare_t24_live()
+        manifest, frozen = prepare_t24_live(correction=reference == "C63")
         selected = {"T24": t24_live_case()}
     elif faq_live:
         manifest, frozen = prepare_faq_live(correction=correction)
@@ -453,7 +453,7 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                 "settled_upper_micros": snapshot["money"]["local_settled_micros"]})
         if t24 and not offline:
             snapshot = ledger.snapshot()
-            _write_private_json(run / "t24-live-result.json", {"schema_version": 1, "authorization": "C61",
+            _write_private_json(run / "t24-live-result.json", {"schema_version": 1, "authorization": reference,
                 "run_id": run.name, "status": "passed", "sample_id": "T24",
                 "manifest_sha256": frozen["manifest_sha256"], "http_attempts": snapshot["total_http_attempts"],
                 "settled_upper_micros": snapshot["money"]["local_settled_micros"]})
@@ -503,6 +503,7 @@ def main() -> int:
     approval.add_argument("--confirm-c60", action="store_true")
     approval.add_argument("--confirm-c61", action="store_true")
     approval.add_argument("--confirm-c62", action="store_true")
+    approval.add_argument("--confirm-c63", action="store_true")
     formal.add_argument("--git-sha", required=True)
     formal.add_argument("--rates-checked-at", required=True)
     snapshot = commands.add_parser("snapshot")
@@ -519,13 +520,13 @@ def main() -> int:
                                  t24_rehearsal=args.command == "run" and args.t24_live))
         elif args.command == "formal":
             from s6_eval_authorization import FormalAuthorization
-            reference = next((number for number in ("C57", "C58", "C59", "C60", "C61", "C62")
+            reference = next((number for number in ("C57", "C58", "C59", "C60", "C61", "C62", "C63")
                               if getattr(args, "confirm_" + number.lower())), None)
             if reference:
                 if reference in {"C58", "C60", "C62"}:
                     _, frozen = prepare(DATA_V3 if reference == "C62" else DATA_V2)
-                elif reference == "C61":
-                    _, frozen = prepare_t24_live()
+                elif reference in {"C61", "C63"}:
+                    _, frozen = prepare_t24_live(correction=reference == "C63")
                 else:
                     _, frozen = prepare_faq_live(correction=reference == "C59")
                 authorization = FormalAuthorization(args.git_sha, args.rates_checked_at, reference=reference,

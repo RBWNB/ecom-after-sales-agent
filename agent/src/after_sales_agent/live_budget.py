@@ -33,6 +33,7 @@ S6_EVAL_V2_PROFILE = "s6-eval-v2"
 S6_EVAL_RESUME_PROFILE = "s6-eval-resume"
 S6_FAQ_CORRECTIVE_PROFILE = "s6-faq-corrective"
 S6_T24_LIVE_PROFILE = "s6-t24-live"
+S6_T24_CORRECTIVE_PROFILE = "s6-t24-corrective"
 S6_EVAL_SCENE = "S6_EVAL"
 S6_EVAL_LIMIT_MICROS = 7_000_000
 S6_FAQ_LIVE_LIMIT_MICROS = 3_000_000
@@ -40,6 +41,7 @@ S6_EVAL_V2_LIMIT_MICROS = 5_000_000
 S6_EVAL_RESUME_LIMIT_MICROS = S6_EVAL_V2_LIMIT_MICROS - 29_236
 S6_FAQ_CORRECTIVE_LIMIT_MICROS = 2_990_000
 S6_T24_LIVE_LIMIT_MICROS = 2_000_000
+S6_T24_CORRECTIVE_LIMIT_MICROS = S6_T24_LIVE_LIMIT_MICROS - 1_113
 S6_EVAL_PARENT_ID = "45ff0a6f-0668-4a8c-8ef3-16fe4cc5784b"
 S6_EVAL_PARENT_SHA = "79ab439307c8e18caeb33f0217819c15b3c5e49cb21ee95fc384a595fb759cef"
 _LEGACY_PROFILE = "s2-s3"
@@ -133,6 +135,9 @@ S6_FAQ_CORRECTIVE_LIMITS = BudgetLimits(qwen_calls=6, index_calls=0, query_calls
 S6_T24_LIVE_LIMITS = BudgetLimits(qwen_calls=6, index_calls=0, query_calls=1,
     qwen_http_attempts=6, total_http_attempts=7, scene_qwen=(6,) * len(_SCENES),
     qwen_attempts_per_call=1)
+S6_T24_CORRECTIVE_LIMITS = BudgetLimits(qwen_calls=5, index_calls=0, query_calls=1,
+    qwen_http_attempts=5, total_http_attempts=6, scene_qwen=(5,) * len(_SCENES),
+    qwen_attempts_per_call=1)
 
 
 @dataclass(frozen=True)
@@ -158,6 +163,8 @@ _ISOLATED_PROFILES = {
                                              S6_EVAL_RESUME_LIMIT_MICROS, "eval_resume"),
     S6_T24_LIVE_PROFILE: _IsolatedProfile(9, S6_EVAL_SCENE, S6_T24_LIVE_LIMITS,
                                          S6_T24_LIVE_LIMIT_MICROS, "t24_live"),
+    S6_T24_CORRECTIVE_PROFILE: _IsolatedProfile(10, S6_EVAL_SCENE, S6_T24_CORRECTIVE_LIMITS,
+                                               S6_T24_CORRECTIVE_LIMIT_MICROS, "t24_corrective"),
 }
 _BUDGET_SCHEMA_VERSIONS = {1, *(profile.schema_version for profile in _ISOLATED_PROFILES.values())}
 
@@ -245,9 +252,12 @@ def read_completed_faq_budget(path: Path, run_id: str, policy_sha256: str, *, pr
         raise BudgetError("faq_live_budget_invalid") from None
 
 
-def read_completed_t24_budget(path: Path, run_id: str, policy_sha256: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def read_completed_t24_budget(path: Path, run_id: str, policy_sha256: str, *,
+                              profile_name: str = S6_T24_LIVE_PROFILE) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """只读校验已完成的 T24 单段账本，返回摘要与供对账的出站凭据。"""
-    profile = _ISOLATED_PROFILES[S6_T24_LIVE_PROFILE]
+    if profile_name not in (S6_T24_LIVE_PROFILE, S6_T24_CORRECTIVE_PROFILE):
+        raise BudgetError("t24_live_budget_profile_invalid")
+    profile = _ISOLATED_PROFILES[profile_name]
     try:
         if (run_id != _uuid(run_id) or path.parts[-4:] != ("work", S6_EVAL_PROFILE, run_id, "budget.sqlite")
                 or path.resolve() != path or _unsafe_budget_artifact(path) or not path.is_file()
