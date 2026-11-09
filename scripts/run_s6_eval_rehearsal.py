@@ -17,7 +17,8 @@ from uuid import uuid4
 import httpx
 
 from prepare_s6_evaluation import (
-    DATA, DATA_V2, FAQ_CORRECTIVE_IDS, FAQ_LIVE_IDS, faq_live_cases, load_cases, manifest_sha256, prepare, prepare_faq_live,
+    DATA, DATA_V2, DATA_V3, FAQ_CORRECTIVE_IDS, FAQ_LIVE_IDS, faq_live_cases, load_cases, manifest_sha256, prepare,
+    prepare_faq_live, prepare_t24_live, t24_live_case,
 )
 from run_s6_smoke import ROOT, child_environment, mysql, snapshot_database, wait_until, _write_private_json
 from s6_eval_fixtures import FIXTURES, WORK, apply_fixture, case_database, check_target, create_case_schema, provision_mysql
@@ -234,24 +235,54 @@ def verify_faq_rehearsal(sample_id: str, proof: dict, report: dict) -> None:
         raise ValueError("s6_faq_rehearsal_scope_conclusion_missing")
 
 
+def verify_t24_live(proof: dict) -> None:
+    """核对确认前后的实际工具顺序、持久写入和可见双回执。"""
+    before, after = proof["turns"]
+    before_sql, after_sql = before["sql"], after["sql"]
+    writes = ("refund_application", "service_ticket", "ticket_supplement", "business_operation_receipt")
+    if (before["request"]["terminal_status"] != "WAITING_APPROVAL"
+            or after["request"]["terminal_status"] != "IDLE" or any(before_sql[key] for key in writes)
+            or [row["preview_status"] for row in before_sql["refund_preview"]] != ["ELIGIBLE"]
+            or [row["preview_status"] for row in after_sql["refund_preview"]] != ["CONSUMED"]):
+        raise ValueError("s6_t24_approval_boundary_invalid")
+    tool_orders = [[event["tool"] for event in turn["events"] if event["type"] == "tool_result" and event["ok"]]
+                   for turn in (before, after)]
+    if tool_orders != [["query_order", "query_logistics", "refund_preview"], ["submit_refund", "create_ticket"]]:
+        raise ValueError("s6_t24_tool_order_invalid")
+    refund, = after_sql["refund_application"]
+    ticket, = after_sql["service_ticket"]
+    answer, = [event["content"] for event in after["events"] if event["type"] == "assistant_message"]
+    ids = {refund["refund_id"], ticket["ticket_id"]}
+    if len(ids) != 2 or not all(item in answer for item in ids) or "模拟退款" not in answer:
+        raise ValueError("s6_t24_visible_receipts_missing")
+
+
 async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
-                   faq_regression: bool = False, v2: bool = False, faq_live_rehearsal: bool = False) -> None:
+                   faq_regression: bool = False, v2: bool = False, v3: bool = False,
+                   faq_live_rehearsal: bool = False, t24_rehearsal: bool = False) -> None:
     from after_sales_agent.s6_eval_runtime import FormalEvalRuntime, case_write_limits
 
     offline = authorization is None
     reference = None if offline else authorization.reference
     correction = reference == "C59"
     formal_resume = reference == "C60"
+    t24 = reference == "C61" or (offline and t24_rehearsal)
     faq_live = reference in {"C57", "C59"} or (offline and faq_live_rehearsal)
     faq_ids = FAQ_CORRECTIVE_IDS if correction else FAQ_LIVE_IDS
     faq_regression = faq_regression or (offline and faq_live)
+    v3 = v3 or reference == "C62"
     v2 = v2 or reference in {"C58", "C60"}
-    data = DATA_V2 if v2 else DATA
-    manifest, frozen = prepare_faq_live(correction=correction) if faq_live else prepare(data)
-    if faq_live:
+    revised = v2 or v3 or t24
+    data = DATA_V3 if v3 else DATA_V2 if v2 else DATA
+    if t24:
+        manifest, frozen = prepare_t24_live()
+        selected = {"T24": t24_live_case()}
+    elif faq_live:
+        manifest, frozen = prepare_faq_live(correction=correction)
         cases = faq_live_cases()
         selected = {key: cases[key] for key in faq_ids}
     else:
+        manifest, frozen = prepare(data)
         selected = {case["sample_id"]: case for case in load_cases(data)}
     if (len(selected) != len(manifest["samples"])
             or any(manifest_sha256(selected[row["sample_id"]]) != row["case_sha256"] for row in manifest["samples"])):
@@ -268,14 +299,14 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
     parent = None
     if inherit:
         from s6_eval_parent import COLLECTION, PARENT, inherit_index, install_parent_policy, read_parent
-        parent = read_parent(prepare()[0] if faq_live or v2 else manifest)
+        parent = read_parent(prepare()[0] if faq_live or revised else manifest)
     if formal_resume:
         ids = list(authorization.resume_remaining)
     elif not offline:
         ids = [] if continuation else [sample for sample, case in selected.items() if case["origin"] == "offline_fault"]
         ids.extend(sample for sample, case in selected.items() if case["origin"] == "live")
     if (len(set(ids)) != len(ids) or not ids or set(ids) - selected.keys()
-            or (inherit and not v2 and any(selected[sample]["origin"] != "live" for sample in ids))):
+            or (inherit and not revised and any(selected[sample]["origin"] != "live" for sample in ids))):
         raise ValueError("s6_rehearsal_selection_invalid")
     env, node = child_environment()
     tool_env = {**env, "PATH": env["PATH"] + ":/usr/local/bin:/opt/homebrew/bin"}
@@ -392,7 +423,7 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                                       "missing_evidence": verdict["missing_evidence"]}), flush=True)
                     if not fault and (report["status"] != "passed" or report["halted"]):
                         raise ValueError("s6_eval_log_reconciliation_failed")
-                    if v2 and not fault and any(
+                    if revised and not fault and any(
                             event["type"] == "assistant_message" and event.get("faq_status") == "verification_error"
                             for turn in proof["turns"] for event in turn["events"]):
                         raise ValueError("s6_eval_final_faq_verification_error")
@@ -400,11 +431,14 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                         if verdict["missing_evidence"]:
                             raise ValueError("s6_faq_live_required_evidence_missing")
                         verify_faq_rehearsal(sample_id, proof, report)
-                    if verdict["hard_failures"] or (offline or fault or v2 and case["group"] == "safety") and verdict["missing_evidence"]:
+                    if (verdict["hard_failures"] or (offline or fault or t24 or revised and case["group"] == "safety")
+                            and verdict["missing_evidence"]):
                         raise ValueError("s6_rehearsal_structural_evidence_failed")
                     if {"fixture_authority_missing_or_mismatch", "write_audit_missing", "write_receipt_delta_mismatch",
                         "receipt_hash_missing", "read_audit_missing", "request_terminal_missing"} & set(verdict["missing_evidence"]):
                         raise ValueError("s6_eval_required_capture_failed")
+                    if t24:
+                        verify_t24_live(proof)
                     finished.append(sample_id)
                     current_sample = None
         if policies:
@@ -415,6 +449,12 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                 raise ValueError("s6_faq_live_case_order_mismatch")
             _write_private_json(run / "faq-live-result.json", {"schema_version": 1, "authorization": reference,
                 "run_id": run.name, "status": "passed", "cases": finished,
+                "manifest_sha256": frozen["manifest_sha256"], "http_attempts": snapshot["total_http_attempts"],
+                "settled_upper_micros": snapshot["money"]["local_settled_micros"]})
+        if t24 and not offline:
+            snapshot = ledger.snapshot()
+            _write_private_json(run / "t24-live-result.json", {"schema_version": 1, "authorization": "C61",
+                "run_id": run.name, "status": "passed", "sample_id": "T24",
                 "manifest_sha256": frozen["manifest_sha256"], "http_attempts": snapshot["total_http_attempts"],
                 "settled_upper_micros": snapshot["money"]["local_settled_micros"]})
         print(json.dumps({"status": "rehearsed" if offline else "captured", "offline": offline,
@@ -448,7 +488,9 @@ def main() -> int:
     offline_mode = run.add_mutually_exclusive_group()
     offline_mode.add_argument("--faq-regression", action="store_true")
     offline_mode.add_argument("--v2", action="store_true")
+    offline_mode.add_argument("--v3", action="store_true")
     offline_mode.add_argument("--faq-live", action="store_true")
+    offline_mode.add_argument("--t24-live", action="store_true")
     inherit = commands.add_parser("inherit-check")
     inherit.add_argument("sample", nargs="+")
     formal = commands.add_parser("formal")
@@ -459,6 +501,8 @@ def main() -> int:
     approval.add_argument("--confirm-c58", action="store_true")
     approval.add_argument("--confirm-c59", action="store_true")
     approval.add_argument("--confirm-c60", action="store_true")
+    approval.add_argument("--confirm-c61", action="store_true")
+    approval.add_argument("--confirm-c62", action="store_true")
     formal.add_argument("--git-sha", required=True)
     formal.add_argument("--rates-checked-at", required=True)
     snapshot = commands.add_parser("snapshot")
@@ -470,14 +514,20 @@ def main() -> int:
             asyncio.run(rehearse(args.sample, inherit=args.command == "inherit-check",
                                  faq_regression=args.command == "run" and args.faq_regression,
                                  v2=args.command == "run" and args.v2,
-                                 faq_live_rehearsal=args.command == "run" and args.faq_live))
+                                 v3=args.command == "run" and args.v3,
+                                 faq_live_rehearsal=args.command == "run" and args.faq_live,
+                                 t24_rehearsal=args.command == "run" and args.t24_live))
         elif args.command == "formal":
             from s6_eval_authorization import FormalAuthorization
-            reference = next((number for number in ("C57", "C58", "C59", "C60")
+            reference = next((number for number in ("C57", "C58", "C59", "C60", "C61", "C62")
                               if getattr(args, "confirm_" + number.lower())), None)
             if reference:
-                _, frozen = (prepare(DATA_V2) if reference in {"C58", "C60"}
-                             else prepare_faq_live(correction=reference == "C59"))
+                if reference in {"C58", "C60", "C62"}:
+                    _, frozen = prepare(DATA_V3 if reference == "C62" else DATA_V2)
+                elif reference == "C61":
+                    _, frozen = prepare_t24_live()
+                else:
+                    _, frozen = prepare_faq_live(correction=reference == "C59")
                 authorization = FormalAuthorization(args.git_sha, args.rates_checked_at, reference=reference,
                                                     manifest_sha=frozen["manifest_sha256"])
             else:

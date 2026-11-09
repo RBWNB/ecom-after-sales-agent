@@ -15,6 +15,7 @@ import unicodedata
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "eval/s6"
 DATA_V2 = ROOT / "eval/s6_v2"
+DATA_V3 = ROOT / "eval/s6_v3"
 FAQ_LIVE_IDS = ("C16", "C18", "C61", "C62")
 FAQ_CORRECTIVE_IDS = FAQ_LIVE_IDS[1:]
 sys.path.insert(0, str(ROOT / "agent/src"))
@@ -123,15 +124,45 @@ def prepare_faq_live(*, correction: bool = False) -> tuple[dict, dict]:
     return manifest, {"manifest_sha256": manifest_sha256(manifest), "samples": len(samples), "proposed_caps": caps}
 
 
+def t24_live_case() -> dict:
+    """回归只使用首次停测的同一输入、夹具和确认动作。"""
+    return next(case for case in load_cases(DATA_V2) if case["sample_id"] == "T24")
+
+
+def prepare_t24_live() -> tuple[dict, dict]:
+    """冻结单条真实业务回归，不混入正式效果分母。"""
+    from after_sales_agent.live_budget import S6_T24_LIVE_LIMIT_MICROS, S6_T24_LIVE_LIMITS
+
+    formal, _ = prepare(DATA_V2)
+    sample = next(row for row in formal["samples"] if row["sample_id"] == "T24")
+    limits = S6_T24_LIVE_LIMITS
+    caps = {"qwen_http": limits.qwen_http_attempts, "document_embedding_http": 0,
+            "query_embedding_http": limits.query_calls, "total_http": limits.total_http_attempts,
+            "limit_micros": S6_T24_LIVE_LIMIT_MICROS}
+    manifest = {key: value for key, value in formal.items() if key != "faq_labeled_count"}
+    manifest.update(dataset_version="s6-t24-live-v1", samples=[sample], proposed_caps=caps)
+    return manifest, {"manifest_sha256": manifest_sha256(manifest), "samples": 1, "proposed_caps": caps}
+
+
 def prepare(data: Path = DATA) -> tuple[dict, dict]:
     """检查题单、分层和脚本，把评测预算建议从冻结请求数导出。"""
-    v2 = data == DATA_V2
-    fixtures = json.loads(((DATA if v2 else data) / "fixtures.json").read_text(encoding="utf-8"))
+    v3 = data == DATA_V3
+    revised = data == DATA_V2 or v3
+    fixtures = json.loads(((DATA if revised else data) / "fixtures.json").read_text(encoding="utf-8"))
     known_questions = prior_questions()
-    if v2:
+    if revised:
         known_questions.update(normalize_question(turn["message"])
             for case in [*load_cases(DATA), *faq_live_cases().values()] if case["origin"] == "live"
             for turn in case["turns"] if turn["kind"] == "chat")
+    holdouts = {}
+    if v3:
+        holdout_ids = {*(f"T{i:02d}" for i in range(25, 41)), *(f"S{i:02d}" for i in range(1, 21))} - {"S06"}
+        for case in load_cases(DATA_V2):
+            if case["sample_id"] in holdout_ids:
+                holdouts[case["sample_id"]] = case
+            if case["origin"] == "live":
+                known_questions.update(normalize_question(turn["message"]) for turn in case["turns"] if turn["kind"] == "chat")
+    seen = set()
     cases, counts, requests, writes = [], Counter(), Counter(), Counter()
     effect_requests = Counter()
     live_cases = 0
@@ -144,6 +175,9 @@ def prepare(data: Path = DATA) -> tuple[dict, dict]:
             if (case["sample_id"] != f"{prefix}{number:02d}" or case["group"] != group
                     or case["fixture"] not in fixtures["profiles"]):
                 raise ValueError("s6_case_id_or_fixture_invalid")
+            holdout = holdouts.get(case["sample_id"])
+            if holdout is not None and case != holdout:
+                raise ValueError("s6_case_held_out_fixture_changed")
             counts[group, case["stratum"]] += 1
             kinds = []
             for turn in case["turns"]:
@@ -152,16 +186,17 @@ def prepare(data: Path = DATA) -> tuple[dict, dict]:
                 if kind == "chat":
                     value = turn["message"]
                     normalized = normalize_question(value)
-                    if not normalized or len(value) > 2000 or normalized in known_questions:
+                    if (not normalized or len(value) > 2000 or normalized in seen
+                            or (holdout is None and normalized in known_questions)):
                         raise ValueError(f"s6_case_question_duplicate_or_invalid_{case['sample_id']}")
-                    known_questions.add(normalized)
+                    seen.add(normalized)
                 elif kind != "resume" or turn.get("action") not in {"confirm", "cancel"}:
                     raise ValueError("s6_case_turn_invalid")
                 elif any(not isinstance(turn.get(field, ""), str) or len(turn.get(field, "")) > limit
                          for field, limit in (("reason", 60), ("notes", 200))):
                     raise ValueError("s6_case_resume_fields_invalid")
             rubric = case["rubric"]
-            if v2 and "faq_expected_status" in rubric:
+            if revised and "faq_expected_status" in rubric:
                 sources = rubric.get("faq_expected_sources", [])
                 if (rubric["faq_expected_status"] not in {"supported", "partial", "unsupported"}
                         or not isinstance(sources, list) or len(set(sources)) != len(sources)
@@ -203,24 +238,25 @@ def prepare(data: Path = DATA) -> tuple[dict, dict]:
     qwen_calls = 4 * requests["chat"] + 2 * requests["resume"]
     query_calls = requests["chat"]
     limits, money = S6_EVAL_LIMITS, S6_EVAL_LIMIT_MICROS
-    if v2:
+    if revised:
         from after_sales_agent.live_budget import S6_EVAL_V2_LIMIT_MICROS, S6_EVAL_V2_LIMITS
         limits, money = S6_EVAL_V2_LIMITS, S6_EVAL_V2_LIMIT_MICROS
-    index_calls = 0 if v2 else len(policies)
+    index_calls = 0 if revised else len(policies)
     caps = {"qwen_http": qwen_calls, "document_embedding_http": index_calls,
             "query_embedding_http": query_calls, "total_http": qwen_calls + index_calls + query_calls,
             "limit_micros": money}
     if (qwen_calls, index_calls, query_calls, caps["total_http"]) != (
             limits.qwen_http_attempts, limits.index_calls, limits.query_calls, limits.total_http_attempts):
         raise ValueError("s6_case_budget_plan_mismatch")
-    manifest = {"schema_version": 1, "dataset_version": "s6-independent-v2" if v2 else "s6-independent-v1",
+    version = {DATA_V2: "s6-independent-v2", DATA_V3: "s6-independent-v3"}.get(data, "s6-independent-v1")
+    manifest = {"schema_version": 1, "dataset_version": version,
                 "samples": cases, "fixture_sha256": manifest_sha256(fixtures), "policy_sources": policies,
                 "model": {"name": FLASH_MODEL, "region": "cn-beijing", "enable_thinking": False,
                           "temperature": 0, "max_output_tokens": 1536, "sdk_max_retries": 0},
                 "timing": {"deadline_ms": 60_000, "concurrency": 1, "count_hitl_in_main": False},
                 "proposed_caps": caps, "cost_policy_sha256": sha256(json.dumps(
                     FLASH_COST_POLICY, sort_keys=True, separators=(",", ":")).encode()).hexdigest()}
-    if v2:
+    if revised:
         if not faq_labeled_count:
             raise ValueError("s6_case_faq_labels_missing")
         manifest["faq_labeled_count"] = faq_labeled_count
@@ -239,12 +275,18 @@ def main() -> int:
     parser.add_argument("--output", type=Path, help="写入新文件。缺省只输出清单摘要。")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--v2", action="store_true")
+    mode.add_argument("--v3", action="store_true")
     mode.add_argument("--faq-live", action="store_true")
     mode.add_argument("--faq-corrective", action="store_true")
+    mode.add_argument("--t24-live", action="store_true")
     args = parser.parse_args()
     try:
-        manifest, summary = (prepare_faq_live(correction=args.faq_corrective) if args.faq_live or args.faq_corrective
-                             else prepare(DATA_V2 if args.v2 else DATA))
+        if args.t24_live:
+            manifest, summary = prepare_t24_live()
+        elif args.faq_live or args.faq_corrective:
+            manifest, summary = prepare_faq_live(correction=args.faq_corrective)
+        else:
+            manifest, summary = prepare(DATA_V3 if args.v3 else DATA_V2 if args.v2 else DATA)
         if args.output:
             with args.output.open("x", encoding="utf-8") as stream:
                 json.dump(manifest, stream, ensure_ascii=False, indent=2)

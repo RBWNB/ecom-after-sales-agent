@@ -32,12 +32,14 @@ S6_FAQ_LIVE_PROFILE = "s6-faq-live"
 S6_EVAL_V2_PROFILE = "s6-eval-v2"
 S6_EVAL_RESUME_PROFILE = "s6-eval-resume"
 S6_FAQ_CORRECTIVE_PROFILE = "s6-faq-corrective"
+S6_T24_LIVE_PROFILE = "s6-t24-live"
 S6_EVAL_SCENE = "S6_EVAL"
 S6_EVAL_LIMIT_MICROS = 7_000_000
 S6_FAQ_LIVE_LIMIT_MICROS = 3_000_000
 S6_EVAL_V2_LIMIT_MICROS = 5_000_000
 S6_EVAL_RESUME_LIMIT_MICROS = S6_EVAL_V2_LIMIT_MICROS - 29_236
 S6_FAQ_CORRECTIVE_LIMIT_MICROS = 2_990_000
+S6_T24_LIVE_LIMIT_MICROS = 2_000_000
 S6_EVAL_PARENT_ID = "45ff0a6f-0668-4a8c-8ef3-16fe4cc5784b"
 S6_EVAL_PARENT_SHA = "79ab439307c8e18caeb33f0217819c15b3c5e49cb21ee95fc384a595fb759cef"
 _LEGACY_PROFILE = "s2-s3"
@@ -128,6 +130,9 @@ S6_EVAL_RESUME_LIMITS = BudgetLimits(qwen_calls=611, index_calls=0, query_calls=
 S6_FAQ_CORRECTIVE_LIMITS = BudgetLimits(qwen_calls=6, index_calls=0, query_calls=3,
     qwen_http_attempts=6, total_http_attempts=9, scene_qwen=(6,) * len(_SCENES),
     qwen_attempts_per_call=1)
+S6_T24_LIVE_LIMITS = BudgetLimits(qwen_calls=6, index_calls=0, query_calls=1,
+    qwen_http_attempts=6, total_http_attempts=7, scene_qwen=(6,) * len(_SCENES),
+    qwen_attempts_per_call=1)
 
 
 @dataclass(frozen=True)
@@ -151,6 +156,8 @@ _ISOLATED_PROFILES = {
                                                S6_FAQ_CORRECTIVE_LIMIT_MICROS, "faq_corrective"),
     S6_EVAL_RESUME_PROFILE: _IsolatedProfile(8, S6_EVAL_SCENE, S6_EVAL_RESUME_LIMITS,
                                              S6_EVAL_RESUME_LIMIT_MICROS, "eval_resume"),
+    S6_T24_LIVE_PROFILE: _IsolatedProfile(9, S6_EVAL_SCENE, S6_T24_LIVE_LIMITS,
+                                         S6_T24_LIVE_LIMIT_MICROS, "t24_live"),
 }
 _BUDGET_SCHEMA_VERSIONS = {1, *(profile.schema_version for profile in _ISOLATED_PROFILES.values())}
 
@@ -236,6 +243,49 @@ def read_completed_faq_budget(path: Path, run_id: str, policy_sha256: str, *, pr
                 "ledger_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
     except (OSError, sqlite3.Error, ValueError):
         raise BudgetError("faq_live_budget_invalid") from None
+
+
+def read_completed_t24_budget(path: Path, run_id: str, policy_sha256: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """只读校验已完成的 T24 单段账本，返回摘要与供对账的出站凭据。"""
+    profile = _ISOLATED_PROFILES[S6_T24_LIVE_PROFILE]
+    try:
+        if (run_id != _uuid(run_id) or path.parts[-4:] != ("work", S6_EVAL_PROFILE, run_id, "budget.sqlite")
+                or path.resolve() != path or _unsafe_budget_artifact(path) or not path.is_file()
+                or any(os.path.lexists(str(path) + suffix) for suffix in ("-wal", "-shm", "-journal"))):
+            raise BudgetError("t24_live_budget_not_closed")
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            run = db.execute("SELECT run_id,schema_version,limits_json,halt_code FROM live_budget_run").fetchone()
+            scene = db.execute("SELECT scene,state FROM live_budget_scenes").fetchall()
+            money = db.execute("SELECT limit_micros,policy_sha256 FROM live_budget_money").fetchone()
+            segments = db.execute("SELECT segment,sealed FROM live_budget_segments").fetchall()
+            if (run != (run_id, profile.schema_version, _encoded_limits(profile.limits), None)
+                    or scene != [(S6_EVAL_SCENE, "COMPLETE")]
+                    or money != (profile.money_limit_micros, policy_sha256)
+                    or len(segments) != 1 or segments[0][1] != 1
+                    or db.execute("SELECT 1 FROM live_budget_carry").fetchone()
+                    or db.execute("SELECT 1 FROM live_budget_invocations WHERE state!='FINISHED' OR error_code IS NOT NULL").fetchone()):
+                raise BudgetError("t24_live_budget_not_completed")
+            invocation_count = db.execute("SELECT COUNT(*) FROM live_budget_invocations").fetchone()[0]
+            db.row_factory = sqlite3.Row
+            rows = [BudgetLedger._http_receipt(db, row[0]) for row in db.execute(
+                "SELECT attempt_id FROM live_budget_attempts ORDER BY created_at,attempt_id")]
+        if (not 1 <= len(rows) == invocation_count <= profile.limits.total_http_attempts
+                or len({row["invocation_id"] for row in rows}) != len(rows)
+                or any(row["attempt"] != 1 or row["segment"] != segments[0][0] or row["scene"] != S6_EVAL_SCENE
+                       or row["kind"] not in _QWEN | {"QUERY_EMBEDDING"} or not row["settled_at"]
+                       or type(row["cost_micros"]) is not int or not 0 <= row["cost_micros"] <= row["reserved_micros"]
+                       for row in rows)
+                or sum(row["kind"] in _QWEN for row in rows) > profile.limits.qwen_http_attempts
+                or sum(row["kind"] == "QUERY_EMBEDDING" for row in rows) > profile.limits.query_calls
+                or not any(row["kind"] == "AGENT_CHAT" and row["node"] == "route_plan" for row in rows)):
+            raise BudgetError("t24_live_budget_attempts_invalid")
+        cost = sum(row["cost_micros"] for row in rows)
+        if not 0 <= cost <= profile.money_limit_micros:
+            raise BudgetError("t24_live_budget_cost_invalid")
+        return {"http_attempts": len(rows), "settled_upper_micros": cost,
+                "ledger_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}, rows
+    except (OSError, sqlite3.Error, TypeError, ValueError):
+        raise BudgetError("t24_live_budget_invalid") from None
 
 
 def _valid_inherited_scene_evidence(scene: str, evidence: Any, ancestry: list[dict[str, Any]]) -> bool:

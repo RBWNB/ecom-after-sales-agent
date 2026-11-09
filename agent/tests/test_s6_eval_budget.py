@@ -28,7 +28,11 @@ from after_sales_agent.live_budget import (
     S6_SMOKE_LIMITS,
     S6_SMOKE_PROFILE,
     S6_SMOKE_SCENE,
+    S6_T24_LIVE_LIMIT_MICROS,
+    S6_T24_LIVE_LIMITS,
+    S6_T24_LIVE_PROFILE,
     read_completed_faq_budget,
+    read_completed_t24_budget,
     read_previous_budget,
 )
 
@@ -177,7 +181,8 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
     def test_fresh_profiles_block_document_embedding_before_reserving_an_attempt(self):
         profiles = [(S6_FAQ_LIVE_PROFILE, S6_FAQ_LIVE_LIMITS, 5, S6_FAQ_LIVE_LIMIT_MICROS, "faq_live"),
                     (S6_EVAL_V2_PROFILE, S6_EVAL_V2_LIMITS, 6, S6_EVAL_V2_LIMIT_MICROS, "eval_v2"),
-                    (S6_FAQ_CORRECTIVE_PROFILE, S6_FAQ_CORRECTIVE_LIMITS, 7, S6_FAQ_CORRECTIVE_LIMIT_MICROS, "faq_corrective")]
+                    (S6_FAQ_CORRECTIVE_PROFILE, S6_FAQ_CORRECTIVE_LIMITS, 7, S6_FAQ_CORRECTIVE_LIMIT_MICROS, "faq_corrective"),
+                    (S6_T24_LIVE_PROFILE, S6_T24_LIVE_LIMITS, 9, S6_T24_LIVE_LIMIT_MICROS, "t24_live")]
         for profile, limits, schema_version, cap, prefix in profiles:
             with self.subTest(profile=profile):
                 run_id = str(uuid4())
@@ -219,6 +224,26 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
             "http_attempts": 12, "settled_upper_micros": 120, "ledger_sha256": hashlib.sha256(original).hexdigest()})
         self.assertEqual(self.path.read_bytes(), original)
         self.assert_code("faq_live_budget_not_completed", read_completed_faq_budget, self.path, self.run_id, "b" * 64)
+
+    def test_t24_reader_requires_closed_settled_regression_ledger(self):
+        ledger = BudgetLedger(self.path, self.run_id, profile=S6_T24_LIVE_PROFILE)
+        self.addCleanup(ledger.close)
+        self.configure_money(ledger, limit=S6_T24_LIVE_LIMIT_MICROS)
+        segment = self.begin(ledger)
+        self.finish_one(ledger, segment, "AGENT_CHAT", node="route_plan")
+        self.finish_one(ledger, segment, "QUERY_EMBEDDING", node="search_faq")
+        self.finish_one(ledger, segment, "EVIDENCE_CHECK", node="evidence_check")
+        self.assert_code("t24_live_budget_not_closed", read_completed_t24_budget, self.path, self.run_id, "a" * 64)
+        attempts = ledger.http_records(segment)
+        ledger.seal_segment(segment)
+        ledger.complete_scene(S6_EVAL_SCENE)
+        ledger.close()
+        original = self.path.read_bytes()
+        self.assertEqual(read_completed_t24_budget(self.path, self.run_id, "a" * 64), ({
+            "http_attempts": 3, "settled_upper_micros": 30, "ledger_sha256": hashlib.sha256(original).hexdigest()},
+            attempts))
+        self.assert_code("t24_live_budget_not_completed", read_completed_t24_budget, self.path, self.run_id, "b" * 64)
+        self.assertEqual(self.path.read_bytes(), original)
 
     def test_sdk_retry_cannot_reserve_second_attempt(self):
         ledger = self.open_eval()

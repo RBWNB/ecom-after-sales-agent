@@ -6,7 +6,7 @@ from collections import Counter
 import json
 from pathlib import Path
 
-from prepare_s6_evaluation import DATA_V2, manifest_sha256, prepare
+from prepare_s6_evaluation import DATA_V2, DATA_V3, manifest_sha256, prepare
 from run_s6_smoke import _write_private_json
 from s6_eval_fixtures import FIXTURES, WORK, target
 from verify_s6_case import verify_case
@@ -69,7 +69,7 @@ def _score(run: Path, reviews: dict | None) -> tuple[dict, list, dict, list]:
     claim = _read(run / "execution-claim.json")
     summary = _read(run / "run-summary.json")
     authorization = claim["authorization"]
-    if (authorization not in {"C54", "C55", "C58", "C60"}
+    if (authorization not in {"C54", "C55", "C58", "C60", "C62"}
             or (claim["run_id"], claim["manifest_sha256"], summary["run_id"], summary["offline"])
             != (run.name, digest, run.name, False)):
         raise ValueError("s6_formal_run_binding_invalid")
@@ -87,7 +87,7 @@ def _score(run: Path, reviews: dict | None) -> tuple[dict, list, dict, list]:
             settled["index"] = manifest_sha256(log)
     rows, pending = [], []
     diagnostics = []
-    v2 = authorization in {"C58", "C60"}
+    revised = authorization in {"C58", "C60", "C62"}
     inherited = None
     if authorization == "C55":
         from s6_eval_parent import FINGERPRINT, PARENT, read_parent
@@ -108,11 +108,15 @@ def _score(run: Path, reviews: dict | None) -> tuple[dict, list, dict, list]:
                 raise ValueError("s6_formal_fault_counted_twice")
             rows.append({"sample_id": sample, "origin": "offline_fault", "verdict": "pass",
                          "requests": verdict["requests"], "evidence_sha256": verdict["evidence_sha256"]})
-    if v2:
-        from s6_eval_authorization import _completed_faq_proof
+    if revised:
+        from s6_eval_authorization import _completed_faq_proof, _completed_t24_proof
         from s6_eval_parent import FINGERPRINT, PARENT, read_parent
-        if (claim != _read(WORK / f"{authorization.lower()}.claim.json") or manifest != prepare(DATA_V2)[0]
-                or claim["faq_live_proof"] != _completed_faq_proof()):
+        if authorization == "C62":
+            data, gate_key, gate = DATA_V3, "t24_live_proof", _completed_t24_proof()
+        else:
+            data, gate_key, gate = DATA_V2, "faq_live_proof", _completed_faq_proof()
+        if (claim != _read(WORK / f"{authorization.lower()}.claim.json") or manifest != prepare(data)[0]
+                or claim[gate_key] != gate or authorization == "C62" and gate["git_sha"] != claim["freeze"]["head"]):
             raise ValueError("s6_formal_v2_run_binding_invalid")
         parent = read_parent(prepare()[0], verify_mysql=False)
         check = _read(run / "inherited-index.json")
@@ -180,11 +184,11 @@ def _score(run: Path, reviews: dict | None) -> tuple[dict, list, dict, list]:
             raise ValueError("s6_formal_capture_binding_invalid")
         verdict = verify_case(case, proof, fixtures)
         row.update(requests=verdict["requests"], evidence_sha256=verdict["evidence_sha256"])
-        if (v2 and case["group"] == "task" and len(row["requests"]) == len(case["turns"])
+        if (revised and case["group"] == "task" and len(row["requests"]) == len(case["turns"])
                 and all(request["status"] == "done" for request in row["requests"])):
             row["task_total_us"] = row["requests"][-1]["case_elapsed_us"]
         expected = case["rubric"].get("faq_expected_status")
-        if v2 and expected:
+        if revised and expected:
             events = [event for turn in proof["turns"] for event in turn["events"]]
             actual = next((event["status"] for event in reversed(events)
                            if event["type"] == "evidence_check_result"), "not_observed")
@@ -218,7 +222,7 @@ def _score(run: Path, reviews: dict | None) -> tuple[dict, list, dict, list]:
                 "log_reconciliation_sha256": log_digest, "samples": rows}
     result = {"run_id": run.name, "budget": summary["budget"], "inherited": inherited, "reconciled_segments": sorted(settled),
               "semantic_review_pending": pending, "metrics": summarize_evaluation(manifest, evidence)}
-    if v2:
+    if revised:
         result["faq_diagnostics"] = faq_diagnostics(diagnostics, manifest["faq_labeled_count"])
     if authorization == "C60":
         prior_budget, current_budget = stopped["summary"]["budget"], summary["budget"]
