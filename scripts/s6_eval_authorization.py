@@ -13,11 +13,13 @@ from prepare_s6_evaluation import (DATA_V2, DATA_V3, FAQ_CORRECTIVE_IDS, FAQ_LIV
 from run_s6_smoke import ROOT, WORK as SMOKE_WORK, require_clean
 from s6_eval_fixtures import FIXTURES, WORK, check_target
 from s6_eval_resume import read_stopped_formal, require_formal_resume_source
+from s6_eval_v3_resume import read_stopped_v3, require_v3_resume_source
 
 from after_sales_agent.live_budget import (
     S6_EVAL_CONTINUATION_PROFILE, S6_EVAL_LIMIT_MICROS, S6_EVAL_LIMITS, S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA,
     S6_EVAL_PROFILE, S6_EVAL_V2_LIMIT_MICROS, S6_EVAL_V2_LIMITS, S6_EVAL_V2_PROFILE,
     S6_EVAL_RESUME_LIMIT_MICROS, S6_EVAL_RESUME_LIMITS, S6_EVAL_RESUME_PROFILE,
+    S6_EVAL_V3_RESUME_LIMIT_MICROS, S6_EVAL_V3_RESUME_LIMITS, S6_EVAL_V3_RESUME_PROFILE,
     S6_FAQ_CORRECTIVE_LIMIT_MICROS, S6_FAQ_CORRECTIVE_LIMITS, S6_FAQ_CORRECTIVE_PROFILE,
     S6_FAQ_LIVE_LIMIT_MICROS, S6_FAQ_LIVE_LIMITS, S6_FAQ_LIVE_PROFILE,
     S6_T24_CORRECTIVE_LIMIT_MICROS, S6_T24_CORRECTIVE_LIMITS, S6_T24_CORRECTIVE_PROFILE,
@@ -44,6 +46,7 @@ _FRESH_PROFILES = {
     "C61": (S6_T24_LIVE_PROFILE, S6_T24_LIVE_LIMITS, S6_T24_LIVE_LIMIT_MICROS),
     "C62": (S6_EVAL_V2_PROFILE, S6_EVAL_V2_LIMITS, S6_EVAL_V2_LIMIT_MICROS),
     "C63": (S6_T24_CORRECTIVE_PROFILE, S6_T24_CORRECTIVE_LIMITS, S6_T24_CORRECTIVE_LIMIT_MICROS),
+    "C64": (S6_EVAL_V3_RESUME_PROFILE, S6_EVAL_V3_RESUME_LIMITS, S6_EVAL_V3_RESUME_LIMIT_MICROS),
 }
 _STOPPED_FAQ_RUN = "5c63c98a-c2bc-4f49-9294-c0c7923b52c5"
 _STOPPED_FAQ_CLAIM_SHA = "651cfce4236c036858eca3957111841cc115ccfa23bdd2968a3540b0bf37548f"
@@ -348,8 +351,8 @@ class FormalAuthorization:
         self._stopped_proof = _stopped_faq_proof() if self.reference == "C59" else None
         self._stopped_t24_proof = _stopped_t24_proof() if self.reference == "C63" else None
         self._faq_proof = _completed_faq_proof() if self.reference in {"C58", "C60"} else None
-        self._t24_proof = _completed_t24_proof() if self.reference == "C62" else None
-        if self._t24_proof and self._t24_proof["git_sha"] != git_sha:
+        self._t24_proof = _completed_t24_proof() if self.reference in {"C62", "C64"} else None
+        if self.reference == "C62" and self._t24_proof["git_sha"] != git_sha:
             raise ValueError("s6_eval_t24_live_git_mismatch")
         self._prior_formal = None
         self.resume_remaining = ()
@@ -359,6 +362,14 @@ class FormalAuthorization:
             old = self._prior_formal["claim"]
             if old["faq_live_proof"] != self._faq_proof or old["manifest_sha256"] != manifest_sha:
                 raise ValueError("s6_eval_resume_faq_proof_invalid")
+            self.resume_remaining = self._prior_formal["remaining"]
+        elif self.reference == "C64":
+            require_v3_resume_source(git_sha)
+            self._prior_formal = read_stopped_v3()
+            old = self._prior_formal["claim"]
+            if (old["t24_live_proof"] != self._t24_proof or old["manifest_sha256"] != manifest_sha
+                    or old["freeze"]["head"] != self._t24_proof["git_sha"]):
+                raise ValueError("s6_eval_resume_t24_proof_invalid")
             self.resume_remaining = self._prior_formal["remaining"]
         elif self._faq_proof and self._faq_proof["git_sha"] != git_sha:
             raise ValueError("s6_eval_faq_live_git_mismatch")
@@ -396,8 +407,8 @@ class FormalAuthorization:
                                 "index_copy_sha256": index_sha, "http_attempts": 6, "settled_micros": 400}
         if self._fresh:
             manifest, _ = _read_artifact(run / "manifest.json")
-            if self.reference in {"C58", "C60", "C62"}:
-                expected, _ = prepare(DATA_V3 if self.reference == "C62" else DATA_V2)
+            if self.reference in {"C58", "C60", "C62", "C64"}:
+                expected, _ = prepare(DATA_V3 if self.reference in {"C62", "C64"} else DATA_V2)
             elif self.reference in {"C61", "C63"}:
                 expected, _ = prepare_t24_live(correction=self.reference == "C63")
             else:
@@ -440,7 +451,7 @@ class FormalAuthorization:
                     raise ValueError("s6_eval_faq_live_proof_changed")
                 record["faq_live_proof"] = proof
             if self._prior_formal:
-                prior_formal = read_stopped_formal()
+                prior_formal = read_stopped_v3() if self.reference == "C64" else read_stopped_formal()
                 old = prior_formal["claim"]
                 if (prior_formal["lineage"] != self._prior_formal["lineage"]
                         or old["index_source"] != record["index_source"]

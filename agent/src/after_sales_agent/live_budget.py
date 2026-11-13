@@ -31,6 +31,7 @@ S6_EVAL_CONTINUATION_PROFILE = "s6-eval-continuation"
 S6_FAQ_LIVE_PROFILE = "s6-faq-live"
 S6_EVAL_V2_PROFILE = "s6-eval-v2"
 S6_EVAL_RESUME_PROFILE = "s6-eval-resume"
+S6_EVAL_V3_RESUME_PROFILE = "s6-eval-v3-resume"
 S6_FAQ_CORRECTIVE_PROFILE = "s6-faq-corrective"
 S6_T24_LIVE_PROFILE = "s6-t24-live"
 S6_T24_CORRECTIVE_PROFILE = "s6-t24-corrective"
@@ -39,6 +40,7 @@ S6_EVAL_LIMIT_MICROS = 7_000_000
 S6_FAQ_LIVE_LIMIT_MICROS = 3_000_000
 S6_EVAL_V2_LIMIT_MICROS = 5_000_000
 S6_EVAL_RESUME_LIMIT_MICROS = S6_EVAL_V2_LIMIT_MICROS - 29_236
+S6_EVAL_V3_RESUME_LIMIT_MICROS = S6_EVAL_V2_LIMIT_MICROS - 50_404
 S6_FAQ_CORRECTIVE_LIMIT_MICROS = 2_990_000
 S6_T24_LIVE_LIMIT_MICROS = 2_000_000
 S6_T24_CORRECTIVE_LIMIT_MICROS = S6_T24_LIVE_LIMIT_MICROS - 1_113
@@ -129,6 +131,10 @@ S6_EVAL_V2_LIMITS = BudgetLimits(qwen_calls=640, index_calls=0, query_calls=148,
 S6_EVAL_RESUME_LIMITS = BudgetLimits(qwen_calls=611, index_calls=0, query_calls=145,
     qwen_http_attempts=611, total_http_attempts=756, scene_qwen=(611,) * len(_SCENES),
     qwen_attempts_per_call=1)
+# C64 uses the residual C62 allowance after 47 Qwen and 8 query attempts.
+S6_EVAL_V3_RESUME_LIMITS = BudgetLimits(qwen_calls=593, index_calls=0, query_calls=140,
+    qwen_http_attempts=593, total_http_attempts=733, scene_qwen=(593,) * len(_SCENES),
+    qwen_attempts_per_call=1)
 S6_FAQ_CORRECTIVE_LIMITS = BudgetLimits(qwen_calls=6, index_calls=0, query_calls=3,
     qwen_http_attempts=6, total_http_attempts=9, scene_qwen=(6,) * len(_SCENES),
     qwen_attempts_per_call=1)
@@ -165,6 +171,8 @@ _ISOLATED_PROFILES = {
                                          S6_T24_LIVE_LIMIT_MICROS, "t24_live"),
     S6_T24_CORRECTIVE_PROFILE: _IsolatedProfile(10, S6_EVAL_SCENE, S6_T24_CORRECTIVE_LIMITS,
                                                S6_T24_CORRECTIVE_LIMIT_MICROS, "t24_corrective"),
+    S6_EVAL_V3_RESUME_PROFILE: _IsolatedProfile(11, S6_EVAL_SCENE, S6_EVAL_V3_RESUME_LIMITS,
+                                                S6_EVAL_V3_RESUME_LIMIT_MICROS, "eval_v3_resume"),
 }
 _BUDGET_SCHEMA_VERSIONS = {1, *(profile.schema_version for profile in _ISOLATED_PROFILES.values())}
 

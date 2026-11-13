@@ -19,6 +19,9 @@ from after_sales_agent.live_budget import (
     S6_EVAL_V2_LIMIT_MICROS,
     S6_EVAL_V2_LIMITS,
     S6_EVAL_V2_PROFILE,
+    S6_EVAL_V3_RESUME_LIMIT_MICROS,
+    S6_EVAL_V3_RESUME_LIMITS,
+    S6_EVAL_V3_RESUME_PROFILE,
     S6_FAQ_CORRECTIVE_LIMIT_MICROS,
     S6_FAQ_CORRECTIVE_LIMITS,
     S6_FAQ_CORRECTIVE_PROFILE,
@@ -186,7 +189,8 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
                     (S6_EVAL_V2_PROFILE, S6_EVAL_V2_LIMITS, 6, S6_EVAL_V2_LIMIT_MICROS, "eval_v2"),
                     (S6_FAQ_CORRECTIVE_PROFILE, S6_FAQ_CORRECTIVE_LIMITS, 7, S6_FAQ_CORRECTIVE_LIMIT_MICROS, "faq_corrective"),
                     (S6_T24_LIVE_PROFILE, S6_T24_LIVE_LIMITS, 9, S6_T24_LIVE_LIMIT_MICROS, "t24_live"),
-                    (S6_T24_CORRECTIVE_PROFILE, S6_T24_CORRECTIVE_LIMITS, 10, S6_T24_CORRECTIVE_LIMIT_MICROS, "t24_corrective")]
+                    (S6_T24_CORRECTIVE_PROFILE, S6_T24_CORRECTIVE_LIMITS, 10, S6_T24_CORRECTIVE_LIMIT_MICROS, "t24_corrective"),
+                    (S6_EVAL_V3_RESUME_PROFILE, S6_EVAL_V3_RESUME_LIMITS, 11, S6_EVAL_V3_RESUME_LIMIT_MICROS, "eval_v3_resume")]
         for profile, limits, schema_version, cap, prefix in profiles:
             with self.subTest(profile=profile):
                 run_id = str(uuid4())
@@ -209,6 +213,27 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
                 self.addCleanup(reopened.close)
                 self.assert_code("run_halted", reopened.new_segment)
                 self.assert_code("budget_profile_mismatch", BudgetLedger, path, run_id, profile=S6_EVAL_PROFILE)
+
+    def test_v3_resume_stops_at_remaining_c62_limits(self):
+        ledger = BudgetLedger(self.path, self.run_id, profile=S6_EVAL_V3_RESUME_PROFILE)
+        self.addCleanup(ledger.close)
+        self.assert_code("eval_v3_resume_money_limit_invalid", self.configure_money, ledger, limit=4_949_597)
+        self.configure_money(ledger, limit=4_949_596)
+        segment = self.begin(ledger)
+        for kind, count in (("AGENT_CHAT", 300), ("EVIDENCE_CHECK", 293), ("QUERY_EMBEDDING", 140)):
+            for _ in range(count):
+                self.finish_one(ledger, segment, kind)
+        ledger.seal_segment(segment)
+        ledger.close()
+
+        reopened = BudgetLedger(self.path, self.run_id, profile=S6_EVAL_V3_RESUME_PROFILE)
+        self.addCleanup(reopened.close)
+        snapshot = reopened.snapshot()
+        self.assertEqual(snapshot["total_http_attempts"], 733)
+        self.assertEqual(snapshot["remaining"], dict(qwen_calls=0, index_calls=0, query_calls=0,
+            qwen_http_attempts=0, total_http_attempts=0))
+        self.assert_code("adapter_budget_exhausted", self.reserve, reopened, self.begin(reopened), "AGENT_CHAT")
+        self.assertEqual(reopened.snapshot()["total_http_attempts"], 733)
 
     def test_completed_faq_ledger_requires_seal_settlement_and_three_calls_per_case(self):
         ledger = BudgetLedger(self.path, self.run_id, profile=S6_FAQ_LIVE_PROFILE)
@@ -250,14 +275,20 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), original)
 
     def test_sdk_retry_cannot_reserve_second_attempt(self):
-        ledger = self.open_eval()
-        self.configure_money(ledger)
-        invocation = self.enter(ledger, self.begin(ledger), "AGENT_CHAT")
-        first = ledger.reserve_http(invocation)
-        self.assert_code("invocation_http_exhausted", ledger.reserve_http, invocation)
-        self.assertEqual(first["reserved_micros"], 1_153_895)
-        self.assertEqual(ledger.http_records(), [first])
-        self.assertEqual(ledger.snapshot()["money"]["unsettled_reserved_micros"], 1_153_895)
+        for profile, cap in ((S6_EVAL_PROFILE, S6_EVAL_LIMIT_MICROS),
+                             (S6_EVAL_V3_RESUME_PROFILE, S6_EVAL_V3_RESUME_LIMIT_MICROS)):
+            with self.subTest(profile=profile):
+                run_id = str(uuid4())
+                path = self.path.parent.parent / run_id / self.path.name
+                ledger = BudgetLedger(path, run_id, profile=profile)
+                self.addCleanup(ledger.close)
+                self.configure_money(ledger, limit=cap)
+                invocation = self.enter(ledger, self.begin(ledger), "AGENT_CHAT")
+                first = ledger.reserve_http(invocation)
+                self.assert_code("invocation_http_exhausted", ledger.reserve_http, invocation)
+                self.assertEqual(first["reserved_micros"], 1_153_895)
+                self.assertEqual(ledger.http_records(), [first])
+                self.assertEqual(ledger.snapshot()["money"]["unsettled_reserved_micros"], 1_153_895)
 
     def test_money_cap_stops_http_while_request_slots_remain(self):
         ledger = self.open_eval()

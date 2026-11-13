@@ -265,12 +265,12 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
     offline = authorization is None
     reference = None if offline else authorization.reference
     correction = reference == "C59"
-    formal_resume = reference == "C60"
+    formal_resume = reference in {"C60", "C64"}
     t24 = reference in {"C61", "C63"} or (offline and t24_rehearsal)
     faq_live = reference in {"C57", "C59"} or (offline and faq_live_rehearsal)
     faq_ids = FAQ_CORRECTIVE_IDS if correction else FAQ_LIVE_IDS
     faq_regression = faq_regression or (offline and faq_live)
-    v3 = v3 or reference == "C62"
+    v3 = v3 or reference in {"C62", "C64"}
     v2 = v2 or reference in {"C58", "C60"}
     revised = v2 or v3 or t24
     data = DATA_V3 if v3 else DATA_V2 if v2 else DATA
@@ -504,6 +504,7 @@ def main() -> int:
     approval.add_argument("--confirm-c61", action="store_true")
     approval.add_argument("--confirm-c62", action="store_true")
     approval.add_argument("--confirm-c63", action="store_true")
+    approval.add_argument("--confirm-c64", action="store_true")
     formal.add_argument("--git-sha", required=True)
     formal.add_argument("--rates-checked-at", required=True)
     snapshot = commands.add_parser("snapshot")
@@ -520,11 +521,11 @@ def main() -> int:
                                  t24_rehearsal=args.command == "run" and args.t24_live))
         elif args.command == "formal":
             from s6_eval_authorization import FormalAuthorization
-            reference = next((number for number in ("C57", "C58", "C59", "C60", "C61", "C62", "C63")
+            reference = next((number for number in ("C57", "C58", "C59", "C60", "C61", "C62", "C63", "C64")
                               if getattr(args, "confirm_" + number.lower())), None)
             if reference:
-                if reference in {"C58", "C60", "C62"}:
-                    _, frozen = prepare(DATA_V3 if reference == "C62" else DATA_V2)
+                if reference in {"C58", "C60", "C62", "C64"}:
+                    _, frozen = prepare(DATA_V3 if reference in {"C62", "C64"} else DATA_V2)
                 elif reference in {"C61", "C63"}:
                     _, frozen = prepare_t24_live(correction=reference == "C63")
                 else:

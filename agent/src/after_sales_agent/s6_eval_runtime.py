@@ -190,7 +190,8 @@ class FormalEvalRuntime(AcceptanceRuntime):
             raise AcceptanceError("s6_eval_model_config_mismatch")
         self.sample_id = case["sample_id"] if case is not None else None
         self.case_sha = manifest_sha256(case) if case is not None else None
-        if not offline and authorization.reference == "C60" and self.sample_id not in authorization.resume_remaining:
+        if (not offline and authorization.reference in {"C60", "C64"}
+                and self.sample_id not in authorization.resume_remaining):
             raise AcceptanceError("s6_eval_resume_sample_not_authorized")
         if case is not None and (not re.fullmatch(r"[CTS][0-9]{2}", self.sample_id)
                 or not any(item["sample_id"] == self.sample_id and item["origin"] == "live"

@@ -234,6 +234,36 @@ class FreshFormalAuthorizationTest(TestCase):
             _STOPPED_T24_BROWSER_SHA=digest_of(case_root / "browser.json")))
         return ledger_path
 
+    def test_c64_binds_c62_prefix_and_rejects_evidence_change_before_claim(self):
+        manifest, frozen = prepare(DATA_V3)
+        digest = frozen["manifest_sha256"]
+        t24 = {"git_sha": "d" * 40, "workspace_host": self.host, "lock_sha256": {},
+               "index_source": {"run_id": auth.S6_EVAL_PARENT_ID,
+                                "ledger_sha256": auth.S6_EVAL_PARENT_SHA, "index_copy_sha256": self.index_sha}}
+        lineage = {"run_id": str(uuid4()), "http_attempts": 55, "settled_upper_micros": 50_404}
+        stopped = {"lineage": lineage, "remaining": ("C21", "S16"), "claim": {
+            "t24_live_proof": t24, "manifest_sha256": digest, "workspace_host": self.host,
+            "freeze": {"head": t24["git_sha"], "lock_sha256": {}}, "index_source": t24["index_source"],
+        }}
+        self.enterContext(patch.object(auth, "_completed_t24_proof", return_value=t24))
+        guard = self.enterContext(patch.object(auth, "require_v3_resume_source"))
+        predecessor = self.enterContext(patch.object(auth, "read_stopped_v3", return_value=stopped))
+        authority = auth.FormalAuthorization(self.head, self.rates, reference="C64", manifest_sha=digest)
+        guard.assert_called_once_with(self.head)
+        self.assertEqual(authority.resume_remaining, ("C21", "S16"))
+        run = self.new_run(manifest)
+        predecessor.return_value = {**stopped, "lineage": {**lineage, "http_attempts": 54}}
+        with self.assertRaisesRegex(ValueError, "s6_eval_resume_claim_mismatch"):
+            authority.claim(run, digest, parent=self.parent, index_sha=self.index_sha)
+        self.assertFalse(authority.claim_path.exists())
+        predecessor.return_value = stopped
+        record = authority.claim(run, digest, parent=self.parent, index_sha=self.index_sha)
+        self.assertEqual(record["prior_formal"], lineage)
+        self.assertEqual(record["t24_live_proof"], t24)
+        self.assertEqual((record["http_limit"], record["limit_micros"]), (733, 4_949_596))
+        with self.assertRaisesRegex(ValueError, "s6_eval_authorization_already_claimed"):
+            auth.FormalAuthorization(self.head, self.rates, reference="C64", manifest_sha=digest)
+
     def complete_t24(self, run, digest):
         case_root = run / "cases/T24"
         case_root.mkdir(parents=True)

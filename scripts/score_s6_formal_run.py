@@ -62,14 +62,27 @@ def score(run: Path, reviews: dict | None = None) -> dict:
     return result
 
 
-def _score(run: Path, reviews: dict | None) -> tuple[dict, list, dict, list]:
+def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = None) -> tuple[dict, list, dict, list]:
     target(run)
     manifest = _read(run / "manifest.json")
     digest = manifest_sha256(manifest)
     claim = _read(run / "execution-claim.json")
-    summary = _read(run / "run-summary.json")
     authorization = claim["authorization"]
-    if (authorization not in {"C54", "C55", "C58", "C60", "C62"}
+    summary_path = run / "run-summary.json"
+    if authorization == "C62" and not summary_path.exists() and stopped_prefix is None:
+        from s6_eval_v3_resume import read_stopped_v3
+
+        stopped_prefix = read_stopped_v3()
+    if stopped_prefix is not None:
+        if (authorization != "C62" or run != stopped_prefix["run"] or manifest != stopped_prefix["manifest"]
+                or claim != stopped_prefix["claim"] or summary_path.exists() or summary_path.is_symlink()
+                or (reviews is not None and reviews != stopped_prefix["reviews"])):
+            raise ValueError("s6_formal_v3_prefix_binding_invalid")
+        summary = stopped_prefix["summary"]
+        reviews = stopped_prefix["reviews"]
+    else:
+        summary = _read(summary_path)
+    if (authorization not in {"C54", "C55", "C58", "C60", "C62", "C64"}
             or (claim["run_id"], claim["manifest_sha256"], summary["run_id"], summary["offline"])
             != (run.name, digest, run.name, False)):
         raise ValueError("s6_formal_run_binding_invalid")
@@ -87,7 +100,7 @@ def _score(run: Path, reviews: dict | None) -> tuple[dict, list, dict, list]:
             settled["index"] = manifest_sha256(log)
     rows, pending = [], []
     diagnostics = []
-    revised = authorization in {"C58", "C60", "C62"}
+    revised = authorization in {"C58", "C60", "C62", "C64"}
     inherited = None
     if authorization == "C55":
         from s6_eval_parent import FINGERPRINT, PARENT, read_parent
@@ -111,7 +124,7 @@ def _score(run: Path, reviews: dict | None) -> tuple[dict, list, dict, list]:
     if revised:
         from s6_eval_authorization import _completed_faq_proof, _completed_t24_proof
         from s6_eval_parent import FINGERPRINT, PARENT, read_parent
-        if authorization == "C62":
+        if authorization in {"C62", "C64"}:
             data, gate_key, gate = DATA_V3, "t24_live_proof", _completed_t24_proof()
         else:
             data, gate_key, gate = DATA_V2, "faq_live_proof", _completed_faq_proof()
@@ -167,8 +180,45 @@ def _score(run: Path, reviews: dict | None) -> tuple[dict, list, dict, list]:
         inherited.update({"formal_run_id": original.name, "paid_logs_reused": True,
                           "samples": sorted(preserved), "billing_only": sorted(stopped["billing_only"]),
                           "failed_sample": failed, "stop_code": stopped["summary"]["stop_code"]})
+    if authorization == "C64":
+        from s6_eval_v3_resume import read_stopped_v3
+
+        stopped = read_stopped_v3()
+        old_claim = stopped["claim"]
+        remaining = list(stopped["remaining"])
+        finished = summary["finished"]
+        failed = summary["failed_sample"]
+        halted = summary["budget"]["halted"]
+        if (manifest != stopped["manifest"] or claim["prior_formal"] != stopped["lineage"]
+                or any(claim[key] != old_claim[key] for key in ("index_source", "workspace_host", "model",
+                                                               "cost_policy_sha256", "t24_live_proof"))
+                or claim["freeze"]["lock_sha256"] != old_claim["freeze"]["lock_sha256"]
+                or summary["planned"] != remaining or finished != remaining[:len(finished)]
+                or (failed is not None and [failed] != remaining[len(finished):len(finished) + 1])
+                or set(decisions) - set(finished)
+                or (halted and not summary["stop_code"])
+                or (not halted and (finished != remaining or failed is not None or summary["stop_code"] is not None))):
+            raise ValueError("s6_formal_v3_resume_binding_invalid")
+        case_root = run / "cases"
+        current = {path.name for path in case_root.iterdir()} if case_root.is_dir() else set()
+        if (case_root.is_symlink() or not set(finished) <= current <= set(finished) | {failed}
+                or any((case_root / sample).is_symlink() for sample in current)):
+            raise ValueError("s6_formal_v3_resume_sample_scope_invalid")
+        prior, rows, prior_settled, diagnostics = _score(stopped["run"], stopped["reviews"], stopped_prefix=stopped)
+        preserved = {row["sample_id"] for row in rows}
+        prior_live = {item["sample_id"] for item in manifest["samples"]
+                      if item["origin"] == "live" and item["sample_id"] in preserved}
+        if (prior["semantic_review_pending"] or preserved != set(stopped["finished"]) or preserved & current
+                or set(prior_settled) != prior_live | {"index"} or prior_settled["index"] != settled["index"]
+                or any(row["verdict"] == "error" for row in rows)):
+            raise ValueError("s6_formal_v3_resume_prior_score_invalid")
+        settled.update(prior_settled)
+        inherited.update({"formal_run_id": stopped["run"].name, "paid_logs_reused": True,
+                          "samples": sorted(preserved), "stop_code": stopped["summary"]["stop_code"]})
     for item in manifest["samples"]:
         sample = item["sample_id"]
+        if stopped_prefix is not None and sample not in stopped_prefix["finished"]:
+            continue
         folder = run / "cases" / sample
         if not (folder / "case.json").is_file():
             continue
@@ -224,13 +274,21 @@ def _score(run: Path, reviews: dict | None) -> tuple[dict, list, dict, list]:
               "semantic_review_pending": pending, "metrics": summarize_evaluation(manifest, evidence)}
     if revised:
         result["faq_diagnostics"] = faq_diagnostics(diagnostics, manifest["faq_labeled_count"])
-    if authorization == "C60":
+    if authorization in {"C60", "C64"}:
         prior_budget, current_budget = stopped["summary"]["budget"], summary["budget"]
         result["formal_chain_usage"] = {
             "http_attempts": prior_budget["total_http_attempts"] + current_budget["total_http_attempts"],
             "committed_upper_micros": (prior_budget["money"]["committed_upper_micros"]
                                        + current_budget["money"]["committed_upper_micros"]),
         }
+        if authorization == "C64" and (
+                prior_budget["total_http_attempts"] + claim["http_limit"] != old_claim["http_limit"]
+                or prior_budget["money"]["committed_upper_micros"] + claim["limit_micros"] != old_claim["limit_micros"]
+                or current_budget["limits"]["total_http_attempts"] != claim["http_limit"]
+                or current_budget["money"]["limit_micros"] != claim["limit_micros"]
+                or result["formal_chain_usage"]["http_attempts"] > old_claim["http_limit"]
+                or result["formal_chain_usage"]["committed_upper_micros"] > old_claim["limit_micros"]):
+            raise ValueError("s6_formal_v3_resume_budget_invalid")
     return result, rows, settled, diagnostics
 
 
