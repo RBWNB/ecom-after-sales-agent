@@ -15,6 +15,7 @@ from after_sales_agent.faq_contracts import (
     DEFAULT_COLLECTION, EMBEDDING_API_URL, EMBEDDING_DIMENSION, EMBEDDING_MODEL,
     FAQContractError, FAQSource, IndexConfig, JavaFAQAuthority, citation_reference,
 )
+from after_sales_agent.faq_publication import followup_source_revisions
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -200,7 +201,22 @@ class ChromaFAQRetriever:
             if record_id in checked:
                 source = checked[record_id]
                 eligible[record_id] = query_topics & _policy_topics(f"{source.title} {source.category} {source.tags}")
-        selected = _cover_policy_topics(query_topics, eligible, max(1, min(top_k, 3)))
+        limit = max(1, min(top_k, 3))
+        selected = _cover_policy_topics(query_topics, eligible, limit)
+        required = followup_source_revisions(query)
+        if required:
+            # Reserve one slot per expected revision already admitted by Java.
+            # Keep vector order among the sources and fill remaining slots as usual.
+            ranked = {}
+            for record_id in eligible:
+                source = checked[record_id]
+                revision = (source.version, source.content_hash)
+                if (revision in required and source.synthetic is True and source.content_version == 1):
+                    ranked.setdefault(revision, record_id)
+            admitted = list(ranked.values())[:limit]
+            other = [item for item in selected if item not in admitted]
+            chosen = set(admitted + other[:limit - len(admitted)])
+            selected = [item for item in eligible if item in chosen]
         if _LOGGER.isEnabledFor(logging.DEBUG):
             diagnostics = []
             for rank, record_id in enumerate(references, 1):

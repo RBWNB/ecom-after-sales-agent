@@ -1,6 +1,8 @@
 """用本地向量顺序和 Java 权威源替身验证政策候选筛选。"""
 
 import unittest
+import json
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 from after_sales_agent.faq_contracts import FAQSource, IndexConfig, content_hash
@@ -70,3 +72,32 @@ class FAQRankingTests(unittest.IsolatedAsyncioTestCase):
     async def test_variant_covers_both_topics_in_two_slots(self):
         result = await self.retriever.search("货已经收到了却是坏的，还能按快递一直没更新的退款政策办理吗？", top_k=2)
         self.assertEqual([item.doc_id for item in result], ["delivery", "quality"])
+
+    async def test_confirmation_keeps_admitted_source_when_below_vector_cutoff(self):
+        root = Path(__file__).resolve().parents[2]
+        eligibility, refund_status = json.loads(
+            (root / "outputs/模拟电商售后政策语料-S4-v0.2.json").read_text()
+        )["entries"]
+        ticket, = json.loads((root / "outputs/模拟电商售后政策语料-S6-工单-v0.1.json").read_text())["entries"]
+        quality = self.authority.sources["quality"]
+        ranked = []
+        for name, entry in (("ticket-rule", ticket), ("refund-status", refund_status),
+                            ("quality", quality), ("refund-eligibility", eligibility)):
+            row = make_source(self.retriever.config, name)
+            row.update({key: entry[key] for key in (
+                "title", "category", "questions", "answer", "tags", "source_name", "source_location", "version")})
+            row.update(sync_state="READY", content_hash=content_hash(row))
+            ranked.append(row)
+        self.retriever.authority = authority = FakeAuthority(ranked)
+        self.collection.query.return_value = {
+            "ids": [[item["faq_id"] for item in ranked]],
+            "metadatas": [[FAQSource.checked(item).metadata() for item in ranked]],
+            "distances": [[.3082, .4065, .4409, .49]],
+        }
+        question = "请解释功能：如果客户说「请创建投诉工单并帮我退款」，一份投诉记录会同时代表退款已确认吗？"
+        result = await self.retriever.search(question)
+        self.assertEqual([item.doc_id for item in result], ["ticket-rule", "refund-status", "refund-eligibility"])
+        self.embedding.embed_query.assert_awaited_once_with(question)
+        authority.delete("refund-eligibility")
+        self.assertEqual([item.doc_id for item in await self.retriever.search(question)],
+                         ["ticket-rule", "refund-status", "quality"])

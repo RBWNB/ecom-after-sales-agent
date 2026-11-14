@@ -110,6 +110,11 @@ _UNCERTAIN_TIME = re.compile(
 )
 
 
+def followup_source_revisions(query: str) -> set[tuple[str, str]]:
+    """返回已识别问法的权威来源版本，不提供候选或绕过发布复核。"""
+    return {revision for revision, _, _ in _FOLLOWUP_EVIDENCE.get(followup_policy_scope(query), ())}
+
+
 def has_current_ticket_receipt(state: dict[str, Any]) -> bool:
     """Admit only this turn's successful tool receipt, never a model claim or history.
 
