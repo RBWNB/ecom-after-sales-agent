@@ -157,6 +157,27 @@ class FormalEvalRuntimeTest(unittest.IsolatedAsyncioTestCase):
                     await client.post("/internal/tools/refunds/preview", json=payload)
         self.assertEqual(sent, [])
 
+    async def test_followup_java_scope_blocks_unlisted_read_before_dispatch(self):
+        self.case["rubric"] = {"turn_writes": [
+            dict.fromkeys(("preview", "refund", "ticket", "supplement"), 0) for _ in self.case["turns"]]}
+        self.manifest["samples"][0]["case_sha256"] = manifest_sha256(self.case)
+        sent = []
+
+        def respond(request):
+            sent.append(request.url.path)
+            return httpx.Response(200, json={"ok": True})
+
+        runtime = self.runtime(java_transport=httpx.MockTransport(respond))
+        runtime.read_limits = frozenset({"orders/query"})
+        await runtime.create_session(self.conversations, SessionRequest())
+        payload = {"user_id": "demo-user", "order_id": "OD20261015001", "agent_thread_id": self.thread_id}
+        async with runtime.business_client(base_url="http://127.0.0.1:8080") as client:
+            self.assertTrue((await client.post("/internal/tools/orders/query", json=payload)).is_success)
+            with self.assertRaisesRegex(AcceptanceError, "s6_c66_java_read_out_of_scope"):
+                await client.post("/internal/tools/logistics/query", json=payload)
+        self.assertEqual(sent, ["/internal/tools/orders/query"])
+        self.assertEqual(self.ledger.snapshot()["halt_code"], "s6_c66_java_read_out_of_scope")
+
     async def test_exact_chat_binding_and_unmetered_resume_reconcile_separately(self):
         runtime = self.runtime()
         set_active_call_log_sink(self.sink)

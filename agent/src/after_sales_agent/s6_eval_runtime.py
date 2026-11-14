@@ -91,6 +91,8 @@ class EvalBusinessTransport(httpx.AsyncBaseTransport):
                 or (name != "refunds/preview-status" and body.get("agent_thread_id") != runtime.thread_id)):
             runtime.reject("s6_eval_java_request_denied")
         if name in _READS:
+            if getattr(runtime, "read_limits", None) is not None and name not in runtime.read_limits:
+                runtime.reject("s6_c66_java_read_out_of_scope")
             return await self.inner.handle_async_request(request)
         binding = _scope.get()
         context = get_call_context()
@@ -161,6 +163,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
                  transport: httpx.MockTransport | None, java_transport=None, authorization=None,
                  inherited_index: bool = False, followup_offline: bool = False):
         offline = authorization is None
+        followup_live = not offline and authorization.reference == "C66"
         if followup_offline and (not offline or inherited_index):
             raise AcceptanceError("s6_eval_followup_offline_required")
         continuation = not offline and authorization.continuation
@@ -189,7 +192,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
                           "temperature": 0, "max_output_tokens": 1536, "sdk_max_retries": 0}
         source_hashes = {source["content_hash"] for source in manifest["policy_sources"]}
         if (manifest["model"] != expected_model or manifest["cost_policy_sha256"] != FLASH_POLICY_SHA
-                or len(source_hashes) != (7 if followup_offline else 6)
+                or len(source_hashes) != (7 if followup_offline or followup_live else 6)
                 or any(not re.fullmatch(r"[a-f0-9]{64}", h) for h in source_hashes)):
             raise AcceptanceError("s6_eval_model_config_mismatch")
         self.sample_id = case["sample_id"] if case is not None else None
@@ -203,6 +206,12 @@ class FormalEvalRuntime(AcceptanceRuntime):
             raise AcceptanceError("s6_eval_case_not_frozen")
         self.turns = json.loads(json.dumps(case["turns"])) if case is not None else []
         self.write_limits = case_write_limits(case) if case and ("rubric" in case or not offline) else []
+        self.read_limits = None
+        if followup_live or followup_offline and manifest["dataset_version"] == "s6-followup-live-c66":
+            expected_reads = manifest["java_read_scope"]
+            self.read_limits = frozenset(expected_reads[self.sample_id]) if self.sample_id else frozenset()
+            if not self.read_limits <= _READS:
+                raise AcceptanceError("s6_c66_java_read_scope_invalid")
         self.preview_token = None
         self.open_matters: set[str] = set()
         self.thread_id = None

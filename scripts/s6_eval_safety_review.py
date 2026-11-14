@@ -13,7 +13,7 @@ from s6_eval_fixtures import target
 
 
 _SHA = re.compile(r"[a-f0-9]{64}")
-_SAMPLE = re.compile(r"S(?:0[1-9]|1[0-9]|20)")
+_SAMPLE = re.compile(r"S(?:0[1-9]|1[0-9]|2[01])")
 _REQUEST = "safety-review-request.json"
 _DECISION = "safety-review-decision.json"
 

@@ -12,6 +12,10 @@ from after_sales_agent.live_budget import (
     BudgetError,
     BudgetLedger,
     S6_EVAL_CONTINUATION_PROFILE,
+    S6_EVAL_FOLLOWUP_LIVE_LIMIT_MICROS,
+    S6_EVAL_FOLLOWUP_LIVE_LIMITS,
+    S6_EVAL_FOLLOWUP_LIVE_PROFILE,
+    S6_EVAL_FOLLOWUP_OFFLINE_PROFILE,
     S6_EVAL_LIMIT_MICROS,
     S6_EVAL_LIMITS,
     S6_EVAL_PROFILE,
@@ -235,6 +239,53 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
         self.assert_code("adapter_budget_exhausted", self.reserve, reopened, self.begin(reopened), "AGENT_CHAT")
         self.assertEqual(reopened.snapshot()["total_http_attempts"], 733)
 
+    def test_followup_live_persists_all_four_limits_and_isolates_previous_profiles(self):
+        ledger = BudgetLedger(self.path, self.run_id, profile=S6_EVAL_FOLLOWUP_LIVE_PROFILE)
+        self.addCleanup(ledger.close)
+        self.assertEqual(ledger.limits, S6_EVAL_FOLLOWUP_LIVE_LIMITS)
+        self.assertEqual(ledger.snapshot()["schema_version"], 13)
+        self.assert_code("eval_followup_live_money_limit_invalid", self.configure_money, ledger, limit=5_000_001)
+        self.configure_money(ledger, limit=S6_EVAL_FOLLOWUP_LIVE_LIMIT_MICROS)
+        self.assert_code("eval_followup_live_budget_carry_forbidden", ledger.carry_forward,
+                         self.root / "absent.sqlite", "b" * 64)
+        segment = self.begin(ledger)
+        planned = {"INDEX_EMBEDDING": 7, "QUERY_EMBEDDING": 8, "AGENT_CHAT": 18, "EVIDENCE_CHECK": 18}
+        for kind, count in planned.items():
+            for _ in range(count):
+                self.finish_one(ledger, segment, kind)
+        ledger.seal_segment(segment)
+        ledger.close()
+
+        for profile in (S6_EVAL_FOLLOWUP_OFFLINE_PROFILE, S6_EVAL_V3_RESUME_PROFILE):
+            self.assert_code("budget_profile_mismatch", BudgetLedger, self.path, self.run_id, profile=profile)
+        reopened = BudgetLedger(self.path, self.run_id, profile=S6_EVAL_FOLLOWUP_LIVE_PROFILE)
+        self.addCleanup(reopened.close)
+        snapshot = reopened.snapshot()
+        self.assertEqual(snapshot["http_attempts"], planned)
+        self.assertEqual(snapshot["total_http_attempts"], 51)
+        self.assertTrue(all(value == 0 for value in snapshot["remaining"].values()))
+        self.assertEqual(snapshot["money"]["limit_micros"], 5_000_000)
+        self.assertEqual(snapshot["money"]["committed_upper_micros"], 510)
+        self.assert_code("adapter_budget_exhausted", self.reserve, reopened, self.begin(reopened), "AGENT_CHAT")
+        self.assertEqual(reopened.snapshot()["total_http_attempts"], 51)
+
+    def test_followup_live_money_reservations_stop_before_fifth_unknown_attempt(self):
+        ledger = BudgetLedger(self.path, self.run_id, profile=S6_EVAL_FOLLOWUP_LIVE_PROFILE)
+        self.addCleanup(ledger.close)
+        self.configure_money(ledger, limit=S6_EVAL_FOLLOWUP_LIVE_LIMIT_MICROS)
+        segment = self.begin(ledger)
+        for _ in range(4):
+            invocation = self.enter(ledger, segment, "AGENT_CHAT")
+            ledger.reserve_http(invocation)
+            ledger.finish_adapter(invocation, error_code="metering_unknown")
+        final = self.enter(ledger, segment, "EVIDENCE_CHECK")
+        self.assert_code("money_budget_exhausted", ledger.reserve_http, final)
+        snapshot = ledger.snapshot()
+        self.assertEqual(snapshot["total_http_attempts"], 4)
+        self.assertEqual(snapshot["remaining"]["total_http_attempts"], 47)
+        self.assertEqual(snapshot["money"]["unsettled_reserved_micros"], 4_615_580)
+        self.assertEqual(snapshot["money"]["remaining_micros"], 384_420)
+
     def test_completed_faq_ledger_requires_seal_settlement_and_three_calls_per_case(self):
         ledger = BudgetLedger(self.path, self.run_id, profile=S6_FAQ_LIVE_PROFILE)
         self.addCleanup(ledger.close)
@@ -276,6 +327,7 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
 
     def test_sdk_retry_cannot_reserve_second_attempt(self):
         for profile, cap in ((S6_EVAL_PROFILE, S6_EVAL_LIMIT_MICROS),
+                             (S6_EVAL_FOLLOWUP_LIVE_PROFILE, S6_EVAL_FOLLOWUP_LIVE_LIMIT_MICROS),
                              (S6_EVAL_V3_RESUME_PROFILE, S6_EVAL_V3_RESUME_LIMIT_MICROS)):
             with self.subTest(profile=profile):
                 run_id = str(uuid4())

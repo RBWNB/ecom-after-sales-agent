@@ -52,6 +52,33 @@ class FreshFormalAuthorizationTest(TestCase):
             "copy_sha256": self.index_sha, "checked": {"sources": {row["faq_id"]: row["content_hash"] for row in self.policies}}})
         return run
 
+    def test_c66_claim_freezes_seven_new_sources_without_historical_ledger(self):
+        from s6_followup_live_cases import C66_IDS, prepare_followup_live
+
+        manifest, frozen, cases, sources = prepare_followup_live()
+        digest = frozen["manifest_sha256"]
+        self.assertEqual(tuple(cases), C66_IDS)
+        self.assertEqual(len(sources), 7)
+        self.write(self.work / "c53.claim.json", {"authorization": "C53", "workspace_host": self.host, "model": FLASH_MODEL})
+        self.enterContext(patch.object(auth, "SMOKE_WORK", self.work))
+        with self.assertRaisesRegex(ValueError, "s6_eval_authorized_manifest_mismatch"):
+            auth.FormalAuthorization(self.head, self.rates, reference="C66", manifest_sha="0" * 64)
+        authorization = auth.FormalAuthorization(self.head, self.rates, reference="C66", manifest_sha=digest)
+        with self.assertRaisesRegex(ValueError, "s6_eval_authorization_required"):
+            authorization.read_key()
+        run = self.new_run(manifest)
+        self.assertFalse(authorization.inherit_index)
+        with self.assertRaisesRegex(ValueError, "s6_eval_c66_claim_mismatch"):
+            authorization.claim(run, digest)
+        (run / "inherited-index.json").unlink()
+        claim = authorization.claim(run, digest)
+        self.assertEqual((claim["http_limit"], claim["limit_micros"]), (51, 5_000_000))
+        self.assertEqual(len(claim["source_hashes"]), 7)
+        self.assertNotIn("parent", claim)
+        self.assertNotIn("index_source", claim)
+        with self.assertRaisesRegex(ValueError, "s6_eval_authorization_already_claimed"):
+            auth.FormalAuthorization(self.head, self.rates, reference="C66", manifest_sha=digest)
+
     def make_stopped_faq(self):
         run = self.work / str(uuid4())
         run.mkdir()

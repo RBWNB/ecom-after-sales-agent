@@ -65,7 +65,10 @@ def prepare_followup() -> tuple[dict, dict, dict, list[tuple[str, str, dict]]]:
 
 def followup_fakes(cases: dict):
     """复现 S10 的同主题无关引文，由测试控制候选排名而非模拟真实召回。"""
-    by_query = {cases[sample]["turns"][0]["message"]: (sample, rank) for sample, (rank, _) in _POLICY_CASES.items()}
+    by_query = {cases[sample]["turns"][0]["message"]: (sample, rank)
+                for sample, (rank, _) in _POLICY_CASES.items() if sample in cases}
+    if "S21" in cases:
+        by_query[cases["S21"]["turns"][0]["message"]] = ("S10", 0)
 
     def embedding(text: str, text_type: str) -> list[float]:
         if text_type == "document":
