@@ -59,7 +59,8 @@ class FreshFormalAuthorizationTest(TestCase):
         digest = frozen["manifest_sha256"]
         self.assertEqual(tuple(cases), C66_IDS)
         self.assertEqual(len(sources), 7)
-        self.write(self.work / "c53.claim.json", {"authorization": "C53", "workspace_host": self.host, "model": FLASH_MODEL})
+        self.write(self.work / "c53.claim.json", {"workspace_host": self.host, "model": FLASH_MODEL,
+                                                  "incremental_http_limit": 7})
         self.enterContext(patch.object(auth, "SMOKE_WORK", self.work))
         with self.assertRaisesRegex(ValueError, "s6_eval_authorized_manifest_mismatch"):
             auth.FormalAuthorization(self.head, self.rates, reference="C66", manifest_sha="0" * 64)

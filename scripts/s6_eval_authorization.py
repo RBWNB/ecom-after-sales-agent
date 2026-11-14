@@ -394,7 +394,7 @@ class FormalAuthorization:
         if historical.is_symlink():
             raise ValueError("s6_eval_workspace_reference_invalid")
         prior = json.loads(historical.read_text(encoding="utf-8"))
-        if prior["model"] != FLASH_MODEL:
+        if prior.get("model") != FLASH_MODEL:
             raise ValueError("s6_eval_workspace_reference_invalid")
         host = validate_workspace_host(prior["workspace_host"])
         if self.continuation:
@@ -417,7 +417,9 @@ class FormalAuthorization:
             expected_caps = {"qwen_http": self.limits.qwen_http_attempts, "query_embedding_http": self.limits.query_calls,
                              "document_embedding_http": self.limits.index_calls,
                              "total_http": self.limits.total_http_attempts, "limit_micros": self.limit_micros}
-            if (prior["authorization"] != "C53" or parent is not None or index_sha is not None
+            # The C53 smoke claim uses its own schema; the file supplies only
+            # the endpoint, which validate_workspace_host binds to its fixed digest.
+            if (parent is not None or index_sha is not None
                     or os.path.lexists(run / "inherited-index.json") or manifest != expected
                     or manifest_sha256(manifest) != _C66_MANIFEST_SHA or manifest["proposed_caps"] != expected_caps):
                 raise ValueError("s6_eval_c66_claim_mismatch")
