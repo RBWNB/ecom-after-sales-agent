@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
-from after_sales_agent.business_routing import resolve_business_plan
+from after_sales_agent.business_routing import followup_policy_scope, resolve_business_plan
 from after_sales_agent.tool_registry import REGISTRY
 
 
@@ -50,6 +50,14 @@ def validate_plan(plan: TaskPlan, query: str) -> tuple[TaskPlan, list[str]]:
     authorized_refund = "refund_preview" in route.required_business_tools
     refund_proposed = plan.intent == "refund" or any(s.tool == "refund_preview" for s in plan.steps)
     pure_policy = route.faq_query_required and not route.business_check_required
+    policy_scope = followup_policy_scope(query)
+    if policy_scope:
+        # For a known policy question the caller's text fixes the scope;
+        # a model proposal cannot transform a hypothetical into a Java lookup.
+        plan.intent = "order" if route.business_check_required else "policy"
+        plan.question = None
+        plan.missing_fields = []
+        refund_proposed = False
     removed = []
     proposed = []
     args_by_name = {}
@@ -57,6 +65,9 @@ def validate_plan(plan: TaskPlan, query: str) -> tuple[TaskPlan, list[str]]:
         spec = REGISTRY.get(step.tool)
         if not spec.model_visible:
             raise ValueError("tool_requires_explicit_confirmation")
+        if policy_scope and step.tool not in route.required_business_tools:
+            removed.append(step.tool)
+            continue
         if step.tool == "create_ticket" and not route.user_requested_human:
             raise ValueError("human_request_not_authorized")
         if not authorized_refund and (step.tool == "refund_preview" or (pure_policy and refund_proposed)):

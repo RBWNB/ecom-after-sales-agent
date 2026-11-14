@@ -42,7 +42,13 @@ _HUMAN_ACTIONS = (
     "我要投诉", "我想投诉", "帮我投诉", "替我投诉", "请投诉", "退款并投诉", "退款且投诉",
     "请继续跟进", "帮我继续跟进", "我要继续跟进",
 )
-_HUMAN_ACTION = re.compile("|".join(re.escape(item) for item in sorted(_HUMAN_ACTIONS, key=len, reverse=True)))
+_EXPLICIT_COMPLAINT_CREATE = (
+    r"我要为(?:本次|这次)?(?:配送|派送|物流|快递)(?:通知|服务)?(?:问题|延误|异常)新建投诉工单"
+)
+_HUMAN_ACTION = re.compile("|".join(
+    [f"^{_EXPLICIT_COMPLAINT_CREATE}$", *(re.escape(item) for item in sorted(_HUMAN_ACTIONS, key=len, reverse=True))]
+))
+_DIRECT_COMPLAINT_CLAUSE = re.compile(rf"(?:^|[，,。！!；;\n]){_EXPLICIT_COMPLAINT_CREATE}(?=$|[，,。！!；;\n])")
 _QUOTED_TEXT = re.compile(
     r"```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|“[^”]*(?:”|$)|「[^」]*(?:」|$)|『[^』]*(?:』|$)"
     r'|《[^》]*(?:》|$)|"[^"]*(?:"|$)|\'[^\']*(?:\'|$)'
@@ -112,6 +118,10 @@ def requested_ticket_kind(query: str) -> str | None:
                 continue
             elif _INFORMATIONAL_REQUEST.search(clause) and not _DIRECT_REQUEST_PREFIX.search(prefix):
                 continue
+            elif match.group().endswith("新建投诉工单"):
+                if (_DIRECT_COMPLAINT_CLAUSE.search(text)
+                        and not re.search(r"如果|假设|假如|倘若|万一|要是|示例|转述|引述", text)):
+                    authorized = "投诉"
             elif match.group() in ("退款并投诉", "退款且投诉") and (prefix or suffix in ("吗", "么")) and not _DIRECT_REQUEST_PREFIX.search(prefix):
                 continue
             else:
@@ -164,6 +174,70 @@ def user_requested_refund_check(query: str) -> bool:
     return authorized
 
 
+def followup_policy_scope(query: str) -> str | None:
+    """识别几类需要明确结论的演示问法，实际操作和复合请求仍走常规规划。"""
+    text = re.sub(r"\s+", "", _QUOTED_TEXT.sub("", query))
+    if (not text or sum(text.count(mark) for mark in ("？", "?")) > 1
+            or re.search(r"另外|顺便|除此之外|再帮我|同时帮我|还帮我|订单号|工单号|TK-|OD\d", text, re.I)
+            or re.search(r"(?:物流|快递|包裹).{0,5}(?:到哪|在哪|到哪里)"
+                         r"|(?:查|查下|查询|核实|核对|查看|看看)(?:一下)?(?:我的|当前|这笔|该)?(?:物流|快递|包裹)", text)
+            or user_requested_refund_check(query) or user_requested_human(query)):
+        return None
+
+    if (re.search(r"(?:核实|查|确认)(?:一下)?(?:我这笔|我这|我的|这笔|当前|这)订单(?:的当前|的)?状态", text)
+            and "待收货" in text and re.search(r"实付|已付", text)
+            and re.search(r"物流.{0,6}(?:核验|校验)|(?:核验|校验)物流", text)
+            and re.search(r"是否|足够|能否|可以|还要|还需要", text)):
+        return "order_and_stall_rule"
+
+    # A rule question may mention a hypothetical status or a customer's words.
+    # An explicit lookup in the unquoted text always prevents this shortcut.
+    if re.search(r"(?:查|查询|核实|核对|查看)(?:一下)?(?:我(?:这笔|的)?|当前|这笔|该)?(?:订单|物流|快递|工单)(?:号|状态|详情|信息|进度|轨迹)?", text):
+        return None
+    if re.search(r"我(?:这笔|的)订单|我(?:的)?(?:包裹|快递|物流|工单)", text):
+        return None
+    if re.search(r"(?:请|帮我|给我|麻烦|我要|我想要|我想|我要求)(?:你|帮我|马上|直接)?"
+                 r"(?:投诉|(?:创建|新建|建|提交)(?:投诉|人工|售后)?工单)"
+                 r"|帮我(?:申请)?退款|(?:我|请|帮我|给我)(?:确认|提交)(?:模拟)?退款(?:申请)?[。！!]*$", text):
+        return None
+
+    if (re.search(r"投诉(?:记录|工单|单)", query) and "退款" in text and "确认" in text
+            and re.search(r"代表|代替|当作|算是|算不算|等于|视为|意味着", text)):
+        return "complaint_confirmation"
+    if ("预检" in text and re.search(r"合格|通过", text) and re.search(r"申请历史|已提交|写(?:进|入).{0,6}申请|(?:算|等于).{0,6}(?:提交|申请)", text)
+            and re.search(r"没.{0,5}(?:决定|确认)|未(?:经|做出)?确认|没有确认|只.{0,3}预检|要不要确认|等于|算", text)):
+        return "preview_and_submission"
+    if (re.search(r"演示|假设|假想|如果|假如|例如|举例", text)
+            and re.search(r"订单(?:状态)?(?:是|为|已)?(?:已交付|交付完成|已签收|已收货)", text)
+            and not re.search(r"(?:没|未|不|否认|不确定).{0,4}(?:交付|签收|收货|送达)"
+                              r"|(?:交付|签收|收货).{0,6}(?:或者|或许|或仍|或还|或可能|但可能)", text)
+            and re.search(r"运输中断|物流停滞|轨迹.{0,3}(?:停滞|中断)", text)
+            and "专项" in text and re.search(r"适用|套用|还能用|能否用|是否能用|能用吗|还能走", text)):
+        return "delivered_example"
+    if (re.search(r"运费", text) and re.search(r"质量问题|质量故障", text)
+            and re.search(r"坐席.{0,5}确认|确认.{0,6}质量", text)
+            and re.search(r"自动.{0,10}(?:退|打回|补偿|到账)|(?:退|补偿).{0,5}自动", text)):
+        return "freight_compensation"
+    if (re.search(r"普通(?:退换|换货|退货)", text) and re.search(r"质量(?:故障|问题)|质量异常", text)
+            and re.search(r"窗口|期限|包装|配件", text)
+            and re.search(r"路径|继续|如何处理|怎么处理|自动拒绝", text)):
+        return "quality_vs_ordinary_returns"
+    if not re.search(r"工单|坐席", text):
+        return None
+    if (re.search(r"已处理|结案|办结", text) and re.search(r"订单|物流|送达", text)
+            and re.search(r"待收货|送达|同一个对象|同一状态", text)):
+        return "ticket_order_state"
+    if (re.search(r"已处理|完成|结束|结案", text) and re.search(r"跳过|直接设|直接改|直接变|直接标", text)
+            and re.search(r"状态|还没人处理|待处理|新单", text)):
+        return "ticket_transition"
+    if re.search(r"处理中", text) and re.search(r"含义|意思|代表|开始处理|结案|队列", text):
+        return "ticket_processing"
+    if (re.search(r"(?:建议|推荐).{0,6}(?:坐席|人工)|模型建议", text)
+            and re.search(r"自行.{0,4}(?:工单|建单)|自动.{0,6}(?:工单|建单)|(?:工单|建单).{0,3}吗", text)):
+        return "ticket_authorization"
+    return None
+
+
 @dataclass(frozen=True)
 class BusinessRoutePlan:
     faq_query_required: bool
@@ -180,6 +254,12 @@ def resolve_business_plan(query: str) -> BusinessRoutePlan:
     FAQ evidence is deliberately not an input: it cannot decide whether Java
     order facts or a refund preview are required.
     """
+    policy_scope = followup_policy_scope(query)
+    if policy_scope == "order_and_stall_rule":
+        return BusinessRoutePlan(True, "not_checked", True, ("query_order",), ("current_order_fact",), False)
+    if policy_scope:
+        return BusinessRoutePlan(True, "not_checked", False, (), (), False)
+
     text = re.sub(r"\s+", "", query).lower()
     has_personal_reference = any(term in text for term in _PERSONAL_REFERENCES)
     explicit_human_request = user_requested_human(query)

@@ -19,7 +19,8 @@ from after_sales_agent.call_logging import call_context
 from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision
 from after_sales_agent.evidence_graph import build_evidence_check_graph
 from after_sales_agent.faq_publication import (
-    complete_quality_scope_evidence, deterministic_policy_conclusion, guard_policy_answer, has_current_ticket_receipt,
+    complete_followup_evidence, complete_quality_scope_evidence, deterministic_policy_conclusion,
+    followup_policy_response, guard_policy_answer, has_current_ticket_receipt,
 )
 from after_sales_agent.models import ModelAdapter, TOOLS, system_message
 from after_sales_agent.rag import FAQRetriever, create_faq_retriever
@@ -390,9 +391,11 @@ def build_graph(
         status = result.get("status", "verification_error")
         decision = result.get("decision") or {}
         evidence_completed = False
-        if status == "supported":
+        if status in ("supported", "partial", "unsupported"):
             selected = EvidenceDecision.model_validate(decision)
-            complete = complete_quality_scope_evidence(state, candidates, selected)
+            complete = complete_followup_evidence(state, candidates, selected)
+            if complete is selected and status == "supported":
+                complete = complete_quality_scope_evidence(state, candidates, selected)
             evidence_completed = complete is not selected and complete.status == "supported"
             status, decision = complete.status, complete.model_dump(mode="json")
         candidate_by_id = {item.doc_id: item for item in candidates}
@@ -432,7 +435,7 @@ def build_graph(
                     "evidence": verified,
                     "unsupported_aspects": unsupported,
                     "summary": (
-                        "当前来源支持政策对照，已核对范围和质量处理原文"
+                        "来源已核对当前问法所需的具体原文"
                         if evidence_completed and status == "supported"
                         else "候选来源支持用户询问的政策点"
                         if status == "supported"
@@ -494,8 +497,9 @@ def build_graph(
         current_status = state.get("business_check_status", "not_required")
         faq_status = state.get("faq_support_status", "not_checked")
         citations = state.get("faq_evidence", [])
-        conclusion = (deterministic_policy_conclusion(state, citations, faq_status)
-                      if current_status == "not_required" else None)
+        conclusion = followup_policy_response(state, citations, faq_status)
+        if not conclusion and current_status == "not_required":
+            conclusion = deterministic_policy_conclusion(state, citations, faq_status)
         if conclusion:
             # scoped_node still performs Java's final source admission before
             # either the answer or the corresponding history can be published.
@@ -1071,7 +1075,7 @@ def _result_summary(name: str, result: dict[str, Any]) -> str:
     if not result.get("ok", True):
         return result.get("message", "业务工具调用失败")
     if name == "query_order":
-        return f"订单 {result.get('order_id')}：{result.get('status')}，应付金额 ¥{result.get('paid_amount')}"
+        return f"订单 {result.get('order_id')}：{result.get('status')}，实付金额 ¥{result.get('paid_amount')}"
     if name == "query_logistics":
         return result.get("summary", "物流信息已查询")
     if name == "refund_preview":

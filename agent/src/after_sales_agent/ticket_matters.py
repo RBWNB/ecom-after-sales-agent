@@ -8,7 +8,19 @@ from typing import Any
 from after_sales_agent.business_routing import _QUOTED_TEXT
 
 _NEW = re.compile(r"(?:新事项|新的?问题|另一个(?:问题|事项)|另一件事|另外一件事|单独建单)")
-_CONTINUE = re.compile(r"(?:继续跟进|接着处理|原工单|之前的工单|同一(?:个?问题|事项|件事)|这件事|上一个工单)")
+_CONTINUE = re.compile(
+    r"(?:继续(?:跟进|(?:处理)?这件事)|接着处理|原工单|之前的工单|同一(?:个?问题|事项|件事)|上一个工单)"
+)
+_WEAK_REFERENCE = "这件事"
+_RECORD_CURRENT = re.compile(
+    r"(?:^|，)\s*(?:请|麻烦|帮我|替我)?(?:把|将)这件事(?:记录|记|写)"
+    r"(?:进去|(?:入|进|到)(?:本次|这次)?(?:投诉|售后)?工单(?:里|中)?)(?:一下)?\s*(?=，|$)"
+)
+_COMPLAIN_ABOUT_CURRENT = re.compile(r"(?:^|，)(?:我想|我要|请|帮我|请帮我)投诉这件事(?=，|$)")
+_CURRENT_DELIVERY_FACT = re.compile(
+    r"(?:物流|快递|包裹|配送|派送|交付|送达).{0,24}(?:签收|未送达|没收到|不一致|延误|中断|没更新|未更新|没有说明|没有说清)"
+)
+_OLD_FACT = re.compile(r"上次|此前|之前|过去|先前|曾经|原来的|前一次|旧事|原来那件")
 _TICKET = re.compile(r"(?<![A-Za-z0-9_-])TK-[0-9a-zA-Z-]{1,40}(?![A-Za-z0-9_-])")
 
 
@@ -31,10 +43,12 @@ def matter_choice(text: str) -> bool:
 
 
 def needs_context(text: str, has_previous: bool) -> bool:
+    """Ask Java about weak references even when local history has no ticket."""
     current = _selection_text(text)
-    if _NEW.search(current) and not (_CONTINUE.search(current) or _TICKET.search(current)):
+    reference = bool(_CONTINUE.search(current) or _WEAK_REFERENCE in current or _TICKET.search(current))
+    if _NEW.search(current) and not reference:
         return False
-    return has_previous or bool(_CONTINUE.search(current) or _TICKET.search(current))
+    return has_previous or reference
 
 
 def select_matter(text: str, matters: list[dict[str, Any]], *, task_id: str,
@@ -43,17 +57,32 @@ def select_matter(text: str, matters: list[dict[str, Any]], *, task_id: str,
     current = _selection_text(text)
     references = {value.upper() for value in _TICKET.findall(current)}
     candidates = [item for item in matters
-                  if isinstance(item.get("matter_id"), str) and isinstance(item.get("ticket_id"), str)]
-    if _NEW.search(current) and not references and not _CONTINUE.search(current):
-        return _new_matter(thread_id, task_id), ""
-    if references and not _NEW.search(current):
-        matching = [item for item in candidates if item["ticket_id"].upper() in references]
-        if len(references) == 1 and len(matching) == 1:
-            return _continue_matter(matching[0]), ""
-    elif not references and not _NEW.search(current) and _CONTINUE.search(current) and len(candidates) == 1:
-        return _continue_matter(candidates[0]), ""
-    elif not has_previous and not candidates and not _CONTINUE.search(current):
-        return _new_matter(thread_id, task_id), ""
+                  if isinstance(item, dict) and all(isinstance(item.get(key), str) and item[key].strip()
+                                                    for key in ("matter_id", "ticket_id"))]
+    new = bool(_NEW.search(current))
+    continuation = bool(_CONTINUE.search(current))
+    weak = _WEAK_REFERENCE in current
+    if len(candidates) == len(matters):
+        if new:
+            if not references and not continuation and not weak:
+                return _new_matter(thread_id, task_id), ""
+        elif references:
+            matching = [item for item in candidates if item["ticket_id"].upper() in references]
+            if len(references) == 1 and len(matching) == 1:
+                return _continue_matter(matching[0]), ""
+        elif continuation or current.strip() == _WEAK_REFERENCE:
+            if len(candidates) == 1:
+                return _continue_matter(candidates[0]), ""
+        elif not has_previous and not matters:
+            # Every weak reference must point to recording this turn's description.
+            scoped = _RECORD_CURRENT.sub("", current)
+            complaint = _COMPLAIN_ABOUT_CURRENT.search(scoped)
+            if complaint:
+                prior_text = scoped[:complaint.start()]
+                if _CURRENT_DELIVERY_FACT.search(prior_text) and not _OLD_FACT.search(prior_text):
+                    scoped = _COMPLAIN_ABOUT_CURRENT.sub("", scoped, count=1)
+            if not weak or _WEAK_REFERENCE not in scoped:
+                return _new_matter(thread_id, task_id), ""
     ids = "、".join(item["ticket_id"] for item in candidates[:5])
     prompt = f"请说明要继续跟进哪张工单（{ids}），或回复“新事项”。" if ids else (
         "暂未找到可关联的本会话事项。请确认是否为新事项，或提供本会话的工单编号。")

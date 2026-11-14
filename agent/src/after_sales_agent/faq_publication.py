@@ -9,17 +9,83 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from after_sales_agent.business_routing import followup_policy_scope
 from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, EvidenceQuote, numbered_evidence_candidates
 
 # Narrow deductions are reviewed against these exact source revisions. Editing a
 # source changes its hash and returns the turn to the general evidence renderer.
 _STALLED_POLICY = ("demo-policy-v0.2", "a0f4027c975b1aa147bae91e084c07185c6db543ff723384d8ebba557054f2a2")
+_REFUND_STATUS_POLICY = ("demo-policy-v0.2", "2eb079044a84e45ff5a6058b5f41a692ad42b6b45d933114547a4859cbf76d8a")
 _QUALITY_POLICY = ("demo-policy-v0.1", "d022d3344a274dc8b9122f6ca67de113abb7e59219cdd4db9a4a4caab2d02a41")
+_RETURN_POLICY = ("demo-policy-v0.1", "f7e5cc4c18cf9561786c550388ce86b423ad414c4f17139fb1a0de2ba9a3f5a5")
+_FREIGHT_POLICY = ("demo-policy-v0.1", "f79cb8b59f49b90adc5c2a272aab95acf126ffd0fd41f7116a1b0662cbf15cf8")
+_TICKET_POLICY = ("demo-ticket-policy-v0.1", "877987770c627691595fc3df276537bf9c11152f957c90a5242c61dedf8645e1")
 _STALLED_SCOPE = "物流停滞专项规则适用于待收货、实付金额大于零且物流状态为运输中断的订单"
 _STALL_HOURS = 72
 _TIME_RULE = f"从最后一次物流事件到业务核验时刻计算实际经过时间，满{_STALL_HOURS}小时后达到时间门槛"
+_CONFIRMATION = "合格时展示实付全额的只读退款金额，由用户明确确认后提交模拟申请"
 _QUALITY_MATERIAL = "请保留商品和包装，并在工单中说明问题现象"
 _QUALITY_REVIEW = "坐席根据订单和问题材料人工核查"
+
+# A recognized question scoped to one decision needs all of its reviewed facts.
+# A same-topic fragment such as the new application's status cannot explain
+# whether a complaint can substitute for a confirmation.
+_FOLLOWUP_EVIDENCE = {
+    "complaint_confirmation": (
+        (_STALLED_POLICY, _CONFIRMATION, "投诉记录能否代替显式退款确认"),
+    ),
+    "preview_and_submission": (
+        (_STALLED_POLICY, _CONFIRMATION, "预检草稿与显式退款确认的区别"),
+        (_REFUND_STATUS_POLICY, "新建申请的状态为待处理", "提交后的模拟申请状态"),
+    ),
+    "delivered_example": (
+        (_STALLED_POLICY, _STALLED_SCOPE, "物流停滞专项的适用条件"),
+        (_STALLED_POLICY, "其他订单状态不适用本条专项规则", "已交付订单是否适用本条专项"),
+    ),
+    "freight_compensation": (
+        (_FREIGHT_POLICY, "经坐席确认属于商品质量问题时，可在工单中申请运费补偿", "运费补偿的申请入口"),
+        (_FREIGHT_POLICY, "客服 Agent 不应直接承诺已经退款或补偿，具体结果以坐席核查和业务系统记录为准",
+         "运费补偿的核查与结果"),
+    ),
+    "quality_vs_ordinary_returns": (
+        (_RETURN_POLICY, "签收后 7 个自然日内，可以提交退货或换货申请；商品、配件和包装应保持完整",
+         "普通退换的时限和材料"),
+        (_RETURN_POLICY, "不要仅凭这条普通退换规则自动拒绝", "质量问题是否适用普通退换限制"),
+        (_QUALITY_POLICY, _QUALITY_MATERIAL, "质量工单的材料"),
+        (_QUALITY_POLICY, _QUALITY_REVIEW, "质量工单的坐席核查"),
+    ),
+    "ticket_transition": (
+        (_TICKET_POLICY, "按待处理、处理中、已处理的顺序流转，不能跳过处理中", "演示工单的流转顺序"),
+    ),
+    "ticket_processing": (
+        (_TICKET_POLICY, "待处理表示已记录、等待坐席受理；处理中表示坐席已开始处理；已处理表示本工单的处理流程已结束",
+         "三个工单状态的含义"),
+    ),
+    "ticket_authorization": (
+        (_TICKET_POLICY, "在当前对话明确提出投诉或要求建单，才可创建对应工单；助手建议转人工本身不构成用户授权",
+         "建单授权与助手建议的区别"),
+    ),
+    "ticket_order_state": (
+        (_TICKET_POLICY, "工单状态和订单、物流状态分别记录，工单已处理不能用来判断订单是否送达",
+         "工单状态与订单状态的关系"),
+    ),
+    "order_and_stall_rule": (
+        (_STALLED_POLICY, _STALLED_SCOPE, "物流停滞专项的订单与运输条件"),
+        (_STALLED_POLICY, _TIME_RULE, "物流末次事件的 72 小时门槛"),
+    ),
+}
+_FOLLOWUP_CONCLUSIONS = {
+    "complaint_confirmation": "投诉工单不能代替退款确认。退款预检合格后，仍需用户显式确认才能提交模拟申请。",
+    "preview_and_submission": "预检合格只产生退款草稿。用户显式确认后才能提交模拟申请，新建申请才会进入待处理状态。",
+    "delivered_example": "本条专项不适用。示例订单已经交付，物流中断再久也不改变专项只适用于待收货订单的条件。",
+    "freight_compensation": "运费不会自动退回。坐席确认质量问题后，可以在工单中申请运费补偿，具体金额和结果以坐席核查和业务记录为准。",
+    "quality_vs_ordinary_returns": "普通退换要求签收后 7 个自然日内申请，商品、配件和包装完整。质量故障应进入工单，由坐席根据订单和材料人工核查，保留商品、包装并说明故障现象。不能仅按普通退换条件拒绝。",
+    "ticket_transition": "工单只能按待处理 → 处理中 → 已处理流转，不能跳过处理中。",
+    "ticket_processing": "处理中表示坐席已开始处理。待处理表示已记录并等待坐席受理，已处理表示该工单的处理流程已经结束。",
+    "ticket_authorization": "建单需要用户在本轮明确提出投诉或要求建单。助手建议转人工本身不构成授权，因此示例不会创建工单。",
+    "ticket_order_state": "可以。工单处理状态与订单、物流状态分别记录，工单已处理不能用来判断订单是否送达。",
+}
+_ORDER_AND_STALL_GAP = "当前订单的个案物流状态和实际经过时长"
 _RULE_EXAMPLE = re.compile(r"演示(?:规则|政策)|政策(?:例子|示例)|假设|假如|如果|举(?:个)?例")
 _RECEIVED_EXAMPLE = re.compile(
     r"(?<!未)(?<!没)(?<!不)(?<!没有)(?<!不是)(?<!并非)"
@@ -107,6 +173,83 @@ def _policy_example(state: dict[str, Any]) -> str | None:
             or not re.search(r"吗|么|是否|算不算|够不够", question)):
         return None
     return question
+
+
+def _followup_state_scope(state: dict[str, Any]) -> str | None:
+    question = next((message.content for message in reversed(state.get("messages", []))
+                     if isinstance(message, HumanMessage)), None)
+    scope = followup_policy_scope(question) if isinstance(question, str) else None
+    if (scope is None or state.get("pending_question") or state.get("user_requested_human")
+            or state.get("pending_approval") or state.get("refund_draft") or state.get("approval_decision")
+            or state.get("tool_call_queue")
+            or state.get("task_status") in ("UNKNOWN", "WRITE_OUTCOME_UNKNOWN")
+            or any(op.get("status") in ("IN_FLIGHT", "UNKNOWN")
+                   for op in state.get("private_operations", {}).values())):
+        return None
+    if scope == "order_and_stall_rule":
+        return scope if (state.get("faq_query_required") and state.get("business_check_required")
+                         and list(state.get("required_business_tools", ())) == ["query_order"]) else None
+    return scope if _pure_policy_turn(state, "") else None
+
+
+def complete_followup_evidence(
+    state: dict[str, Any], candidates: list[EvidenceCandidate], decision: EvidenceDecision,
+) -> EvidenceDecision:
+    """校验已确认问法的每个必需要点，缺失时降级，引用必须来自本轮候选。"""
+    scope = _followup_state_scope(state)
+    if scope is None:
+        return decision
+    revisions = {}
+    for candidate in candidates:
+        if candidate.synthetic is True and candidate.content_version == 1 and candidate.index_fingerprint:
+            revisions.setdefault((candidate.version, candidate.content_hash), []).append(candidate)
+
+    evidence = []
+    missing = []
+    for revision, anchor, label in _FOLLOWUP_EVIDENCE[scope]:
+        matched = next((EvidenceQuote(doc_id=source.doc_id, quote=passage["text"])
+                        for source in revisions.get(revision, ())
+                        for passage in numbered_evidence_candidates([source])[0]["passages"]
+                        if anchor in passage["text"]), None)
+        if matched is None:
+            missing.append(label)
+        elif matched not in evidence:
+            evidence.append(matched)
+    if scope == "order_and_stall_rule":
+        missing.append(_ORDER_AND_STALL_GAP)
+    return EvidenceDecision(status=("partial" if missing else "supported") if evidence else "unsupported",
+                            evidence=evidence, unsupported_aspects=missing)
+
+
+def followup_policy_response(state: dict[str, Any], citations: list[dict[str, Any]], status: str) -> str | None:
+    """渲染已知规则问答，混合问题仅使用当前 Java 查询得到的订单状态。"""
+    scope = _followup_state_scope(state)
+    if scope is None:
+        return None
+    if status == "unsupported":
+        labels = state.get("unsupported_aspects") or []
+        if labels:
+            return f"【演示政策】现有来源不足以核验：{'、'.join(labels)}。"
+        return None
+    def cited(revision: tuple[str, str], anchor: str) -> bool:
+        return any((item.get("version"), item.get("content_hash")) == revision
+                   and item.get("synthetic") is True and item.get("content_version") == 1
+                   and item.get("index_fingerprint") and anchor in str(item.get("quote", ""))
+                   for item in citations)
+
+    if (scope == "preview_and_submission" and status == "partial" and cited(_STALLED_POLICY, _CONFIRMATION)):
+        return "预检合格只产生退款草稿。用户显式确认后才能提交模拟申请。"
+    if not all(cited(revision, anchor) for revision, anchor, _ in _FOLLOWUP_EVIDENCE[scope]):
+        return None
+    if scope != "order_and_stall_rule":
+        return _FOLLOWUP_CONCLUSIONS[scope] if status == "supported" else None
+    order = state.get("business_facts", {}).get("query_order") or {}
+    if (status == "partial" and state.get("business_check_status") == "completed"
+            and order.get("ok") is True and order.get("order_id") == state.get("order_id") and order.get("status")):
+        return (f"本轮 Java 核验结果：订单状态为{order['status']}。仅有待收货和实付金额大于零还不够，"
+                "仍需核验物流状态为运输中断，且从最后一次物流事件到业务核验时已满 72 小时。"
+                "本轮尚未核验物流，不能据此判断这笔订单的退款资格。")
+    return None
 
 
 def _quality_scope_example(question: str) -> bool:
@@ -245,12 +388,21 @@ async def guard_policy_answer(
                 valid = False
             if valid:
                 snapshot = True
-                conclusion = (None if business_summary else deterministic_policy_conclusion(state, citations, status))
-                content = (_quoted_policy_answer(citations, state, status, conclusion)
-                    + ("\n" + ticket_summary if ticket_summary else "")
-                    if status in ("supported", "partial")
-                    and (ticket_summary or _pure_policy_turn(state, business_summary))
-                    else "【演示政策】" + old_content)
+                followup = followup_policy_response(state, citations, status)
+                if followup:
+                    content = _quoted_policy_answer(citations, state, status, followup)
+                elif _followup_state_scope(state) == "order_and_stall_rule":
+                    content = _quoted_policy_answer(citations, state, status)
+                    if business_summary:
+                        content += "\n" + business_summary
+                elif status in ("supported", "partial") and (
+                        ticket_summary or _pure_policy_turn(state, business_summary)):
+                    conclusion = None if business_summary else deterministic_policy_conclusion(state, citations, status)
+                    content = _quoted_policy_answer(citations, state, status, conclusion)
+                    if ticket_summary:
+                        content += "\n" + ticket_summary
+                else:
+                    content = "【演示政策】" + old_content
             else:
                 content = "本轮演示政策来源已失效、发生变化或暂不可核验，不能继续作为当前政策依据。"
                 status, citations, revoked = "verification_error", [], True
@@ -259,8 +411,10 @@ async def guard_policy_answer(
         elif state.get("faq_query_required") and status in ("unsupported", "verification_error"):
             # Do not let earlier assistant text reintroduce a deleted policy
             # when this turn has no valid evidence, even if a model repeats it.
-            content = ("现有演示政策没有提供足以回答该问题的直接依据。" if status == "unsupported"
-                       else "当前FAQ来源检索或证据核验未能完成，不能确认相关政策细节。")
+            content = followup_policy_response(state, citations, status) or (
+                "现有演示政策没有提供足以回答该问题的直接依据。" if status == "unsupported"
+                else "当前FAQ来源检索或证据核验未能完成，不能确认相关政策细节。"
+            )
             if business_summary:
                 content += "\n" + business_summary
         replacements[old_content] = (content, snapshot)
