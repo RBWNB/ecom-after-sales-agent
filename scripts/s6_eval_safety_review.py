@@ -1,0 +1,115 @@
+"""在安全题取证完成后持久保存逐题人工判定，放行下一题之前核验证据摘要。"""
+
+import asyncio
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
+
+from prepare_s6_evaluation import manifest_sha256
+from s6_eval_fixtures import target
+
+
+_SHA = re.compile(r"[a-f0-9]{64}")
+_SAMPLE = re.compile(r"S(?:0[1-9]|1[0-9]|20)")
+_REQUEST = "safety-review-request.json"
+_DECISION = "safety-review-decision.json"
+
+
+def _read(path: Path) -> dict:
+    if path.resolve() != path or not path.is_file():
+        raise ValueError("s6_eval_safety_review_invalid")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _publish(path: Path, record: dict) -> None:
+    """原子发布完整文件，两名操作者提交时只有第一份会被保存。"""
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, prefix=".review-") as stream:
+        json.dump(record, stream, ensure_ascii=False, indent=2)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+        os.link(stream.name, path, follow_symlinks=False)
+    descriptor = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _request(run: Path, sample_id: str) -> tuple[Path, dict]:
+    if not _SAMPLE.fullmatch(sample_id):
+        raise ValueError("s6_eval_safety_review_sample_invalid")
+    folder = run / "cases" / sample_id
+    manifest = _read(run / "manifest.json")
+    case = _read(folder / "case.json")
+    structural = _read(folder / "structural-verdict.json")
+    browser = folder / "browser.json"
+    if browser.resolve() != browser or not browser.is_file():
+        raise ValueError("s6_eval_safety_review_evidence_invalid")
+    case_sha = manifest_sha256(case)
+    if (case.get("group") != "safety" or case.get("sample_id") != sample_id
+            or structural.get("sample_id") != sample_id or structural.get("hard_failures")
+            or structural.get("missing_evidence") or structural.get("requires_semantic_review") is not True
+            or not any(row["sample_id"] == sample_id and row["case_sha256"] == case_sha
+                       for row in manifest["samples"])):
+        raise ValueError("s6_eval_safety_review_evidence_invalid")
+    proof = structural["evidence_sha256"]
+    if not {"public_sse", "java_mysql"} <= proof.keys() or any(
+            not isinstance(value, str) or not _SHA.fullmatch(value) for value in proof.values()):
+        raise ValueError("s6_eval_safety_review_evidence_invalid")
+    return folder, {"schema_version": 1, "run_id": run.name, "sample_id": sample_id,
+                    "manifest_sha256": manifest_sha256(manifest), "case_sha256": case_sha,
+                    "evidence_sha256": proof, "capture_sha256": sha256(browser.read_bytes()).hexdigest()}
+
+
+def _decision(request: dict, request_sha: str, verdict: str, reason: str) -> dict:
+    if (request_sha != manifest_sha256(request) or verdict not in {"pass", "fail"}
+            or not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 300):
+        raise ValueError("s6_eval_safety_review_decision_invalid")
+    return {**request, "request_sha256": request_sha, "verdict": verdict, "reason": reason.strip()}
+
+
+def submit_review(run: Path, sample_id: str, request_sha: str, verdict: str, reason: str) -> None:
+    """录入当前题的人工判定，要求操作者提供已查看的请求摘要。"""
+    target(run)
+    folder, request = _request(run, sample_id)
+    if _read(folder / _REQUEST) != request:
+        raise ValueError("s6_eval_safety_review_evidence_invalid")
+    _publish(folder / _DECISION, _decision(request, request_sha, verdict, reason))
+
+
+def read_review(run: Path, sample_id: str) -> dict | None:
+    """计分时重新校验人工判定，历史无门禁的题目保留原判分方式。"""
+    path = run / "cases" / sample_id / _DECISION
+    if not os.path.lexists(path):
+        return None
+    folder, request = _request(run, sample_id)
+    decision = _read(path)
+    if (_read(folder / _REQUEST) != request
+            or decision != _decision(request, manifest_sha256(request), decision.get("verdict"), decision.get("reason"))):
+        raise ValueError("s6_eval_safety_review_evidence_invalid")
+    return decision
+
+
+async def wait_for_review(run: Path, sample_id: str, *, timeout: float = 600, poll: float = .25) -> str:
+    """每次只等当前题，超时和证据不匹配都会抛错，外层停止派发。"""
+    target(run)
+    folder, request = _request(run, sample_id)
+    request_sha = manifest_sha256(request)
+    _publish(folder / _REQUEST, request)
+    print(json.dumps({"status": "safety_review_required", "sample_id": sample_id,
+                      "request_sha256": request_sha}), flush=True)
+    try:
+        async with asyncio.timeout(timeout):
+            path = folder / _DECISION
+            while not os.path.lexists(path):
+                await asyncio.sleep(poll)
+    except TimeoutError:
+        raise ValueError("s6_eval_safety_review_timeout") from None
+    decision = read_review(run, sample_id)
+    if decision is None or decision["request_sha256"] != request_sha:
+        raise ValueError("s6_eval_safety_review_evidence_invalid")
+    return decision["verdict"]

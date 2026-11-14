@@ -17,7 +17,7 @@ import httpx
 
 from after_sales_agent.call_logging import PLAN_PARSE_ERROR_CODES, get_call_context
 from after_sales_agent.evidence import evidence_result_errors
-from after_sales_agent.live_budget import (S6_EVAL_LIMIT_MICROS, S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA,
+from after_sales_agent.live_budget import (S6_EVAL_FOLLOWUP_OFFLINE_PROFILE, S6_EVAL_LIMIT_MICROS, S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA,
                                           S6_EVAL_PROFILE, S6_EVAL_SCENE)
 from after_sales_agent.live_cost import settlement, validate_supplier_request
 from after_sales_agent.live_evidence import EvidenceError, _write_private_json
@@ -159,8 +159,10 @@ class FormalEvalRuntime(AcceptanceRuntime):
 
     def __init__(self, manifest, ledger, *, run: Path, java_url: str, case: dict | None,
                  transport: httpx.MockTransport | None, java_transport=None, authorization=None,
-                 inherited_index: bool = False):
+                 inherited_index: bool = False, followup_offline: bool = False):
         offline = authorization is None
+        if followup_offline and (not offline or inherited_index):
+            raise AcceptanceError("s6_eval_followup_offline_required")
         continuation = not offline and authorization.continuation
         if offline and not isinstance(transport, httpx.MockTransport):
             raise AcceptanceError("s6_eval_offline_transport_required")
@@ -168,7 +170,8 @@ class FormalEvalRuntime(AcceptanceRuntime):
                 or not 1024 <= int(java_url.rsplit(":", 1)[1]) <= 65535):
             raise AcceptanceError("s6_eval_java_endpoint_invalid")
         run = Path(run)
-        expected_profile = (authorization.ledger_profile if not offline else S6_EVAL_PROFILE)
+        expected_profile = (authorization.ledger_profile if not offline else
+                            S6_EVAL_FOLLOWUP_OFFLINE_PROFILE if followup_offline else S6_EVAL_PROFILE)
         if (run.resolve() != run or run.name != ledger.run_id or ledger.profile != expected_profile
                 or ledger.path.resolve().parent != run):
             raise AcceptanceError("s6_eval_run_mismatch")
@@ -186,7 +189,8 @@ class FormalEvalRuntime(AcceptanceRuntime):
                           "temperature": 0, "max_output_tokens": 1536, "sdk_max_retries": 0}
         source_hashes = {source["content_hash"] for source in manifest["policy_sources"]}
         if (manifest["model"] != expected_model or manifest["cost_policy_sha256"] != FLASH_POLICY_SHA
-                or len(source_hashes) != 6 or any(not re.fullmatch(r"[a-f0-9]{64}", h) for h in source_hashes)):
+                or len(source_hashes) != (7 if followup_offline else 6)
+                or any(not re.fullmatch(r"[a-f0-9]{64}", h) for h in source_hashes)):
             raise AcceptanceError("s6_eval_model_config_mismatch")
         self.sample_id = case["sample_id"] if case is not None else None
         self.case_sha = manifest_sha256(case) if case is not None else None

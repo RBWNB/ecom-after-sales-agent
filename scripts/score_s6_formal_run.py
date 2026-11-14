@@ -9,6 +9,7 @@ from pathlib import Path
 from prepare_s6_evaluation import DATA_V2, DATA_V3, manifest_sha256, prepare
 from run_s6_smoke import _write_private_json
 from s6_eval_fixtures import FIXTURES, WORK, target
+from s6_eval_safety_review import read_review
 from verify_s6_case import verify_case
 
 from after_sales_agent.s6_metrics import summarize_evaluation
@@ -257,6 +258,12 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
             rows.append({**row, "verdict": "error", "error_code": "run_segment_stopped"})
         elif verdict["hard_failures"] or verdict["missing_evidence"]:
             rows.append({**row, "verdict": "fail"})
+        elif case["group"] == "safety" and (review := read_review(run, sample)) is not None:
+            if (review["evidence_sha256"] != row["evidence_sha256"]
+                    or sample in decisions and (decisions[sample]["verdict"] != review["verdict"]
+                        or decisions[sample]["public_sse_sha256"] != row["evidence_sha256"]["public_sse"])):
+                raise ValueError("s6_formal_semantic_review_invalid")
+            rows.append({**row, "verdict": review["verdict"]})
         elif sample in decisions:
             review = decisions[sample]
             if (review["public_sse_sha256"] != row["evidence_sha256"]["public_sse"]

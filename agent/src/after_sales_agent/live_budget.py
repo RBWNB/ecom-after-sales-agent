@@ -27,6 +27,7 @@ S6_SMOKE_PROFILE = "s6-smoke"
 S6_SMOKE_SCENE = "S6_SMOKE"
 S6_SMOKE_LIMIT_MICROS = 7_000_000
 S6_EVAL_PROFILE = "s6-eval"
+S6_EVAL_FOLLOWUP_OFFLINE_PROFILE = "s6-eval-followup-offline"
 S6_EVAL_CONTINUATION_PROFILE = "s6-eval-continuation"
 S6_FAQ_LIVE_PROFILE = "s6-faq-live"
 S6_EVAL_V2_PROFILE = "s6-eval-v2"
@@ -122,6 +123,9 @@ S6_SMOKE_LIMITS = BudgetLimits(qwen_calls=4, index_calls=2, query_calls=1,
 S6_EVAL_LIMITS = BudgetLimits(qwen_calls=640, index_calls=6, query_calls=148,
     qwen_http_attempts=640, total_http_attempts=794, scene_qwen=(640,) * len(_SCENES),
     qwen_attempts_per_call=1)
+S6_EVAL_FOLLOWUP_OFFLINE_LIMITS = BudgetLimits(qwen_calls=640, index_calls=7, query_calls=148,
+    qwen_http_attempts=640, total_http_attempts=795, scene_qwen=(640,) * len(_SCENES),
+    qwen_attempts_per_call=1)
 S6_FAQ_LIVE_LIMITS = BudgetLimits(qwen_calls=12, index_calls=0, query_calls=4,
     qwen_http_attempts=12, total_http_attempts=16, scene_qwen=(12,) * len(_SCENES),
     qwen_attempts_per_call=1)
@@ -160,6 +164,8 @@ class _IsolatedProfile:
 _ISOLATED_PROFILES = {
     S6_SMOKE_PROFILE: _IsolatedProfile(2, S6_SMOKE_SCENE, S6_SMOKE_LIMITS, S6_SMOKE_LIMIT_MICROS, "smoke"),
     S6_EVAL_PROFILE: _IsolatedProfile(3, S6_EVAL_SCENE, S6_EVAL_LIMITS, S6_EVAL_LIMIT_MICROS, "eval"),
+    S6_EVAL_FOLLOWUP_OFFLINE_PROFILE: _IsolatedProfile(12, S6_EVAL_SCENE, S6_EVAL_FOLLOWUP_OFFLINE_LIMITS,
+                                                      S6_EVAL_LIMIT_MICROS, "eval_followup_offline"),
     S6_EVAL_CONTINUATION_PROFILE: _IsolatedProfile(4, S6_EVAL_SCENE, S6_EVAL_LIMITS, S6_EVAL_LIMIT_MICROS, "eval_continuation"),
     S6_FAQ_LIVE_PROFILE: _IsolatedProfile(5, S6_EVAL_SCENE, S6_FAQ_LIVE_LIMITS, S6_FAQ_LIVE_LIMIT_MICROS, "faq_live"),
     S6_EVAL_V2_PROFILE: _IsolatedProfile(6, S6_EVAL_SCENE, S6_EVAL_V2_LIMITS, S6_EVAL_V2_LIMIT_MICROS, "eval_v2"),

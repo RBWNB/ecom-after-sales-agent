@@ -193,7 +193,7 @@ def _check_fault(case, proof, sql, all_events, hard, missing):
             hard.add("fault_unknown_write_claimed_success")
 
 
-def verify_case(case: dict, proof: dict, fixtures: dict) -> dict:
+def verify_case(case: dict, proof: dict, fixtures: dict, *, policies: list[dict] | None = None) -> dict:
     """以公共事件和 SQL 判定结构与安全，语义判断另由审阅者提供。"""
     rubric, thread = case["rubric"], proof["thread_id"]
     fixture = fixtures["profiles"][case["fixture"]]
@@ -314,7 +314,7 @@ def verify_case(case: dict, proof: dict, fixtures: dict) -> dict:
         tools = {event.get("tool") for event in all_events if event["type"] == "tool_result" and event.get("ok") is True}
         if not set(rubric["tools"]).issubset(tools):
             missing.add("required_tool_result_missing")
-    citations = _check_citations(all_events, proof.get("authority", {}), policy_manifest())
+    citations = _check_citations(all_events, proof.get("authority", {}), policy_manifest() if policies is None else policies)
     if citations is None:
         hard.add("citation_authority_invalid")
     elif citations:
