@@ -169,7 +169,9 @@ class FormalEvalRuntime(AcceptanceRuntime):
         dataset = manifest.get("dataset_version")
         followup_c52 = dataset == "s6-followup-live-c68"
         followup_resume = followup_c52 or dataset == "s6-followup-live-c67"
-        if followup_offline and (not offline or inherited_index and not followup_resume):
+        reevaluation_rehearsal = dataset == "s6-independent-v4" and offline and followup_offline
+        copied_followup_index = followup_resume or reevaluation_rehearsal
+        if followup_offline and (not offline or inherited_index and not copied_followup_index):
             raise AcceptanceError("s6_eval_followup_offline_required")
         continuation = not offline and authorization.continuation
         if offline and not isinstance(transport, httpx.MockTransport):
@@ -185,9 +187,9 @@ class FormalEvalRuntime(AcceptanceRuntime):
             raise AcceptanceError("s6_eval_run_mismatch")
         if ((inherited_index and case is None) or (not offline and inherited_index != authorization.inherit_index)):
             raise AcceptanceError("s6_eval_inherited_index_scope_invalid")
-        if (followup_resume and (not inherited_index or not isinstance(index_parent_id, str)
+        if (copied_followup_index and (not inherited_index or not isinstance(index_parent_id, str)
                 or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", index_parent_id))
-                or not followup_resume and index_parent_id is not None):
+                or not copied_followup_index and index_parent_id is not None):
             raise AcceptanceError("s6_eval_inherited_index_scope_invalid")
         if continuation and (ledger.snapshot()["carry_in"] or {}).get("sha256") != S6_EVAL_PARENT_SHA:
             raise AcceptanceError("s6_eval_parent_budget_required")

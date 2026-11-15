@@ -286,17 +286,19 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                    faq_regression: bool = False, v2: bool = False, v3: bool = False,
                    faq_live_rehearsal: bool = False, t24_rehearsal: bool = False,
                    safety_reviews: bool = False, followup_offline: bool = False,
-                   c66_rehearsal: bool = False, c67_rehearsal: bool = False, c68_rehearsal: bool = False) -> None:
+                   c66_rehearsal: bool = False, c67_rehearsal: bool = False, c68_rehearsal: bool = False,
+                   reevaluation_fixtures: Path | None = None) -> None:
     from after_sales_agent.s6_eval_runtime import FormalEvalRuntime, case_write_limits
 
     offline = authorization is None
-    if (followup_offline or c66_rehearsal or c67_rehearsal or c68_rehearsal) and (not offline or inherit):
+    reevaluation_rehearsal = reevaluation_fixtures is not None
+    if (followup_offline or c66_rehearsal or c67_rehearsal or c68_rehearsal or reevaluation_rehearsal) and (not offline or inherit):
         raise ValueError("s6_eval_followup_offline_required")
     reference = None if offline else authorization.reference
     c67 = reference == "C67" or c67_rehearsal
     c68 = reference == "C68" or c68_rehearsal
-    followup_index = c67 or c68
-    small_followup = reference == "C66" or c66_rehearsal or followup_index
+    small_followup = reference == "C66" or c66_rehearsal or c67 or c68
+    copied_followup_index = c67 or c68 or reevaluation_rehearsal
     correction = reference == "C59"
     formal_resume = reference in {"C60", "C64"}
     t24 = reference in {"C61", "C63"} or (offline and t24_rehearsal)
@@ -305,10 +307,16 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
     faq_regression = faq_regression or (offline and faq_live)
     v3 = v3 or reference in {"C62", "C64"}
     v2 = v2 or reference in {"C58", "C60"}
-    revised = v2 or v3 or t24 or followup_offline or small_followup
+    revised = v2 or v3 or t24 or followup_offline or small_followup or reevaluation_rehearsal
     data = DATA_V3 if v3 else DATA_V2 if v2 else DATA
     payloads = None
-    if small_followup:
+    if reevaluation_fixtures is not None:
+        from check_s6_reevaluation import prepare_reevaluation
+
+        manifest, frozen = prepare_reevaluation(reevaluation_fixtures)
+        frozen["manifest_sha256"] = frozen["dataset_sha256"]
+        selected = {case["sample_id"]: case for case in load_cases(reevaluation_fixtures)}
+    elif small_followup:
         prepare_cases = prepare_followup_c52 if c68 else prepare_followup_resume if c67 else prepare_followup_live
         manifest, frozen, selected, payloads = prepare_cases()
         if offline and ids and tuple(ids) != tuple(selected):
@@ -337,9 +345,9 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
     if faq_live_rehearsal and (v2 or tuple(ids) != FAQ_LIVE_IDS):
         raise ValueError("s6_faq_live_rehearsal_scope_invalid")
     continuation = not offline and authorization.continuation
-    inherit = inherit or c67_rehearsal or c68_rehearsal or (not offline and authorization.inherit_index)
+    inherit = inherit or copied_followup_index or (not offline and authorization.inherit_index)
     parent = None
-    if followup_index:
+    if copied_followup_index:
         from s6_followup_resume import (
             C66_COLLECTION as COLLECTION, C66_PARENT as PARENT,
             inherit_c66_index as inherit_index, install_c66_policy as install_parent_policy, read_c66_parent,
@@ -369,7 +377,7 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
     _write_private_json(run / "freeze.json", frozen)
     target = provision_mysql(run)
     profile = (authorization.ledger_profile if not offline else S6_EVAL_C52_PROFILE if c68 else
-               S6_EVAL_FOLLOWUP_OFFLINE_PROFILE if followup_offline or small_followup else S6_EVAL_PROFILE)
+               S6_EVAL_FOLLOWUP_OFFLINE_PROFILE if followup_offline or small_followup or reevaluation_rehearsal else S6_EVAL_PROFILE)
     ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=profile)
     fixtures = json.loads(FIXTURES.read_text(encoding="utf-8"))
     finished = []
@@ -420,8 +428,8 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                                             followup_cases=selected if followup_offline or small_followup else None) if offline else None)
             return FormalEvalRuntime(manifest, ledger, run=run, java_url=JAVA, case=case,
                                      transport=transport, authorization=authorization, inherited_index=inherit,
-                                     followup_offline=offline and (followup_offline or small_followup),
-                                     index_parent_id=PARENT.name if followup_index else None)
+                                     followup_offline=offline and (followup_offline or small_followup or reevaluation_rehearsal),
+                                     index_parent_id=PARENT.name if copied_followup_index else None)
 
         if not inherit and any(selected[sample_id]["origin"] == "live" for sample_id in ids):
             base = runtime()
@@ -533,7 +541,7 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
         raise
     finally:
         try:
-            if not offline or safety_reviews or small_followup:
+            if not offline or safety_reviews or small_followup or reevaluation_rehearsal:
                 _write_private_json(run / "run-summary.json", {"run_id": run.name, "offline": offline,
                                     "finished": finished, "planned": ids, "budget": ledger.snapshot(),
                                     "failed_sample": current_sample, "stop_code": failure})
@@ -560,6 +568,7 @@ def main() -> int:
     offline_mode.add_argument("--c66", action="store_true", help="使用模型替身完整演练 C66 的冻结范围。")
     offline_mode.add_argument("--c67", action="store_true", help="复制 C66 已结清索引，使用模型替身验证隔离环境。")
     offline_mode.add_argument("--c68", action="store_true", help="使用冻结预算和模型替身演练 C52。")
+    offline_mode.add_argument("--reevaluation-fixtures", type=Path, help="用独立合成夹具演练复评取证，不运行正式题单。")
     offline_mode.add_argument("--faq-live", action="store_true")
     offline_mode.add_argument("--t24-live", action="store_true")
     inherit = commands.add_parser("inherit-check")
@@ -603,7 +612,8 @@ def main() -> int:
                                  followup_offline=args.command == "run" and args.followup,
                                  c66_rehearsal=args.command == "run" and args.c66,
                                  c67_rehearsal=args.command == "run" and args.c67,
-                                 c68_rehearsal=args.command == "run" and args.c68))
+                                 c68_rehearsal=args.command == "run" and args.c68,
+                                 reevaluation_fixtures=args.reevaluation_fixtures if args.command == "run" else None))
         elif args.command == "formal":
             from s6_eval_authorization import FormalAuthorization
             reference = next((number for number in ("C57", "C58", "C59", "C60", "C61", "C62", "C63", "C64", "C66", "C67", "C68")
