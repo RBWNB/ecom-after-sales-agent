@@ -72,6 +72,9 @@ class FollowupPolicyTest(unittest.IsolatedAsyncioTestCase):
             {"configurable": {"thread_id": "s6-followup"}, "recursion_limit": 60})
         answer = next(event for event in reversed(result["events"]) if event["type"] == "assistant_message")
         evidence = next(event for event in result["events"] if event["type"] == "evidence_check_result")
+        if answer["faq_status"] == "supported" and followup_policy_scope(query) == "complaint_confirmation":
+            adapter.plan.assert_not_awaited()
+            adapter.check_evidence.assert_not_awaited()
         return result, answer, evidence, java, retriever
 
     async def test_s10_uses_the_confirmation_requirement_instead_of_weak_valid_citations(self):
@@ -107,8 +110,8 @@ class FollowupPolicyTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_s10_retains_verification_error_when_model_evidence_is_invalid(self):
         invalid = EvidenceDecision(status="supported", evidence=[EvidenceQuote(
-            doc_id=self.eligibility.doc_id, quote="这句话不是权威原文")])
-        _, answer, evidence, java, _ = await self.run_case(case_message("S10"), [self.eligibility], selected=invalid)
+            doc_id=self.refund_status.doc_id, quote="这句话不是权威原文")])
+        _, answer, evidence, java, _ = await self.run_case(case_message("S10"), [self.refund_status], selected=invalid)
         self.assertEqual(java.requests, [])
         self.assertEqual(evidence["status"], "verification_error")
         self.assertEqual(answer["faq_status"], "verification_error")

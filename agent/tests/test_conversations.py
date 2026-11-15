@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -80,7 +80,8 @@ class FakeJava:
     async def post(self, path, payload):
         self.requests.append((path, deepcopy(payload)))
         if path == "/internal/tools/orders/query":
-            return Response({"ok": True, "order_id": ORDER, "status": "待收货", "item": "无线耳机", "paid_amount": 199})
+            return Response({"ok": True, "order_id": ORDER, "status": "待收货", "item": "无线耳机",
+                             "paid_amount": 199, "paid_at": "2026-10-10T10:20:00+08:00"})
         if path == "/internal/tools/logistics/query":
             return Response({"ok": True, "order_id": ORDER, "status": "STALLED", "stalled_days": 5, "summary": "物流连续5天未更新"})
         if path == "/internal/tools/refunds/preview":
@@ -196,6 +197,22 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("preview_token", encoded)
         self.assertNotIn("idempotency_key", encoded)
         self.assertNotIn("private-preview-", encoded)
+
+    async def test_direct_lookup_uses_current_java_facts_without_model_calls(self):
+        adapter = MockModelAdapter()
+        adapter.plan = AsyncMock(wraps=adapter.plan)
+        adapter.invoke = AsyncMock(wraps=adapter.invoke)
+        self.service.graph = build_graph(adapter, self.saver, faq_retriever=EmptyRetriever(), session_store=self.store)
+        thread = await self.create()
+        events = await self.chat(thread, "请查订单状态")
+        answer = next(event["content"] for event in events if event["type"] == "assistant_message")
+        self.assertIn("待收货", answer)
+        self.assertIn("实付金额 ¥199.00，付款时间：2026-10-10T10:20:00+08:00", answer)
+        self.assertEqual([path for path, _ in self.java.requests], ["/internal/tools/orders/query"])
+        self.assertEqual((await self.detail(thread))["messages"][-1]["text"], answer)
+        self.assertEqual(events[-1]["type"], "done")
+        adapter.plan.assert_not_awaited()
+        adapter.invoke.assert_not_awaited()
 
     async def test_create_refund_history_stable_approval_confirm_once_and_duplicate_rejected(self):
         thread = await self.create()
@@ -531,9 +548,14 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
             def __init__(self):
                 super().__init__("policy", [])
                 self.contexts = []
+                self.final_calls = 0
+
+            async def plan(adapter, messages, feedback=None):
+                adapter.contexts.append(messages)
+                return await super().plan(messages, feedback)
 
             async def invoke(adapter, messages, tools):
-                adapter.contexts.append(messages)
+                adapter.final_calls += 1
                 result = await super().invoke(messages, tools)
                 return type(result)(message=AIMessage(content=POLICY_QUOTE + invented),
                     provider=result.provider, model=result.model, capabilities=result.capabilities,
@@ -562,6 +584,7 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         # message list; the old policy remains history and never imports the lie.
         await self.chat(thread, "确认模拟退款后会真实转账吗？")
         self.assertEqual(self.java.requests, [])
+        self.assertEqual(adapter.final_calls, 0)
         self.assertNotIn(invented, str(adapter.contexts[-1]))
         self.assertTrue(any("历史曾答复演示政策" in str(message.content)
                             for message in adapter.contexts[-1]))

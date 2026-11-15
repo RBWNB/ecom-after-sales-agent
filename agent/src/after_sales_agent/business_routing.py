@@ -76,6 +76,16 @@ _EXPLICIT_SELF_REQUEST = re.compile(r"我(?:明确)?(?:要求|决定|选择|同�
 _CURRENT_DELAY = re.compile(
     r"(?:停滞|卡住|卡了|未更新).{0,8}(?:\d+|[一二两三四五六七八九十]+)\s*天(?:了|啦)"
 )
+_DIRECT_LOOKUP = re.compile(
+    r"(?:请|麻烦|劳烦)?(?:帮我|给我)?(?:查下|查询|查|核实|核对|查看|看看)(?:一下)?"
+    r"(?:我这笔|我的|当前|这笔|这)?(?:订单(?:(?:的)?(?:当前)?(?:状态|详情|信息|实付金额|支付金额|付款时间))?"
+    r"|物流(?:(?:的)?(?:当前)?(?:状态|信息|轨迹))?)(?:[。！!？?])?"
+)
+
+
+def is_direct_fact_lookup(query: str) -> bool:
+    """只有完整的单一查询句式才采用确定性订单或物流答复。"""
+    return _DIRECT_LOOKUP.fullmatch(re.sub(r"\s+", "", query)) is not None
 
 
 def requested_ticket_kind(query: str) -> str | None:

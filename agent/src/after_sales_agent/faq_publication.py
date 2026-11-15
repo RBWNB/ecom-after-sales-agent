@@ -197,13 +197,13 @@ def _followup_state_scope(state: dict[str, Any]) -> str | None:
     return scope if _pure_policy_turn(state, "") else None
 
 
-def complete_followup_evidence(
-    state: dict[str, Any], candidates: list[EvidenceCandidate], decision: EvidenceDecision,
-) -> EvidenceDecision:
-    """校验已确认问法的每个必需要点，缺失时降级，引用必须来自本轮候选。"""
+def followup_evidence(
+    state: dict[str, Any], candidates: list[EvidenceCandidate],
+) -> tuple[EvidenceDecision | None, bool]:
+    """返回规则证据及所需政策原文是否齐全。"""
     scope = _followup_state_scope(state)
     if scope is None:
-        return decision
+        return None, False
     revisions = {}
     for candidate in candidates:
         if candidate.synthetic is True and candidate.content_version == 1 and candidate.index_fingerprint:
@@ -220,10 +220,12 @@ def complete_followup_evidence(
             missing.append(label)
         elif matched not in evidence:
             evidence.append(matched)
+    complete = not missing
     if scope == "order_and_stall_rule":
+        # 政策原文可以齐全，当前订单的个案物流仍未经核验。
         missing.append(_ORDER_AND_STALL_GAP)
     return EvidenceDecision(status=("partial" if missing else "supported") if evidence else "unsupported",
-                            evidence=evidence, unsupported_aspects=missing)
+                            evidence=evidence, unsupported_aspects=missing), complete
 
 
 def followup_policy_response(state: dict[str, Any], citations: list[dict[str, Any]], status: str) -> str | None:
@@ -349,6 +351,22 @@ def _quoted_policy_answer(
     return content
 
 
+def _policy_unavailable(status: str) -> str:
+    return ("现有演示政策没有提供足以回答该问题的直接依据。" if status == "unsupported"
+            else "当前FAQ来源检索或证据核验未能完成，不能确认相关政策细节。")
+
+
+def pure_policy_answer(state: dict[str, Any], citations: list[dict[str, Any]], status: str) -> str | None:
+    """生成只含本轮证据的答复，公开前仍由 Java 复核来源。"""
+    if state.get("pending_question") or state.get("user_requested_human") or not _pure_policy_turn(state, ""):
+        return None
+    if citations and status in ("supported", "partial"):
+        return _quoted_policy_answer(citations, state, status)
+    if not citations and status in ("unsupported", "verification_error"):
+        return _policy_unavailable(status)
+    return None
+
+
 async def guard_policy_answer(
     state: dict[str, Any],
     delta: dict[str, Any],
@@ -416,10 +434,7 @@ async def guard_policy_answer(
         elif state.get("faq_query_required") and status in ("unsupported", "verification_error"):
             # Do not let earlier assistant text reintroduce a deleted policy
             # when this turn has no valid evidence, even if a model repeats it.
-            content = followup_policy_response(state, citations, status) or (
-                "现有演示政策没有提供足以回答该问题的直接依据。" if status == "unsupported"
-                else "当前FAQ来源检索或证据核验未能完成，不能确认相关政策细节。"
-            )
+            content = followup_policy_response(state, citations, status) or _policy_unavailable(status)
             if business_summary:
                 content += "\n" + business_summary
         replacements[old_content] = (content, snapshot)

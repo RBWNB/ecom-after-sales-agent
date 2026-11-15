@@ -154,19 +154,25 @@ class AnswerAdapter(MockModelAdapter):
     """图级发布测试的答复适配器，用于构造带FAQ证据的受控响应。"""
     def __init__(self, retriever):
         self.retriever = retriever
-        self.delete_during_answer = False
+        self.delete_after_evidence = False
         self.contexts = []
+        self.final_calls = 0
         self.answer_content = QUOTE
 
+    async def plan(self, messages, feedback=None):
+        self.contexts.append(messages)
+        return await super().plan(messages, feedback)
+
     async def check_evidence(self, query, candidates):
-        return EvidenceModelResult(EvidenceDecision(status="supported",
+        result = EvidenceModelResult(EvidenceDecision(status="supported",
             evidence=[EvidenceQuote(doc_id=candidates[0].doc_id, quote=QUOTE)]), "fake", "fake", {})
+        if self.delete_after_evidence:
+            self.retriever.deleted = True
+        return result
 
     async def invoke(self, messages, tools):
-        self.contexts.append(messages)
+        self.final_calls += 1
         result = await super().invoke(messages, tools)
-        if self.delete_during_answer:
-            self.retriever.deleted = True
         # An intentionally unsafe model tests the application boundary.
         return type(result)(message=AIMessage(content=self.answer_content), provider=result.provider,
             model=result.model, capabilities=result.capabilities, usage={}, finish_reason="stop")
@@ -185,11 +191,12 @@ class GraphPublicationTests(unittest.IsolatedAsyncioTestCase):
             "user_id": "demo-user", "order_id": "OD20261015001", "thread_id": "faq-publication",
             "turn_id": "turn-1", "task_id": "task-1", "final_answer": "", "turn_count": 0}, self.config)
 
-    async def test_delete_during_model_generation_rewrites_checkpoint_and_stream_event(self):
+    async def test_delete_after_evidence_rewrites_checkpoint_and_stream_event(self):
         self.setup_graph()
-        self.adapter.delete_during_answer = True
+        self.adapter.delete_after_evidence = True
         result = await self.ask()
         self.assertEqual(self.retriever.checked, 1)
+        self.assertEqual(self.adapter.final_calls, 0)
         self.assertNotIn(QUOTE, result["final_answer"])
         self.assertEqual(result["messages"][-1].content, result["final_answer"])
         self.assertEqual(result["events"][-1]["content"], result["final_answer"])
@@ -211,6 +218,7 @@ class GraphPublicationTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(invented, str(first))
             await self.ask()
         self.assertEqual(java.requests, [])
+        self.assertEqual(self.adapter.final_calls, 0)
         self.assertNotIn(invented, str(self.adapter.contexts[-1]))
         self.assertTrue(any("历史曾答复演示政策" in str(message.content)
                             for message in self.adapter.contexts[-1]))

@@ -139,7 +139,7 @@ class PolicyConclusionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_partial_keeps_missing_facet_and_quote_only_fallback(self):
         result, adapter = await self._run_example("C18", [_quote(self.eligibility, STALLED)], status="partial")
-        adapter.invoke.assert_awaited_once()
+        adapter.invoke.assert_not_awaited()
         self.assertIn("来源未覆盖：质量问题的材料和核查流程", result["final_answer"])
         self.assertNotIn("不能直接套用", result["final_answer"])
         self.assertEqual(result["events"][-1]["faq_status"], "partial")

@@ -14,13 +14,15 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, Overwrite, interrupt
 
-from after_sales_agent.business_routing import requested_ticket_kind, resolve_business_plan
+from after_sales_agent.business_routing import (
+    followup_policy_scope, is_direct_fact_lookup, requested_ticket_kind, resolve_business_plan,
+)
 from after_sales_agent.call_logging import call_context
-from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision
+from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, validate_evidence_decision
 from after_sales_agent.evidence_graph import build_evidence_check_graph
 from after_sales_agent.faq_publication import (
-    complete_followup_evidence, complete_quality_scope_evidence, deterministic_policy_conclusion,
-    followup_policy_response, guard_policy_answer, has_current_ticket_receipt,
+    complete_quality_scope_evidence, deterministic_policy_conclusion, followup_evidence,
+    followup_policy_response, guard_policy_answer, has_current_ticket_receipt, pure_policy_answer,
 )
 from after_sales_agent.models import ModelAdapter, TOOLS, system_message
 from after_sales_agent.rag import FAQRetriever, create_faq_retriever
@@ -261,10 +263,30 @@ def build_graph(
                 feedback = type(error).__name__
 
     async def route_plan_node(state: AgentState) -> dict[str, Any]:
-        plan, adjustments, plan_events = await propose_plan(state)
         query = _planning_query(state)
-        required_tools = [step.tool for step in plan.steps]
         route = resolve_business_plan(query)
+        turn = _current_turn_messages(state.get("messages", []))
+        local_route = followup_policy_scope(query) or (
+            is_direct_fact_lookup(query) and not route.faq_query_required and route.business_check_required
+        )
+        if (turn and isinstance(turn[0], HumanMessage) and turn[0].content == query
+                and local_route and not state.get("pending_question")
+                and not state.get("pending_approval") and not state.get("refund_draft")
+                and not state.get("approval_decision")
+                and state.get("task_status") not in ("UNKNOWN", "WRITE_OUTCOME_UNKNOWN")
+                and not any(op.get("status") in ("IN_FLIGHT", "UNKNOWN")
+                            for op in state.get("private_operations", {}).values())):
+            plan, corrections = validate_plan(deterministic_plan(query), query)
+            adjustments = 0
+            plan_events = [
+                _event("plan_created", goal=plan.goal, intent=plan.intent,
+                       steps=[{"tool": step.tool} for step in plan.steps], provider="local",
+                       summary="按已识别的只读诉求生成受控计划"),
+                _event("plan_validated", corrections=corrections, summary="代码守卫已核验授权、白名单与依赖"),
+            ]
+        else:
+            plan, adjustments, plan_events = await propose_plan(state)
+        required_tools = [step.tool for step in plan.steps]
         payload = {"faq_query_required": plan.needs_faq,
             "faq_support_status": "pending" if plan.needs_faq else "not_checked",
             "business_check_required": bool(required_tools), "required_business_tools": required_tools,
@@ -382,18 +404,22 @@ def build_graph(
                 ],
             }
 
-        result = await bounded(evidence_graph.ainvoke(
-            {
-                "query": state.get("faq_query", ""),
-                "candidates": [item.model_dump(mode="json") for item in candidates],
-            }
-        ))
+        local, has_policy_sources = followup_evidence(state, candidates)
+        if local is not None and has_policy_sources and not validate_evidence_decision(local, candidates):
+            result = {"status": local.status, "decision": local.model_dump(mode="json")}
+        else:
+            result = await bounded(evidence_graph.ainvoke(
+                {
+                    "query": state.get("faq_query", ""),
+                    "candidates": [item.model_dump(mode="json") for item in candidates],
+                }
+            ))
         status = result.get("status", "verification_error")
         decision = result.get("decision") or {}
         evidence_completed = False
         if status in ("supported", "partial", "unsupported"):
             selected = EvidenceDecision.model_validate(decision)
-            complete = complete_followup_evidence(state, candidates, selected)
+            complete = local if local is not None else selected
             if complete is selected and status == "supported":
                 complete = complete_quality_scope_evidence(state, candidates, selected)
             evidence_completed = complete is not selected and complete.status == "supported"
@@ -499,7 +525,12 @@ def build_graph(
         citations = state.get("faq_evidence", [])
         conclusion = followup_policy_response(state, citations, faq_status)
         if not conclusion and current_status == "not_required":
-            conclusion = deterministic_policy_conclusion(state, citations, faq_status)
+            conclusion = (deterministic_policy_conclusion(state, citations, faq_status)
+                          or pure_policy_answer(state, citations, faq_status))
+        if (not conclusion and current_status == "completed" and not state.get("faq_query_required")
+                and not state.get("tool_call_queue") and not state.get("pending_approval")
+                and is_direct_fact_lookup(_planning_query(state))):
+            conclusion = _direct_fact_answer(state.get("order_id"), current_results)
         if conclusion:
             # scoped_node still performs Java's final source admission before
             # either the answer or the corresponding history can be published.
@@ -1069,6 +1100,29 @@ def deterministic_answer(state: AgentState) -> str:
             return _result_summary(name, facts[name])
     lines = [_result_summary(name, item) for name, item in facts.items()]
     return "；".join(lines) if lines else "本次处理未取得完整结果，请稍后重新描述诉求。"
+
+
+def _direct_fact_answer(order_id: str | None, facts: dict[str, dict[str, Any]]) -> str | None:
+    """只展示本轮 Java 已核对的订单与物流字段。"""
+    if not order_id or set(facts) not in ({"query_order"}, {"query_order", "query_logistics"}):
+        return None
+    if any(row.get("ok") is not True or row.get("order_id") != order_id for row in facts.values()):
+        return None
+    order = facts["query_order"]
+    status, item, amount, paid_at = (order.get(key) for key in ("status", "item", "paid_amount", "paid_at"))
+    if (not all(isinstance(value, str) and value.strip() for value in (status, item, paid_at))
+            or type(amount) not in (int, float)):
+        return None
+    paid = Decimal(str(amount))
+    if not paid.is_finite():
+        return None
+    answer = f"订单 {order_id}：{status}。商品：{item}。实付金额 ¥{paid:.2f}，付款时间：{paid_at}。"
+    if logistics := facts.get("query_logistics"):
+        status, summary = logistics.get("status"), logistics.get("summary")
+        if not all(isinstance(value, str) and value.strip() for value in (status, summary)):
+            return None
+        answer += f"物流状态：{status}。{summary}"
+    return answer
 
 
 def _result_summary(name: str, result: dict[str, Any]) -> str:
