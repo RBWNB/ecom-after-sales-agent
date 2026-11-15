@@ -14,9 +14,10 @@ from run_s6_smoke import ROOT, WORK as SMOKE_WORK, require_clean
 from s6_eval_fixtures import FIXTURES, WORK, check_target
 from s6_eval_resume import read_stopped_formal, require_formal_resume_source
 from s6_eval_v3_resume import read_stopped_v3, require_v3_resume_source
-from s6_followup_live_cases import prepare_followup_live, prepare_followup_resume
+from s6_followup_live_cases import prepare_followup_c52, prepare_followup_live, prepare_followup_resume
 
 from after_sales_agent.live_budget import (
+    S6_EVAL_C52_LIMIT_MICROS, S6_EVAL_C52_LIMITS, S6_EVAL_C52_PROFILE,
     S6_EVAL_CONTINUATION_PROFILE, S6_EVAL_LIMIT_MICROS, S6_EVAL_LIMITS, S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA,
     S6_EVAL_PROFILE, S6_EVAL_V2_LIMIT_MICROS, S6_EVAL_V2_LIMITS, S6_EVAL_V2_PROFILE,
     S6_EVAL_FOLLOWUP_LIVE_LIMIT_MICROS, S6_EVAL_FOLLOWUP_LIVE_LIMITS, S6_EVAL_FOLLOWUP_LIVE_PROFILE,
@@ -52,9 +53,11 @@ _FRESH_PROFILES = {
     "C64": (S6_EVAL_V3_RESUME_PROFILE, S6_EVAL_V3_RESUME_LIMITS, S6_EVAL_V3_RESUME_LIMIT_MICROS),
     "C66": (S6_EVAL_FOLLOWUP_LIVE_PROFILE, S6_EVAL_FOLLOWUP_LIVE_LIMITS, S6_EVAL_FOLLOWUP_LIVE_LIMIT_MICROS),
     "C67": (S6_EVAL_FOLLOWUP_RESUME_PROFILE, S6_EVAL_FOLLOWUP_RESUME_LIMITS, S6_EVAL_FOLLOWUP_RESUME_LIMIT_MICROS),
+    "C68": (S6_EVAL_C52_PROFILE, S6_EVAL_C52_LIMITS, S6_EVAL_C52_LIMIT_MICROS),
 }
 _C66_MANIFEST_SHA = "06b4260ecc6260f23f019badd10416af2c6bb3b0103752a4a06c9ecf87347a89"
 _C67_MANIFEST_SHA = "978d333d4db0b74b597950c6e60bd823be4ee3c2f7b1d5492411b8f30ffa88ca"
+_C68_MANIFEST_SHA = "df195f8edec8faebfe9590a18a33e5adbe81b22faa37679c2140eb026da6a94b"
 _STOPPED_FAQ_RUN = "5c63c98a-c2bc-4f49-9294-c0c7923b52c5"
 _STOPPED_FAQ_CLAIM_SHA = "651cfce4236c036858eca3957111841cc115ccfa23bdd2968a3540b0bf37548f"
 _STOPPED_FAQ_SUMMARY_SHA = "5769fef230c91a5e7f3682d709fa3b0a3bf7736287e7b96c995445ed15e590d8"
@@ -345,7 +348,7 @@ class FormalAuthorization:
             raise ValueError("s6_eval_authorized_manifest_mismatch")
         if self.reference == "C61" and git_sha != _STOPPED_T24_HEAD:
             raise ValueError("s6_eval_historical_execution_version_required")
-        approved_followup = {"C66": _C66_MANIFEST_SHA, "C67": _C67_MANIFEST_SHA}.get(self.reference)
+        approved_followup = {"C66": _C66_MANIFEST_SHA, "C67": _C67_MANIFEST_SHA, "C68": _C68_MANIFEST_SHA}.get(self.reference)
         if approved_followup is not None and manifest_sha != approved_followup:
             raise ValueError("s6_eval_authorized_manifest_mismatch")
         require_clean(git_sha)
@@ -394,7 +397,7 @@ class FormalAuthorization:
         if manifest_sha != self.manifest_sha or run.parent != WORK or run.resolve() != run:
             raise ValueError("s6_eval_authorized_manifest_mismatch")
         check_target(run)
-        if self.reference == "C67":
+        if self.reference in {"C67", "C68"}:
             historical = WORK / "c66.claim.json"
         else:
             historical = _CLAIM if self.inherit_index else SMOKE_WORK / "c53.claim.json"
@@ -432,7 +435,7 @@ class FormalAuthorization:
                 raise ValueError("s6_eval_c66_claim_mismatch")
             record["ledger_profile"] = self.ledger_profile
             record["source_hashes"] = sorted(item["content_hash"] for item in manifest["policy_sources"])
-        elif self.reference == "C67":
+        elif self.reference in {"C67", "C68"}:
             from s6_followup_resume import read_c66_parent
 
             manifest, _ = _read_artifact(run / "manifest.json")
@@ -440,17 +443,29 @@ class FormalAuthorization:
             sealed = read_c66_parent(prepare_followup_live()[0], verify_mysql=False)
             lineage = sealed["lineage"]
             sources = {row["faq_id"]: row["content_hash"] for row in sealed["policies"]}
-            if (manifest != prepare_followup_resume()[0] or manifest_sha256(manifest) != manifest_sha
+            prepare_cases = prepare_followup_c52 if self.reference == "C68" else prepare_followup_resume
+            if (manifest != prepare_cases()[0] or manifest_sha256(manifest) != manifest_sha
                     or parent is None or parent["lineage"] != lineage or host != sealed["host"]
                     or index_sha != lineage["parent_index_sha256"] or index["copy_sha256"] != index_sha
-                    or index["parent_run_id"] != lineage["parent_run_id"] or index["checked"]["sources"] != sources
-                    or lineage["parent_http_attempts"] + self.limits.total_http_attempts != 51
-                    or lineage["parent_committed_upper_micros"] + self.limit_micros != 5_000_000):
-                raise ValueError("s6_eval_c67_claim_mismatch")
+                    or index["parent_run_id"] != lineage["parent_run_id"] or index["checked"]["sources"] != sources):
+                raise ValueError(f"s6_eval_{self.reference.lower()}_claim_mismatch")
             record["ledger_profile"] = self.ledger_profile
             record["index_source"] = {"run_id": lineage["parent_run_id"], "index_copy_sha256": index_sha,
                                       "ledger_sha256": lineage["parent_ledger_sha256"]}
             record["prior_stopped"] = lineage
+            combined_http = lineage["parent_http_attempts"] + self.limits.total_http_attempts
+            combined_micros = lineage["parent_committed_upper_micros"] + self.limit_micros
+            if self.reference == "C68":
+                from s6_followup_c52_parent import read_c67_stop
+
+                prior_c67 = read_c67_stop(prepare_followup_resume()[0])
+                if (prior_c67["index_copy_sha256"] != index_sha
+                        or combined_http + prior_c67["http_attempts"] != 34
+                        or combined_micros + prior_c67["settled_upper_micros"] != 2_337_479):
+                    raise ValueError("s6_eval_c68_claim_mismatch")
+                record["prior_followup"] = prior_c67
+            elif combined_http != 51 or combined_micros != 5_000_000:
+                raise ValueError("s6_eval_c67_claim_mismatch")
         elif self._fresh:
             manifest, _ = _read_artifact(run / "manifest.json")
             if self.reference in {"C58", "C60", "C62", "C64"}:

@@ -111,6 +111,36 @@ class FreshFormalAuthorizationTest(TestCase):
         self.assertEqual(claim["prior_stopped"], lineage)
         self.assertEqual(claim["index_source"]["index_copy_sha256"], self.index_sha)
 
+    def test_c68_claims_only_unstarted_c52_with_both_predecessors_bound(self):
+        from s6_followup_live_cases import prepare_followup_c52, prepare_followup_resume
+
+        manifest, frozen, cases, _ = prepare_followup_c52()
+        previous, _, previous_cases, _ = prepare_followup_resume()
+        self.assertEqual(cases, {"C52": previous_cases["C52"]})
+        self.assertEqual(manifest["java_read_scope"], {"C52": ["orders/query"]})
+        self.assertEqual(manifest["policy_sources"], previous["policy_sources"])
+        lineage = {"parent_run_id": auth.S6_EVAL_PARENT_ID, "parent_index_sha256": self.index_sha,
+                   "parent_ledger_sha256": "d" * 64, "parent_http_attempts": 10,
+                   "parent_committed_upper_micros": 3524}
+        parent = {**self.parent, "lineage": lineage}
+        stopped = {"http_attempts": 21, "settled_upper_micros": 22_069, "index_copy_sha256": self.index_sha}
+        self.enterContext(patch("s6_followup_resume.read_c66_parent", return_value=parent))
+        read_prior = self.enterContext(patch("s6_followup_c52_parent.read_c67_stop"))
+        self.write(self.work / "c66.claim.json", {"workspace_host": self.host, "model": FLASH_MODEL})
+        digest = frozen["manifest_sha256"]
+        authorization = auth.FormalAuthorization(self.head, self.rates, reference="C68", manifest_sha=digest)
+        run = self.new_run(manifest)
+        read_prior.return_value = {**stopped, "http_attempts": 22}
+        with self.assertRaisesRegex(ValueError, "s6_eval_c68_claim_mismatch"):
+            authorization.claim(run, digest, parent=parent, index_sha=self.index_sha)
+        self.assertFalse(authorization.claim_path.exists())
+        read_prior.return_value = stopped
+        claim = authorization.claim(run, digest, parent=parent, index_sha=self.index_sha)
+        self.assertEqual((claim["http_limit"], claim["limit_micros"]), (3, 2_311_886))
+        self.assertEqual(claim["prior_stopped"], lineage)
+        self.assertEqual(claim["prior_followup"], stopped)
+        read_prior.assert_called_with(previous)
+
     def make_stopped_faq(self):
         run = self.work / str(uuid4())
         run.mkdir()

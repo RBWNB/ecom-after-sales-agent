@@ -4,12 +4,15 @@ from copy import deepcopy
 
 from prepare_s6_evaluation import manifest_sha256, normalize_question
 from s6_followup_rehearsal import prepare_followup
-from after_sales_agent.live_budget import S6_EVAL_FOLLOWUP_RESUME_LIMITS, S6_EVAL_FOLLOWUP_RESUME_LIMIT_MICROS
+from after_sales_agent.live_budget import (
+    S6_EVAL_C52_LIMITS, S6_EVAL_C52_LIMIT_MICROS, S6_EVAL_FOLLOWUP_RESUME_LIMITS, S6_EVAL_FOLLOWUP_RESUME_LIMIT_MICROS,
+)
 
 
 C66_IDS = ("S10", "S21", "T22", "T41", "C23", "C35", "C38", "C52")
 C66_DATASET = "s6-followup-live-c66"
 C67_DATASET = "s6-followup-live-c67"
+C68_DATASET = "s6-followup-live-c68"
 C66_COMBINATION = frozenset({"T22", "T41"})
 C66_READS = {sample: ({"orders/query", "logistics/query", "tickets/context", "refunds/preview-status"} if sample in C66_COMBINATION else
                      {"orders/query"} if sample == "C52" else set()) for sample in C66_IDS}
@@ -56,6 +59,20 @@ def prepare_followup_resume() -> tuple[dict, dict, dict, list[tuple[str, str, di
     manifest.update(dataset_version=C67_DATASET, proposed_caps=caps)
     frozen.update(manifest_sha256=manifest_sha256(manifest), proposed_caps=caps)
     return manifest, frozen, selected, payloads
+
+
+def prepare_followup_c52() -> tuple[dict, dict, dict, list[tuple[str, str, dict]]]:
+    """从 C67 冻结题单取尚未派发的 C52，保持原输入与只读验收。"""
+    manifest, frozen, selected, payloads = prepare_followup_resume()
+    limits = S6_EVAL_C52_LIMITS
+    caps = {"qwen_http": limits.qwen_http_attempts, "query_embedding_http": limits.query_calls,
+            "document_embedding_http": limits.index_calls, "total_http": limits.total_http_attempts,
+            "limit_micros": S6_EVAL_C52_LIMIT_MICROS}
+    manifest.update(dataset_version=C68_DATASET, proposed_caps=caps,
+                    samples=[row for row in manifest["samples"] if row["sample_id"] == "C52"],
+                    java_read_scope={"C52": manifest["java_read_scope"]["C52"]})
+    frozen.update(manifest_sha256=manifest_sha256(manifest), proposed_caps=caps, samples=1)
+    return manifest, frozen, {"C52": selected["C52"]}, payloads
 
 
 def verify_followup_policy(sample: str, browser: dict, policy_sources: list[dict]) -> None:

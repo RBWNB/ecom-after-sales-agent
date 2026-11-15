@@ -17,7 +17,8 @@ import httpx
 
 from after_sales_agent.call_logging import PLAN_PARSE_ERROR_CODES, get_call_context
 from after_sales_agent.evidence import evidence_result_errors
-from after_sales_agent.live_budget import (S6_EVAL_FOLLOWUP_OFFLINE_PROFILE, S6_EVAL_LIMIT_MICROS, S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA,
+from after_sales_agent.live_budget import (S6_EVAL_C52_LIMIT_MICROS, S6_EVAL_C52_PROFILE, S6_EVAL_FOLLOWUP_OFFLINE_PROFILE,
+                                          S6_EVAL_LIMIT_MICROS, S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA,
                                           S6_EVAL_PROFILE, S6_EVAL_SCENE)
 from after_sales_agent.live_cost import settlement, validate_supplier_request
 from after_sales_agent.live_evidence import EvidenceError, _write_private_json
@@ -164,8 +165,10 @@ class FormalEvalRuntime(AcceptanceRuntime):
                  inherited_index: bool = False, followup_offline: bool = False,
                  index_parent_id: str | None = None):
         offline = authorization is None
-        followup_live = not offline and authorization.reference in {"C66", "C67"}
-        followup_resume = manifest.get("dataset_version") == "s6-followup-live-c67"
+        followup_live = not offline and authorization.reference in {"C66", "C67", "C68"}
+        dataset = manifest.get("dataset_version")
+        followup_c52 = dataset == "s6-followup-live-c68"
+        followup_resume = followup_c52 or dataset == "s6-followup-live-c67"
         if followup_offline and (not offline or inherited_index and not followup_resume):
             raise AcceptanceError("s6_eval_followup_offline_required")
         continuation = not offline and authorization.continuation
@@ -175,7 +178,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
                 or not 1024 <= int(java_url.rsplit(":", 1)[1]) <= 65535):
             raise AcceptanceError("s6_eval_java_endpoint_invalid")
         run = Path(run)
-        expected_profile = (authorization.ledger_profile if not offline else
+        expected_profile = (authorization.ledger_profile if not offline else S6_EVAL_C52_PROFILE if followup_c52 else
                             S6_EVAL_FOLLOWUP_OFFLINE_PROFILE if followup_offline else S6_EVAL_PROFILE)
         if (run.resolve() != run or run.name != ledger.run_id or ledger.profile != expected_profile
                 or ledger.path.resolve().parent != run):
@@ -215,7 +218,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
         self.turns = json.loads(json.dumps(case["turns"])) if case is not None else []
         self.write_limits = case_write_limits(case) if case and ("rubric" in case or not offline) else []
         self.read_limits = None
-        if followup_live or followup_offline and (followup_resume or manifest["dataset_version"] == "s6-followup-live-c66"):
+        if followup_live or followup_offline and (followup_resume or dataset == "s6-followup-live-c66"):
             expected_reads = manifest["java_read_scope"]
             self.read_limits = frozenset(expected_reads[self.sample_id]) if self.sample_id else frozenset()
             if not self.read_limits <= _READS:
@@ -248,7 +251,8 @@ class FormalEvalRuntime(AcceptanceRuntime):
         except FileExistsError:
             ledger.halt("s6_eval_segment_already_claimed")
             raise AcceptanceError("s6_eval_segment_already_claimed") from None
-        money_limit = authorization.limit_micros if not offline else S6_EVAL_LIMIT_MICROS
+        money_limit = (authorization.limit_micros if not offline else
+                       S6_EVAL_C52_LIMIT_MICROS if followup_c52 else S6_EVAL_LIMIT_MICROS)
         ledger.configure_money(limit_micros=money_limit,
             qwen_attempt_micros=FLASH_COST_POLICY["qwen_attempt_micros"],
             embedding_attempt_micros=FLASH_COST_POLICY["embedding_attempt_micros"], policy_sha256=FLASH_POLICY_SHA)

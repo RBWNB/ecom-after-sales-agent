@@ -95,3 +95,9 @@ PYTHONPATH=agent/src:scripts agent/.venv/bin/python scripts/run_s6_eval_rehearsa
 七场共 21 次供应商 HTTP，包括 14 次 Qwen、7 次查询向量、零新文档向量。七个题库的 21 条 MySQL 日志、对账文件和 SQLite 账本再次逐条核对，已结清费用上界 **¥0.022069**，无未结预留。C66 与 C67 累计 **31 次 HTTP、¥0.025593** 上界。C67 账本封存为 `query_budget_exhausted`，SHA-256 为 `17ef4f07ddd8f2916568d2f92b7b59c9ca25166c008ea32633bc075d86f9795e`。C66 原账本摘要仍与原记录一致。运行使用已核对的 [百炼 Qwen 规格与费率](https://help.aliyun.com/zh/model-studio/qwen3-8-flash) 和 [北京向量费率](https://help.aliyun.com/zh/model-studio/text-embedding-synchronous-api)。
 
 这次取得排序修复的真实小样本证据。九个完整浏览器请求段平均 4.108 秒，包含两次提交确认后的响应段，计时只覆盖请求执行段。正式覆盖率、任务完成率和时延继续引用 C62/C64 的 40/60、39/40 和 4.202 秒。C52 的真实证据及新的独立正式复评仍待安排。见 [正式评测结果](S6_FORMAL_REPORT.md#c64-正式续测结果)。
+
+## C68 单题补验
+
+用户询问是否只差 C52 并要求继续。小样本的真实对照只差 C52，沿用原题、合成初态、北京模型和 Java/MySQL 验收条件。只读核对 C66 和 C67 的封存证据，确认 C52 曾在创建会话前停止。新隔离库复制 C66 的七条文档向量和权威政策，冻结清单 SHA-256 为 `df195f8edec8faebfe9590a18a33e5adbe81b22faa37679c2140eb026da6a94b`。
+
+单题新批工程硬限为 2 次 Qwen、1 次查询向量、零文档向量，合计 3 次 HTTP、¥2.311886。C66、C67 已用 31 次 HTTP 和 ¥0.025593，计入后最多 34 次、¥2.337479。C52 只查询本轮订单状态，回答需引用物流停滞政策，区分查到的待收货与尚未核验的运输中断和满 72 小时条件。出现额外业务请求、证据门禁错误或供应商失败时停止，保留本次账本。
