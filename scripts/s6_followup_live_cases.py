@@ -4,10 +4,12 @@ from copy import deepcopy
 
 from prepare_s6_evaluation import manifest_sha256, normalize_question
 from s6_followup_rehearsal import prepare_followup
+from after_sales_agent.live_budget import S6_EVAL_FOLLOWUP_RESUME_LIMITS, S6_EVAL_FOLLOWUP_RESUME_LIMIT_MICROS
 
 
 C66_IDS = ("S10", "S21", "T22", "T41", "C23", "C35", "C38", "C52")
 C66_DATASET = "s6-followup-live-c66"
+C67_DATASET = "s6-followup-live-c67"
 C66_COMBINATION = frozenset({"T22", "T41"})
 C66_READS = {sample: ({"orders/query", "logistics/query", "tickets/context", "refunds/preview-status"} if sample in C66_COMBINATION else
                      {"orders/query"} if sample == "C52" else set()) for sample in C66_IDS}
@@ -42,6 +44,18 @@ def prepare_followup_live() -> tuple[dict, dict, dict, list[tuple[str, str, dict
     del manifest["faq_labeled_count"]
     return manifest, {"manifest_sha256": manifest_sha256(manifest), "regression_only": True,
                       "samples": len(selected), "proposed_caps": manifest["proposed_caps"]}, selected, payloads
+
+
+def prepare_followup_resume() -> tuple[dict, dict, dict, list[tuple[str, str, dict]]]:
+    """沿用 C66 场景、政策和 Java 门禁，冻结 C67 剩余预算。"""
+    manifest, frozen, selected, payloads = prepare_followup_live()
+    limits = S6_EVAL_FOLLOWUP_RESUME_LIMITS
+    caps = {"qwen_http": limits.qwen_http_attempts, "query_embedding_http": limits.query_calls,
+            "document_embedding_http": limits.index_calls, "total_http": limits.total_http_attempts,
+            "limit_micros": S6_EVAL_FOLLOWUP_RESUME_LIMIT_MICROS}
+    manifest.update(dataset_version=C67_DATASET, proposed_caps=caps)
+    frozen.update(manifest_sha256=manifest_sha256(manifest), proposed_caps=caps)
+    return manifest, frozen, selected, payloads
 
 
 def verify_followup_policy(sample: str, browser: dict, policy_sources: list[dict]) -> None:

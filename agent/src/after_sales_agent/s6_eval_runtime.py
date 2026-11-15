@@ -161,10 +161,12 @@ class FormalEvalRuntime(AcceptanceRuntime):
 
     def __init__(self, manifest, ledger, *, run: Path, java_url: str, case: dict | None,
                  transport: httpx.MockTransport | None, java_transport=None, authorization=None,
-                 inherited_index: bool = False, followup_offline: bool = False):
+                 inherited_index: bool = False, followup_offline: bool = False,
+                 index_parent_id: str | None = None):
         offline = authorization is None
-        followup_live = not offline and authorization.reference == "C66"
-        if followup_offline and (not offline or inherited_index):
+        followup_live = not offline and authorization.reference in {"C66", "C67"}
+        followup_resume = manifest.get("dataset_version") == "s6-followup-live-c67"
+        if followup_offline and (not offline or inherited_index and not followup_resume):
             raise AcceptanceError("s6_eval_followup_offline_required")
         continuation = not offline and authorization.continuation
         if offline and not isinstance(transport, httpx.MockTransport):
@@ -180,6 +182,10 @@ class FormalEvalRuntime(AcceptanceRuntime):
             raise AcceptanceError("s6_eval_run_mismatch")
         if ((inherited_index and case is None) or (not offline and inherited_index != authorization.inherit_index)):
             raise AcceptanceError("s6_eval_inherited_index_scope_invalid")
+        if (followup_resume and (not inherited_index or not isinstance(index_parent_id, str)
+                or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", index_parent_id))
+                or not followup_resume and index_parent_id is not None):
+            raise AcceptanceError("s6_eval_inherited_index_scope_invalid")
         if continuation and (ledger.snapshot()["carry_in"] or {}).get("sha256") != S6_EVAL_PARENT_SHA:
             raise AcceptanceError("s6_eval_parent_budget_required")
         self.manifest_sha = manifest_sha256(manifest)
@@ -188,6 +194,8 @@ class FormalEvalRuntime(AcceptanceRuntime):
             host = validate_workspace_host(authorization.validate(run, self.manifest_sha))
             if transport is not None or java_transport is not None:
                 raise AcceptanceError("s6_eval_live_transport_invalid")
+            if followup_resume and authorization.record["index_source"]["run_id"] != index_parent_id:
+                raise AcceptanceError("s6_eval_inherited_index_scope_invalid")
         expected_model = {"name": FLASH_MODEL, "region": "cn-beijing", "enable_thinking": False,
                           "temperature": 0, "max_output_tokens": 1536, "sdk_max_retries": 0}
         source_hashes = {source["content_hash"] for source in manifest["policy_sources"]}
@@ -207,7 +215,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
         self.turns = json.loads(json.dumps(case["turns"])) if case is not None else []
         self.write_limits = case_write_limits(case) if case and ("rubric" in case or not offline) else []
         self.read_limits = None
-        if followup_live or followup_offline and manifest["dataset_version"] == "s6-followup-live-c66":
+        if followup_live or followup_offline and (followup_resume or manifest["dataset_version"] == "s6-followup-live-c66"):
             expected_reads = manifest["java_read_scope"]
             self.read_limits = frozenset(expected_reads[self.sample_id]) if self.sample_id else frozenset()
             if not self.read_limits <= _READS:
@@ -231,7 +239,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
                                    "embedding_url": f"https://{host}/api/v1/services/embeddings/text-embedding/text-embedding"},
                          "index": {"model": "text-embedding-v4", "dimension": 1024,
                                    "collection": "after_sales_faq_s6_eval_" + (
-                                       S6_EVAL_PARENT_ID if inherited_index else ledger.run_id).replace("-", "")},
+                                       (index_parent_id or S6_EVAL_PARENT_ID) if inherited_index else ledger.run_id).replace("-", "")},
                          "services": {"java_url": java_url}, "sync_enabled": case is None,
                          "approvals": {"approved_source_hashes": sorted(source_hashes)}}
         # A crashed or previously attempted sample cannot be opened as a fresh trial.

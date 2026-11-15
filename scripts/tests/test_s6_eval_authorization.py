@@ -80,6 +80,37 @@ class FreshFormalAuthorizationTest(TestCase):
         with self.assertRaisesRegex(ValueError, "s6_eval_authorization_already_claimed"):
             auth.FormalAuthorization(self.head, self.rates, reference="C66", manifest_sha=digest)
 
+    def test_c67_only_claims_the_verified_c66_copy_and_residual_caps(self):
+        from s6_followup_live_cases import prepare_followup_live, prepare_followup_resume
+
+        prior, prior_frozen, prior_cases, _ = prepare_followup_live()
+        manifest, frozen, cases, _ = prepare_followup_resume()
+        self.assertEqual(cases, prior_cases)
+        self.assertEqual(manifest["policy_sources"], prior["policy_sources"])
+        digest = frozen["manifest_sha256"]
+        lineage = {"parent_run_id": auth.S6_EVAL_PARENT_ID, "parent_index_sha256": self.index_sha,
+                   "parent_ledger_sha256": "d" * 64, "parent_http_attempts": 10,
+                   "parent_committed_upper_micros": 3524}
+        self.policies.append({"faq_id": "test-6", "content_hash": "e" * 64})
+        parent = {**self.parent, "lineage": lineage}
+        self.enterContext(patch("s6_followup_resume.read_c66_parent", return_value=parent))
+        self.write(self.work / "c66.claim.json", {"workspace_host": self.host, "model": FLASH_MODEL})
+        with self.assertRaisesRegex(ValueError, "s6_eval_authorized_manifest_mismatch"):
+            auth.FormalAuthorization(self.head, self.rates, reference="C67", manifest_sha=prior_frozen["manifest_sha256"])
+        authorization = auth.FormalAuthorization(self.head, self.rates, reference="C67", manifest_sha=digest)
+        self.assertTrue(authorization.inherit_index)
+        self.assertEqual(authorization.limits.index_calls, 0)
+        with self.assertRaisesRegex(ValueError, "s6_eval_authorization_required"):
+            authorization.read_key()
+        run = self.new_run(manifest)
+        with self.assertRaisesRegex(ValueError, "s6_eval_c67_claim_mismatch"):
+            authorization.claim(run, digest, parent=parent, index_sha="0" * 64)
+        self.assertFalse(authorization.claim_path.exists())
+        claim = authorization.claim(run, digest, parent=parent, index_sha=self.index_sha)
+        self.assertEqual((claim["http_limit"], claim["limit_micros"]), (41, 4_996_476))
+        self.assertEqual(claim["prior_stopped"], lineage)
+        self.assertEqual(claim["index_source"]["index_copy_sha256"], self.index_sha)
+
     def make_stopped_faq(self):
         run = self.work / str(uuid4())
         run.mkdir()

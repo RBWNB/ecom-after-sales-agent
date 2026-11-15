@@ -16,6 +16,9 @@ from after_sales_agent.live_budget import (
     S6_EVAL_FOLLOWUP_LIVE_LIMITS,
     S6_EVAL_FOLLOWUP_LIVE_PROFILE,
     S6_EVAL_FOLLOWUP_OFFLINE_PROFILE,
+    S6_EVAL_FOLLOWUP_RESUME_LIMIT_MICROS,
+    S6_EVAL_FOLLOWUP_RESUME_LIMITS,
+    S6_EVAL_FOLLOWUP_RESUME_PROFILE,
     S6_EVAL_LIMIT_MICROS,
     S6_EVAL_LIMITS,
     S6_EVAL_PROFILE,
@@ -194,7 +197,9 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
                     (S6_FAQ_CORRECTIVE_PROFILE, S6_FAQ_CORRECTIVE_LIMITS, 7, S6_FAQ_CORRECTIVE_LIMIT_MICROS, "faq_corrective"),
                     (S6_T24_LIVE_PROFILE, S6_T24_LIVE_LIMITS, 9, S6_T24_LIVE_LIMIT_MICROS, "t24_live"),
                     (S6_T24_CORRECTIVE_PROFILE, S6_T24_CORRECTIVE_LIMITS, 10, S6_T24_CORRECTIVE_LIMIT_MICROS, "t24_corrective"),
-                    (S6_EVAL_V3_RESUME_PROFILE, S6_EVAL_V3_RESUME_LIMITS, 11, S6_EVAL_V3_RESUME_LIMIT_MICROS, "eval_v3_resume")]
+                    (S6_EVAL_V3_RESUME_PROFILE, S6_EVAL_V3_RESUME_LIMITS, 11, S6_EVAL_V3_RESUME_LIMIT_MICROS, "eval_v3_resume"),
+                    (S6_EVAL_FOLLOWUP_RESUME_PROFILE, S6_EVAL_FOLLOWUP_RESUME_LIMITS, 14,
+                     S6_EVAL_FOLLOWUP_RESUME_LIMIT_MICROS, "eval_followup_resume")]
         for profile, limits, schema_version, cap, prefix in profiles:
             with self.subTest(profile=profile):
                 run_id = str(uuid4())
@@ -285,6 +290,35 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
         self.assertEqual(snapshot["remaining"]["total_http_attempts"], 47)
         self.assertEqual(snapshot["money"]["unsettled_reserved_micros"], 4_615_580)
         self.assertEqual(snapshot["money"]["remaining_micros"], 384_420)
+
+    def test_followup_resume_enforces_c66_remaining_allowance_after_reopen(self):
+        ledger = BudgetLedger(self.path, self.run_id, profile=S6_EVAL_FOLLOWUP_RESUME_PROFILE)
+        self.addCleanup(ledger.close)
+        self.assert_code("eval_followup_resume_budget_limits_invalid", BudgetLedger, self.path, self.run_id,
+                         S6_EVAL_FOLLOWUP_LIVE_LIMITS, profile=S6_EVAL_FOLLOWUP_RESUME_PROFILE)
+        self.assert_code("eval_followup_resume_money_limit_invalid", self.configure_money, ledger, limit=5_000_000)
+        self.configure_money(ledger, limit=4_996_476)
+        segment = self.begin(ledger)
+        planned = {"INDEX_EMBEDDING": 0, "QUERY_EMBEDDING": 7, "AGENT_CHAT": 17, "EVIDENCE_CHECK": 17}
+        for kind, count in planned.items():
+            for _ in range(count):
+                self.finish_one(ledger, segment, kind)
+        ledger.seal_segment(segment)
+        ledger.close()
+
+        self.assert_code("budget_profile_mismatch", BudgetLedger, self.path, self.run_id,
+                         profile=S6_EVAL_FOLLOWUP_LIVE_PROFILE)
+        reopened = BudgetLedger(self.path, self.run_id, profile=S6_EVAL_FOLLOWUP_RESUME_PROFILE)
+        self.addCleanup(reopened.close)
+        snapshot = reopened.snapshot()
+        self.assertEqual(snapshot["http_attempts"], planned)
+        self.assertEqual(snapshot["total_http_attempts"], 41)
+        self.assertEqual(snapshot["remaining"], dict(qwen_calls=0, index_calls=0, query_calls=0,
+                                                     qwen_http_attempts=0, total_http_attempts=0))
+        self.assertEqual(snapshot["money"]["limit_micros"], 4_996_476)
+        self.assertEqual(snapshot["money"]["committed_upper_micros"], 410)
+        self.assert_code("adapter_budget_exhausted", self.reserve, reopened, self.begin(reopened), "AGENT_CHAT")
+        self.assertEqual(reopened.snapshot()["total_http_attempts"], 41)
 
     def test_completed_faq_ledger_requires_seal_settlement_and_three_calls_per_case(self):
         ledger = BudgetLedger(self.path, self.run_id, profile=S6_FAQ_LIVE_PROFILE)
