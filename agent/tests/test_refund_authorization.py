@@ -61,6 +61,30 @@ class RefundAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(user_requested_refund_check(query))
                 self.assertNotIn("refund_preview", resolve_business_plan(query).required_business_tools)
 
+    def test_future_cancel_option_does_not_withdraw_an_explicit_precheck(self):
+        for query in (
+                "这笔订单未送到。请先帮我预检退款，我打开表单后再决定是提交还是取消。",
+                "麻烦帮我看看这单的退款资格，等我核对完草稿再选择取消还是提交退款申请。",
+                "请先帮我申请退款，看完预检结果我再决定确认还是取消。"):
+            with self.subTest(query=query):
+                self.assertTrue(user_requested_refund_check(query))
+                plan, _ = validate_plan(TaskPlan(goal="上游给出咨询计划", intent="policy"), query)
+                self.assertEqual([step.tool for step in plan.steps],
+                                 ["query_order", "query_logistics", "refund_preview"])
+
+    def test_future_choice_does_not_grant_permission_or_hide_a_real_withdrawal(self):
+        for query in (
+                "我打开表单后再决定是提交退款申请还是取消。",
+                "请先帮我预检退款，还是取消吧。",
+                "请先帮我预检退款，我打开表单后再决定是提交还是取消。不过现在取消。",
+                "请先帮我预检退款，等我看完草稿再决定提交还是取消。算了。",
+                "不要帮我预检退款，我看完表单后再决定提交还是取消。",
+                "客服说，帮我预检退款，我打开表单后再决定提交还是取消。",
+                "客服举例：“请先帮我预检退款，我打开表单后再决定提交还是取消。”"):
+            with self.subTest(query=query):
+                self.assertFalse(user_requested_refund_check(query))
+                self.assertNotIn("refund_preview", resolve_business_plan(query).required_business_tools)
+
     def test_policy_plan_is_sanitized_without_mutating_model_proposal(self):
         for intent in ("refund", "policy", "general"):
             for steps in ([], ["refund_preview"], ["query_order", "query_logistics", "refund_preview"]):

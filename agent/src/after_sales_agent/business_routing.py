@@ -80,6 +80,13 @@ _REQUEST_WITHDRAWAL = re.compile(
     r"^(?:我|那|这次|这个|先|暂时|现在|请|就)*(?:不用|不要|不需要|不必|无需|暂不|先不|别|拒绝|取消|算了|免了|没有同意)"
     r"(?:了|吧|啦|谢谢)?$"
 )
+_REFUND_CLAUSE_BOUNDARY = re.compile(_HUMAN_CLAUSE.pattern.replace("|还是", "") + r"|并且|并|同时")
+_REFUND_SUBMISSION_OPTION = r"(?:提交|确认)(?:(?:模拟)?退款申请)?"
+_DEFERRED_REFUND_CHOICE = re.compile(
+    r"(?:等)?(?:我)?(?:打开|查看|核对|看完)(?:完)?(?:表单|草稿|预检结果)(?:之后|后)?"
+    r"(?:我)?(?:再|才)(?:决定|选择)(?:是|要)?"
+    rf"(?:{_REFUND_SUBMISSION_OPTION}还是取消|取消还是{_REFUND_SUBMISSION_OPTION})"
+)
 _INFORMATIONAL_REQUEST = re.compile(r"如何|怎么|什么意思|是什么意思|什么是|规则|政策|流程|收费|费用|按钮|选项|功能|例子|示例|引用|转述")
 _DIRECT_REQUEST_PREFIX = re.compile(
     r"(?:请|麻烦|劳烦|帮我|为我|替我|给我|我(?:要|需要|希望|同意|决定|选择|要求)|我想(?:要|请|让))"
@@ -159,6 +166,13 @@ def user_requested_human(query: str) -> bool:
     return requested_ticket_kind(query) is not None
 
 
+def _refund_request_clauses(text: str):
+    """Preserve the usual split unless the whole span is a future choice."""
+    for span in _REFUND_CLAUSE_BOUNDARY.split(text):
+        if not _DEFERRED_REFUND_CHOICE.fullmatch(span):
+            yield from filter(None, span.split("还是"))
+
+
 def user_requested_refund_check(query: str) -> bool:
     """Conservative current-user permission for a case preview, never model intent.
 
@@ -169,7 +183,7 @@ def user_requested_refund_check(query: str) -> bool:
     authorized = False
     reported_introduction = False
     example_introduction = False
-    for clause in filter(None, re.split(_HUMAN_CLAUSE.pattern + r"|并且|并|同时", text)):
+    for clause in _refund_request_clauses(text):
         # A request-shaped continuation can still be part of a hypothetical example.
         example_introduction |= bool(_REFUND_PRECHECK_EXAMPLE.search(clause))
         if _REPORTED_REQUEST.search(clause) or _HISTORICAL_REQUEST.search(clause):
