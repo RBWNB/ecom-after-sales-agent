@@ -6,11 +6,12 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 from uuid import UUID
 
 from prepare_s6_evaluation import (DATA_V2, DATA_V3, FAQ_CORRECTIVE_IDS, FAQ_LIVE_IDS, prepare,
                                    prepare_faq_live, prepare_t24_live, t24_live_case)
-from run_s6_smoke import ROOT, WORK as SMOKE_WORK, require_clean
+from run_s6_smoke import LOCAL_ENV, ROOT, WORK as SMOKE_WORK, require_clean
 from s6_eval_fixtures import FIXTURES, WORK, check_target
 from s6_eval_resume import read_stopped_formal, require_formal_resume_source
 from s6_eval_v3_resume import read_stopped_v3, require_v3_resume_source
@@ -22,8 +23,10 @@ from after_sales_agent.live_budget import (
     S6_EVAL_PROFILE, S6_EVAL_V2_LIMIT_MICROS, S6_EVAL_V2_LIMITS, S6_EVAL_V2_PROFILE,
     S6_EVAL_FOLLOWUP_LIVE_LIMIT_MICROS, S6_EVAL_FOLLOWUP_LIVE_LIMITS, S6_EVAL_FOLLOWUP_LIVE_PROFILE,
     S6_EVAL_FOLLOWUP_RESUME_LIMIT_MICROS, S6_EVAL_FOLLOWUP_RESUME_LIMITS, S6_EVAL_FOLLOWUP_RESUME_PROFILE,
+    S6_EVAL_LATENCY_LIMIT_MICROS, S6_EVAL_LATENCY_LIMITS, S6_EVAL_LATENCY_PROFILE,
     S6_EVAL_RESUME_LIMIT_MICROS, S6_EVAL_RESUME_LIMITS, S6_EVAL_RESUME_PROFILE,
     S6_EVAL_V3_RESUME_LIMIT_MICROS, S6_EVAL_V3_RESUME_LIMITS, S6_EVAL_V3_RESUME_PROFILE,
+    S6_EVAL_V4_LIMIT_MICROS, S6_EVAL_V4_LIMITS, S6_EVAL_V4_PROFILE,
     S6_FAQ_CORRECTIVE_LIMIT_MICROS, S6_FAQ_CORRECTIVE_LIMITS, S6_FAQ_CORRECTIVE_PROFILE,
     S6_FAQ_LIVE_LIMIT_MICROS, S6_FAQ_LIVE_LIMITS, S6_FAQ_LIVE_PROFILE,
     S6_T24_CORRECTIVE_LIMIT_MICROS, S6_T24_CORRECTIVE_LIMITS, S6_T24_CORRECTIVE_PROFILE,
@@ -54,10 +57,15 @@ _FRESH_PROFILES = {
     "C66": (S6_EVAL_FOLLOWUP_LIVE_PROFILE, S6_EVAL_FOLLOWUP_LIVE_LIMITS, S6_EVAL_FOLLOWUP_LIVE_LIMIT_MICROS),
     "C67": (S6_EVAL_FOLLOWUP_RESUME_PROFILE, S6_EVAL_FOLLOWUP_RESUME_LIMITS, S6_EVAL_FOLLOWUP_RESUME_LIMIT_MICROS),
     "C68": (S6_EVAL_C52_PROFILE, S6_EVAL_C52_LIMITS, S6_EVAL_C52_LIMIT_MICROS),
+    "C69": (S6_EVAL_LATENCY_PROFILE, S6_EVAL_LATENCY_LIMITS, S6_EVAL_LATENCY_LIMIT_MICROS),
+    "C70": (S6_EVAL_V4_PROFILE, S6_EVAL_V4_LIMITS, S6_EVAL_V4_LIMIT_MICROS),
 }
 _C66_MANIFEST_SHA = "06b4260ecc6260f23f019badd10416af2c6bb3b0103752a4a06c9ecf87347a89"
 _C67_MANIFEST_SHA = "978d333d4db0b74b597950c6e60bd823be4ee3c2f7b1d5492411b8f30ffa88ca"
 _C68_MANIFEST_SHA = "df195f8edec8faebfe9590a18a33e5adbe81b22faa37679c2140eb026da6a94b"
+_C69_MANIFEST_SHA = "e2655147acde63717c493fbb78c41e0eceeef5910ab5ef1c398d9472e86ae4ed"
+_C70_MANIFEST_SHA = "7e02297f3e5784becba3c2e26b213ca21e683486b0b48f521b77c91b95cb402e"
+_REEVALUATION = {"C69", "C70"}
 _STOPPED_FAQ_RUN = "5c63c98a-c2bc-4f49-9294-c0c7923b52c5"
 _STOPPED_FAQ_CLAIM_SHA = "651cfce4236c036858eca3957111841cc115ccfa23bdd2968a3540b0bf37548f"
 _STOPPED_FAQ_SUMMARY_SHA = "5769fef230c91a5e7f3682d709fa3b0a3bf7736287e7b96c995445ed15e590d8"
@@ -92,6 +100,35 @@ def _read_artifact(path: Path) -> tuple[dict, str]:
     if not isinstance(record, dict):
         raise ValueError("s6_eval_authorization_artifact_invalid")
     return record, sha256(data).hexdigest()
+
+
+def require_reevaluation_source(head: str) -> None:
+    """冻结候选应用和依赖，允许新增评测工具及其回归测试。"""
+    from check_s6_reevaluation import V4_APPLICATION
+
+    try:
+        subprocess.run(["git", "merge-base", "--is-ancestor", V4_APPLICATION, head], cwd=ROOT,
+                       env=LOCAL_ENV, capture_output=True, check=True, timeout=5)
+        subprocess.run(["git", "diff", "--no-ext-diff", "--quiet", V4_APPLICATION, head, "--",
+                        "agent", "java-business-api", "web", ".python-version", ".nvmrc",
+                        ":(exclude)agent/tests", ":(exclude)agent/src/after_sales_agent/live_budget.py",
+                        ":(exclude)agent/src/after_sales_agent/s6_eval_runtime.py"], cwd=ROOT,
+                       env=LOCAL_ENV, capture_output=True, check=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("s6_eval_reevaluation_source_changed") from None
+
+
+def _completed_latency_proof() -> dict:
+    """以 C69 封存账本及逐题证据重算放行决定。"""
+    from s6_latency_regression import read_latency_gate
+
+    return read_latency_gate()
+
+
+def _reevaluation_plan(reference: str) -> tuple[dict, dict]:
+    from check_s6_reevaluation import prepare_formal_reevaluation, prepare_latency_regression
+
+    return (prepare_latency_regression() if reference == "C69" else prepare_formal_reevaluation())[:2]
 
 
 def _stopped_faq_proof() -> dict:
@@ -348,11 +385,14 @@ class FormalAuthorization:
             raise ValueError("s6_eval_authorized_manifest_mismatch")
         if self.reference == "C61" and git_sha != _STOPPED_T24_HEAD:
             raise ValueError("s6_eval_historical_execution_version_required")
-        approved_followup = {"C66": _C66_MANIFEST_SHA, "C67": _C67_MANIFEST_SHA, "C68": _C68_MANIFEST_SHA}.get(self.reference)
+        approved_followup = {"C66": _C66_MANIFEST_SHA, "C67": _C67_MANIFEST_SHA, "C68": _C68_MANIFEST_SHA,
+                             "C69": _C69_MANIFEST_SHA, "C70": _C70_MANIFEST_SHA}.get(self.reference)
         if approved_followup is not None and manifest_sha != approved_followup:
             raise ValueError("s6_eval_authorized_manifest_mismatch")
         require_clean(git_sha)
         check_rates(rates_checked_at)
+        if self.reference in _REEVALUATION:
+            require_reevaluation_source(git_sha)
         self.continuation = continuation
         self.inherit_index = (self._fresh and self.reference != "C66") or continuation
         self.claim_path = WORK / f"{self.reference.lower()}.claim.json"
@@ -365,6 +405,9 @@ class FormalAuthorization:
         self._stopped_t24_proof = _stopped_t24_proof() if self.reference == "C63" else None
         self._faq_proof = _completed_faq_proof() if self.reference in {"C58", "C60"} else None
         self._t24_proof = _completed_t24_proof() if self.reference in {"C62", "C64"} else None
+        self._latency_proof = _completed_latency_proof() if self.reference == "C70" else None
+        if self.reference == "C70" and self._latency_proof["git_sha"] != git_sha:
+            raise ValueError("s6_eval_latency_git_mismatch")
         if self.reference == "C62" and self._t24_proof["git_sha"] != git_sha:
             raise ValueError("s6_eval_t24_live_git_mismatch")
         self._prior_formal = None
@@ -397,7 +440,7 @@ class FormalAuthorization:
         if manifest_sha != self.manifest_sha or run.parent != WORK or run.resolve() != run:
             raise ValueError("s6_eval_authorized_manifest_mismatch")
         check_target(run)
-        if self.reference in {"C67", "C68"}:
+        if self.reference in {"C67", "C68"} | _REEVALUATION:
             historical = WORK / "c66.claim.json"
         else:
             historical = _CLAIM if self.inherit_index else SMOKE_WORK / "c53.claim.json"
@@ -466,6 +509,41 @@ class FormalAuthorization:
                 record["prior_followup"] = prior_c67
             elif combined_http != 51 or combined_micros != 5_000_000:
                 raise ValueError("s6_eval_c67_claim_mismatch")
+        elif self.reference in _REEVALUATION:
+            from after_sales_agent.faq_contracts import IndexConfig
+            from s6_followup_resume import C66_COLLECTION, read_c66_parent
+
+            manifest, _ = _read_artifact(run / "manifest.json")
+            freeze, _ = _read_artifact(run / "freeze.json")
+            index, _ = _read_artifact(run / "inherited-index.json")
+            expected, expected_freeze = _reevaluation_plan(self.reference)
+            caps = {"qwen_http": self.limits.qwen_http_attempts, "query_embedding_http": self.limits.query_calls,
+                    "document_embedding_http": 0, "total_http": self.limits.total_http_attempts,
+                    "limit_micros": self.limit_micros}
+            original_manifest = prepare_followup_live()[0]
+            parent_evidence = read_c66_parent(original_manifest, verify_mysql=False)
+            lineage = parent_evidence["lineage"]
+            sources = {row["faq_id"]: row["content_hash"] for row in parent_evidence["policies"]}
+            fingerprint = IndexConfig("text-embedding-v4", 1024, C66_COLLECTION).fingerprint
+            if (manifest != expected or manifest_sha256(manifest) != manifest_sha or freeze != expected_freeze
+                    or manifest["proposed_caps"] != caps or self.limits.index_calls != 0
+                    or manifest["policy_sources"] != original_manifest["policy_sources"]
+                    or parent is None or parent["lineage"] != lineage or parent["policies"] != parent_evidence["policies"]
+                    or parent["host"] != host or host != parent_evidence["host"]
+                    or index_sha != lineage["parent_index_sha256"] or index["copy_sha256"] != index_sha
+                    or index["parent_run_id"] != lineage["parent_run_id"]
+                    or index["checked"] != {"count": 7, "index_fingerprint": fingerprint, "sources": sources}):
+                raise ValueError(f"s6_eval_{self.reference.lower()}_claim_mismatch")
+            record["ledger_profile"] = self.ledger_profile
+            record["index_source"] = {"run_id": lineage["parent_run_id"], "index_copy_sha256": index_sha,
+                                      "ledger_sha256": lineage["parent_ledger_sha256"]}
+            if self.reference == "C70":
+                proof = _completed_latency_proof()
+                if (proof != self._latency_proof or proof["git_sha"] != record["freeze"]["head"]
+                        or proof["workspace_host"] != host or proof["index_source"] != record["index_source"]
+                        or proof["lock_sha256"] != record["freeze"]["lock_sha256"] or proof["run_id"] == run.name):
+                    raise ValueError("s6_eval_latency_proof_changed")
+                record["latency_gate"] = proof
         elif self._fresh:
             manifest, _ = _read_artifact(run / "manifest.json")
             if self.reference in {"C58", "C60", "C62", "C64"}:

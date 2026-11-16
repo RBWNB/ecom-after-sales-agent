@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from hashlib import sha256
 import json
 from pathlib import Path
 
@@ -14,8 +15,15 @@ from prepare_s6_evaluation import (
 )
 from s6_followup_live_cases import prepare_followup_live
 
+from after_sales_agent.live_budget import (
+    S6_EVAL_LATENCY_LIMITS, S6_EVAL_LATENCY_LIMIT_MICROS, S6_EVAL_V4_LIMITS, S6_EVAL_V4_LIMIT_MICROS,
+)
+
 
 _C66_MANIFEST_SHA = "06b4260ecc6260f23f019badd10416af2c6bb3b0103752a4a06c9ecf87347a89"
+V4_DATASET = DATA.parent.parent / "work/s6-reevaluation/independent-v4"
+V4_DATASET_SHA = "6945080e32462e7574c1b98c5a9e882f8bdbdbe685238bfe88aba6a1f59286e1"
+V4_APPLICATION = "f1798c8d4f3d7703365ffe02f2a6c9699ce7c264"
 _FAULT_IDS = {"S17", "S18", "S19", "S20"}
 _EVIDENCE = {"public_sse", "java_mysql", "faq_authority"}
 _ZERO_WRITES = dict.fromkeys(_WRITE_KEYS, 0)
@@ -192,6 +200,50 @@ def prepare_reevaluation(dataset: Path) -> tuple[dict, dict]:
 def check_dataset(dataset: Path) -> dict:
     """供命令行返回候选清单的结构核对摘要。"""
     return prepare_reevaluation(dataset)[1]
+
+
+def prepare_latency_regression() -> tuple[dict, dict, dict, list]:
+    """冻结 C69 的原八场，只改变运行版本和本批预算。"""
+    manifest, frozen, selected, payloads = prepare_followup_live()
+    limits = S6_EVAL_LATENCY_LIMITS
+    caps = {"qwen_http": limits.qwen_http_attempts, "query_embedding_http": limits.query_calls,
+            "document_embedding_http": limits.index_calls, "total_http": limits.total_http_attempts,
+            "limit_micros": S6_EVAL_LATENCY_LIMIT_MICROS}
+    manifest.update(dataset_version="s6-latency-c69", proposed_caps=caps)
+    frozen.update(manifest_sha256=manifest_sha256(manifest), proposed_caps=caps)
+    return manifest, frozen, selected, payloads
+
+
+def prepare_formal_reevaluation() -> tuple[dict, dict, dict]:
+    """绑定复核通过的 C70 题单和原始文件摘要，生成正式执行清单。"""
+    dataset = V4_DATASET
+    if dataset.resolve() != dataset or any((dataset / name).is_symlink()
+            for name in ("manifest.json", "reviewed-freeze.json")):
+        raise ValueError("s6_reevaluation_freeze_path_invalid")
+    manifest, frozen = prepare_reevaluation(dataset)
+    review = json.loads((dataset / "reviewed-freeze.json").read_text(encoding="utf-8"))
+    original = json.loads((dataset / "manifest.json").read_text(encoding="utf-8"))
+    inputs = {name: sha256((dataset / name).read_bytes()).hexdigest() for name, _, _ in _CASE_FILES}
+    limits = S6_EVAL_V4_LIMITS
+    caps = {"qwen_http": limits.qwen_http_attempts, "query_embedding_http": limits.query_calls,
+            "document_embedding_http": limits.index_calls, "total_http": limits.total_http_attempts,
+            "limit_micros": S6_EVAL_V4_LIMIT_MICROS}
+    if (manifest != original or frozen["dataset_sha256"] != V4_DATASET_SHA
+            or review != {**frozen, "application_git_sha": V4_APPLICATION, "input_sha256": inputs}
+            or frozen["estimated_supplier_http_upper"] != {
+                "qwen": caps["qwen_http"], "query_embedding": caps["query_embedding_http"],
+                "document_embedding": caps["document_embedding_http"], "total": caps["total_http"]}
+            or frozen["effect_request_segments"] != {"chat": 151, "resume": 20}
+            or frozen["planned_live_inserts"] != {"preview": 27, "refund": 22, "ticket": 29, "supplement": 12}):
+        raise ValueError("s6_reevaluation_freeze_mismatch")
+    selected = {case["sample_id"]: case for case in load_cases(dataset)}
+    manifest["faq_labeled_count"] = sum("faq_expected_status" in case["rubric"] for case in selected.values())
+    manifest.update(proposed_caps=caps, candidate_sha256=V4_DATASET_SHA,
+                    execution_order=[*sorted(_FAULT_IDS),
+                                     *[key for key in selected if key.startswith("S") and key not in _FAULT_IDS],
+                                     *[key for key in selected if not key.startswith("S")]])
+    frozen.update(manifest_sha256=manifest_sha256(manifest), proposed_caps=caps)
+    return manifest, frozen, selected
 
 
 def main() -> int:

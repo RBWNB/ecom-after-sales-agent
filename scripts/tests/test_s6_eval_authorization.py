@@ -52,6 +52,92 @@ class FreshFormalAuthorizationTest(TestCase):
             "copy_sha256": self.index_sha, "checked": {"sources": {row["faq_id"]: row["content_hash"] for row in self.policies}}})
         return run
 
+    def new_reevaluation_run(self, manifest, frozen):
+        from after_sales_agent.faq_contracts import IndexConfig
+        from s6_followup_resume import C66_COLLECTION, C66_PARENT
+
+        run = self.new_run(manifest)
+        self.write(run / "freeze.json", frozen)
+        policies = [{"faq_id": f"test-{index}", "content_hash": row["content_hash"]}
+                    for index, row in enumerate(manifest["policy_sources"])]
+        checked = {"count": 7, "index_fingerprint": IndexConfig("text-embedding-v4", 1024, C66_COLLECTION).fingerprint,
+                   "sources": {row["faq_id"]: row["content_hash"] for row in policies}}
+        lineage = {"parent_run_id": C66_PARENT.name, "parent_index_sha256": self.index_sha,
+                   "parent_ledger_sha256": "d" * 64}
+        parent = {"host": self.host, "lineage": lineage, "policies": policies}
+        self.enterContext(patch("s6_followup_resume.read_c66_parent", return_value=parent))
+        self.enterContext(patch.object(auth, "require_reevaluation_source"))
+        self.write(self.work / "c66.claim.json", {"workspace_host": self.host, "model": FLASH_MODEL})
+        self.write(run / "inherited-index.json", {"parent_run_id": C66_PARENT.name,
+                                                "copy_sha256": self.index_sha, "checked": checked})
+        return run, parent
+
+    def test_c69_claim_requires_frozen_plan_and_exact_c66_index(self):
+        from check_s6_reevaluation import prepare_latency_regression
+
+        manifest, frozen, _, _ = prepare_latency_regression()
+        run, parent = self.new_reevaluation_run(manifest, frozen)
+        digest = manifest_sha256(manifest)
+        with self.assertRaisesRegex(ValueError, "s6_eval_authorized_manifest_mismatch"):
+            auth.FormalAuthorization(self.head, self.rates, reference="C69", manifest_sha="0" * 64)
+        authorization = auth.FormalAuthorization(self.head, self.rates, reference="C69", manifest_sha=digest)
+        with self.assertRaisesRegex(ValueError, "s6_eval_authorization_required"):
+            authorization.read_key()
+        with self.assertRaisesRegex(ValueError, "s6_eval_c69_claim_mismatch"):
+            authorization.claim(run, digest, parent=parent, index_sha="0" * 64)
+        self.write(run / "freeze.json", {**frozen, "manifest_sha256": "0" * 64})
+        with self.assertRaisesRegex(ValueError, "s6_eval_c69_claim_mismatch"):
+            authorization.claim(run, digest, parent=parent, index_sha=self.index_sha)
+        self.assertFalse(authorization.claim_path.exists())
+        self.write(run / "freeze.json", frozen)
+        claim = authorization.claim(run, digest, parent=parent, index_sha=self.index_sha)
+        self.assertEqual((claim["http_limit"], claim["limit_micros"], authorization.limits.index_calls), (44, 2_000_000, 0))
+        self.assertEqual(claim["index_source"]["run_id"], parent["lineage"]["parent_run_id"])
+        self.assertNotIn("latency_gate", claim)
+        self.assertNotIn("parent", claim)
+
+    def test_c70_requires_passing_same_head_latency_proof_unchanged_at_claim(self):
+        from s6_followup_live_cases import prepare_followup_live
+
+        manifest = {**prepare_followup_live()[0], "dataset_version": "synthetic-test-v4",
+                    "proposed_caps": {"qwen_http": 758, "query_embedding_http": 177,
+                                      "document_embedding_http": 0, "total_http": 935, "limit_micros": 5_000_000}}
+        digest = manifest_sha256(manifest)
+        frozen = {"manifest_sha256": digest, "synthetic_test_only": True}
+        run, parent = self.new_reevaluation_run(manifest, frozen)
+        lineage = parent["lineage"]
+        proof = {"git_sha": self.head, "workspace_host": self.host, "lock_sha256": {}, "run_id": str(uuid4()),
+                 "index_source": {"run_id": lineage["parent_run_id"], "index_copy_sha256": self.index_sha,
+                                  "ledger_sha256": lineage["parent_ledger_sha256"]}, "main_elapsed_us": [1_500_000] * 8}
+        self.enterContext(patch.object(auth, "_C70_MANIFEST_SHA", digest))
+        self.enterContext(patch.object(auth, "_reevaluation_plan", return_value=(manifest, frozen)))
+        read_latency = self.enterContext(patch.object(auth, "_completed_latency_proof"))
+        read_latency.side_effect = ValueError("s6_eval_test_latency_not_passed")
+        with self.assertRaisesRegex(ValueError, "s6_eval_test_latency_not_passed"):
+            auth.FormalAuthorization(self.head, self.rates, reference="C70", manifest_sha=digest)
+        read_latency.side_effect = None
+        read_latency.return_value = {**proof, "git_sha": "b" * 40}
+        with self.assertRaisesRegex(ValueError, "s6_eval_latency_git_mismatch"):
+            auth.FormalAuthorization(self.head, self.rates, reference="C70", manifest_sha=digest)
+        for key, wrong in (("workspace_host", "other-host"), ("index_source", {}), ("lock_sha256", {"changed": "yes"}),
+                           ("run_id", run.name)):
+            with self.subTest(key=key):
+                read_latency.return_value = {**proof, key: wrong}
+                authorization = auth.FormalAuthorization(self.head, self.rates, reference="C70", manifest_sha=digest)
+                with self.assertRaisesRegex(ValueError, "s6_eval_latency_proof_changed"):
+                    authorization.claim(run, digest, parent=parent, index_sha=self.index_sha)
+                self.assertFalse(authorization.claim_path.exists())
+        read_latency.return_value = proof
+        authorization = auth.FormalAuthorization(self.head, self.rates, reference="C70", manifest_sha=digest)
+        read_latency.return_value = {**proof, "main_elapsed_us": [2_000_000] * 8}
+        with self.assertRaisesRegex(ValueError, "s6_eval_latency_proof_changed"):
+            authorization.claim(run, digest, parent=parent, index_sha=self.index_sha)
+        read_latency.return_value = proof
+        claim = authorization.claim(run, digest, parent=parent, index_sha=self.index_sha)
+        self.assertEqual((claim["http_limit"], claim["limit_micros"], authorization.limits.index_calls), (935, 5_000_000, 0))
+        self.assertEqual(claim["latency_gate"], proof)
+        self.assertNotIn("parent", claim)
+
     def test_c66_claim_freezes_seven_new_sources_without_historical_ledger(self):
         from s6_followup_live_cases import C66_IDS, prepare_followup_live
 

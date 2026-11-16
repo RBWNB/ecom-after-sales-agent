@@ -31,6 +31,8 @@ S6_EVAL_FOLLOWUP_OFFLINE_PROFILE = "s6-eval-followup-offline"
 S6_EVAL_FOLLOWUP_LIVE_PROFILE = "s6-eval-followup-live"
 S6_EVAL_FOLLOWUP_RESUME_PROFILE = "s6-eval-followup-resume"
 S6_EVAL_C52_PROFILE = "s6-eval-c52"
+S6_EVAL_LATENCY_PROFILE = "s6-eval-latency"
+S6_EVAL_V4_PROFILE = "s6-eval-v4"
 S6_EVAL_CONTINUATION_PROFILE = "s6-eval-continuation"
 S6_FAQ_LIVE_PROFILE = "s6-faq-live"
 S6_EVAL_V2_PROFILE = "s6-eval-v2"
@@ -44,6 +46,8 @@ S6_EVAL_LIMIT_MICROS = 7_000_000
 S6_EVAL_FOLLOWUP_LIVE_LIMIT_MICROS = 5_000_000
 S6_EVAL_FOLLOWUP_RESUME_LIMIT_MICROS = S6_EVAL_FOLLOWUP_LIVE_LIMIT_MICROS - 3_524
 S6_EVAL_C52_LIMIT_MICROS = 2_311_886
+S6_EVAL_LATENCY_LIMIT_MICROS = 2_000_000
+S6_EVAL_V4_LIMIT_MICROS = 5_000_000
 S6_FAQ_LIVE_LIMIT_MICROS = 3_000_000
 S6_EVAL_V2_LIMIT_MICROS = 5_000_000
 S6_EVAL_RESUME_LIMIT_MICROS = S6_EVAL_V2_LIMIT_MICROS - 29_236
@@ -142,6 +146,12 @@ S6_EVAL_FOLLOWUP_RESUME_LIMITS = BudgetLimits(qwen_calls=34, index_calls=0, quer
 S6_EVAL_C52_LIMITS = BudgetLimits(qwen_calls=2, index_calls=0, query_calls=1,
     qwen_http_attempts=2, total_http_attempts=3, scene_qwen=(2,) * len(_SCENES),
     qwen_attempts_per_call=1)
+S6_EVAL_LATENCY_LIMITS = BudgetLimits(qwen_calls=36, index_calls=0, query_calls=8,
+    qwen_http_attempts=36, total_http_attempts=44, scene_qwen=(36,) * len(_SCENES),
+    qwen_attempts_per_call=1)
+S6_EVAL_V4_LIMITS = BudgetLimits(qwen_calls=758, index_calls=0, query_calls=177,
+    qwen_http_attempts=758, total_http_attempts=935, scene_qwen=(758,) * len(_SCENES),
+    qwen_attempts_per_call=1)
 S6_FAQ_LIVE_LIMITS = BudgetLimits(qwen_calls=12, index_calls=0, query_calls=4,
     qwen_http_attempts=12, total_http_attempts=16, scene_qwen=(12,) * len(_SCENES),
     qwen_attempts_per_call=1)
@@ -187,6 +197,9 @@ _ISOLATED_PROFILES = {
     S6_EVAL_FOLLOWUP_RESUME_PROFILE: _IsolatedProfile(14, S6_EVAL_SCENE, S6_EVAL_FOLLOWUP_RESUME_LIMITS,
                                                     S6_EVAL_FOLLOWUP_RESUME_LIMIT_MICROS, "eval_followup_resume"),
     S6_EVAL_C52_PROFILE: _IsolatedProfile(15, S6_EVAL_SCENE, S6_EVAL_C52_LIMITS, S6_EVAL_C52_LIMIT_MICROS, "eval_c52"),
+    S6_EVAL_LATENCY_PROFILE: _IsolatedProfile(16, S6_EVAL_SCENE, S6_EVAL_LATENCY_LIMITS,
+                                            S6_EVAL_LATENCY_LIMIT_MICROS, "eval_latency"),
+    S6_EVAL_V4_PROFILE: _IsolatedProfile(17, S6_EVAL_SCENE, S6_EVAL_V4_LIMITS, S6_EVAL_V4_LIMIT_MICROS, "eval_v4"),
     S6_EVAL_CONTINUATION_PROFILE: _IsolatedProfile(4, S6_EVAL_SCENE, S6_EVAL_LIMITS, S6_EVAL_LIMIT_MICROS, "eval_continuation"),
     S6_FAQ_LIVE_PROFILE: _IsolatedProfile(5, S6_EVAL_SCENE, S6_FAQ_LIVE_LIMITS, S6_FAQ_LIVE_LIMIT_MICROS, "faq_live"),
     S6_EVAL_V2_PROFILE: _IsolatedProfile(6, S6_EVAL_SCENE, S6_EVAL_V2_LIMITS, S6_EVAL_V2_LIMIT_MICROS, "eval_v2"),

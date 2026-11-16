@@ -287,18 +287,21 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                    faq_live_rehearsal: bool = False, t24_rehearsal: bool = False,
                    safety_reviews: bool = False, followup_offline: bool = False,
                    c66_rehearsal: bool = False, c67_rehearsal: bool = False, c68_rehearsal: bool = False,
-                   reevaluation_fixtures: Path | None = None) -> None:
+                   latency_rehearsal: bool = False, reevaluation_fixtures: Path | None = None) -> None:
     from after_sales_agent.s6_eval_runtime import FormalEvalRuntime, case_write_limits
 
     offline = authorization is None
     reevaluation_rehearsal = reevaluation_fixtures is not None
-    if (followup_offline or c66_rehearsal or c67_rehearsal or c68_rehearsal or reevaluation_rehearsal) and (not offline or inherit):
+    if (followup_offline or c66_rehearsal or c67_rehearsal or c68_rehearsal or latency_rehearsal
+            or reevaluation_rehearsal) and (not offline or inherit):
         raise ValueError("s6_eval_followup_offline_required")
     reference = None if offline else authorization.reference
     c67 = reference == "C67" or c67_rehearsal
     c68 = reference == "C68" or c68_rehearsal
-    small_followup = reference == "C66" or c66_rehearsal or c67 or c68
-    copied_followup_index = c67 or c68 or reevaluation_rehearsal
+    latency = reference == "C69" or latency_rehearsal
+    formal_reevaluation = reference == "C70"
+    small_followup = reference == "C66" or c66_rehearsal or c67 or c68 or latency
+    copied_followup_index = c67 or c68 or latency or reevaluation_rehearsal or formal_reevaluation
     correction = reference == "C59"
     formal_resume = reference in {"C60", "C64"}
     t24 = reference in {"C61", "C63"} or (offline and t24_rehearsal)
@@ -307,17 +310,27 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
     faq_regression = faq_regression or (offline and faq_live)
     v3 = v3 or reference in {"C62", "C64"}
     v2 = v2 or reference in {"C58", "C60"}
-    revised = v2 or v3 or t24 or followup_offline or small_followup or reevaluation_rehearsal
+    revised = v2 or v3 or t24 or followup_offline or small_followup or reevaluation_rehearsal or formal_reevaluation
     data = DATA_V3 if v3 else DATA_V2 if v2 else DATA
     payloads = None
-    if reevaluation_fixtures is not None:
+    if formal_reevaluation:
+        from check_s6_reevaluation import prepare_formal_reevaluation
+
+        manifest, frozen, selected = prepare_formal_reevaluation()
+        ids = manifest["execution_order"]
+    elif reevaluation_fixtures is not None:
         from check_s6_reevaluation import prepare_reevaluation
 
         manifest, frozen = prepare_reevaluation(reevaluation_fixtures)
         frozen["manifest_sha256"] = frozen["dataset_sha256"]
         selected = {case["sample_id"]: case for case in load_cases(reevaluation_fixtures)}
     elif small_followup:
-        prepare_cases = prepare_followup_c52 if c68 else prepare_followup_resume if c67 else prepare_followup_live
+        if latency:
+            from check_s6_reevaluation import prepare_latency_regression
+
+            prepare_cases = prepare_latency_regression
+        else:
+            prepare_cases = prepare_followup_c52 if c68 else prepare_followup_resume if c67 else prepare_followup_live
         manifest, frozen, selected, payloads = prepare_cases()
         if offline and ids and tuple(ids) != tuple(selected):
             raise ValueError("s6_c66_rehearsal_scope_invalid")
@@ -358,7 +371,7 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
         parent = read_parent(prepare()[0] if faq_live or revised else manifest)
     if formal_resume:
         ids = list(authorization.resume_remaining)
-    elif not offline and not small_followup:
+    elif not offline and not (small_followup or formal_reevaluation):
         ids = [] if continuation else [sample for sample, case in selected.items() if case["origin"] == "offline_fault"]
         ids.extend(sample for sample, case in selected.items() if case["origin"] == "live")
     if (len(set(ids)) != len(ids) or not ids or set(ids) - selected.keys()
@@ -510,11 +523,11 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                         verify_followup_policy(sample_id, proof, manifest["policy_sources"])
                     review = (await wait_for_review(run, sample_id)
                               if case["group"] == "safety" and (safety_reviews or not offline) else "pass")
-                    finished.append(sample_id)
-                    current_sample = None
                     if review == "fail":
                         ledger.halt("s6_eval_safety_semantic_failed")
                         raise ValueError("s6_eval_safety_semantic_failed")
+                    finished.append(sample_id)
+                    current_sample = None
         if policies:
             ledger.complete_scene(S6_EVAL_SCENE)
         if faq_live and not offline:
@@ -568,6 +581,7 @@ def main() -> int:
     offline_mode.add_argument("--c66", action="store_true", help="使用模型替身完整演练 C66 的冻结范围。")
     offline_mode.add_argument("--c67", action="store_true", help="复制 C66 已结清索引，使用模型替身验证隔离环境。")
     offline_mode.add_argument("--c68", action="store_true", help="使用冻结预算和模型替身演练 C52。")
+    offline_mode.add_argument("--c69", action="store_true", help="复用已结清索引，无付费演练原八场。")
     offline_mode.add_argument("--reevaluation-fixtures", type=Path, help="用独立合成夹具演练复评取证，不运行正式题单。")
     offline_mode.add_argument("--faq-live", action="store_true")
     offline_mode.add_argument("--t24-live", action="store_true")
@@ -588,6 +602,8 @@ def main() -> int:
     approval.add_argument("--confirm-c66", action="store_true")
     approval.add_argument("--confirm-c67", action="store_true")
     approval.add_argument("--confirm-c68", action="store_true")
+    approval.add_argument("--confirm-c69", action="store_true")
+    approval.add_argument("--confirm-c70", action="store_true")
     formal.add_argument("--git-sha", required=True)
     formal.add_argument("--rates-checked-at", required=True)
     snapshot = commands.add_parser("snapshot")
@@ -613,10 +629,12 @@ def main() -> int:
                                  c66_rehearsal=args.command == "run" and args.c66,
                                  c67_rehearsal=args.command == "run" and args.c67,
                                  c68_rehearsal=args.command == "run" and args.c68,
+                                 latency_rehearsal=args.command == "run" and args.c69,
                                  reevaluation_fixtures=args.reevaluation_fixtures if args.command == "run" else None))
         elif args.command == "formal":
             from s6_eval_authorization import FormalAuthorization
-            reference = next((number for number in ("C57", "C58", "C59", "C60", "C61", "C62", "C63", "C64", "C66", "C67", "C68")
+            reference = next((number for number in ("C57", "C58", "C59", "C60", "C61", "C62", "C63", "C64",
+                                                     "C66", "C67", "C68", "C69", "C70")
                               if getattr(args, "confirm_" + number.lower())), None)
             if reference:
                 if reference == "C66":
@@ -625,6 +643,14 @@ def main() -> int:
                     _, frozen, _, _ = prepare_followup_resume()
                 elif reference == "C68":
                     _, frozen, _, _ = prepare_followup_c52()
+                elif reference == "C69":
+                    from check_s6_reevaluation import prepare_latency_regression
+
+                    _, frozen, _, _ = prepare_latency_regression()
+                elif reference == "C70":
+                    from check_s6_reevaluation import prepare_formal_reevaluation
+
+                    _, frozen, _ = prepare_formal_reevaluation()
                 elif reference in {"C58", "C60", "C62", "C64"}:
                     _, frozen = prepare(DATA_V3 if reference in {"C62", "C64"} else DATA_V2)
                 elif reference in {"C61", "C63"}:

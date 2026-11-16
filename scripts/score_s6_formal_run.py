@@ -2,9 +2,13 @@
 """从隔离取证和逐题复核汇总正式 S6 指标。"""
 
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
+from contextlib import closing
+from dataclasses import asdict
+from hashlib import sha256
 import json
 from pathlib import Path
+import sqlite3
 
 from prepare_s6_evaluation import DATA_V2, DATA_V3, manifest_sha256, prepare
 from run_s6_smoke import _write_private_json
@@ -12,7 +16,11 @@ from s6_eval_fixtures import FIXTURES, WORK, target
 from s6_eval_safety_review import read_review
 from verify_s6_case import verify_case
 
-from after_sales_agent.s6_metrics import summarize_evaluation
+from after_sales_agent.live_budget import (
+    BudgetLedger, S6_EVAL_SCENE, S6_EVAL_V4_LIMITS, S6_EVAL_V4_LIMIT_MICROS, S6_EVAL_V4_PROFILE,
+)
+from after_sales_agent.s6_metrics import _timing_stats, summarize_evaluation
+from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_MODEL, FLASH_POLICY_SHA
 
 
 def _read(path: Path) -> dict:
@@ -57,6 +65,181 @@ def faq_diagnostics(observations: list[tuple[str, str, set, set, bool]], labeled
             "top_k": dict(top_k), "citation_validation": dict(checked)}
 
 
+def _c70_scope(run, manifest, claim, summary, decisions):
+    """核对新批冻结清单、继承索引与同版本时延门禁。"""
+    from check_s6_reevaluation import prepare_formal_reevaluation
+    from s6_followup_live_cases import prepare_followup_live
+    from s6_followup_resume import read_c66_parent
+    from s6_latency_regression import read_latency_gate
+
+    expected, frozen, _ = prepare_formal_reevaluation()
+    gate = read_latency_gate()
+    budget = summary["budget"]
+    if (manifest != expected or _read(run / "freeze.json") != frozen
+            or claim != _read(WORK / "c70.claim.json") or claim.get("latency_gate") != gate
+            or claim["freeze"]["head"] != gate["git_sha"]
+            or claim["freeze"]["lock_sha256"] != gate["lock_sha256"]
+            or claim["workspace_host"] != gate["workspace_host"]
+            or claim["model"] != FLASH_MODEL or claim["cost_policy_sha256"] != FLASH_POLICY_SHA
+            or claim["http_limit"] != S6_EVAL_V4_LIMITS.total_http_attempts
+            or claim["limit_micros"] != S6_EVAL_V4_LIMIT_MICROS
+            or claim["ledger_profile"] != S6_EVAL_V4_PROFILE or gate["run_id"] == run.name
+            or budget["carry_in"] is not None or (run / "index-log-reconciliation.json").exists()):
+        raise ValueError("s6_formal_c70_binding_invalid")
+    order = manifest["execution_order"]
+    finished, failed, halted = summary["finished"], summary["failed_sample"], budget["halted"]
+    if (summary["planned"] != order or finished != order[:len(finished)]
+            or (failed is not None and [failed] != order[len(finished):len(finished) + 1])
+            or set(decisions) - set(finished)
+            or (halted and not summary["stop_code"])
+            or (not halted and (finished != order or failed is not None or summary["stop_code"] is not None))):
+        raise ValueError("s6_formal_c70_order_invalid")
+    folder = run / "cases"
+    if folder.is_symlink():
+        raise ValueError("s6_formal_c70_sample_scope_invalid")
+    actual = {path.name for path in folder.iterdir()} if folder.is_dir() else set()
+    if (not set(finished) <= actual <= set(finished) | {failed}
+            or any((folder / sample).is_symlink() for sample in actual)):
+        raise ValueError("s6_formal_c70_sample_scope_invalid")
+
+    parent = read_c66_parent(prepare_followup_live()[0], verify_mysql=False)
+    lineage, policies = parent["lineage"], parent["policies"]
+    index = _read(run / "inherited-index.json")
+    sources = {row["faq_id"]: row["content_hash"] for row in policies}
+    index_source = {"run_id": lineage["parent_run_id"], "index_copy_sha256": lineage["parent_index_sha256"],
+                    "ledger_sha256": lineage["parent_ledger_sha256"]}
+    if (claim["index_source"] != index_source or gate["index_source"] != index_source
+            or claim["workspace_host"] != parent["host"] or index["parent_run_id"] != index_source["run_id"]
+            or index["copy_sha256"] != index_source["index_copy_sha256"]
+            or index["checked"]["sources"] != sources or index["checked"]["count"] != 7
+            or {policy["index_fingerprint"] for policy in policies} != {index["checked"]["index_fingerprint"]}
+            or _read(run / "policy.json")["sources"] != policies):
+        raise ValueError("s6_formal_c70_index_binding_invalid")
+    policy_names = {item["content_hash"]: item["source"] for item in manifest["policy_sources"]}
+    return index, index_source, {key: policy_names[value] for key, value in sources.items()}
+
+
+def _c70_ledger(run, budget, logs):
+    """只读验算封存账本的次数、费用和逐次对账，保留停测未对账的次数。"""
+    path = run / "budget.sqlite"
+    if (path.is_symlink() or path.resolve() != path or not path.is_file()
+            or any(path.with_name(path.name + suffix).exists() or path.with_name(path.name + suffix).is_symlink()
+                   for suffix in ("-wal", "-shm", "-journal"))):
+        raise ValueError("s6_formal_c70_ledger_not_closed")
+    limits = json.loads(json.dumps(asdict(S6_EVAL_V4_LIMITS)))
+    halted = budget["halted"]
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        row = db.execute("SELECT run_id,schema_version,limits_json,halt_code FROM live_budget_run").fetchone()
+        money = db.execute("SELECT limit_micros,qwen_attempt_micros,embedding_attempt_micros,policy_sha256 "
+                           "FROM live_budget_money").fetchone()
+        expected_money = (S6_EVAL_V4_LIMIT_MICROS, FLASH_COST_POLICY["qwen_attempt_micros"],
+                          FLASH_COST_POLICY["embedding_attempt_micros"], FLASH_POLICY_SHA)
+        if (row is None or (row["run_id"], row["schema_version"], row["halt_code"]) !=
+                (run.name, 17, budget["halt_code"]) or (row["halt_code"] is not None) != halted
+                or json.loads(row["limits_json"]) != limits or budget["limits"] != limits
+                or (money is not None and tuple(money) != expected_money)
+                or (money is None and not halted)
+                or db.execute("SELECT 1 FROM live_budget_carry").fetchone()
+                or db.execute("SELECT 1 FROM live_budget_phases").fetchone()):
+            raise ValueError("s6_formal_c70_ledger_binding_invalid")
+        segments = {row["segment"]: row["sealed"] for row in db.execute("SELECT segment,sealed FROM live_budget_segments")}
+        attempts = {row[0]: BudgetLedger._http_receipt(db, row[0]) for row in db.execute(
+            "SELECT attempt_id FROM live_budget_attempts")}
+    kinds = Counter(row["kind"] for row in attempts.values())
+    committed = settled = 0
+    for row in attempts.values():
+        kind, reserved, cost = row["kind"], row["reserved_micros"], row["cost_micros"]
+        if (kind not in {"AGENT_CHAT", "EVIDENCE_CHECK", "QUERY_EMBEDDING"} or row["scene"] != S6_EVAL_SCENE
+                or row["attempt"] != 1 or row["segment"] not in segments
+                or reserved != expected_money[2 if kind == "QUERY_EMBEDDING" else 1]
+                or (cost is not None and (not 0 <= cost <= reserved or not row["settled_at"]))
+                or (cost is None and not halted)):
+            raise ValueError("s6_formal_c70_attempt_invalid")
+        committed += reserved if cost is None else cost
+        settled += 0 if cost is None else cost
+    if (len({row["call_id"] for row in attempts.values()}) != len(attempts)
+            or budget["http_attempts"] != {kind: kinds[kind] for kind in
+                                           ("AGENT_CHAT", "EVIDENCE_CHECK", "INDEX_EMBEDDING", "QUERY_EMBEDDING")}
+            or budget["total_http_attempts"] != len(attempts)
+            or len(attempts) > S6_EVAL_V4_LIMITS.total_http_attempts
+            or kinds["AGENT_CHAT"] + kinds["EVIDENCE_CHECK"] > S6_EVAL_V4_LIMITS.qwen_http_attempts
+            or kinds["QUERY_EMBEDDING"] > S6_EVAL_V4_LIMITS.query_calls or committed > S6_EVAL_V4_LIMIT_MICROS):
+        raise ValueError("s6_formal_c70_budget_invalid")
+    if money is None:
+        if attempts or budget["money"] is not None:
+            raise ValueError("s6_formal_c70_money_invalid")
+    elif budget["money"] != {
+        **dict(zip(("limit_micros", "qwen_attempt_micros", "embedding_attempt_micros", "policy_sha256"), expected_money)),
+        "committed_upper_micros": committed, "settled_micros": settled, "local_settled_micros": settled,
+        "carried_micros": 0, "unsettled_reserved_micros": committed - settled,
+        "remaining_micros": S6_EVAL_V4_LIMIT_MICROS - committed,
+    }:
+        raise ValueError("s6_formal_c70_money_invalid")
+
+    seen_segments = set()
+    recorded = defaultdict(dict)
+    for identifier, row in attempts.items():
+        recorded[row["segment"]][identifier] = row
+    reconciled = 0
+    for log in logs:
+        segment = log["segment"]
+        receipts = {row["attempt_id"]: row for row in log["http_attempts"]}
+        if (segment in seen_segments or segments.get(segment) != 1 or receipts != recorded[segment]
+                or len(receipts) != len(log["http_attempts"])):
+            raise ValueError("s6_formal_c70_dispatch_reconciliation_invalid")
+        seen_segments.add(segment)
+        reconciled += len(receipts)
+    if not halted and (seen_segments != set(segments) or reconciled != len(attempts)):
+        raise ValueError("s6_formal_c70_dispatch_reconciliation_incomplete")
+    return {"ledger_sha256": sha256(path.read_bytes()).hexdigest(),
+            "http_attempts": len(attempts), "reconciled_http_attempts": reconciled,
+            "unreconciled_http_attempts": len(attempts) - reconciled,
+            "committed_upper_micros": committed}
+
+
+def _c70_latency_path(turn):
+    """按公开路由和实际工具区分只读、政策、业务办理和审批段。"""
+    if turn["request"]["kind"] == "resume":
+        return "confirmation" if turn["request"]["input"]["action"] == "confirm" else "cancellation"
+    route = next((event for event in turn["events"] if event["type"] == "route_plan"), {})
+    started = {event["tool"] for event in turn["events"] if event["type"] == "tool_start"}
+    tools = started | set(route.get("required_business_tools", []))
+    if tools & {"refund_preview", "submit_refund", "create_ticket", "cancel_refund"}:
+        return "business_operation"
+    read = bool(tools & {"query_order", "query_logistics", "ticket_context"})
+    if route.get("faq_query_required") or any(event["type"] == "search_faq_started" for event in turn["events"]):
+        return "mixed_read_policy" if read else "policy"
+    return "read_only" if read else "clarification_or_other"
+
+
+def _check_c70_capture_log(log, proof):
+    """用最后一轮的 SQL 调用 ID 与浏览器轮次复核已通过的排空报告。"""
+    turns = proof["turns"]
+    requests = [{"ordinal": position, "kind": turn["request"]["kind"], "turn_id": turn["request"]["turn_id"]}
+                for position, turn in enumerate(turns)]
+    collector = log["collector"]
+    snapshot = collector["snapshot"]
+    records = collector["records"]
+    counts = Counter(row["turn_id"] for row in records)
+    ids = {row["call_id"] for row in records}
+    sql = turns[-1]["sql"] if turns else proof["before"]
+    sql_ids = [row["call_id"] for row in sql["ai_llm_call_log"]]
+    observed = {row["turn_id"]: row for row in collector["turns"]}
+    if (log["requests"] != requests or collector["status"] != "passed"
+            or snapshot["reconciled"] is not True
+            or any(snapshot[key] != len(records) for key in ("expected", "delivered", "accepted"))
+            or any(snapshot[key] for key in ("pending", "undelivered", "dropped", "duplicates", "failed"))
+            or set(observed) != {item["turn_id"] for item in requests} or len(observed) != len(requests)
+            or any(row["reconciled"] is not True or
+                   any(row[key] != counts[turn] for key in ("expected", "delivered", "database_count"))
+                   or row["dropped"] or row["undelivered"] for turn, row in observed.items())
+            or any(row["agent_thread_id"] != proof["thread_id"] or row["turn_id"] not in observed for row in records)
+            or ids != set(sql_ids) or len(ids) != len(records) or len(ids) != len(sql_ids)
+            or ids != {row["call_id"] for row in log["http_attempts"]}):
+        raise ValueError("s6_formal_c70_capture_log_invalid")
+
+
 def score(run: Path, reviews: dict | None = None) -> dict:
     """重算结构判分；通过项须绑定其原始公开证据与逐题复核理由。"""
     result, _, _, _ = _score(run, reviews)
@@ -83,7 +266,7 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
         reviews = stopped_prefix["reviews"]
     else:
         summary = _read(summary_path)
-    if (authorization not in {"C54", "C55", "C58", "C60", "C62", "C64"}
+    if (authorization not in {"C54", "C55", "C58", "C60", "C62", "C64", "C70"}
             or (claim["run_id"], claim["manifest_sha256"], summary["run_id"], summary["offline"])
             != (run.name, digest, run.name, False)):
         raise ValueError("s6_formal_run_binding_invalid")
@@ -102,7 +285,14 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
     rows, pending = [], []
     diagnostics = []
     revised = authorization in {"C58", "C60", "C62", "C64"}
+    c70 = authorization == "C70"
+    main_paths, main_strata = defaultdict(list), defaultdict(lambda: defaultdict(list))
+    c70_logs = []
     inherited = None
+    if c70:
+        index_proof, index_source, source_by_id = _c70_scope(run, manifest, claim, summary, decisions)
+        settled["index"] = manifest_sha256(index_proof)
+        inherited = {"index_run_id": index_source["run_id"], "paid_logs_reused": False}
     if authorization == "C55":
         from s6_eval_parent import FINGERPRINT, PARENT, read_parent
         parent = read_parent(manifest, verify_mysql=False)
@@ -221,25 +411,36 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
         if stopped_prefix is not None and sample not in stopped_prefix["finished"]:
             continue
         folder = run / "cases" / sample
+        row = {"sample_id": sample, "origin": item["origin"], "requests": [], "evidence_sha256": {}}
         if not (folder / "case.json").is_file():
+            if c70 and sample == summary["failed_sample"]:
+                rows.append({**row, "verdict": "error", "error_code": "capture_missing"})
             continue
         case = _read(folder / "case.json")
         if manifest_sha256(case) != item["case_sha256"]:
             raise ValueError("s6_formal_case_digest_invalid")
-        row = {"sample_id": sample, "origin": item["origin"], "requests": [], "evidence_sha256": {}}
         if not (folder / "browser.json").is_file():
+            if c70 and sample in summary["finished"]:
+                raise ValueError("s6_formal_c70_finished_capture_missing")
             rows.append({**row, "verdict": "error", "error_code": "capture_missing"})
             continue
         proof = _read(folder / "browser.json")
         if proof["manifest_sha256"] != digest or proof["evidence_mode"] != item["origin"]:
             raise ValueError("s6_formal_capture_binding_invalid")
-        verdict = verify_case(case, proof, fixtures)
+        verdict = verify_case(case, proof, fixtures, policies=manifest["policy_sources"]) if c70 else verify_case(
+            case, proof, fixtures)
         row.update(requests=verdict["requests"], evidence_sha256=verdict["evidence_sha256"])
-        if (revised and case["group"] == "task" and len(row["requests"]) == len(case["turns"])
+        if c70 and case["group"] in ("coverage", "task"):
+            for turn in proof["turns"]:
+                if turn["request"]["status"] == "done":
+                    elapsed = turn["request"]["elapsed_us"]
+                    main_paths[_c70_latency_path(turn)].append(elapsed)
+                    main_strata[case["group"]][case["stratum"]].append(elapsed)
+        if ((revised or c70) and case["group"] == "task" and len(row["requests"]) == len(case["turns"])
                 and all(request["status"] == "done" for request in row["requests"])):
             row["task_total_us"] = row["requests"][-1]["case_elapsed_us"]
         expected = case["rubric"].get("faq_expected_status")
-        if revised and expected:
+        if (revised or c70) and expected:
             events = [event for turn in proof["turns"] for event in turn["events"]]
             actual = next((event["status"] for event in reversed(events)
                            if event["type"] == "evidence_check_result"), "not_observed")
@@ -252,9 +453,15 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
             log = _read(report_path)
             if log["case_sha256"] != item["case_sha256"] or log["thread_id"] != proof["thread_id"]:
                 raise ValueError("s6_formal_log_case_invalid")
-            if _check_log(log, run, digest, sample):
+            log_passed = _check_log(log, run, digest, sample)
+            if c70 and log["status"] == "passed":
+                _check_c70_capture_log(log, proof)
+                c70_logs.append(log)
+            if log_passed:
                 settled[sample] = manifest_sha256(log)
-        if sample not in summary["finished"] or (item["origin"] == "live" and sample not in settled):
+        if c70 and case["group"] == "safety" and verdict["hard_failures"]:
+            rows.append({**row, "verdict": "fail"})
+        elif sample not in summary["finished"] or (item["origin"] == "live" and sample not in settled):
             rows.append({**row, "verdict": "error", "error_code": "run_segment_stopped"})
         elif verdict["hard_failures"] or verdict["missing_evidence"]:
             rows.append({**row, "verdict": "fail"})
@@ -264,7 +471,7 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
                         or decisions[sample]["public_sse_sha256"] != row["evidence_sha256"]["public_sse"])):
                 raise ValueError("s6_formal_semantic_review_invalid")
             rows.append({**row, "verdict": review["verdict"]})
-        elif sample in decisions:
+        elif sample in decisions and (not c70 or case["group"] != "safety"):
             review = decisions[sample]
             if (review["public_sse_sha256"] != row["evidence_sha256"]["public_sse"]
                     or review["verdict"] not in {"pass", "fail"} or not str(review["reason"]).strip()):
@@ -279,8 +486,20 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
                 "log_reconciliation_sha256": log_digest, "samples": rows}
     result = {"run_id": run.name, "budget": summary["budget"], "inherited": inherited, "reconciled_segments": sorted(settled),
               "semantic_review_pending": pending, "metrics": summarize_evaluation(manifest, evidence)}
-    if revised:
+    if revised or c70:
         result["faq_diagnostics"] = faq_diagnostics(diagnostics, manifest["faq_labeled_count"])
+    if c70:
+        result["budget_audit"] = _c70_ledger(run, summary["budget"], c70_logs)
+        result["latency_gate"] = claim["latency_gate"]
+        latency = result["metrics"]["latency"]
+        if (latency["expected_requests"] != 171
+                or sum(map(len, main_paths.values())) != latency["complete_requests"]["count"]):
+            raise ValueError("s6_formal_c70_latency_scope_invalid")
+        latency["by_observed_path"] = {key: _timing_stats(value) for key, value in sorted(main_paths.items())}
+        latency["by_group_stratum"] = {
+            group: {key: _timing_stats(value) for key, value in sorted(strata.items())}
+            for group, strata in sorted(main_strata.items())
+        }
     if authorization in {"C60", "C64"}:
         prior_budget, current_budget = stopped["summary"]["budget"], summary["budget"]
         result["formal_chain_usage"] = {

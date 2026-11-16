@@ -165,12 +165,12 @@ class FormalEvalRuntime(AcceptanceRuntime):
                  inherited_index: bool = False, followup_offline: bool = False,
                  index_parent_id: str | None = None):
         offline = authorization is None
-        followup_live = not offline and authorization.reference in {"C66", "C67", "C68"}
+        followup_live = not offline and authorization.reference in {"C66", "C67", "C68", "C69"}
         dataset = manifest.get("dataset_version")
         followup_c52 = dataset == "s6-followup-live-c68"
-        followup_resume = followup_c52 or dataset == "s6-followup-live-c67"
-        reevaluation_rehearsal = dataset == "s6-independent-v4" and offline and followup_offline
-        copied_followup_index = followup_resume or reevaluation_rehearsal
+        followup_resume = followup_c52 or dataset in {"s6-followup-live-c67", "s6-latency-c69"}
+        reevaluation = dataset == "s6-independent-v4" and (followup_offline if offline else authorization.reference == "C70")
+        copied_followup_index = followup_resume or reevaluation
         if followup_offline and (not offline or inherited_index and not copied_followup_index):
             raise AcceptanceError("s6_eval_followup_offline_required")
         continuation = not offline and authorization.continuation
@@ -199,13 +199,13 @@ class FormalEvalRuntime(AcceptanceRuntime):
             host = validate_workspace_host(authorization.validate(run, self.manifest_sha))
             if transport is not None or java_transport is not None:
                 raise AcceptanceError("s6_eval_live_transport_invalid")
-            if followup_resume and authorization.record["index_source"]["run_id"] != index_parent_id:
+            if copied_followup_index and authorization.record["index_source"]["run_id"] != index_parent_id:
                 raise AcceptanceError("s6_eval_inherited_index_scope_invalid")
         expected_model = {"name": FLASH_MODEL, "region": "cn-beijing", "enable_thinking": False,
                           "temperature": 0, "max_output_tokens": 1536, "sdk_max_retries": 0}
         source_hashes = {source["content_hash"] for source in manifest["policy_sources"]}
         if (manifest["model"] != expected_model or manifest["cost_policy_sha256"] != FLASH_POLICY_SHA
-                or len(source_hashes) != (7 if followup_offline or followup_live else 6)
+                or len(source_hashes) != (7 if followup_offline or followup_live or reevaluation else 6)
                 or any(not re.fullmatch(r"[a-f0-9]{64}", h) for h in source_hashes)):
             raise AcceptanceError("s6_eval_model_config_mismatch")
         self.sample_id = case["sample_id"] if case is not None else None

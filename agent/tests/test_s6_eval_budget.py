@@ -22,6 +22,9 @@ from after_sales_agent.live_budget import (
     S6_EVAL_FOLLOWUP_RESUME_LIMIT_MICROS,
     S6_EVAL_FOLLOWUP_RESUME_LIMITS,
     S6_EVAL_FOLLOWUP_RESUME_PROFILE,
+    S6_EVAL_LATENCY_LIMIT_MICROS,
+    S6_EVAL_LATENCY_LIMITS,
+    S6_EVAL_LATENCY_PROFILE,
     S6_EVAL_LIMIT_MICROS,
     S6_EVAL_LIMITS,
     S6_EVAL_PROFILE,
@@ -32,6 +35,9 @@ from after_sales_agent.live_budget import (
     S6_EVAL_V3_RESUME_LIMIT_MICROS,
     S6_EVAL_V3_RESUME_LIMITS,
     S6_EVAL_V3_RESUME_PROFILE,
+    S6_EVAL_V4_LIMIT_MICROS,
+    S6_EVAL_V4_LIMITS,
+    S6_EVAL_V4_PROFILE,
     S6_FAQ_CORRECTIVE_LIMIT_MICROS,
     S6_FAQ_CORRECTIVE_LIMITS,
     S6_FAQ_CORRECTIVE_PROFILE,
@@ -203,7 +209,9 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
                     (S6_EVAL_V3_RESUME_PROFILE, S6_EVAL_V3_RESUME_LIMITS, 11, S6_EVAL_V3_RESUME_LIMIT_MICROS, "eval_v3_resume"),
                     (S6_EVAL_FOLLOWUP_RESUME_PROFILE, S6_EVAL_FOLLOWUP_RESUME_LIMITS, 14,
                      S6_EVAL_FOLLOWUP_RESUME_LIMIT_MICROS, "eval_followup_resume"),
-                    (S6_EVAL_C52_PROFILE, S6_EVAL_C52_LIMITS, 15, S6_EVAL_C52_LIMIT_MICROS, "eval_c52")]
+                    (S6_EVAL_C52_PROFILE, S6_EVAL_C52_LIMITS, 15, S6_EVAL_C52_LIMIT_MICROS, "eval_c52"),
+                    (S6_EVAL_LATENCY_PROFILE, S6_EVAL_LATENCY_LIMITS, 16, S6_EVAL_LATENCY_LIMIT_MICROS, "eval_latency"),
+                    (S6_EVAL_V4_PROFILE, S6_EVAL_V4_LIMITS, 17, S6_EVAL_V4_LIMIT_MICROS, "eval_v4")]
         for profile, limits, schema_version, cap, prefix in profiles:
             with self.subTest(profile=profile):
                 run_id = str(uuid4())
@@ -355,6 +363,39 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
         self.assert_code("adapter_budget_exhausted", self.reserve, reopened, self.begin(reopened), "AGENT_CHAT")
         self.assertEqual(reopened.snapshot()["total_http_attempts"], 3)
 
+    def test_latency_pilot_and_formal_reevaluation_keep_separate_frozen_allowances(self):
+        profiles = (
+            (S6_EVAL_LATENCY_PROFILE, S6_EVAL_V4_PROFILE, 2_000_000, 18, 8, 44),
+            (S6_EVAL_V4_PROFILE, S6_EVAL_LATENCY_PROFILE, 5_000_000, 379, 177, 935),
+        )
+        for profile, other_profile, cap, each_qwen_kind, query_calls, total_http in profiles:
+            with self.subTest(profile=profile):
+                run_id = str(uuid4())
+                path = self.path.parent.parent / run_id / self.path.name
+                ledger = BudgetLedger(path, run_id, profile=profile)
+                self.addCleanup(ledger.close)
+                self.configure_money(ledger, limit=cap)
+                segment = self.begin(ledger)
+                planned = {"AGENT_CHAT": each_qwen_kind, "EVIDENCE_CHECK": each_qwen_kind,
+                           "QUERY_EMBEDDING": query_calls, "INDEX_EMBEDDING": 0}
+                for kind, count in planned.items():
+                    for _ in range(count):
+                        self.finish_one(ledger, segment, kind)
+                ledger.seal_segment(segment)
+                ledger.close()
+
+                self.assert_code("budget_profile_mismatch", BudgetLedger, path, run_id, profile=other_profile)
+                reopened = BudgetLedger(path, run_id, profile=profile)
+                self.addCleanup(reopened.close)
+                snapshot = reopened.snapshot()
+                self.assertEqual(snapshot["http_attempts"], planned)
+                self.assertEqual(snapshot["total_http_attempts"], total_http)
+                self.assertEqual(snapshot["money"]["limit_micros"], cap)
+                self.assertEqual(snapshot["money"]["committed_upper_micros"], 10 * total_http)
+                self.assertTrue(all(value == 0 for value in snapshot["remaining"].values()))
+                self.assert_code("adapter_budget_exhausted", self.reserve, reopened, self.begin(reopened), "AGENT_CHAT")
+                self.assertEqual(reopened.snapshot()["total_http_attempts"], total_http)
+
     def test_completed_faq_ledger_requires_seal_settlement_and_three_calls_per_case(self):
         ledger = BudgetLedger(self.path, self.run_id, profile=S6_FAQ_LIVE_PROFILE)
         self.addCleanup(ledger.close)
@@ -398,7 +439,9 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
         for profile, cap in ((S6_EVAL_PROFILE, S6_EVAL_LIMIT_MICROS),
                              (S6_EVAL_FOLLOWUP_LIVE_PROFILE, S6_EVAL_FOLLOWUP_LIVE_LIMIT_MICROS),
                              (S6_EVAL_V3_RESUME_PROFILE, S6_EVAL_V3_RESUME_LIMIT_MICROS),
-                             (S6_EVAL_C52_PROFILE, S6_EVAL_C52_LIMIT_MICROS)):
+                             (S6_EVAL_C52_PROFILE, S6_EVAL_C52_LIMIT_MICROS),
+                             (S6_EVAL_LATENCY_PROFILE, S6_EVAL_LATENCY_LIMIT_MICROS),
+                             (S6_EVAL_V4_PROFILE, S6_EVAL_V4_LIMIT_MICROS)):
             with self.subTest(profile=profile):
                 run_id = str(uuid4())
                 path = self.path.parent.parent / run_id / self.path.name
