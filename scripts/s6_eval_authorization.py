@@ -1,11 +1,13 @@
 """一次性领取 S6 批次，绑定冻结题单、源码和北京工作空间。"""
 
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 from uuid import UUID
 
@@ -59,13 +61,28 @@ _FRESH_PROFILES = {
     "C68": (S6_EVAL_C52_PROFILE, S6_EVAL_C52_LIMITS, S6_EVAL_C52_LIMIT_MICROS),
     "C69": (S6_EVAL_LATENCY_PROFILE, S6_EVAL_LATENCY_LIMITS, S6_EVAL_LATENCY_LIMIT_MICROS),
     "C70": (S6_EVAL_V4_PROFILE, S6_EVAL_V4_LIMITS, S6_EVAL_V4_LIMIT_MICROS),
+    "C71": (S6_EVAL_V4_PROFILE, S6_EVAL_V4_LIMITS, S6_EVAL_V4_LIMIT_MICROS),
 }
 _C66_MANIFEST_SHA = "06b4260ecc6260f23f019badd10416af2c6bb3b0103752a4a06c9ecf87347a89"
 _C67_MANIFEST_SHA = "978d333d4db0b74b597950c6e60bd823be4ee3c2f7b1d5492411b8f30ffa88ca"
 _C68_MANIFEST_SHA = "df195f8edec8faebfe9590a18a33e5adbe81b22faa37679c2140eb026da6a94b"
 _C69_MANIFEST_SHA = "e2655147acde63717c493fbb78c41e0eceeef5910ab5ef1c398d9472e86ae4ed"
 _C70_MANIFEST_SHA = "7e02297f3e5784becba3c2e26b213ca21e683486b0b48f521b77c91b95cb402e"
-_REEVALUATION = {"C69", "C70"}
+_REEVALUATION = {"C69", "C70", "C71"}
+_C70_RUN = "a1da344b-4e65-469b-bb69-04d06203cf40"
+_C70_HEAD = "6a1a5fb3cf4d4dd6c6a914f8e3060f0ee80872a6"
+_C70_STOPPED_SHA = {
+    "claim_sha256": "30094c140f5dca4219a0dd43e85356c7d0a10eb4cc7d390860295092750cf183",
+    "summary_sha256": "7d42a797ac5815320dde95673171170718e27318b58929d6de0d9695d5d0fc33",
+    "ledger_sha256": "3436c225a7ed8e08f24a68633050bfdb713c7ebd3a4a0f78d6fbff5bd0d0e253",
+    "score_sha256": "5c5db6b734c56118559a3500e473b473dfce77b0618a6a91345d06f8d45df29f",
+}
+_C71_BUSINESS_CHANGE = "agent/src/after_sales_agent/business_routing.py"
+_C71_EVAL_CHANGES = {
+    "AGENTS.md", "PLANS.md", "outputs/毕业设计-设计讨论与技术选型记录.md",
+    "agent/src/after_sales_agent/s6_eval_runtime.py", "scripts/run_s6_eval_rehearsal.py",
+    "scripts/s6_eval_authorization.py", "scripts/score_s6_formal_run.py",
+}
 _STOPPED_FAQ_RUN = "5c63c98a-c2bc-4f49-9294-c0c7923b52c5"
 _STOPPED_FAQ_CLAIM_SHA = "651cfce4236c036858eca3957111841cc115ccfa23bdd2968a3540b0bf37548f"
 _STOPPED_FAQ_SUMMARY_SHA = "5769fef230c91a5e7f3682d709fa3b0a3bf7736287e7b96c995445ed15e590d8"
@@ -129,6 +146,87 @@ def _reevaluation_plan(reference: str) -> tuple[dict, dict]:
     from check_s6_reevaluation import prepare_formal_reevaluation, prepare_latency_regression
 
     return (prepare_latency_regression() if reference == "C69" else prepare_formal_reevaluation())[:2]
+
+
+def require_c71_source(head: str, latency_head: str) -> None:
+    """仅允许明确预检授权修复与评测接线，保留题单和应用其余部分。"""
+    if (not isinstance(head, str) or not _GIT_SHA.fullmatch(head)
+            or latency_head != _C70_HEAD or head == latency_head):
+        raise ValueError("s6_eval_c71_source_changed")
+    try:
+        subprocess.run(["git", "merge-base", "--is-ancestor", latency_head, head], cwd=ROOT,
+                       env=LOCAL_ENV, capture_output=True, check=True, timeout=5)
+        changed = subprocess.check_output(
+            ["git", "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", latency_head, head, "--"],
+            cwd=ROOT, env=LOCAL_ENV, timeout=5,
+        ).decode("utf-8").strip("\0").split("\0")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise ValueError("s6_eval_c71_source_changed") from None
+    if (_C71_BUSINESS_CHANGE not in changed
+            or any(path != _C71_BUSINESS_CHANGE and path not in _C71_EVAL_CHANGES
+                   and not path.startswith(("docs/", "agent/tests/", "scripts/tests/")) for path in changed)):
+        raise ValueError("s6_eval_c71_source_changed")
+
+
+def read_stopped_c70(latency_gate: dict | None = None) -> dict:
+    """复核原批未进入真实执行的封存证据，不打开其数据库或恢复批次。"""
+    proof = _completed_latency_proof() if latency_gate is None else latency_gate
+    run = WORK / _C70_RUN
+    claim, claim_sha = _read_artifact(WORK / "c70.claim.json")
+    local_claim, local_sha = _read_artifact(run / "execution-claim.json")
+    summary, summary_sha = _read_artifact(run / "run-summary.json")
+    score, score_sha = _read_artifact(run / "formal-score.json")
+    manifest, _ = _read_artifact(run / "manifest.json")
+    frozen, _ = _read_artifact(run / "freeze.json")
+    expected, expected_freeze = _reevaluation_plan("C70")
+    digest = manifest_sha256(manifest)
+    ledger, folder = run / "budget.sqlite", run / "cases"
+    if (ledger.resolve() != ledger or not ledger.is_file() or ledger.stat().st_nlink != 1
+            or any(os.path.lexists(str(ledger) + suffix) for suffix in ("-wal", "-shm", "-journal"))
+            or folder.resolve() != folder
+            or {path.name for path in folder.iterdir()} != {"S17", "S18"}
+            or any(path.resolve() != path or os.path.lexists(path / "log-reconciliation.json")
+                   for path in folder.iterdir())):
+        raise ValueError("s6_eval_stopped_c70_proof_invalid")
+    hashes = {"claim_sha256": claim_sha, "summary_sha256": summary_sha,
+              "ledger_sha256": sha256(ledger.read_bytes()).hexdigest(), "score_sha256": score_sha}
+    budget = summary["budget"]
+    if (hashes != _C70_STOPPED_SHA or claim != local_claim or claim_sha != local_sha
+            or manifest != expected or frozen != expected_freeze or digest != _C70_MANIFEST_SHA
+            or (claim["authorization"], claim["run_id"], claim["manifest_sha256"], claim["ledger_profile"],
+                claim["http_limit"], claim["limit_micros"], claim["model"], claim["cost_policy_sha256"])
+                != ("C70", run.name, digest, S6_EVAL_V4_PROFILE, 935, 5_000_000, FLASH_MODEL, FLASH_POLICY_SHA)
+            or claim["latency_gate"] != proof or claim["freeze"] != {"head": _C70_HEAD, "worktree_clean": True,
+                                                                      "lock_sha256": proof["lock_sha256"]}
+            or proof["git_sha"] != _C70_HEAD or claim["workspace_host"] != proof["workspace_host"]
+            or claim["index_source"] != proof["index_source"]
+            or (summary["run_id"], summary["offline"], summary["planned"], summary["finished"],
+                summary["failed_sample"], summary["stop_code"])
+                != (run.name, False, expected["execution_order"], ["S17"], "S18", "s6_rehearsal_structural_evidence_failed")
+            or (budget["run_id"], budget["halted"], budget["halt_code"], budget["total_http_attempts"],
+                budget["money"], budget["segments"], budget["carry_in"])
+                != (run.name, True, "s6_eval_execution_stopped", 0, None, [], None)
+            or score["run_id"] != run.name or score["budget"] != budget
+            or score["budget_audit"] != {"ledger_sha256": hashes["ledger_sha256"], "http_attempts": 0,
+                                         "reconciled_http_attempts": 0, "unreconciled_http_attempts": 0,
+                                         "committed_upper_micros": 0}):
+        raise ValueError("s6_eval_stopped_c70_proof_invalid")
+    try:
+        with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            header = db.execute("SELECT run_id, schema_version, halt_code FROM live_budget_run").fetchall()
+            activity = db.execute("""
+                SELECT EXISTS(SELECT 1 FROM live_budget_attempts)
+                    OR EXISTS(SELECT 1 FROM live_budget_invocations)
+                    OR EXISTS(SELECT 1 FROM live_budget_segments)
+                    OR EXISTS(SELECT 1 FROM live_budget_money)
+                    OR EXISTS(SELECT 1 FROM live_budget_carry)
+            """).fetchone()
+    except sqlite3.Error:
+        raise ValueError("s6_eval_stopped_c70_proof_invalid") from None
+    if header != [(run.name, 17, "s6_eval_execution_stopped")] or activity != (0,):
+        raise ValueError("s6_eval_stopped_c70_proof_invalid")
+    return {"run_id": run.name, "git_sha": _C70_HEAD, "manifest_sha256": digest, **hashes,
+            "http_attempts": 0, "settled_upper_micros": 0}
 
 
 def _stopped_faq_proof() -> dict:
@@ -386,12 +484,12 @@ class FormalAuthorization:
         if self.reference == "C61" and git_sha != _STOPPED_T24_HEAD:
             raise ValueError("s6_eval_historical_execution_version_required")
         approved_followup = {"C66": _C66_MANIFEST_SHA, "C67": _C67_MANIFEST_SHA, "C68": _C68_MANIFEST_SHA,
-                             "C69": _C69_MANIFEST_SHA, "C70": _C70_MANIFEST_SHA}.get(self.reference)
+                             "C69": _C69_MANIFEST_SHA, "C70": _C70_MANIFEST_SHA, "C71": _C70_MANIFEST_SHA}.get(self.reference)
         if approved_followup is not None and manifest_sha != approved_followup:
             raise ValueError("s6_eval_authorized_manifest_mismatch")
         require_clean(git_sha)
         check_rates(rates_checked_at)
-        if self.reference in _REEVALUATION:
+        if self.reference in {"C69", "C70"}:
             require_reevaluation_source(git_sha)
         self.continuation = continuation
         self.inherit_index = (self._fresh and self.reference != "C66") or continuation
@@ -405,9 +503,13 @@ class FormalAuthorization:
         self._stopped_t24_proof = _stopped_t24_proof() if self.reference == "C63" else None
         self._faq_proof = _completed_faq_proof() if self.reference in {"C58", "C60"} else None
         self._t24_proof = _completed_t24_proof() if self.reference in {"C62", "C64"} else None
-        self._latency_proof = _completed_latency_proof() if self.reference == "C70" else None
+        self._latency_proof = _completed_latency_proof() if self.reference in {"C70", "C71"} else None
+        self._stopped_c70 = None
         if self.reference == "C70" and self._latency_proof["git_sha"] != git_sha:
             raise ValueError("s6_eval_latency_git_mismatch")
+        if self.reference == "C71":
+            require_c71_source(git_sha, self._latency_proof["git_sha"])
+            self._stopped_c70 = read_stopped_c70(self._latency_proof)
         if self.reference == "C62" and self._t24_proof["git_sha"] != git_sha:
             raise ValueError("s6_eval_t24_live_git_mismatch")
         self._prior_formal = None
@@ -537,13 +639,18 @@ class FormalAuthorization:
             record["ledger_profile"] = self.ledger_profile
             record["index_source"] = {"run_id": lineage["parent_run_id"], "index_copy_sha256": index_sha,
                                       "ledger_sha256": lineage["parent_ledger_sha256"]}
-            if self.reference == "C70":
+            if self.reference in {"C70", "C71"}:
                 proof = _completed_latency_proof()
-                if (proof != self._latency_proof or proof["git_sha"] != record["freeze"]["head"]
+                if (proof != self._latency_proof or (self.reference == "C70" and proof["git_sha"] != record["freeze"]["head"])
                         or proof["workspace_host"] != host or proof["index_source"] != record["index_source"]
                         or proof["lock_sha256"] != record["freeze"]["lock_sha256"] or proof["run_id"] == run.name):
                     raise ValueError("s6_eval_latency_proof_changed")
                 record["latency_gate"] = proof
+                if self.reference == "C71":
+                    prior_c70 = read_stopped_c70(proof)
+                    if prior_c70 != self._stopped_c70 or prior_c70["run_id"] == run.name:
+                        raise ValueError("s6_eval_stopped_c70_proof_changed")
+                    record["prior_stopped"] = prior_c70
         elif self._fresh:
             manifest, _ = _read_artifact(run / "manifest.json")
             if self.reference in {"C58", "C60", "C62", "C64"}:

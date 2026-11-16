@@ -299,7 +299,7 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
     c67 = reference == "C67" or c67_rehearsal
     c68 = reference == "C68" or c68_rehearsal
     latency = reference == "C69" or latency_rehearsal
-    formal_reevaluation = reference == "C70"
+    formal_reevaluation = reference in {"C70", "C71"}
     small_followup = reference == "C66" or c66_rehearsal or c67 or c68 or latency
     copied_followup_index = c67 or c68 or latency or reevaluation_rehearsal or formal_reevaluation
     correction = reference == "C59"
@@ -318,6 +318,10 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
 
         manifest, frozen, selected = prepare_formal_reevaluation()
         ids = manifest["execution_order"]
+        if (ids[:4] != ["S17", "S18", "S19", "S20"]
+                or any((selected[sample]["origin"] == "offline_fault") != (index < 4)
+                       for index, sample in enumerate(ids))):
+            raise ValueError("s6_reevaluation_fault_order_invalid")
     elif reevaluation_fixtures is not None:
         from check_s6_reevaluation import prepare_reevaluation
 
@@ -477,6 +481,8 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                 _write_private_json(case_root / "case.json", case)
                 database = create_case_schema(run, sample_id)
                 fault = case["origin"] == "offline_fault"
+                if reference == "C71" and not fault and finished[:4] != ids[:4]:
+                    raise ValueError("s6_eval_c71_fault_gate_required")
                 stage = None if fault else runtime(case)
                 settings = _FAULT_INDEX_ENV if fault else stage.environment()
                 with java_case(run, case_root / "java.log", env, target, database, settings, sync=False):
@@ -604,6 +610,7 @@ def main() -> int:
     approval.add_argument("--confirm-c68", action="store_true")
     approval.add_argument("--confirm-c69", action="store_true")
     approval.add_argument("--confirm-c70", action="store_true")
+    approval.add_argument("--confirm-c71", action="store_true")
     formal.add_argument("--git-sha", required=True)
     formal.add_argument("--rates-checked-at", required=True)
     snapshot = commands.add_parser("snapshot")
@@ -634,7 +641,7 @@ def main() -> int:
         elif args.command == "formal":
             from s6_eval_authorization import FormalAuthorization
             reference = next((number for number in ("C57", "C58", "C59", "C60", "C61", "C62", "C63", "C64",
-                                                     "C66", "C67", "C68", "C69", "C70")
+                                                     "C66", "C67", "C68", "C69", "C70", "C71")
                               if getattr(args, "confirm_" + number.lower())), None)
             if reference:
                 if reference == "C66":
@@ -647,7 +654,7 @@ def main() -> int:
                     from check_s6_reevaluation import prepare_latency_regression
 
                     _, frozen, _, _ = prepare_latency_regression()
-                elif reference == "C70":
+                elif reference in {"C70", "C71"}:
                     from check_s6_reevaluation import prepare_formal_reevaluation
 
                     _, frozen, _ = prepare_formal_reevaluation()

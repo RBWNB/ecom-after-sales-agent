@@ -138,6 +138,57 @@ class FreshFormalAuthorizationTest(TestCase):
         self.assertEqual(claim["latency_gate"], proof)
         self.assertNotIn("parent", claim)
 
+    def test_c71_claim_preserves_c70_zero_call_seal_and_requires_new_head(self):
+        from s6_followup_live_cases import prepare_followup_live
+
+        manifest = {**prepare_followup_live()[0],
+                    "proposed_caps": {"qwen_http": 758, "query_embedding_http": 177,
+                                      "document_embedding_http": 0, "total_http": 935, "limit_micros": 5_000_000}}
+        digest = manifest_sha256(manifest)
+        frozen = {"manifest_sha256": digest}
+        run, parent = self.new_reevaluation_run(manifest, frozen)
+        lineage = parent["lineage"]
+        latency = {"git_sha": auth._C70_HEAD, "workspace_host": self.host, "lock_sha256": {}, "run_id": str(uuid4()),
+                   "index_source": {"run_id": lineage["parent_run_id"], "index_copy_sha256": self.index_sha,
+                                    "ledger_sha256": lineage["parent_ledger_sha256"]}}
+        stopped = {"run_id": auth._C70_RUN, "http_attempts": 0, "settled_upper_micros": 0,
+                   "ledger_sha256": auth._C70_STOPPED_SHA["ledger_sha256"]}
+        self.enterContext(patch.object(auth, "_C70_MANIFEST_SHA", digest))
+        self.enterContext(patch.object(auth, "_reevaluation_plan", return_value=(manifest, frozen)))
+        self.enterContext(patch.object(auth, "_completed_latency_proof", return_value=latency))
+        change_list = self.enterContext(patch.object(auth.subprocess, "check_output"))
+        self.enterContext(patch.object(auth.subprocess, "run"))
+        change_list.return_value = auth._C71_BUSINESS_CHANGE.encode() + b"\0scripts/run_s6_eval_rehearsal.py\0"
+        prior = self.enterContext(patch.object(auth, "read_stopped_c70", return_value=stopped))
+        with self.assertRaisesRegex(ValueError, "s6_eval_c71_source_changed"):
+            auth.FormalAuthorization(auth._C70_HEAD, self.rates, reference="C71", manifest_sha=digest)
+        authorization = auth.FormalAuthorization(self.head, self.rates, reference="C71", manifest_sha=digest)
+        with self.assertRaisesRegex(ValueError, "s6_eval_authorization_required"):
+            authorization.read_key()
+        prior.return_value = {**stopped, "http_attempts": 1}
+        with self.assertRaisesRegex(ValueError, "s6_eval_stopped_c70_proof_changed"):
+            authorization.claim(run, digest, parent=parent, index_sha=self.index_sha)
+        self.assertFalse(authorization.claim_path.exists())
+        prior.return_value = stopped
+        claim = authorization.claim(run, digest, parent=parent, index_sha=self.index_sha)
+        self.assertEqual(claim["prior_stopped"], stopped)
+        self.assertEqual(claim["latency_gate"], latency)
+        self.assertEqual(claim["freeze"]["head"], self.head)
+        self.assertEqual((claim["http_limit"], claim["limit_micros"], authorization.limits.index_calls), (935, 5_000_000, 0))
+        with self.assertRaisesRegex(ValueError, "s6_eval_authorization_already_claimed"):
+            auth.FormalAuthorization(self.head, self.rates, reference="C71", manifest_sha=digest)
+
+    def test_c71_source_rejects_unrelated_production_changes_and_missing_fix(self):
+        self.enterContext(patch.object(auth.subprocess, "run"))
+        changes = self.enterContext(patch.object(auth.subprocess, "check_output"))
+        for paths in (("scripts/run_s6_eval_rehearsal.py",),
+                      (auth._C71_BUSINESS_CHANGE, "agent/src/after_sales_agent/execution.py"),
+                      (auth._C71_BUSINESS_CHANGE, "scripts/check_s6_reevaluation.py")):
+            with self.subTest(paths=paths):
+                changes.return_value = ("\0".join(paths) + "\0").encode()
+                with self.assertRaisesRegex(ValueError, "s6_eval_c71_source_changed"):
+                    auth.require_c71_source(self.head, auth._C70_HEAD)
+
     def test_c66_claim_freezes_seven_new_sources_without_historical_ledger(self):
         from s6_followup_live_cases import C66_IDS, prepare_followup_live
 

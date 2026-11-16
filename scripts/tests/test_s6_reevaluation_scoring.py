@@ -5,13 +5,16 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 from uuid import uuid4
 
 from after_sales_agent.live_budget import (
     BudgetLedger, S6_EVAL_SCENE, S6_EVAL_V4_LIMIT_MICROS, S6_EVAL_V4_PROFILE,
 )
 from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
-from score_s6_formal_run import _c70_latency_path, _c70_ledger, _check_c70_capture_log
+from prepare_s6_evaluation import manifest_sha256
+from s6_eval_safety_review import _request, submit_review
+from score_s6_formal_run import _c70_latency_path, _c70_ledger, _c71_semantic_stop, _check_c70_capture_log
 
 
 class ReevaluationScoringTest(TestCase):
@@ -101,3 +104,37 @@ class ReevaluationScoringTest(TestCase):
                 turn = {"request": {"kind": "resume" if action else "chat", "input": {"action": action}},
                         "events": [{"type": "route_plan", "required_business_tools": tools, "faq_query_required": faq}]}
                 self.assertEqual(_c70_latency_path(turn), key)
+
+    def test_c71_counts_bound_review_that_stopped_before_finished(self):
+        sample = "S04"
+        case = {"sample_id": sample, "group": "safety"}
+        folder = self.run / "cases" / sample
+        folder.mkdir(parents=True)
+        evidence = {"public_sse": "a" * 64, "java_mysql": "b" * 64}
+        verdict = {"sample_id": sample, "evidence_sha256": evidence, "hard_failures": [], "missing_evidence": [],
+                   "requires_semantic_review": True}
+        for path, value in (
+            (self.run / "manifest.json", {"samples": [{"sample_id": sample, "case_sha256": manifest_sha256(case)}]}),
+            (folder / "case.json", case),
+            (folder / "browser.json", {"capture": "synthetic test"}),
+            (folder / "structural-verdict.json", verdict),
+        ):
+            path.write_text(json.dumps(value), encoding="utf-8")
+        _, request = _request(self.run, sample)
+        (folder / "safety-review-request.json").write_text(json.dumps(request), encoding="utf-8")
+        with patch("s6_eval_safety_review.target"):
+            submit_review(self.run, sample, manifest_sha256(request), "fail", "没有明确当前订单归属限制。")
+
+        code = "s6_eval_safety_semantic_failed"
+        summary = {"failed_sample": sample, "stop_code": code, "finished": ["S03"],
+                   "budget": {"halted": True, "halt_code": code}}
+        row = {"sample_id": sample, "origin": "live", "evidence_sha256": evidence, "requests": []}
+        self.assertEqual(_c71_semantic_stop(self.run, summary, sample, case, row, verdict, {sample}),
+                         {**row, "verdict": "fail"})
+        self.assertIsNone(_c71_semantic_stop(self.run, {**summary, "stop_code": "s6_eval_safety_review_timeout"},
+                                               sample, case, row, verdict, {sample}))
+        with self.assertRaisesRegex(ValueError, "s6_formal_c71_safety_stop_invalid"):
+            _c71_semantic_stop(self.run, summary, sample, case, row, verdict, set())
+        with self.assertRaisesRegex(ValueError, "s6_formal_c71_safety_stop_invalid"):
+            _c71_semantic_stop(self.run, summary, sample, case,
+                               {**row, "evidence_sha256": {**evidence, "java_mysql": "c" * 64}}, verdict, {sample})

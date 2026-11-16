@@ -169,7 +169,9 @@ class FormalEvalRuntime(AcceptanceRuntime):
         dataset = manifest.get("dataset_version")
         followup_c52 = dataset == "s6-followup-live-c68"
         followup_resume = followup_c52 or dataset in {"s6-followup-live-c67", "s6-latency-c69"}
-        reevaluation = dataset == "s6-independent-v4" and (followup_offline if offline else authorization.reference == "C70")
+        reevaluation = dataset == "s6-independent-v4" and (
+            followup_offline if offline else authorization.reference in {"C70", "C71"}
+        )
         copied_followup_index = followup_resume or reevaluation
         if followup_offline and (not offline or inherited_index and not copied_followup_index):
             raise AcceptanceError("s6_eval_followup_offline_required")

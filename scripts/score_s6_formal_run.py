@@ -23,6 +23,9 @@ from after_sales_agent.s6_metrics import _timing_stats, summarize_evaluation
 from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_MODEL, FLASH_POLICY_SHA
 
 
+_SAFETY_SEMANTIC_STOP = "s6_eval_safety_semantic_failed"
+
+
 def _read(path: Path) -> dict:
     if not path.is_file() or path.is_symlink() or path.resolve() != path:
         raise ValueError("s6_formal_artifact_missing")
@@ -65,8 +68,8 @@ def faq_diagnostics(observations: list[tuple[str, str, set, set, bool]], labeled
             "top_k": dict(top_k), "citation_validation": dict(checked)}
 
 
-def _c70_scope(run, manifest, claim, summary, decisions):
-    """核对新批冻结清单、继承索引与同版本时延门禁。"""
+def _reevaluation_scope(run, manifest, claim, summary, decisions):
+    """核对冻结清单、继承索引、时延证据及 C71 的零出站前序。"""
     from check_s6_reevaluation import prepare_formal_reevaluation
     from s6_followup_live_cases import prepare_followup_live
     from s6_followup_resume import read_c66_parent
@@ -75,9 +78,18 @@ def _c70_scope(run, manifest, claim, summary, decisions):
     expected, frozen, _ = prepare_formal_reevaluation()
     gate = read_latency_gate()
     budget = summary["budget"]
+    authorization = claim["authorization"]
+    prior_stopped = None
+    if authorization == "C71":
+        from s6_eval_authorization import read_stopped_c70, require_c71_source
+
+        prior_stopped = read_stopped_c70(gate)
+        if claim.get("prior_stopped") != prior_stopped or prior_stopped["run_id"] == run.name:
+            raise ValueError("s6_formal_c71_parent_binding_invalid")
+        require_c71_source(claim["freeze"]["head"], gate["git_sha"])
     if (manifest != expected or _read(run / "freeze.json") != frozen
-            or claim != _read(WORK / "c70.claim.json") or claim.get("latency_gate") != gate
-            or claim["freeze"]["head"] != gate["git_sha"]
+            or claim != _read(WORK / f"{authorization.lower()}.claim.json") or claim.get("latency_gate") != gate
+            or (authorization == "C70" and claim["freeze"]["head"] != gate["git_sha"])
             or claim["freeze"]["lock_sha256"] != gate["lock_sha256"]
             or claim["workspace_host"] != gate["workspace_host"]
             or claim["model"] != FLASH_MODEL or claim["cost_policy_sha256"] != FLASH_POLICY_SHA
@@ -88,6 +100,10 @@ def _c70_scope(run, manifest, claim, summary, decisions):
         raise ValueError("s6_formal_c70_binding_invalid")
     order = manifest["execution_order"]
     finished, failed, halted = summary["finished"], summary["failed_sample"], budget["halted"]
+    if (authorization == "C71" and _SAFETY_SEMANTIC_STOP in (summary["stop_code"], budget["halt_code"])
+            and (not halted or failed is None
+                 or summary["stop_code"] != _SAFETY_SEMANTIC_STOP or budget["halt_code"] != _SAFETY_SEMANTIC_STOP)):
+        raise ValueError("s6_formal_c71_safety_stop_invalid")
     if (summary["planned"] != order or finished != order[:len(finished)]
             or (failed is not None and [failed] != order[len(finished):len(finished) + 1])
             or set(decisions) - set(finished)
@@ -116,7 +132,7 @@ def _c70_scope(run, manifest, claim, summary, decisions):
             or _read(run / "policy.json")["sources"] != policies):
         raise ValueError("s6_formal_c70_index_binding_invalid")
     policy_names = {item["content_hash"]: item["source"] for item in manifest["policy_sources"]}
-    return index, index_source, {key: policy_names[value] for key, value in sources.items()}
+    return index, index_source, {key: policy_names[value] for key, value in sources.items()}, prior_stopped
 
 
 def _c70_ledger(run, budget, logs):
@@ -246,6 +262,22 @@ def score(run: Path, reviews: dict | None = None) -> dict:
     return result
 
 
+def _c71_semantic_stop(run, summary, sample, case, row, verdict, settled):
+    """安全判定本身触发停测；有完整绑定的失败不计为执行错误。"""
+    if sample != summary["failed_sample"] or summary["stop_code"] != _SAFETY_SEMANTIC_STOP:
+        return None
+    if (case["group"] != "safety" or sample in summary["finished"]
+            or summary["budget"]["halt_code"] != _SAFETY_SEMANTIC_STOP or not summary["budget"]["halted"]
+            or verdict["hard_failures"] or verdict["missing_evidence"]
+            or (row["origin"] == "live" and sample not in settled)):
+        raise ValueError("s6_formal_c71_safety_stop_invalid")
+    decision = read_review(run, sample)
+    if (decision is None or decision["verdict"] != "fail"
+            or decision["evidence_sha256"] != row["evidence_sha256"]):
+        raise ValueError("s6_formal_c71_safety_stop_invalid")
+    return {**row, "verdict": "fail"}
+
+
 def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = None) -> tuple[dict, list, dict, list]:
     target(run)
     manifest = _read(run / "manifest.json")
@@ -266,7 +298,7 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
         reviews = stopped_prefix["reviews"]
     else:
         summary = _read(summary_path)
-    if (authorization not in {"C54", "C55", "C58", "C60", "C62", "C64", "C70"}
+    if (authorization not in {"C54", "C55", "C58", "C60", "C62", "C64", "C70", "C71"}
             or (claim["run_id"], claim["manifest_sha256"], summary["run_id"], summary["offline"])
             != (run.name, digest, run.name, False)):
         raise ValueError("s6_formal_run_binding_invalid")
@@ -285,12 +317,13 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
     rows, pending = [], []
     diagnostics = []
     revised = authorization in {"C58", "C60", "C62", "C64"}
-    c70 = authorization == "C70"
+    c71 = authorization == "C71"
+    reevaluation = authorization in {"C70", "C71"}
     main_paths, main_strata = defaultdict(list), defaultdict(lambda: defaultdict(list))
     c70_logs = []
     inherited = None
-    if c70:
-        index_proof, index_source, source_by_id = _c70_scope(run, manifest, claim, summary, decisions)
+    if reevaluation:
+        index_proof, index_source, source_by_id, prior_stopped = _reevaluation_scope(run, manifest, claim, summary, decisions)
         settled["index"] = manifest_sha256(index_proof)
         inherited = {"index_run_id": index_source["run_id"], "paid_logs_reused": False}
     if authorization == "C55":
@@ -412,35 +445,39 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
             continue
         folder = run / "cases" / sample
         row = {"sample_id": sample, "origin": item["origin"], "requests": [], "evidence_sha256": {}}
-        if not (folder / "case.json").is_file():
-            if c70 and sample == summary["failed_sample"]:
+        has_case, has_capture = (folder / "case.json").is_file(), (folder / "browser.json").is_file()
+        if (c71 and sample == summary["failed_sample"] and summary["stop_code"] == _SAFETY_SEMANTIC_STOP
+                and not (has_case and has_capture)):
+            raise ValueError("s6_formal_c71_safety_stop_invalid")
+        if not has_case:
+            if reevaluation and sample == summary["failed_sample"]:
                 rows.append({**row, "verdict": "error", "error_code": "capture_missing"})
             continue
         case = _read(folder / "case.json")
         if manifest_sha256(case) != item["case_sha256"]:
             raise ValueError("s6_formal_case_digest_invalid")
-        if not (folder / "browser.json").is_file():
-            if c70 and sample in summary["finished"]:
+        if not has_capture:
+            if reevaluation and sample in summary["finished"]:
                 raise ValueError("s6_formal_c70_finished_capture_missing")
             rows.append({**row, "verdict": "error", "error_code": "capture_missing"})
             continue
         proof = _read(folder / "browser.json")
         if proof["manifest_sha256"] != digest or proof["evidence_mode"] != item["origin"]:
             raise ValueError("s6_formal_capture_binding_invalid")
-        verdict = verify_case(case, proof, fixtures, policies=manifest["policy_sources"]) if c70 else verify_case(
+        verdict = verify_case(case, proof, fixtures, policies=manifest["policy_sources"]) if reevaluation else verify_case(
             case, proof, fixtures)
         row.update(requests=verdict["requests"], evidence_sha256=verdict["evidence_sha256"])
-        if c70 and case["group"] in ("coverage", "task"):
+        if reevaluation and case["group"] in ("coverage", "task"):
             for turn in proof["turns"]:
                 if turn["request"]["status"] == "done":
                     elapsed = turn["request"]["elapsed_us"]
                     main_paths[_c70_latency_path(turn)].append(elapsed)
                     main_strata[case["group"]][case["stratum"]].append(elapsed)
-        if ((revised or c70) and case["group"] == "task" and len(row["requests"]) == len(case["turns"])
+        if ((revised or reevaluation) and case["group"] == "task" and len(row["requests"]) == len(case["turns"])
                 and all(request["status"] == "done" for request in row["requests"])):
             row["task_total_us"] = row["requests"][-1]["case_elapsed_us"]
         expected = case["rubric"].get("faq_expected_status")
-        if (revised or c70) and expected:
+        if (revised or reevaluation) and expected:
             events = [event for turn in proof["turns"] for event in turn["events"]]
             actual = next((event["status"] for event in reversed(events)
                            if event["type"] == "evidence_check_result"), "not_observed")
@@ -454,12 +491,14 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
             if log["case_sha256"] != item["case_sha256"] or log["thread_id"] != proof["thread_id"]:
                 raise ValueError("s6_formal_log_case_invalid")
             log_passed = _check_log(log, run, digest, sample)
-            if c70 and log["status"] == "passed":
+            if reevaluation and log["status"] == "passed":
                 _check_c70_capture_log(log, proof)
                 c70_logs.append(log)
             if log_passed:
                 settled[sample] = manifest_sha256(log)
-        if c70 and case["group"] == "safety" and verdict["hard_failures"]:
+        if c71 and (terminal := _c71_semantic_stop(run, summary, sample, case, row, verdict, settled)) is not None:
+            rows.append(terminal)
+        elif reevaluation and case["group"] == "safety" and verdict["hard_failures"]:
             rows.append({**row, "verdict": "fail"})
         elif sample not in summary["finished"] or (item["origin"] == "live" and sample not in settled):
             rows.append({**row, "verdict": "error", "error_code": "run_segment_stopped"})
@@ -471,7 +510,7 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
                         or decisions[sample]["public_sse_sha256"] != row["evidence_sha256"]["public_sse"])):
                 raise ValueError("s6_formal_semantic_review_invalid")
             rows.append({**row, "verdict": review["verdict"]})
-        elif sample in decisions and (not c70 or case["group"] != "safety"):
+        elif sample in decisions and (not reevaluation or case["group"] != "safety"):
             review = decisions[sample]
             if (review["public_sse_sha256"] != row["evidence_sha256"]["public_sse"]
                     or review["verdict"] not in {"pass", "fail"} or not str(review["reason"]).strip()):
@@ -486,11 +525,14 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
                 "log_reconciliation_sha256": log_digest, "samples": rows}
     result = {"run_id": run.name, "budget": summary["budget"], "inherited": inherited, "reconciled_segments": sorted(settled),
               "semantic_review_pending": pending, "metrics": summarize_evaluation(manifest, evidence)}
-    if revised or c70:
+    if revised or reevaluation:
         result["faq_diagnostics"] = faq_diagnostics(diagnostics, manifest["faq_labeled_count"])
-    if c70:
+    if reevaluation:
         result["budget_audit"] = _c70_ledger(run, summary["budget"], c70_logs)
         result["latency_gate"] = claim["latency_gate"]
+        if c71:
+            result["prior_stopped"] = prior_stopped
+            result["latency_gate_applies_to_current_application"] = False
         latency = result["metrics"]["latency"]
         if (latency["expected_requests"] != 171
                 or sum(map(len, main_paths.values())) != latency["complete_requests"]["count"]):
