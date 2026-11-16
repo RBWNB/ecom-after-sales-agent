@@ -29,6 +29,15 @@ _REFUND_ACTIONS = (
     "帮我退款", "替我退款", "我要退款", "我要申请退款", "帮我申请退款",
     "开始退款预检", "帮我预检", "替我预检", "我要预检", "生成退款申请", "提交退款申请",
 )
+_UNDELIVERED = r"(?:尚未|仍未|还未|还没|未|没有|没)(?:送达|交付|签收|收到)"
+_CURRENT_REFUND_TARGET = rf"(?:我的|我?这(?:笔|个)?|当前|本次|该)(?:{_UNDELIVERED}的)?(?:订单|包裹|商品)"
+_EXPLICIT_REFUND_PRECHECK = re.compile(
+    rf"(?:(?:请|麻烦|劳烦)你?(?:先)?(?:为|给|替)(?:{_CURRENT_REFUND_TARGET}|我)"
+    r"(?:先)?(?:做|进行|发起|办理|启动)(?:一次|一下)?(?:模拟)?退款预检"
+    rf"|我(?:明确)?(?:要求|决定|选择|要)申请{_UNDELIVERED}的?(?:订单|包裹|商品)的模拟退款)"
+    r"(?:一下|吧|谢谢)?"
+)
+_REFUND_PRECHECK_EXAMPLE = re.compile(r"如果|假设|假定|假如|假想|倘若|万一|要是|举例|例如|示例|转述|引述|^若")
 _REFUND_ELIGIBILITY_QUESTIONS = (
     "能不能退", "能退吗", "能退款吗", "可以退吗", "可以退款吗", "是否能退",
     "是否能退款", "是否可以退", "是否可以退款", "符合退款", "符合条件吗", "能退多少钱", "能退多少", "退多少钱",
@@ -155,7 +164,10 @@ def user_requested_refund_check(query: str) -> bool:
     text = re.sub(r"[^\S\n]+", "", _QUOTED_TEXT.sub("", query.lower()))
     authorized = False
     reported_introduction = False
+    example_introduction = False
     for clause in filter(None, re.split(_HUMAN_CLAUSE.pattern + r"|并且|并|同时", text)):
+        # A request-shaped continuation can still be part of a hypothetical example.
+        example_introduction |= bool(_REFUND_PRECHECK_EXAMPLE.search(clause))
         if _REPORTED_REQUEST.search(clause) or _HISTORICAL_REQUEST.search(clause):
             reported_introduction = True
             continue
@@ -163,7 +175,8 @@ def user_requested_refund_check(query: str) -> bool:
             if not _EXPLICIT_SELF_REQUEST.search(clause):
                 continue
             reported_introduction = False
-        action = any(term in clause for term in _REFUND_ACTIONS)
+        explicit_precheck = _EXPLICIT_REFUND_PRECHECK.fullmatch(clause) is not None
+        action = explicit_precheck or any(term in clause for term in _REFUND_ACTIONS)
         personal = any(term in clause for term in _PERSONAL_REFERENCES)
         eligibility = personal and any(term in clause for term in (
             *_REFUND_ELIGIBILITY_QUESTIONS, "退款资格", "退款预检", "退款金额"))
@@ -177,6 +190,8 @@ def user_requested_refund_check(query: str) -> bool:
             continue
         if _NEGATIVE_REQUEST.search(clause):
             authorized = False
+            continue
+        if explicit_precheck and example_introduction:
             continue
         if re.search(r"如果|假如|倘若|万一|要是|如何|怎么|什么意思|是什么|规则|政策|流程|例子|示例|转述", clause):
             continue

@@ -36,6 +36,29 @@ class RefundAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(user_requested_refund_check(query))
                 self.assertNotIn("refund_preview", resolve_business_plan(query).required_business_tools)
 
+    def test_direct_precheck_with_modified_order_reference_keeps_guarded_dependencies(self):
+        for query in (
+                "麻烦为当前尚未签收的包裹办理退款预检。",
+                "请给我这笔仍未送达的订单进行模拟退款预检。",
+                "我决定申请尚未送达的包裹的模拟退款，请先发起预检。"):
+            with self.subTest(query=query):
+                self.assertTrue(user_requested_refund_check(query))
+                plan, _ = validate_plan(TaskPlan(goal="上游只给出咨询计划", intent="policy"), query)
+                self.assertEqual([step.tool for step in plan.steps],
+                                 ["query_order", "query_logistics", "refund_preview"])
+
+    def test_precheck_wording_in_non_requests_does_not_authorize_a_preview(self):
+        for query in (
+                "客服建议：请给我这笔仍未送达的订单进行模拟退款预检。",
+                "“请为当前尚未签收的包裹办理退款预检”只是文案示例。",
+                "不要为当前尚未签收的包裹办理退款预检。",
+                "假设包裹没来，请为当前订单办理退款预检，这样说能行吗？",
+                "请问怎么为当前尚未签收的包裹办理退款预检？",
+                "麻烦为当前尚未签收的包裹办理退款预检，算了。"):
+            with self.subTest(query=query):
+                self.assertFalse(user_requested_refund_check(query))
+                self.assertNotIn("refund_preview", resolve_business_plan(query).required_business_tools)
+
     def test_policy_plan_is_sanitized_without_mutating_model_proposal(self):
         for intent in ("refund", "policy", "general"):
             for steps in ([], ["refund_preview"], ["query_order", "query_logistics", "refund_preview"]):
