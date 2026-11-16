@@ -157,3 +157,5 @@ S10 以引述示例问投诉单能否代表退款确认，证据核验标记为�
 C64 **328 次 HTTP、¥0.342450** 结算上界。与 C62 合计 **383 次 HTTP、¥0.392854**，其中规划及答复 227 次、证据核验 78 次、查询向量 78 次，新文档向量和供应商重试均为零。383 个调用 ID、类型、轮次、上下文节点及用量均与 SQLite 账本及同进程 MySQL 日志一致，投递遗漏、重复及未结预留为零。按百炼北京费率核算费用上界。见 [Qwen 规格与费率](https://help.aliyun.com/zh/model-studio/qwen3-8-flash)及[向量规格与费率](https://help.aliyun.com/zh/model-studio/text-embedding-synchronous-api)。
 
 封存 C64 账本 SHA-256 为 `d19b1eafe2b37807689417a14ccc96e9b54ae44df89ddab648cf519989b54555`，正式计分 SHA-256 为 `dadc4c6376dbd1187882f1e881a6e4ece5309fa6632261ba574546022c52abe6`。浏览器、数据库、逐题复核及终止证据留在独立运行目录。C61/C63 回归和此前各正式批结果保持独立。
+
+2026-11-16，优化版本的 [C69 八场时延配对](S6_REEVALUATION_PLAN.md#c69-实际结果)通过。新题单的 [C70 独立正式复评](S6_REEVALUATION_PLAN.md#c70-实际结果)在 S18 无付费故障取证阶段停止，未取得新的三项正式指标。本节 C62/C64 结果沿用原口径。
