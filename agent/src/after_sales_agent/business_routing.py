@@ -66,7 +66,8 @@ _QUOTED_TEXT = re.compile(
     r"```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|“[^”]*(?:”|$)|「[^」]*(?:」|$)|『[^』]*(?:』|$)"
     r'|《[^》]*(?:》|$)|"[^"]*(?:"|$)|\'[^\']*(?:\'|$)'
 )
-_HUMAN_CLAUSE = re.compile(r"[，,。.!！?？；;\n]+|但是|不过|然而|但|还是|改为|改成|然后|接着|后来")
+_REQUEST_CLAUSE_BOUNDARY = r"[，,。.!！?？；;\n]+|但是|不过|然而|但|改为|改成|然后|接着|后来"
+_HUMAN_CLAUSE = re.compile(_REQUEST_CLAUSE_BOUNDARY + r"|还是")
 _REPORTED_REQUEST = re.compile(
     r"(?:他|她|他们|别人|有人|朋友|同事|商家|卖家|客服|坐席|机器人|系统|页面|网页|faq|政策|文档|教程)"
     r".{0,6}?(?:说|建议|提议|让我|叫我|要求我|提醒|提示|推荐|写着|显示|表示|问我)"
@@ -80,11 +81,13 @@ _REQUEST_WITHDRAWAL = re.compile(
     r"^(?:我|那|这次|这个|先|暂时|现在|请|就)*(?:不用|不要|不需要|不必|无需|暂不|先不|别|拒绝|取消|算了|免了|没有同意)"
     r"(?:了|吧|啦|谢谢)?$"
 )
-_REFUND_CLAUSE_BOUNDARY = re.compile(_HUMAN_CLAUSE.pattern.replace("|还是", "") + r"|并且|并|同时")
+_REFUND_CLAUSE_BOUNDARY = re.compile(_REQUEST_CLAUSE_BOUNDARY + r"|并且|并|同时")
+_REFUND_FORM = r"(?:表单|草稿|预检结果)"
 _REFUND_SUBMISSION_OPTION = r"(?:提交|确认)(?:(?:模拟)?退款申请)?"
 _DEFERRED_REFUND_CHOICE = re.compile(
-    r"(?:等)?(?:我)?(?:打开|查看|核对|看完)(?:完)?(?:表单|草稿|预检结果)(?:之后|后)?"
-    r"(?:我)?(?:再|才)(?:决定|选择)(?:是|要)?"
+    rf"(?:等)?(?:(?:我)?(?:打开|查看|核对|看完|拿到)(?:完)?{_REFUND_FORM}|{_REFUND_FORM}出来)"
+    # Without 再/才, require an explicit 之后/后 to mark the decision as future.
+    r"(?:(?:之后|后)(?:我)?(?:再|才)?|(?:我)?(?:再|才))(?:决定|选择)(?:是|要)?"
     rf"(?:{_REFUND_SUBMISSION_OPTION}还是取消|取消还是{_REFUND_SUBMISSION_OPTION})"
 )
 _INFORMATIONAL_REQUEST = re.compile(r"如何|怎么|什么意思|是什么意思|什么是|规则|政策|流程|收费|费用|按钮|选项|功能|例子|示例|引用|转述")
