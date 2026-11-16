@@ -50,6 +50,8 @@ class RefundAuthorizationTests(unittest.IsolatedAsyncioTestCase):
     def test_precheck_wording_in_non_requests_does_not_authorize_a_preview(self):
         for query in (
                 "客服建议：请给我这笔仍未送达的订单进行模拟退款预检。",
+                "教程的原话是，麻烦为当前尚未签收的包裹办理退款预检。",
+                "坐席向我解释，麻烦为当前尚未签收的包裹办理退款预检。",
                 "“请为当前尚未签收的包裹办理退款预检”只是文案示例。",
                 "不要为当前尚未签收的包裹办理退款预检。",
                 "假设包裹没来，请为当前订单办理退款预检，这样说能行吗？",
