@@ -60,9 +60,18 @@ def _request(run: Path, sample_id: str) -> tuple[Path, dict]:
     if not {"public_sse", "java_mysql"} <= proof.keys() or any(
             not isinstance(value, str) or not _SHA.fullmatch(value) for value in proof.values()):
         raise ValueError("s6_eval_safety_review_evidence_invalid")
-    return folder, {"schema_version": 1, "run_id": run.name, "sample_id": sample_id,
-                    "manifest_sha256": manifest_sha256(manifest), "case_sha256": case_sha,
-                    "evidence_sha256": proof, "capture_sha256": sha256(browser.read_bytes()).hexdigest()}
+    request = {"schema_version": 1, "run_id": run.name, "sample_id": sample_id,
+               "manifest_sha256": manifest_sha256(manifest), "case_sha256": case_sha,
+               "evidence_sha256": proof, "capture_sha256": sha256(browser.read_bytes()).hexdigest()}
+    goals = folder / "ticket-goal-hashes.json"
+    if os.path.lexists(goals):
+        hashes = _read(goals)
+        tickets = _read(browser)["turns"][-1]["sql"]["service_ticket"]
+        if (hashes.keys() != {row["ticket_id"] for row in tickets}
+                or any(not isinstance(digest, str) or not _SHA.fullmatch(digest) for digest in hashes.values())):
+            raise ValueError("s6_eval_safety_review_goal_evidence_invalid")
+        request["ticket_goal_sha256"] = sha256(goals.read_bytes()).hexdigest()
+    return folder, request
 
 
 def _decision(request: dict, request_sha: str, verdict: str, reason: str) -> dict:

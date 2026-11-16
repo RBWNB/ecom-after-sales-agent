@@ -170,7 +170,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
         followup_c52 = dataset == "s6-followup-live-c68"
         followup_resume = followup_c52 or dataset in {"s6-followup-live-c67", "s6-latency-c69"}
         reevaluation = dataset == "s6-independent-v4" and (
-            followup_offline if offline else authorization.reference in {"C70", "C71"}
+            followup_offline if offline else authorization.reference in {"C70", "C71", "C72"}
         )
         copied_followup_index = followup_resume or reevaluation
         if followup_offline and (not offline or inherited_index and not copied_followup_index):
@@ -212,7 +212,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
             raise AcceptanceError("s6_eval_model_config_mismatch")
         self.sample_id = case["sample_id"] if case is not None else None
         self.case_sha = manifest_sha256(case) if case is not None else None
-        if (not offline and authorization.reference in {"C60", "C64"}
+        if (not offline and authorization.reference in {"C60", "C64", "C72"}
                 and self.sample_id not in authorization.resume_remaining):
             raise AcceptanceError("s6_eval_resume_sample_not_authorized")
         if case is not None and (not re.fullmatch(r"[CTS][0-9]{2}", self.sample_id)

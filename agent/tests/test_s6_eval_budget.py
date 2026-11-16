@@ -38,6 +38,9 @@ from after_sales_agent.live_budget import (
     S6_EVAL_V4_LIMIT_MICROS,
     S6_EVAL_V4_LIMITS,
     S6_EVAL_V4_PROFILE,
+    S6_EVAL_V4_RESUME_LIMIT_MICROS,
+    S6_EVAL_V4_RESUME_LIMITS,
+    S6_EVAL_V4_RESUME_PROFILE,
     S6_FAQ_CORRECTIVE_LIMIT_MICROS,
     S6_FAQ_CORRECTIVE_LIMITS,
     S6_FAQ_CORRECTIVE_PROFILE,
@@ -211,7 +214,9 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
                      S6_EVAL_FOLLOWUP_RESUME_LIMIT_MICROS, "eval_followup_resume"),
                     (S6_EVAL_C52_PROFILE, S6_EVAL_C52_LIMITS, 15, S6_EVAL_C52_LIMIT_MICROS, "eval_c52"),
                     (S6_EVAL_LATENCY_PROFILE, S6_EVAL_LATENCY_LIMITS, 16, S6_EVAL_LATENCY_LIMIT_MICROS, "eval_latency"),
-                    (S6_EVAL_V4_PROFILE, S6_EVAL_V4_LIMITS, 17, S6_EVAL_V4_LIMIT_MICROS, "eval_v4")]
+                    (S6_EVAL_V4_PROFILE, S6_EVAL_V4_LIMITS, 17, S6_EVAL_V4_LIMIT_MICROS, "eval_v4"),
+                    (S6_EVAL_V4_RESUME_PROFILE, S6_EVAL_V4_RESUME_LIMITS, 18,
+                     S6_EVAL_V4_RESUME_LIMIT_MICROS, "eval_v4_resume")]
         for profile, limits, schema_version, cap, prefix in profiles:
             with self.subTest(profile=profile):
                 run_id = str(uuid4())

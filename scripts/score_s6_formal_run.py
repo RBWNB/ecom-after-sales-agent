@@ -18,6 +18,7 @@ from verify_s6_case import verify_case
 
 from after_sales_agent.live_budget import (
     BudgetLedger, S6_EVAL_SCENE, S6_EVAL_V4_LIMITS, S6_EVAL_V4_LIMIT_MICROS, S6_EVAL_V4_PROFILE,
+    S6_EVAL_V4_RESUME_LIMITS, S6_EVAL_V4_RESUME_LIMIT_MICROS, S6_EVAL_V4_RESUME_PROFILE,
 )
 from after_sales_agent.s6_metrics import _timing_stats, summarize_evaluation
 from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_MODEL, FLASH_POLICY_SHA
@@ -87,20 +88,30 @@ def _reevaluation_scope(run, manifest, claim, summary, decisions):
         if claim.get("prior_stopped") != prior_stopped or prior_stopped["run_id"] == run.name:
             raise ValueError("s6_formal_c71_parent_binding_invalid")
         require_c71_source(claim["freeze"]["head"], gate["git_sha"])
+    resumed = authorization == "C72"
+    if resumed:
+        from s6_eval_c72_resume import require_source, stopped
+
+        prior_stopped = stopped()
+        require_source(claim["freeze"]["head"])
+        if (claim.get("prior_formal") != prior_stopped["lineage"] or prior_stopped["run"] == run
+                or prior_stopped["claim"]["index_source"] != claim["index_source"]):
+            raise ValueError("s6_formal_c72_parent_binding_invalid")
+    limits, amount, profile = ((S6_EVAL_V4_RESUME_LIMITS, S6_EVAL_V4_RESUME_LIMIT_MICROS, S6_EVAL_V4_RESUME_PROFILE)
+                               if resumed else (S6_EVAL_V4_LIMITS, S6_EVAL_V4_LIMIT_MICROS, S6_EVAL_V4_PROFILE))
     if (manifest != expected or _read(run / "freeze.json") != frozen
             or claim != _read(WORK / f"{authorization.lower()}.claim.json") or claim.get("latency_gate") != gate
             or (authorization == "C70" and claim["freeze"]["head"] != gate["git_sha"])
             or claim["freeze"]["lock_sha256"] != gate["lock_sha256"]
             or claim["workspace_host"] != gate["workspace_host"]
             or claim["model"] != FLASH_MODEL or claim["cost_policy_sha256"] != FLASH_POLICY_SHA
-            or claim["http_limit"] != S6_EVAL_V4_LIMITS.total_http_attempts
-            or claim["limit_micros"] != S6_EVAL_V4_LIMIT_MICROS
-            or claim["ledger_profile"] != S6_EVAL_V4_PROFILE or gate["run_id"] == run.name
+            or claim["http_limit"] != limits.total_http_attempts or claim["limit_micros"] != amount
+            or claim["ledger_profile"] != profile or gate["run_id"] == run.name
             or budget["carry_in"] is not None or (run / "index-log-reconciliation.json").exists()):
         raise ValueError("s6_formal_c70_binding_invalid")
-    order = manifest["execution_order"]
+    order = list(prior_stopped["remaining"]) if resumed else manifest["execution_order"]
     finished, failed, halted = summary["finished"], summary["failed_sample"], budget["halted"]
-    if (authorization == "C71" and _SAFETY_SEMANTIC_STOP in (summary["stop_code"], budget["halt_code"])
+    if (authorization in {"C71", "C72"} and _SAFETY_SEMANTIC_STOP in (summary["stop_code"], budget["halt_code"])
             and (not halted or failed is None
                  or summary["stop_code"] != _SAFETY_SEMANTIC_STOP or budget["halt_code"] != _SAFETY_SEMANTIC_STOP)):
         raise ValueError("s6_formal_c71_safety_stop_invalid")
@@ -135,24 +146,26 @@ def _reevaluation_scope(run, manifest, claim, summary, decisions):
     return index, index_source, {key: policy_names[value] for key, value in sources.items()}, prior_stopped
 
 
-def _c70_ledger(run, budget, logs):
+def _c70_ledger(run, budget, logs, *, resumed=False):
     """只读验算封存账本的次数、费用和逐次对账，保留停测未对账的次数。"""
     path = run / "budget.sqlite"
     if (path.is_symlink() or path.resolve() != path or not path.is_file()
             or any(path.with_name(path.name + suffix).exists() or path.with_name(path.name + suffix).is_symlink()
                    for suffix in ("-wal", "-shm", "-journal"))):
         raise ValueError("s6_formal_c70_ledger_not_closed")
-    limits = json.loads(json.dumps(asdict(S6_EVAL_V4_LIMITS)))
+    bound = S6_EVAL_V4_RESUME_LIMITS if resumed else S6_EVAL_V4_LIMITS
+    amount = S6_EVAL_V4_RESUME_LIMIT_MICROS if resumed else S6_EVAL_V4_LIMIT_MICROS
+    limits = json.loads(json.dumps(asdict(bound)))
     halted = budget["halted"]
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         db.row_factory = sqlite3.Row
         row = db.execute("SELECT run_id,schema_version,limits_json,halt_code FROM live_budget_run").fetchone()
         money = db.execute("SELECT limit_micros,qwen_attempt_micros,embedding_attempt_micros,policy_sha256 "
                            "FROM live_budget_money").fetchone()
-        expected_money = (S6_EVAL_V4_LIMIT_MICROS, FLASH_COST_POLICY["qwen_attempt_micros"],
+        expected_money = (amount, FLASH_COST_POLICY["qwen_attempt_micros"],
                           FLASH_COST_POLICY["embedding_attempt_micros"], FLASH_POLICY_SHA)
         if (row is None or (row["run_id"], row["schema_version"], row["halt_code"]) !=
-                (run.name, 17, budget["halt_code"]) or (row["halt_code"] is not None) != halted
+                (run.name, 18 if resumed else 17, budget["halt_code"]) or (row["halt_code"] is not None) != halted
                 or json.loads(row["limits_json"]) != limits or budget["limits"] != limits
                 or (money is not None and tuple(money) != expected_money)
                 or (money is None and not halted)
@@ -178,9 +191,9 @@ def _c70_ledger(run, budget, logs):
             or budget["http_attempts"] != {kind: kinds[kind] for kind in
                                            ("AGENT_CHAT", "EVIDENCE_CHECK", "INDEX_EMBEDDING", "QUERY_EMBEDDING")}
             or budget["total_http_attempts"] != len(attempts)
-            or len(attempts) > S6_EVAL_V4_LIMITS.total_http_attempts
-            or kinds["AGENT_CHAT"] + kinds["EVIDENCE_CHECK"] > S6_EVAL_V4_LIMITS.qwen_http_attempts
-            or kinds["QUERY_EMBEDDING"] > S6_EVAL_V4_LIMITS.query_calls or committed > S6_EVAL_V4_LIMIT_MICROS):
+            or len(attempts) > bound.total_http_attempts
+            or kinds["AGENT_CHAT"] + kinds["EVIDENCE_CHECK"] > bound.qwen_http_attempts
+            or kinds["QUERY_EMBEDDING"] > bound.query_calls or committed > amount):
         raise ValueError("s6_formal_c70_budget_invalid")
     if money is None:
         if attempts or budget["money"] is not None:
@@ -189,7 +202,7 @@ def _c70_ledger(run, budget, logs):
         **dict(zip(("limit_micros", "qwen_attempt_micros", "embedding_attempt_micros", "policy_sha256"), expected_money)),
         "committed_upper_micros": committed, "settled_micros": settled, "local_settled_micros": settled,
         "carried_micros": 0, "unsettled_reserved_micros": committed - settled,
-        "remaining_micros": S6_EVAL_V4_LIMIT_MICROS - committed,
+        "remaining_micros": amount - committed,
     }:
         raise ValueError("s6_formal_c70_money_invalid")
 
@@ -298,7 +311,7 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
         reviews = stopped_prefix["reviews"]
     else:
         summary = _read(summary_path)
-    if (authorization not in {"C54", "C55", "C58", "C60", "C62", "C64", "C70", "C71"}
+    if (authorization not in {"C54", "C55", "C58", "C60", "C62", "C64", "C70", "C71", "C72"}
             or (claim["run_id"], claim["manifest_sha256"], summary["run_id"], summary["offline"])
             != (run.name, digest, run.name, False)):
         raise ValueError("s6_formal_run_binding_invalid")
@@ -317,8 +330,9 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
     rows, pending = [], []
     diagnostics = []
     revised = authorization in {"C58", "C60", "C62", "C64"}
-    c71 = authorization == "C71"
-    reevaluation = authorization in {"C70", "C71"}
+    resumed = authorization == "C72"
+    c71 = authorization in {"C71", "C72"}
+    reevaluation = authorization in {"C70", "C71", "C72"}
     main_paths, main_strata = defaultdict(list), defaultdict(lambda: defaultdict(list))
     c70_logs = []
     inherited = None
@@ -326,6 +340,13 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
         index_proof, index_source, source_by_id, prior_stopped = _reevaluation_scope(run, manifest, claim, summary, decisions)
         settled["index"] = manifest_sha256(index_proof)
         inherited = {"index_run_id": index_source["run_id"], "paid_logs_reused": False}
+        if resumed:
+            if settled["index"] != prior_stopped["settled"]["index"]:
+                raise ValueError("s6_formal_c72_index_changed")
+            settled.update(prior_stopped["settled"])
+            rows.extend(prior_stopped["rows"])
+            inherited.update({"paid_logs_reused": True, "formal_run_id": prior_stopped["run"].name,
+                              "samples": sorted(row["sample_id"] for row in rows)})
     if authorization == "C55":
         from s6_eval_parent import FINGERPRINT, PARENT, read_parent
         parent = read_parent(manifest, verify_mysql=False)
@@ -528,11 +549,15 @@ def _score(run: Path, reviews: dict | None, *, stopped_prefix: dict | None = Non
     if revised or reevaluation:
         result["faq_diagnostics"] = faq_diagnostics(diagnostics, manifest["faq_labeled_count"])
     if reevaluation:
-        result["budget_audit"] = _c70_ledger(run, summary["budget"], c70_logs)
+        result["budget_audit"] = _c70_ledger(run, summary["budget"], c70_logs, resumed=resumed)
         result["latency_gate"] = claim["latency_gate"]
         if c71:
-            result["prior_stopped"] = prior_stopped
+            result["prior_stopped"] = prior_stopped["lineage"] if resumed else prior_stopped
             result["latency_gate_applies_to_current_application"] = False
+        if resumed:
+            usage = result["budget_audit"]
+            result["formal_chain_usage"] = {"http_attempts": usage["http_attempts"] + 7,
+                                            "committed_upper_micros": usage["committed_upper_micros"] + 7242}
         latency = result["metrics"]["latency"]
         if (latency["expected_requests"] != 171
                 or sum(map(len, main_paths.values())) != latency["complete_requests"]["count"]):

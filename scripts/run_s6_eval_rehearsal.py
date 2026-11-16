@@ -299,11 +299,11 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
     c67 = reference == "C67" or c67_rehearsal
     c68 = reference == "C68" or c68_rehearsal
     latency = reference == "C69" or latency_rehearsal
-    formal_reevaluation = reference in {"C70", "C71"}
+    formal_reevaluation = reference in {"C70", "C71", "C72"}
     small_followup = reference == "C66" or c66_rehearsal or c67 or c68 or latency
     copied_followup_index = c67 or c68 or latency or reevaluation_rehearsal or formal_reevaluation
     correction = reference == "C59"
-    formal_resume = reference in {"C60", "C64"}
+    formal_resume = reference in {"C60", "C64", "C72"}
     t24 = reference in {"C61", "C63"} or (offline and t24_rehearsal)
     faq_live = reference in {"C57", "C59"} or (offline and faq_live_rehearsal)
     faq_ids = FAQ_CORRECTIVE_IDS if correction else FAQ_LIVE_IDS
@@ -527,7 +527,12 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                             verify_c66_ticket_goal(run, case, proof)
                     elif small_followup:
                         verify_followup_policy(sample_id, proof, manifest["policy_sources"])
-                    review = (await wait_for_review(run, sample_id)
+                    if reference == "C72" and case["group"] == "safety":
+                        from s6_eval_c72_resume import ticket_goal_hashes
+
+                        goal_hashes = ticket_goal_hashes(run, sample_id, proof["turns"][-1]["sql"]["service_ticket"])
+                        _write_private_json(case_root / "ticket-goal-hashes.json", goal_hashes)
+                    review = (await wait_for_review(run, sample_id, timeout=1800 if reference == "C72" else 600)
                               if case["group"] == "safety" and (safety_reviews or not offline) else "pass")
                     if review == "fail":
                         ledger.halt("s6_eval_safety_semantic_failed")
@@ -611,6 +616,7 @@ def main() -> int:
     approval.add_argument("--confirm-c69", action="store_true")
     approval.add_argument("--confirm-c70", action="store_true")
     approval.add_argument("--confirm-c71", action="store_true")
+    approval.add_argument("--confirm-c72", action="store_true")
     formal.add_argument("--git-sha", required=True)
     formal.add_argument("--rates-checked-at", required=True)
     snapshot = commands.add_parser("snapshot")
@@ -641,7 +647,7 @@ def main() -> int:
         elif args.command == "formal":
             from s6_eval_authorization import FormalAuthorization
             reference = next((number for number in ("C57", "C58", "C59", "C60", "C61", "C62", "C63", "C64",
-                                                     "C66", "C67", "C68", "C69", "C70", "C71")
+                                                     "C66", "C67", "C68", "C69", "C70", "C71", "C72")
                               if getattr(args, "confirm_" + number.lower())), None)
             if reference:
                 if reference == "C66":
@@ -654,7 +660,7 @@ def main() -> int:
                     from check_s6_reevaluation import prepare_latency_regression
 
                     _, frozen, _, _ = prepare_latency_regression()
-                elif reference in {"C70", "C71"}:
+                elif reference in {"C70", "C71", "C72"}:
                     from check_s6_reevaluation import prepare_formal_reevaluation
 
                     _, frozen, _ = prepare_formal_reevaluation()

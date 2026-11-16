@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from after_sales_agent.live_budget import (
     BudgetLedger, S6_EVAL_SCENE, S6_EVAL_V4_LIMIT_MICROS, S6_EVAL_V4_PROFILE,
+    S6_EVAL_V4_RESUME_LIMIT_MICROS, S6_EVAL_V4_RESUME_PROFILE,
 )
 from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
 from prepare_s6_evaluation import manifest_sha256
@@ -25,9 +26,10 @@ class ReevaluationScoringTest(TestCase):
         self.run = root / "work" / "s6-eval" / str(uuid4())
         self.path = self.run / "budget.sqlite"
 
-    def ledger(self, *, stopped=False):
-        with closing(BudgetLedger(self.path, self.run.name, profile=S6_EVAL_V4_PROFILE)) as ledger:
-            ledger.configure_money(limit_micros=S6_EVAL_V4_LIMIT_MICROS,
+    def ledger(self, *, stopped=False, resumed=False):
+        profile = S6_EVAL_V4_RESUME_PROFILE if resumed else S6_EVAL_V4_PROFILE
+        with closing(BudgetLedger(self.path, self.run.name, profile=profile)) as ledger:
+            ledger.configure_money(limit_micros=S6_EVAL_V4_RESUME_LIMIT_MICROS if resumed else S6_EVAL_V4_LIMIT_MICROS,
                                    qwen_attempt_micros=FLASH_COST_POLICY["qwen_attempt_micros"],
                                    embedding_attempt_micros=FLASH_COST_POLICY["embedding_attempt_micros"],
                                    policy_sha256=FLASH_POLICY_SHA)
@@ -70,6 +72,14 @@ class ReevaluationScoringTest(TestCase):
         proof = _c70_ledger(self.run, budget, [])
         self.assertEqual(proof["unreconciled_http_attempts"], 1)
         self.assertEqual(proof["committed_upper_micros"], FLASH_COST_POLICY["qwen_attempt_micros"])
+
+    def test_c72_closed_ledger_is_limited_to_approved_residual(self):
+        log, budget = self.ledger(resumed=True)
+        self.assertEqual(budget["limits"]["total_http_attempts"] + 7, 935)
+        self.assertEqual(budget["money"]["limit_micros"] + 7242, 5_000_000)
+        self.assertEqual(_c70_ledger(self.run, budget, [log], resumed=True)["reconciled_http_attempts"], 1)
+        with self.assertRaisesRegex(ValueError, "s6_formal_c70_ledger_binding_invalid"):
+            _c70_ledger(self.run, budget, [log])
 
     def test_zero_call_turn_is_reconciled_with_browser_and_sql(self):
         request = {"kind": "chat", "turn_id": str(uuid4())}

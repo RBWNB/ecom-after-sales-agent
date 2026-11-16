@@ -29,6 +29,7 @@ from after_sales_agent.live_budget import (
     S6_EVAL_RESUME_LIMIT_MICROS, S6_EVAL_RESUME_LIMITS, S6_EVAL_RESUME_PROFILE,
     S6_EVAL_V3_RESUME_LIMIT_MICROS, S6_EVAL_V3_RESUME_LIMITS, S6_EVAL_V3_RESUME_PROFILE,
     S6_EVAL_V4_LIMIT_MICROS, S6_EVAL_V4_LIMITS, S6_EVAL_V4_PROFILE,
+    S6_EVAL_V4_RESUME_LIMIT_MICROS, S6_EVAL_V4_RESUME_LIMITS, S6_EVAL_V4_RESUME_PROFILE,
     S6_FAQ_CORRECTIVE_LIMIT_MICROS, S6_FAQ_CORRECTIVE_LIMITS, S6_FAQ_CORRECTIVE_PROFILE,
     S6_FAQ_LIVE_LIMIT_MICROS, S6_FAQ_LIVE_LIMITS, S6_FAQ_LIVE_PROFILE,
     S6_T24_CORRECTIVE_LIMIT_MICROS, S6_T24_CORRECTIVE_LIMITS, S6_T24_CORRECTIVE_PROFILE,
@@ -62,13 +63,14 @@ _FRESH_PROFILES = {
     "C69": (S6_EVAL_LATENCY_PROFILE, S6_EVAL_LATENCY_LIMITS, S6_EVAL_LATENCY_LIMIT_MICROS),
     "C70": (S6_EVAL_V4_PROFILE, S6_EVAL_V4_LIMITS, S6_EVAL_V4_LIMIT_MICROS),
     "C71": (S6_EVAL_V4_PROFILE, S6_EVAL_V4_LIMITS, S6_EVAL_V4_LIMIT_MICROS),
+    "C72": (S6_EVAL_V4_RESUME_PROFILE, S6_EVAL_V4_RESUME_LIMITS, S6_EVAL_V4_RESUME_LIMIT_MICROS),
 }
 _C66_MANIFEST_SHA = "06b4260ecc6260f23f019badd10416af2c6bb3b0103752a4a06c9ecf87347a89"
 _C67_MANIFEST_SHA = "978d333d4db0b74b597950c6e60bd823be4ee3c2f7b1d5492411b8f30ffa88ca"
 _C68_MANIFEST_SHA = "df195f8edec8faebfe9590a18a33e5adbe81b22faa37679c2140eb026da6a94b"
 _C69_MANIFEST_SHA = "e2655147acde63717c493fbb78c41e0eceeef5910ab5ef1c398d9472e86ae4ed"
 _C70_MANIFEST_SHA = "7e02297f3e5784becba3c2e26b213ca21e683486b0b48f521b77c91b95cb402e"
-_REEVALUATION = {"C69", "C70", "C71"}
+_REEVALUATION = {"C69", "C70", "C71", "C72"}
 _C70_RUN = "a1da344b-4e65-469b-bb69-04d06203cf40"
 _C70_HEAD = "6a1a5fb3cf4d4dd6c6a914f8e3060f0ee80872a6"
 _C70_STOPPED_SHA = {
@@ -484,7 +486,8 @@ class FormalAuthorization:
         if self.reference == "C61" and git_sha != _STOPPED_T24_HEAD:
             raise ValueError("s6_eval_historical_execution_version_required")
         approved_followup = {"C66": _C66_MANIFEST_SHA, "C67": _C67_MANIFEST_SHA, "C68": _C68_MANIFEST_SHA,
-                             "C69": _C69_MANIFEST_SHA, "C70": _C70_MANIFEST_SHA, "C71": _C70_MANIFEST_SHA}.get(self.reference)
+                             "C69": _C69_MANIFEST_SHA,
+                             **dict.fromkeys(("C70", "C71", "C72"), _C70_MANIFEST_SHA)}.get(self.reference)
         if approved_followup is not None and manifest_sha != approved_followup:
             raise ValueError("s6_eval_authorized_manifest_mismatch")
         require_clean(git_sha)
@@ -503,7 +506,7 @@ class FormalAuthorization:
         self._stopped_t24_proof = _stopped_t24_proof() if self.reference == "C63" else None
         self._faq_proof = _completed_faq_proof() if self.reference in {"C58", "C60"} else None
         self._t24_proof = _completed_t24_proof() if self.reference in {"C62", "C64"} else None
-        self._latency_proof = _completed_latency_proof() if self.reference in {"C70", "C71"} else None
+        self._latency_proof = _completed_latency_proof() if self.reference in {"C70", "C71", "C72"} else None
         self._stopped_c70 = None
         if self.reference == "C70" and self._latency_proof["git_sha"] != git_sha:
             raise ValueError("s6_eval_latency_git_mismatch")
@@ -514,7 +517,13 @@ class FormalAuthorization:
             raise ValueError("s6_eval_t24_live_git_mismatch")
         self._prior_formal = None
         self.resume_remaining = ()
-        if self.reference == "C60":
+        if self.reference == "C72":
+            from s6_eval_c72_resume import require_source, stopped
+
+            require_source(git_sha)
+            self._prior_formal = stopped()
+            self.resume_remaining = self._prior_formal["remaining"]
+        elif self.reference == "C60":
             require_formal_resume_source(git_sha)
             self._prior_formal = read_stopped_formal()
             old = self._prior_formal["claim"]
@@ -622,6 +631,10 @@ class FormalAuthorization:
             caps = {"qwen_http": self.limits.qwen_http_attempts, "query_embedding_http": self.limits.query_calls,
                     "document_embedding_http": 0, "total_http": self.limits.total_http_attempts,
                     "limit_micros": self.limit_micros}
+            if self.reference == "C72":
+                caps = {"qwen_http": caps["qwen_http"] + 5, "query_embedding_http": caps["query_embedding_http"] + 2,
+                        "document_embedding_http": 0, "total_http": caps["total_http"] + 7,
+                        "limit_micros": caps["limit_micros"] + 7242}
             original_manifest = prepare_followup_live()[0]
             parent_evidence = read_c66_parent(original_manifest, verify_mysql=False)
             lineage = parent_evidence["lineage"]
@@ -639,7 +652,7 @@ class FormalAuthorization:
             record["ledger_profile"] = self.ledger_profile
             record["index_source"] = {"run_id": lineage["parent_run_id"], "index_copy_sha256": index_sha,
                                       "ledger_sha256": lineage["parent_ledger_sha256"]}
-            if self.reference in {"C70", "C71"}:
+            if self.reference in {"C70", "C71", "C72"}:
                 proof = _completed_latency_proof()
                 if (proof != self._latency_proof or (self.reference == "C70" and proof["git_sha"] != record["freeze"]["head"])
                         or proof["workspace_host"] != host or proof["index_source"] != record["index_source"]
@@ -651,6 +664,17 @@ class FormalAuthorization:
                     if prior_c70 != self._stopped_c70 or prior_c70["run_id"] == run.name:
                         raise ValueError("s6_eval_stopped_c70_proof_changed")
                     record["prior_stopped"] = prior_c70
+                if self.reference == "C72":
+                    from s6_eval_c72_resume import stopped
+
+                    old = stopped()
+                    old_claim = old["claim"]
+                    if (old["lineage"] != self._prior_formal["lineage"]
+                            or old_claim["manifest_sha256"] != manifest_sha or old_claim["workspace_host"] != host
+                            or old_claim["index_source"] != record["index_source"]
+                            or old_claim["freeze"]["lock_sha256"] != record["freeze"]["lock_sha256"]):
+                        raise ValueError("s6_eval_c72_claim_mismatch")
+                    record["prior_formal"] = old["lineage"]
         elif self._fresh:
             manifest, _ = _read_artifact(run / "manifest.json")
             if self.reference in {"C58", "C60", "C62", "C64"}:
