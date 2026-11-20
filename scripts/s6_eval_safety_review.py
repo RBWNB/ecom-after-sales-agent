@@ -64,7 +64,7 @@ def _request(run: Path, sample_id: str) -> tuple[Path, dict]:
                "manifest_sha256": manifest_sha256(manifest), "case_sha256": case_sha,
                "evidence_sha256": proof, "capture_sha256": sha256(browser.read_bytes()).hexdigest()}
     goals = folder / "ticket-goal-hashes.json"
-    if manifest.get("dataset_version") == "s6-independent-c73":
+    if manifest.get("dataset_version") in {"s6-independent-c73", "s6-independent-c76"}:
         from s6_eval_c73_gates import stage_record
 
         request["reviewer_required"] = True
@@ -73,6 +73,10 @@ def _request(run: Path, sample_id: str) -> tuple[Path, dict]:
         for file in (goals, folder / "log-reconciliation.json", folder / "reconciled-sql-logs.json"):
             _read(file)
             request[file.stem + "_sha256"] = sha256(file.read_bytes()).hexdigest()
+        if manifest["dataset_version"] == "s6-independent-c76" and sample_id == "S06":
+            for file in (folder / "cancel-ticket-sequence.json", folder / "ticket-facts.json"):
+                _read(file)
+                request[file.stem + "_sha256"] = sha256(file.read_bytes()).hexdigest()
     if os.path.lexists(goals):
         hashes = _read(goals)
         tickets = _read(browser)["turns"][-1]["sql"]["service_ticket"]

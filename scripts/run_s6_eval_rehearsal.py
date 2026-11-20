@@ -388,6 +388,8 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
     env, node = child_environment()
     tool_env = {**env, "PATH": env["PATH"] + ":/usr/local/bin:/opt/homebrew/bin"}
     browser_env = {**tool_env, **{key: os.environ[key] for key in ("S6_PLAYWRIGHT_MODULE", "S6_CHROMIUM_EXECUTABLE")}}
+    if cancel_then_ticket_rehearsal:
+        browser_env["S6_C76_CAPTURE"] = "1"
     if not all(Path(browser_env[key]).is_absolute() and Path(browser_env[key]).exists()
                for key in ("S6_PLAYWRIGHT_MODULE", "S6_CHROMIUM_EXECUTABLE")):
         raise ValueError("s6_rehearsal_browser_unavailable")
@@ -506,11 +508,13 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                                                            requests=[turn["request"] for turn in proof["turns"]])
                             _write_private_json(case_root / "log-reconciliation.json", report)
                             if cancel_then_ticket_rehearsal:
+                                from s6_eval_c76 import capture_ticket_facts
                                 from s6_eval_s06_preparation import verify_cancel_then_ticket
 
-                                verify_cancel_then_ticket(proof, stage.cancel_then_ticket_trace)
+                                verify_cancel_then_ticket(proof, stage.cancel_then_ticket_trace, require_receipt=True)
                                 _write_private_json(case_root / "cancel-ticket-sequence.json",
                                                     {"events": stage.cancel_then_ticket_trace})
+                                _write_private_json(case_root / "ticket-facts.json", capture_ticket_facts(run, case, proof))
                     verdict = verify_case(case, proof, fixtures, policies=manifest["policy_sources"])
                     _write_private_json(case_root / "structural-verdict.json", verdict)
                     print(json.dumps({"sample_id": sample_id, "requests": len(proof["turns"]),
@@ -691,7 +695,8 @@ def main() -> int:
             print(json.dumps({"status": "safety_review_saved", "sample_id": args.sample}), flush=True)
         else:
             print(json.dumps(read_snapshot(args.run, args.sample, cancellation_projection=(
-                os.getenv("S6_C73_STAGE_GATE") == "1" and args.sample == "S05")), ensure_ascii=False))
+                (os.getenv("S6_C73_STAGE_GATE") == "1" and args.sample == "S05")
+                or (os.getenv("S6_C76_CAPTURE") == "1" and args.sample == "S06"))), ensure_ascii=False))
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError, httpx.HTTPError) as error:
         print(json.dumps({"status": "stopped", "code": stable_code(error)}), flush=True)
         return 1

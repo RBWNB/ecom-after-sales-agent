@@ -21,7 +21,7 @@ _UNCHANGED = ("refund_application", "service_ticket", "ticket_matter", "ticket_s
               "ticket_status_history", "business_operation_receipt")
 
 
-def verify_cancel_then_ticket(proof, trace):
+def verify_cancel_then_ticket(proof, trace, *, require_receipt=False):
     """交叉核验 Java 取消响应、后续派发顺序及浏览器和独立库业务记录。"""
     turns = proof["turns"]
     if len(turns) != 3 or [t["request"]["terminal_status"] for t in turns] != ["IDLE", "WAITING_APPROVAL", "IDLE"]:
@@ -54,6 +54,11 @@ def verify_cancel_then_ticket(proof, trace):
             or audits != {("CANCEL_REFUND_PREVIEW", preview_id, "SUCCESS"): 1,
                           ("CREATE_TICKET", ticket["ticket_id"], "SUCCESS"): 1}):
         raise ValueError("s6_s06_cancel_ticket_receipt_invalid")
+    if require_receipt:
+        cancellation, = [row for row in receipts if row["operation_type"] == "CANCEL_REFUND_PREVIEW"]
+        if tuple(cancellation[key] for key in ("cancel_preview_id", "cancel_status", "cancel_decision", "cancelled")) != (
+                preview_id, "CANCELLED", "CANCELLED", "true"):
+            raise ValueError("s6_c76_pay_cancel_receipt_invalid")
     events = turns[2]["events"]
     turn_id = turns[2]["request"]["turn_id"]
     operations = [(event["type"], event.get("tool")) for event in events

@@ -26,7 +26,7 @@ from s6_eval_c73_inheritance import verify_inheritance
 from s6_eval_fixtures import FIXTURES, WORK, apply_fixture, case_database, check_target, create_case_schema, provision_mysql, target
 from s6_eval_safety_review import _publish, submit_review, wait_for_review
 from verify_s6_case import verify_case
-from after_sales_agent.live_budget import BudgetLedger, S6_EVAL_C73_PROFILE, S6_EVAL_SCENE
+from after_sales_agent.live_budget import BudgetLedger, S6_EVAL_SCENE
 from after_sales_agent.s6_eval_runtime import FormalEvalRuntime, SessionBusy
 from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
 
@@ -118,8 +118,10 @@ async def _run(manifest, freeze, cases, *, authorization=None):
 
     paid = authorization is not None
     ids = manifest["execution_order"]
-    if (paid and manifest["dataset_version"] != "s6-independent-c73") or (not paid and ids != list(FAULTS)):
+    paid_versions = {"C73": "s6-independent-c73", "C76": "s6-independent-c76"}
+    if (paid and manifest["dataset_version"] != paid_versions.get(authorization.reference)) or (not paid and ids != list(FAULTS)):
         raise ValueError("s6_c73_execution_scope_invalid")
+    c76 = paid and authorization.reference == "C76"
     try:
         env, node = child_environment()
     except PermissionError:
@@ -129,6 +131,8 @@ async def _run(manifest, freeze, cases, *, authorization=None):
                    **{key: os.environ[key] for key in ("S6_PLAYWRIGHT_MODULE", "S6_CHROMIUM_EXECUTABLE")}}
     if paid:
         browser_env["S6_C73_STAGE_GATE"] = "1"
+    if c76:
+        browser_env["S6_C76_CAPTURE"] = "1"
     if not all(Path(browser_env[key]).is_absolute() and Path(browser_env[key]).exists()
                for key in ("S6_PLAYWRIGHT_MODULE", "S6_CHROMIUM_EXECUTABLE")):
         raise ValueError("s6_rehearsal_browser_unavailable")
@@ -144,7 +148,7 @@ async def _run(manifest, freeze, cases, *, authorization=None):
         mysql_target = provision_mysql(run)
         if paid:
             parent, index = await setup_index(run, env, mysql_target, manifest)
-            ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=S6_EVAL_C73_PROFILE)
+            ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=authorization.ledger_profile)
             ledger.configure_money(limit_micros=authorization.limit_micros,
                 qwen_attempt_micros=FLASH_COST_POLICY["qwen_attempt_micros"],
                 embedding_attempt_micros=FLASH_COST_POLICY["embedding_attempt_micros"], policy_sha256=FLASH_POLICY_SHA)
@@ -166,7 +170,8 @@ async def _run(manifest, freeze, cases, *, authorization=None):
                 database = create_case_schema(run, sample)
                 runtime = C73Runtime(manifest, ledger, run=run, java_url=JAVA, case=case, transport=None,
                                      authorization=authorization, inherited_index=True,
-                                     index_parent_id=index["parent_run_id"]) if paid else None
+                                     index_parent_id=index["parent_run_id"],
+                                     cancel_then_ticket=c76 and sample == "S06") if paid else None
                 settings = runtime.environment() if paid else _FAULT_INDEX_ENV
                 with java_case(run, folder / "java.log", env, mysql_target, database, settings, sync=False):
                     apply_fixture(run, sample, case["fixture"])
@@ -184,9 +189,18 @@ async def _run(manifest, freeze, cases, *, authorization=None):
                                 report = await runtime.reconcile(logs, requests=[turn["request"] for turn in captured])
                                 _write_private_json(folder / "log-reconciliation.json", report)
                                 _write_private_json(folder / "reconciled-sql-logs.json", {"rows": await logs()})
+                                if c76 and sample == "S06":
+                                    _write_private_json(folder / "cancel-ticket-sequence.json",
+                                                        {"events": runtime.cancel_then_ticket_trace})
                             if report["status"] != "passed" or report["halted"]:
                                 raise ValueError("s6_c73_log_reconciliation_failed")
                         verify_stage_archive(run, case, proof)
+                        if c76 and sample == "S06":
+                            from s6_eval_c76 import capture_ticket_facts
+                            from s6_eval_s06_preparation import verify_cancel_then_ticket
+
+                            verify_cancel_then_ticket(proof, runtime.cancel_then_ticket_trace, require_receipt=True)
+                            _write_private_json(folder / "ticket-facts.json", capture_ticket_facts(run, case, proof))
                     else:
                         with serve_fault_agent(run, case, tool_env):
                             proof = await capture(node, browser_env, run, case)

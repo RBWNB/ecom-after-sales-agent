@@ -19,7 +19,7 @@ from after_sales_agent.call_logging import PLAN_PARSE_ERROR_CODES, get_call_cont
 from after_sales_agent.evidence import evidence_result_errors
 from after_sales_agent.live_budget import (S6_EVAL_C52_LIMIT_MICROS, S6_EVAL_C52_PROFILE, S6_EVAL_FOLLOWUP_OFFLINE_PROFILE,
                                           S6_EVAL_LIMIT_MICROS, S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA,
-                                          S6_EVAL_PROFILE, S6_EVAL_SCENE)
+                                          S6_EVAL_PROFILE, S6_EVAL_SCENE, S6_EVAL_S06B_PROFILE)
 from after_sales_agent.live_cost import settlement, validate_supplier_request
 from after_sales_agent.live_evidence import EvidenceError, _write_private_json
 from after_sales_agent.live_runtime import AcceptanceError, AcceptanceRuntime
@@ -186,7 +186,8 @@ class FormalEvalRuntime(AcceptanceRuntime):
         followup_resume = followup_c52 or dataset in {"s6-followup-live-c67", "s6-latency-c69"}
         reevaluation = (dataset == "s6-independent-v4" and (
             followup_offline if offline else authorization.reference in {"C70", "C71", "C72"}
-        )) or (dataset == "s6-independent-c73" and not offline and authorization.reference == "C73")
+        )) or (not offline and (dataset, authorization.reference) in {
+            ("s6-independent-c73", "C73"), ("s6-independent-c76", "C76")})
         copied_followup_index = followup_resume or reevaluation
         if followup_offline and (not offline or inherited_index and not copied_followup_index):
             raise AcceptanceError("s6_eval_followup_offline_required")
@@ -236,6 +237,12 @@ class FormalEvalRuntime(AcceptanceRuntime):
             digest = ledger.c73_inheritance_digest()
             if not digest or digest != authorization.record["budget_inheritance_sha256"]:
                 raise AcceptanceError("s6_c73_budget_inheritance_required")
+        if not offline and authorization.reference == "C76" and (
+                dataset != "s6-independent-c76" or expected_profile != S6_EVAL_S06B_PROFILE
+                or self.sample_id not in manifest["execution_order"]
+                or ledger.eval_inheritance_digest(expected_profile) != authorization.record["budget_inheritance_sha256"]
+                or cancel_then_ticket != (self.sample_id == "S06")):
+            raise AcceptanceError("s6_c76_execution_binding_invalid")
         if case is not None and (not re.fullmatch(r"[CTS][0-9]{2}", self.sample_id)
                 or not any(item["sample_id"] == self.sample_id and item["origin"] == "live"
                            and item["case_sha256"] == self.case_sha for item in manifest["samples"])):

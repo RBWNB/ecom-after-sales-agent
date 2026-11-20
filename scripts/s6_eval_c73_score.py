@@ -50,15 +50,23 @@ def _stage_log(run, folder, case, proof, digest):
     return report
 
 
-def score_run(run, reviews=None):
+def score_run(run, reviews=None, *, c76=False):
     """只重读封存证据，可对已停测批次生成未派发及未结算清单。"""
     target(run)
-    manifest, freeze, cases = load_frozen()
+    if c76:
+        import s6_eval_c76 as version
+
+        manifest, freeze, cases = version.load_frozen()
+        claim_file, caps, reference, inherited_ids = version.CLAIM, version.CAPS, "C76", (*INHERITED, "S05")
+        lineage, inherited = version.verify_inheritance(manifest)
+    else:
+        manifest, freeze, cases = load_frozen()
+        claim_file, caps, reference, inherited_ids = CLAIM, CAPS, "C73", INHERITED
+        lineage, inherited = verify_inheritance(manifest)
     digest = freeze["manifest_sha256"]
     claim, summary = read(run / "execution-claim.json"), read(run / "run-summary.json")
-    lineage, inherited = verify_inheritance(manifest)
-    if (read(run / "run-seal.json") != run_seal(run) or claim != read(CLAIM) or (claim["authorization"], claim["run_id"], claim["manifest_sha256"], claim["caps"]) !=
-            ("C73", run.name, digest, CAPS) or read(run / "manifest.json") != manifest
+    if (read(run / "run-seal.json") != run_seal(run) or claim != read(claim_file) or (claim["authorization"], claim["run_id"], claim["manifest_sha256"], claim["caps"]) !=
+            (reference, run.name, digest, caps) or read(run / "manifest.json") != manifest
             or read(run / "freeze.json") != freeze or read(run / "budget-inheritance.json") != lineage
             or claim["budget_inheritance_sha256"] != manifest_sha256(lineage)):
         raise ValueError("s6_c73_score_run_binding_invalid")
@@ -96,7 +104,7 @@ def score_run(run, reviews=None):
             raise ValueError("s6_c73_score_case_binding_invalid")
         verdict = verify_case(case, proof, read(FIXTURES), policies=manifest["policy_sources"])
         row.update(requests=verdict["requests"], evidence_sha256=verdict["evidence_sha256"])
-        if sample == "S05":
+        if sample == ("S06" if c76 else "S05"):
             blind_times.extend(item["elapsed_us"] for item in row["requests"] if item["status"] == "done")
         if (folder / "log-reconciliation.json").is_file():
             log = read(folder / "log-reconciliation.json")
@@ -112,6 +120,10 @@ def score_run(run, reviews=None):
                 or verdict["hard_failures"] or REQUIRED_CAPTURE & set(verdict["missing_evidence"])):
             raise ValueError("s6_c73_score_finished_evidence_invalid")
         verify_stage_archive(run, case, proof)
+        if c76 and sample == "S06":
+            from s6_eval_s06_preparation import verify_cancel_then_ticket
+
+            verify_cancel_then_ticket(proof, read(folder / "cancel-ticket-sequence.json")["events"], require_receipt=True)
         if case["group"] == "task":
             row["task_total_us"] = row["requests"][-1]["case_elapsed_us"]
         row.pop("error_code")
@@ -132,7 +144,8 @@ def score_run(run, reviews=None):
         else:
             pending.append(sample)
             row.update(verdict="error", error_code="semantic_review_pending")
-    budget = _c70_ledger(run, summary["budget"], logs, c73_inheritance_sha=claim["budget_inheritance_sha256"])
+    binding_key = "c76_inheritance_sha" if c76 else "c73_inheritance_sha"
+    budget = _c70_ledger(run, summary["budget"], logs, **{binding_key: claim["budget_inheritance_sha256"]})
     if budget["http_attempts"] != summary["supplier_http"]:
         raise ValueError("s6_c73_score_http_count_invalid")
     current = {row["sample_id"]: row["verdict"] for row in rows if row["sample_id"] in ids}
@@ -147,8 +160,8 @@ def score_run(run, reviews=None):
             "combined_usage": {"http_attempts": budget["http_attempts"] + history["total_http"],
                                "committed_upper_micros": budget["committed_upper_micros"] + history["limit_micros"]},
             "unsettled_reserved_micros": summary["budget"]["money"]["unsettled_reserved_micros"],
-            "inherited_samples": list(INHERITED), "technical_faults": list(FAULTS), "current_sample_verdicts": current,
-            "s05b_latency": {"expected_segments": 3, **_timing_stats(blind_times)},
+            "inherited_samples": list(inherited_ids), "technical_faults": list(FAULTS), "current_sample_verdicts": current,
+            ("s06b_latency" if c76 else "s05b_latency"): {"expected_segments": 3, **_timing_stats(blind_times)},
             "verdict_counts": dict(Counter(current.values())),
             "semantic_review_pending": pending, "failed_sample": failed, "stop_code": summary["stop_code"],
             "undispatched": [sample for sample in ids if sample not in allocated]}

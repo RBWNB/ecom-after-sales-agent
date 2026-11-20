@@ -766,7 +766,11 @@ class BudgetLedger:
             self._deny(db, f"{self._isolated.error_prefix}_inheritance_required", halt=True)
 
     def c73_inheritance_digest(self) -> str | None:
-        if self.profile != S6_EVAL_C73_PROFILE:
+        return self.eval_inheritance_digest(S6_EVAL_C73_PROFILE)
+
+    def eval_inheritance_digest(self, profile: str) -> str | None:
+        """返回指定评测版本的持久继承摘要，不读取其它版本的表。"""
+        if self.profile != profile or profile not in _EVAL_INHERITANCE:
             return None
         with self._transaction(write=False) as db:
             row = self._eval_inheritance(db)
