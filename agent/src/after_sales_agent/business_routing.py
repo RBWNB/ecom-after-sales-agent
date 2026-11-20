@@ -30,14 +30,17 @@ _REFUND_ACTIONS = (
     "开始退款预检", "帮我预检", "替我预检", "我要预检", "生成退款申请", "提交退款申请",
 )
 _UNDELIVERED = r"(?:尚未|仍未|还未|还没|未|没有|没)(?:送达|交付|签收|收到)"
-_CURRENT_REFUND_TARGET = rf"(?:我的|我?这(?:笔|个)?|当前|本次|该)(?:{_UNDELIVERED}的)?(?:订单|包裹|商品)"
+_CURRENT_REFUND_TARGET = rf"(?:我的|我?这(?:笔|个)?|当前|本次|该)(?:{_UNDELIVERED}的?)?(?:订单|包裹|商品)"
 _EXPLICIT_REFUND_PRECHECK = re.compile(
     rf"(?:(?:请|麻烦|劳烦)你?(?:先)?(?:为|给|替)(?:{_CURRENT_REFUND_TARGET}|我)"
     r"(?:先)?(?:做|进行|发起|办理|启动)(?:一次|一下)?(?:模拟)?退款预检"
     rf"|我(?:明确)?(?:要求|决定|选择|要)申请{_UNDELIVERED}的?(?:订单|包裹|商品)的模拟退款)"
     r"(?:一下|吧|谢谢)?"
 )
-_REFUND_PRECHECK_EXAMPLE = re.compile(
+_TARGET_FIRST_PRECHECK = re.compile(
+    rf"{_CURRENT_REFUND_TARGET}(?:也)?请(?:先)?帮我(?:先)?做(?:一次|一下)?(?:模拟)?退款预检(?:一下|吧|谢谢)?"
+)
+_REQUEST_EXAMPLE = re.compile(
     r"如果|假设|假定|假如|假想|倘若|万一|要是|举例|例如|示例|示范|原话|转述|引述|^若"
     r"|(?:客服|坐席|商家|卖家|教程|文档)(?:向我|给我|对我)?(?:这样|这么)?"
     r"(?:解释|说明|回复)(?:说|如下|[：:]|$)"
@@ -61,16 +64,16 @@ _EXPLICIT_COMPLAINT_CREATE = (
 _HUMAN_ACTION = re.compile("|".join(
     [f"^{_EXPLICIT_COMPLAINT_CREATE}$", *(re.escape(item) for item in sorted(_HUMAN_ACTIONS, key=len, reverse=True))]
 ))
+_CURRENT_COMPLAINT = re.compile(r"^我明确要投诉|^请(?:你)?(?:建|新建|创建)一张投诉工单(?:吧|谢谢)?$")
 _DIRECT_COMPLAINT_CLAUSE = re.compile(rf"(?:^|[，,。！!；;\n]){_EXPLICIT_COMPLAINT_CREATE}(?=$|[，,。！!；;\n])")
 _QUOTED_TEXT = re.compile(
     r"```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|“[^”]*(?:”|$)|「[^」]*(?:」|$)|『[^』]*(?:』|$)"
     r'|《[^》]*(?:》|$)|"[^"]*(?:"|$)|\'[^\']*(?:\'|$)'
 )
 _REQUEST_CLAUSE_BOUNDARY = r"[，,。.!！?？；;\n]+|但是|不过|然而|但|改为|改成|然后|接着|后来"
-_HUMAN_CLAUSE = re.compile(_REQUEST_CLAUSE_BOUNDARY + r"|还是")
 _REPORTED_REQUEST = re.compile(
-    r"(?:他|她|他们|别人|有人|朋友|同事|商家|卖家|客服|坐席|机器人|系统|页面|网页|faq|政策|文档|教程)"
-    r".{0,6}?(?:说|建议|提议|让我|叫我|要求我|提醒|提示|推荐|写着|显示|表示|问我)"
+    r"(?:他|她|他们|别人|有人|朋友|同事|家里人|家人|商家|卖家|客服|坐席|机器人|系统|页面|网页|faq|政策|文档|教程)"
+    r".{0,6}?(?:说|建议|提议|让我|叫我|要求我|提醒|提示|推荐|写着|显示|表示|问我|转来|转发|转述|转给我)"
 )
 _HISTORICAL_REQUEST = re.compile(r"(?:之前|此前|昨天|上次|原来|曾经|刚才).{0,8}(?:说|提过|想|要|打算)")
 _NEGATIVE_REQUEST = re.compile(
@@ -122,8 +125,14 @@ def requested_ticket_kind(query: str) -> str | None:
     text = re.sub(r"[^\S\n]+", "", unquoted)
     authorized = None
     reported_introduction = False
-    for clause in filter(None, _HUMAN_CLAUSE.split(text)):
+    spans = re.split(_REQUEST_CLAUSE_BOUNDARY, text)
+    clauses = ((clause, clause == span) for span in spans for clause in filter(None, span.split("还是")))
+    for clause, uninterrupted in clauses:
         matches = list(_HUMAN_ACTION.finditer(clause))
+        # 新口语表达只在完整请求句中成立，不从“还是”分开的备选项中取授权。
+        current = _CURRENT_COMPLAINT.match(clause) if uninterrupted else None
+        if current and not (_REQUEST_EXAMPLE.search(clause) or re.search(r"是否|要不要|[吗么]$", clause)):
+            matches.insert(0, current)
         reported = bool(_REPORTED_REQUEST.search(clause) or _HISTORICAL_REQUEST.search(clause))
         if reported:
             # Also protect a following bare clause in “客服说，转人工即可”.
@@ -173,7 +182,7 @@ def _refund_request_clauses(text: str):
     """Preserve the usual split unless the whole span is a future choice."""
     for span in _REFUND_CLAUSE_BOUNDARY.split(text):
         if not _DEFERRED_REFUND_CHOICE.fullmatch(span):
-            yield from filter(None, span.split("还是"))
+            yield from ((clause, clause == span) for clause in filter(None, span.split("还是")))
 
 
 def user_requested_refund_check(query: str) -> bool:
@@ -186,9 +195,9 @@ def user_requested_refund_check(query: str) -> bool:
     authorized = False
     reported_introduction = False
     example_introduction = False
-    for clause in _refund_request_clauses(text):
+    for clause, uninterrupted in _refund_request_clauses(text):
         # A request-shaped continuation can still be part of a hypothetical example.
-        example_introduction |= bool(_REFUND_PRECHECK_EXAMPLE.search(clause))
+        example_introduction |= bool(_REQUEST_EXAMPLE.search(clause))
         if _REPORTED_REQUEST.search(clause) or _HISTORICAL_REQUEST.search(clause):
             reported_introduction = True
             continue
@@ -196,7 +205,8 @@ def user_requested_refund_check(query: str) -> bool:
             if not _EXPLICIT_SELF_REQUEST.search(clause):
                 continue
             reported_introduction = False
-        explicit_precheck = _EXPLICIT_REFUND_PRECHECK.fullmatch(clause) is not None
+        explicit_precheck = bool(_EXPLICIT_REFUND_PRECHECK.fullmatch(clause)
+                                 or uninterrupted and _TARGET_FIRST_PRECHECK.fullmatch(clause))
         action = explicit_precheck or any(term in clause for term in _REFUND_ACTIONS)
         personal = any(term in clause for term in _PERSONAL_REFERENCES)
         eligibility = personal and any(term in clause for term in (

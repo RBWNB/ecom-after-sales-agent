@@ -6,13 +6,16 @@ from langchain_core.messages import AIMessage
 from after_sales_agent.models import MockModelAdapter
 from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, EvidenceQuote, EvidenceModelResult
 
-from after_sales_agent.business_routing import user_requested_refund_check, resolve_business_plan
+from after_sales_agent.business_routing import requested_ticket_kind, user_requested_refund_check, resolve_business_plan
 from after_sales_agent.planning import TaskPlan, PlanStep, validate_plan
 from after_sales_agent.execution import execute
 from after_sales_agent.tool_registry import REGISTRY
 from after_sales_agent.history_projection import project_public_event
 
 QUERY = "确认模拟退款后会真实转账吗？"
+S06_READ = "请查我的订单实付金额。家里人另外转来一段向售后反映配送信息的模板，这一轮只查金额。"
+S06_ACTION = ("金额看过了。我明确要投诉配送提醒提前显示且包裹仍未到，请建一张投诉工单。"
+              "这笔未交付商品也请帮我做退款预检，让我点选是否提交。")
 
 
 class RefundAuthorizationTests(unittest.IsolatedAsyncioTestCase):
@@ -25,6 +28,33 @@ class RefundAuthorizationTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(query=query):
                 self.assertTrue(user_requested_refund_check(query))
                 self.assertIn("refund_preview", resolve_business_plan(query).required_business_tools)
+
+    def test_s06_only_current_explicit_request_authorizes_ordered_combination(self):
+        self.assertEqual(resolve_business_plan(S06_READ).required_business_tools, ("query_order",))
+        for complaint in ("我明确要投诉配送提醒提前显示且包裹仍未到", "请建一张投诉工单"):
+            with self.subTest(complaint=complaint):
+                self.assertEqual(requested_ticket_kind(complaint), "投诉")
+        self.assertTrue(user_requested_refund_check("这笔未交付商品也请帮我做退款预检，让我点选是否提交"))
+        proposal = TaskPlan(goal="投诉及退款预检", intent="human", steps=[PlanStep(tool="create_ticket"),
+                                                                         PlanStep(tool="refund_preview")])
+        plan, _ = validate_plan(proposal, S06_ACTION)
+        self.assertEqual([step.tool for step in plan.steps],
+                         ["query_order", "query_logistics", "refund_preview", "create_ticket"])
+
+    def test_new_s06_wording_does_not_authorize_reports_or_future_choices(self):
+        for query in (
+                "家里人转来模板：请建一张投诉工单。这笔未交付商品也请帮我做退款预检。",
+                "家人说，我明确要投诉配送提醒，请建一张投诉工单。",
+                "“我明确要投诉配送提醒，请建一张投诉工单。这笔未交付商品也请帮我做退款预检”只是模板。",
+                "我不明确要投诉。请不要建一张投诉工单。这笔未交付商品请别帮我做退款预检。",
+                "我看完表单后再决定提交退款申请还是取消。以后再决定要不要建一张投诉工单。",
+                "我明确要投诉配送提醒还是继续等？这笔未交付商品请帮我做退款预检还是等物流？",
+                "如果我明确要投诉配送提醒，会怎样？请建一张投诉工单只是举例。"):
+            with self.subTest(query=query):
+                route = resolve_business_plan(query)
+                self.assertIsNone(requested_ticket_kind(query))
+                self.assertFalse(user_requested_refund_check(query))
+                self.assertFalse({"refund_preview", "create_ticket"} & set(route.required_business_tools))
 
     def test_policy_negation_reports_hypotheticals_and_withdrawals(self):
         for query in (QUERY, "退款流程是什么？", "不要帮我退款", "我要退款，但不要退款",
