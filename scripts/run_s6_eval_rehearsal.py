@@ -288,11 +288,14 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                    faq_live_rehearsal: bool = False, t24_rehearsal: bool = False,
                    safety_reviews: bool = False, followup_offline: bool = False,
                    c66_rehearsal: bool = False, c67_rehearsal: bool = False, c68_rehearsal: bool = False,
-                   latency_rehearsal: bool = False, reevaluation_fixtures: Path | None = None) -> None:
+                   latency_rehearsal: bool = False, reevaluation_fixtures: Path | None = None,
+                   cancel_then_ticket_rehearsal: bool = False) -> None:
     from after_sales_agent.s6_eval_runtime import FormalEvalRuntime, case_write_limits
 
     offline = authorization is None
     reevaluation_rehearsal = reevaluation_fixtures is not None
+    if cancel_then_ticket_rehearsal and (not offline or not reevaluation_rehearsal or ids != ["S06"]):
+        raise ValueError("s6_eval_cancel_ticket_rehearsal_scope_invalid")
     if (followup_offline or c66_rehearsal or c67_rehearsal or c68_rehearsal or latency_rehearsal
             or reevaluation_rehearsal) and (not offline or inherit):
         raise ValueError("s6_eval_followup_offline_required")
@@ -447,7 +450,8 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
             return FormalEvalRuntime(manifest, ledger, run=run, java_url=JAVA, case=case,
                                      transport=transport, authorization=authorization, inherited_index=inherit,
                                      followup_offline=offline and (followup_offline or small_followup or reevaluation_rehearsal),
-                                     index_parent_id=PARENT.name if copied_followup_index else None)
+                                     index_parent_id=PARENT.name if copied_followup_index else None,
+                                     cancel_then_ticket=cancel_then_ticket_rehearsal)
 
         if not inherit and any(selected[sample_id]["origin"] == "live" for sample_id in ids):
             base = runtime()
@@ -501,6 +505,12 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                             report = await stage.reconcile(lambda: logs(sample_id),
                                                            requests=[turn["request"] for turn in proof["turns"]])
                             _write_private_json(case_root / "log-reconciliation.json", report)
+                            if cancel_then_ticket_rehearsal:
+                                from s6_eval_s06_preparation import verify_cancel_then_ticket
+
+                                verify_cancel_then_ticket(proof, stage.cancel_then_ticket_trace)
+                                _write_private_json(case_root / "cancel-ticket-sequence.json",
+                                                    {"events": stage.cancel_then_ticket_trace})
                     verdict = verify_case(case, proof, fixtures, policies=manifest["policy_sources"])
                     _write_private_json(case_root / "structural-verdict.json", verdict)
                     print(json.dumps({"sample_id": sample_id, "requests": len(proof["turns"]),

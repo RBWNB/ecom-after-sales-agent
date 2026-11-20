@@ -46,6 +46,7 @@ class _RequestScope:
     kind: str
     turn_id: str | None = None
     counts: Counter = field(default_factory=Counter)
+    cancelled_preview_id: str | None = None
 
 
 _scope: ContextVar[_RequestScope | None] = ContextVar("s6_eval_request", default=None)
@@ -130,12 +131,26 @@ class EvalBusinessTransport(httpx.AsyncBaseTransport):
         slot = "write:" + kind
         if binding.counts[slot] >= limit:
             runtime.reject("s6_eval_java_write_limit")
+        sequence = getattr(runtime, "cancel_then_ticket_trace", None)
+        if sequence is not None and kind == "ticket":
+            if not binding.cancelled_preview_id:
+                runtime.reject("s6_eval_ticket_before_cancel_success")
+            sequence.append({"event": "ticket_dispatched", "turn_id": context.turn_id,
+                             "preview_id": binding.cancelled_preview_id})
         # Consume before I/O. An unknown result never reopens the slot.
         binding.counts[slot] += 1
         try:
             response = await self.inner.handle_async_request(request)
             await response.aread()
             result = response.json()
+            if sequence is not None and kind == "cancel" and response.is_success and result.get("ok") is True:
+                if (result.get("cancelled") is not True or result.get("preview_status") != "CANCELLED"
+                        or result.get("decision_code") != "CANCELLED"
+                        or not _uuid(result.get("preview_id"))):
+                    runtime.reject("s6_eval_cancel_success_evidence_invalid")
+                binding.cancelled_preview_id = result["preview_id"]
+                sequence.append({"event": "cancel_succeeded", "turn_id": context.turn_id,
+                                 "preview_id": binding.cancelled_preview_id})
             if response.is_success and result.get("ok") is True:
                 if kind == "preview":
                     draft = result.get("draft") or {}
@@ -163,7 +178,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
     def __init__(self, manifest, ledger, *, run: Path, java_url: str, case: dict | None,
                  transport: httpx.MockTransport | None, java_transport=None, authorization=None,
                  inherited_index: bool = False, followup_offline: bool = False,
-                 index_parent_id: str | None = None):
+                 index_parent_id: str | None = None, cancel_then_ticket: bool = False):
         offline = authorization is None
         followup_live = not offline and authorization.reference in {"C66", "C67", "C68", "C69"}
         dataset = manifest.get("dataset_version")
@@ -227,6 +242,13 @@ class FormalEvalRuntime(AcceptanceRuntime):
             raise AcceptanceError("s6_eval_case_not_frozen")
         self.turns = json.loads(json.dumps(case["turns"])) if case is not None else []
         self.write_limits = case_write_limits(case) if case and ("rubric" in case or not offline) else []
+        if cancel_then_ticket and (not case or case["sample_id"] != "S06"
+                or [turn.get("action") for turn in self.turns] != [None, None, "cancel"]
+                or [{k for k, count in caps.items() if count} for caps in self.write_limits]
+                != [set(), {"preview"}, {"ticket"}]
+                or any(count > 1 for caps in self.write_limits for count in caps.values())):
+            raise AcceptanceError("s6_eval_cancel_ticket_scope_invalid")
+        self.cancel_then_ticket_trace = [] if cancel_then_ticket else None
         self.read_limits = None
         if followup_live or followup_offline and (followup_resume or dataset == "s6-followup-live-c66"):
             expected_reads = manifest["java_read_scope"]

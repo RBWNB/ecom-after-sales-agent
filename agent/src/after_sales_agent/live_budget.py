@@ -34,6 +34,7 @@ S6_EVAL_C52_PROFILE = "s6-eval-c52"
 S6_EVAL_LATENCY_PROFILE = "s6-eval-latency"
 S6_EVAL_V4_PROFILE = "s6-eval-v4"
 S6_EVAL_C73_PROFILE = "s6-eval-c73"
+S6_EVAL_S06B_PROFILE = "s6-eval-s06b"
 S6_EVAL_V4_RESUME_PROFILE = "s6-eval-v4-resume"
 S6_EVAL_CONTINUATION_PROFILE = "s6-eval-continuation"
 S6_FAQ_LIVE_PROFILE = "s6-faq-live"
@@ -51,6 +52,7 @@ S6_EVAL_C52_LIMIT_MICROS = 2_311_886
 S6_EVAL_LATENCY_LIMIT_MICROS = 2_000_000
 S6_EVAL_V4_LIMIT_MICROS = 5_000_000
 S6_EVAL_C73_LIMIT_MICROS = S6_EVAL_V4_LIMIT_MICROS - 11_371
+S6_EVAL_S06B_LIMIT_MICROS = S6_EVAL_V4_LIMIT_MICROS - 23_671
 S6_EVAL_V4_RESUME_LIMIT_MICROS = S6_EVAL_V4_LIMIT_MICROS - 7_242
 S6_FAQ_LIVE_LIMIT_MICROS = 3_000_000
 S6_EVAL_V2_LIMIT_MICROS = 5_000_000
@@ -160,6 +162,9 @@ S6_EVAL_V4_LIMITS = BudgetLimits(qwen_calls=758, index_calls=0, query_calls=177,
 S6_EVAL_C73_LIMITS = BudgetLimits(qwen_calls=749, index_calls=0, query_calls=175,
     qwen_http_attempts=749, total_http_attempts=924, scene_qwen=(749,) * len(_SCENES),
     qwen_attempts_per_call=1)
+S6_EVAL_S06B_LIMITS = BudgetLimits(qwen_calls=740, index_calls=0, query_calls=173,
+    qwen_http_attempts=740, total_http_attempts=913, scene_qwen=(740,) * len(_SCENES),
+    qwen_attempts_per_call=1)
 S6_EVAL_V4_RESUME_LIMITS = BudgetLimits(qwen_calls=753, index_calls=0, query_calls=175,
     qwen_http_attempts=753, total_http_attempts=928, scene_qwen=(753,) * len(_SCENES),
     qwen_attempts_per_call=1)
@@ -213,6 +218,8 @@ _ISOLATED_PROFILES = {
     S6_EVAL_V4_PROFILE: _IsolatedProfile(17, S6_EVAL_SCENE, S6_EVAL_V4_LIMITS, S6_EVAL_V4_LIMIT_MICROS, "eval_v4"),
     S6_EVAL_C73_PROFILE: _IsolatedProfile(19, S6_EVAL_SCENE, S6_EVAL_C73_LIMITS,
                                          S6_EVAL_C73_LIMIT_MICROS, "eval_c73"),
+    S6_EVAL_S06B_PROFILE: _IsolatedProfile(20, S6_EVAL_SCENE, S6_EVAL_S06B_LIMITS,
+                                          S6_EVAL_S06B_LIMIT_MICROS, "eval_s06b"),
     S6_EVAL_V4_RESUME_PROFILE: _IsolatedProfile(18, S6_EVAL_SCENE, S6_EVAL_V4_RESUME_LIMITS,
                                                 S6_EVAL_V4_RESUME_LIMIT_MICROS, "eval_v4_resume"),
     S6_EVAL_CONTINUATION_PROFILE: _IsolatedProfile(4, S6_EVAL_SCENE, S6_EVAL_LIMITS, S6_EVAL_LIMIT_MICROS, "eval_continuation"),
@@ -230,6 +237,10 @@ _ISOLATED_PROFILES = {
                                                 S6_EVAL_V3_RESUME_LIMIT_MICROS, "eval_v3_resume"),
 }
 _BUDGET_SCHEMA_VERSIONS = {1, *(profile.schema_version for profile in _ISOLATED_PROFILES.values())}
+_EVAL_INHERITANCE = {
+    S6_EVAL_C73_PROFILE: ("live_budget_c73_inheritance", 9, 2, 11_371),
+    S6_EVAL_S06B_PROFILE: ("live_budget_s06b_inheritance", 18, 4, 23_671),
+}
 
 
 def _encoded_limits(value: BudgetLimits) -> str:
@@ -612,12 +623,13 @@ class BudgetLedger:
             with self._transaction() as db:
                 for statement in _SCHEMA:
                     db.execute(statement)
-                if self.profile == S6_EVAL_C73_PROFILE:
-                    db.execute("CREATE TABLE IF NOT EXISTS live_budget_c73_inheritance("
+                if self.profile in _EVAL_INHERITANCE:
+                    table, qwen, query, micros = _EVAL_INHERITANCE[self.profile]
+                    db.execute(f"CREATE TABLE IF NOT EXISTS {table}("
                                "singleton INTEGER PRIMARY KEY CHECK(singleton=1),"
-                               "lineage_sha256 TEXT NOT NULL, qwen_http INTEGER NOT NULL CHECK(qwen_http=9),"
-                               "query_http INTEGER NOT NULL CHECK(query_http=2),"
-                               "settled_micros INTEGER NOT NULL CHECK(settled_micros=11371))")
+                               f"lineage_sha256 TEXT NOT NULL, qwen_http INTEGER NOT NULL CHECK(qwen_http={qwen}),"
+                               f"query_http INTEGER NOT NULL CHECK(query_http={query}),"
+                               f"settled_micros INTEGER NOT NULL CHECK(settled_micros={micros}))")
                 existing = db.execute("SELECT * FROM live_budget_run WHERE singleton=1").fetchone()
                 if existing:
                     if existing["schema_version"] != self._schema_version:
@@ -690,8 +702,7 @@ class BudgetLedger:
 
     def _open_scene(self, db):
         run = self._running(db)
-        if self.profile == S6_EVAL_C73_PROFILE and not self._c73_inheritance(db):
-            self._deny(db, "eval_c73_inheritance_required", halt=True)
+        self._require_eval_inheritance(db)
         scene = run["current_scene"]
         if scene not in self._scenes or not db.execute(
                 "SELECT 1 FROM live_budget_scenes WHERE scene=? AND state='OPEN'", (scene,)).fetchone():
@@ -720,31 +731,45 @@ class BudgetLedger:
                        (*amounts, policy_sha256, _now()))
 
     def bind_c73_inheritance(self, digest: str, *, qwen_http: int, query_http: int, settled_micros: int) -> None:
-        """将旧批已使用的配额和只读复算摘要绑定到新批剩余预算。"""
-        if (self.profile != S6_EVAL_C73_PROFILE or not isinstance(digest, str) or not _SHA256.fullmatch(digest)
-                or (qwen_http, query_http, settled_micros) != (9, 2, 11_371)):
-            raise BudgetError("eval_c73_inheritance_invalid")
-        values = (digest, qwen_http, query_http, settled_micros)
+        """保持原 C73 账本与继承接口。"""
+        self._bind_eval_inheritance(S6_EVAL_C73_PROFILE, digest, (qwen_http, query_http, settled_micros))
+
+    def bind_s06b_inheritance(self, digest: str, *, qwen_http: int, query_http: int, settled_micros: int) -> None:
+        """只接受复算后的三个旧批累计用量，不把旧调用写进新账本。"""
+        self._bind_eval_inheritance(S6_EVAL_S06B_PROFILE, digest, (qwen_http, query_http, settled_micros))
+
+    def _bind_eval_inheritance(self, profile, digest, usage):
+        table, *expected = _EVAL_INHERITANCE[profile]
+        prefix = _ISOLATED_PROFILES[profile].error_prefix
+        if (self.profile != profile or not isinstance(digest, str) or not _SHA256.fullmatch(digest)
+                or usage != tuple(expected)):
+            raise BudgetError(f"{prefix}_inheritance_invalid")
+        values = (digest, *usage)
         with self._transaction() as db:
             self._running(db)
-            saved = self._c73_inheritance(db)
+            saved = self._eval_inheritance(db)
             if saved:
                 if tuple(saved) != values:
-                    self._deny(db, "eval_c73_inheritance_changed", halt=True)
+                    self._deny(db, f"{prefix}_inheritance_changed", halt=True)
                 return
             if db.execute("SELECT 1 FROM live_budget_scenes").fetchone():
-                self._deny(db, "eval_c73_inheritance_late", halt=True)
-            db.execute("INSERT INTO live_budget_c73_inheritance VALUES(1,?,?,?,?)", values)
+                self._deny(db, f"{prefix}_inheritance_late", halt=True)
+            db.execute(f"INSERT INTO {table} VALUES(1,?,?,?,?)", values)
 
-    def _c73_inheritance(self, db):
+    def _eval_inheritance(self, db):
+        table = _EVAL_INHERITANCE[self.profile][0]
         return db.execute("SELECT lineage_sha256,qwen_http,query_http,settled_micros "
-                          "FROM live_budget_c73_inheritance WHERE singleton=1").fetchone()
+                          f"FROM {table} WHERE singleton=1").fetchone()
+
+    def _require_eval_inheritance(self, db):
+        if self.profile in _EVAL_INHERITANCE and not self._eval_inheritance(db):
+            self._deny(db, f"{self._isolated.error_prefix}_inheritance_required", halt=True)
 
     def c73_inheritance_digest(self) -> str | None:
         if self.profile != S6_EVAL_C73_PROFILE:
             return None
         with self._transaction(write=False) as db:
-            row = self._c73_inheritance(db)
+            row = self._eval_inheritance(db)
             return row["lineage_sha256"] if row else None
 
     def _carry(self, db) -> dict[str, Any] | None:
@@ -856,8 +881,7 @@ class BudgetLedger:
         segment = _uuid(segment)
         with self._transaction() as db:
             self._running(db)
-            if self.profile == S6_EVAL_C73_PROFILE and not self._c73_inheritance(db):
-                self._deny(db, "eval_c73_inheritance_required", halt=True)
+            self._require_eval_inheritance(db)
             self._segment(db, segment)
             existing = db.execute("SELECT state FROM live_budget_scenes WHERE scene=?", (scene,)).fetchone()
             if existing:
