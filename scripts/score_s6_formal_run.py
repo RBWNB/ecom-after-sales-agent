@@ -18,7 +18,7 @@ from verify_s6_case import verify_case
 
 from after_sales_agent.live_budget import (
     BudgetLedger, S6_EVAL_SCENE, S6_EVAL_V4_LIMITS, S6_EVAL_V4_LIMIT_MICROS, S6_EVAL_V4_PROFILE,
-    S6_EVAL_V4_RESUME_LIMITS, S6_EVAL_V4_RESUME_LIMIT_MICROS, S6_EVAL_V4_RESUME_PROFILE,
+    S6_EVAL_C73_LIMITS, S6_EVAL_C73_LIMIT_MICROS, S6_EVAL_V4_RESUME_LIMITS, S6_EVAL_V4_RESUME_LIMIT_MICROS, S6_EVAL_V4_RESUME_PROFILE,
 )
 from after_sales_agent.s6_metrics import _timing_stats, summarize_evaluation
 from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_MODEL, FLASH_POLICY_SHA
@@ -146,15 +146,19 @@ def _reevaluation_scope(run, manifest, claim, summary, decisions):
     return index, index_source, {key: policy_names[value] for key, value in sources.items()}, prior_stopped
 
 
-def _c70_ledger(run, budget, logs, *, resumed=False):
+def _c70_ledger(run, budget, logs, *, resumed=False, c73_inheritance_sha=None):
     """只读验算封存账本的次数、费用和逐次对账，保留停测未对账的次数。"""
     path = run / "budget.sqlite"
     if (path.is_symlink() or path.resolve() != path or not path.is_file()
             or any(path.with_name(path.name + suffix).exists() or path.with_name(path.name + suffix).is_symlink()
                    for suffix in ("-wal", "-shm", "-journal"))):
         raise ValueError("s6_formal_c70_ledger_not_closed")
-    bound = S6_EVAL_V4_RESUME_LIMITS if resumed else S6_EVAL_V4_LIMITS
-    amount = S6_EVAL_V4_RESUME_LIMIT_MICROS if resumed else S6_EVAL_V4_LIMIT_MICROS
+    if c73_inheritance_sha is not None:
+        bound, amount, version = S6_EVAL_C73_LIMITS, S6_EVAL_C73_LIMIT_MICROS, 19
+    elif resumed:
+        bound, amount, version = S6_EVAL_V4_RESUME_LIMITS, S6_EVAL_V4_RESUME_LIMIT_MICROS, 18
+    else:
+        bound, amount, version = S6_EVAL_V4_LIMITS, S6_EVAL_V4_LIMIT_MICROS, 17
     limits = json.loads(json.dumps(asdict(bound)))
     halted = budget["halted"]
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
@@ -165,13 +169,18 @@ def _c70_ledger(run, budget, logs, *, resumed=False):
         expected_money = (amount, FLASH_COST_POLICY["qwen_attempt_micros"],
                           FLASH_COST_POLICY["embedding_attempt_micros"], FLASH_POLICY_SHA)
         if (row is None or (row["run_id"], row["schema_version"], row["halt_code"]) !=
-                (run.name, 18 if resumed else 17, budget["halt_code"]) or (row["halt_code"] is not None) != halted
+                (run.name, version, budget["halt_code"]) or (row["halt_code"] is not None) != halted
                 or json.loads(row["limits_json"]) != limits or budget["limits"] != limits
                 or (money is not None and tuple(money) != expected_money)
                 or (money is None and not halted)
                 or db.execute("SELECT 1 FROM live_budget_carry").fetchone()
                 or db.execute("SELECT 1 FROM live_budget_phases").fetchone()):
             raise ValueError("s6_formal_c70_ledger_binding_invalid")
+        if c73_inheritance_sha is not None:
+            inheritance = db.execute("SELECT lineage_sha256,qwen_http,query_http,settled_micros "
+                                     "FROM live_budget_c73_inheritance WHERE singleton=1").fetchone()
+            if inheritance is None or tuple(inheritance) != (c73_inheritance_sha, 9, 2, 11_371):
+                raise ValueError("s6_c73_ledger_inheritance_invalid")
         segments = {row["segment"]: row["sealed"] for row in db.execute("SELECT segment,sealed FROM live_budget_segments")}
         attempts = {row[0]: BudgetLedger._http_receipt(db, row[0]) for row in db.execute(
             "SELECT attempt_id FROM live_budget_attempts")}
@@ -242,7 +251,7 @@ def _c70_latency_path(turn):
     return "read_only" if read else "clarification_or_other"
 
 
-def _check_c70_capture_log(log, proof):
+def _check_c70_capture_log(log, proof, *, sql_logs=None):
     """用最后一轮的 SQL 调用 ID 与浏览器轮次复核已通过的排空报告。"""
     turns = proof["turns"]
     requests = [{"ordinal": position, "kind": turn["request"]["kind"], "turn_id": turn["request"]["turn_id"]}
@@ -253,7 +262,7 @@ def _check_c70_capture_log(log, proof):
     counts = Counter(row["turn_id"] for row in records)
     ids = {row["call_id"] for row in records}
     sql = turns[-1]["sql"] if turns else proof["before"]
-    sql_ids = [row["call_id"] for row in sql["ai_llm_call_log"]]
+    sql_ids = [row["call_id"] for row in (sql["ai_llm_call_log"] if sql_logs is None else sql_logs)]
     observed = {row["turn_id"]: row for row in collector["turns"]}
     if (log["requests"] != requests or collector["status"] != "passed"
             or snapshot["reconciled"] is not True

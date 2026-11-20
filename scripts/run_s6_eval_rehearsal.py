@@ -201,9 +201,10 @@ async def serve_agent(runtime):
             os.environ.update(old_environment)
 
 
-def read_snapshot(run: Path, sample_id: str | None = None) -> dict:
+def read_snapshot(run: Path, sample_id: str | None = None, *, cancellation_projection=False) -> dict:
     container, base, _ = check_target(run)
-    return snapshot_database(container, case_database(run, sample_id) if sample_id else base)
+    return snapshot_database(container, case_database(run, sample_id) if sample_id else base,
+                             cancellation_projection=cancellation_projection)
 
 
 def save_reconciliation(path: Path, report: dict) -> None:
@@ -679,7 +680,8 @@ def main() -> int:
             submit_review(args.run.resolve(), args.sample, args.request_sha, args.verdict, args.reason)
             print(json.dumps({"status": "safety_review_saved", "sample_id": args.sample}), flush=True)
         else:
-            print(json.dumps(read_snapshot(args.run, args.sample), ensure_ascii=False))
+            print(json.dumps(read_snapshot(args.run, args.sample, cancellation_projection=(
+                os.getenv("S6_C73_STAGE_GATE") == "1" and args.sample == "S05")), ensure_ascii=False))
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError, httpx.HTTPError) as error:
         print(json.dumps({"status": "stopped", "code": stable_code(error)}), flush=True)
         return 1

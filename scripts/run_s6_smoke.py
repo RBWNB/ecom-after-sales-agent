@@ -110,7 +110,7 @@ def snapshot(run: Path) -> dict:
     return snapshot_database(container, database)
 
 
-def snapshot_database(container: str, database: str) -> dict:
+def snapshot_database(container: str, database: str, *, cancellation_projection=False) -> dict:
     """从调用者已核验的隔离库读取白名单字段与回执摘要。"""
     fields = {
         **SNAPSHOT_FIELDS,
@@ -118,10 +118,18 @@ def snapshot_database(container: str, database: str) -> dict:
         "faq_document": ("faq_id,source_version,source_location,content_version,content_hash,"
                          "index_fingerprint,sync_state,desired_revision,synced_revision,deleted_at"),
     }
+    expressions = dict(SNAPSHOT_HASH_EXPRESSIONS)
+    if cancellation_projection:
+        fields["business_operation_receipt"] += ",cancel_preview_id,cancel_status,cancel_decision,cancelled"
+        for field, key in (("cancel_preview_id", "preview_id"), ("cancel_status", "preview_status"),
+                           ("cancel_decision", "decision_code"), ("cancelled", "cancelled")):
+            expressions[field] = (
+                f"IF(operation_type='CANCEL_REFUND_PREVIEW', JSON_UNQUOTE(JSON_EXTRACT(result_json, '$.{key}')), NULL)"
+            )
     queries = ["START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY;"]
     for table, selected in fields.items():
         columns = selected.split(",")
-        pairs = ", ".join(f"'{column}', {SNAPSHOT_HASH_EXPRESSIONS.get(column, column)}" for column in columns)
+        pairs = ", ".join(f"'{column}', {expressions.get(column, column)}" for column in columns)
         queries.extend((f"SELECT '{table}';", f"SELECT JSON_OBJECT({pairs}) FROM {table} ORDER BY {columns[0]};"))
     queries.append("COMMIT;")
     result = {table: [] for table in fields}

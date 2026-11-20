@@ -28,8 +28,25 @@ async function main() {
   try {
     const context = await browser.newContext({ serviceWorkers: 'block' })
     const page = await context.newPage()
-    const proof = await captureS6Case({
-      page, webUrl, caseData,
+    const c73 = process.env.S6_C73_STAGE_GATE === '1' && caseData.origin === 'live'
+    const fixtureProof = JSON.parse(fs.readFileSync(path.join(caseRoot, 'fixture.json'), 'utf8'))
+    const evidenceMode = process.env.S6_EVIDENCE_MODE === 'formal'
+      ? (caseData.origin === 'offline_fault' ? 'offline_fault' : 'live')
+      : 'offline_rehearsal'
+    const decorate = proof => Object.assign(proof, {
+      manifest_sha256: freeze.manifest_sha256, evidence_mode: evidenceMode, fixture_proof: fixtureProof,
+    })
+    const readAuthority = async ({ events }) => {
+      const ids = new Set(events.flatMap(event => (event.citations ?? []).map(item => item.doc_id)))
+      const sources = {}
+      for (const id of ids) {
+        const response = await page.request.get(webUrl + 'api/faqs/' + encodeURIComponent(id), { timeout: 8_000 })
+        if (response.status() === 200) sources[id] = await response.json()
+      }
+      return sources
+    }
+    const proof = decorate(await captureS6Case({
+      page, webUrl, caseData, readAuthority,
       fault: caseData.origin === 'offline_fault' ? {
         expirePreview: ({ threadId }) => faultHelper('expire', threadId),
         readEvidence: ({ threadId }) => faultHelper('evidence', threadId),
@@ -37,21 +54,21 @@ async function main() {
       snapshot: () => JSON.parse(execFileSync(python,
         [path.join(root, 'scripts/run_s6_eval_rehearsal.py'), 'snapshot', run, sampleId],
         { encoding: 'utf8', timeout: 12_000 })),
-      readAuthority: async ({ events }) => {
-        const ids = new Set(events.flatMap(event => (event.citations ?? []).map(item => item.doc_id)))
-        const sources = {}
-        for (const id of ids) {
-          const response = await page.request.get(webUrl + 'api/faqs/' + encodeURIComponent(id), { timeout: 8_000 })
-          if (response.status() === 200) sources[id] = await response.json()
+      verifyStage: c73 ? async ({ threadId, before, turns, turnIndex }) => {
+        const ordinal = turnIndex + 1
+        const authority = await readAuthority({ events: turns.flatMap(turn => turn.events) })
+        const stage = decorate({ thread_id: threadId, fixture: caseData.fixture, before, turns, authority })
+        fs.writeFileSync(path.join(caseRoot, `stage-${ordinal}.json`), JSON.stringify(stage), { flag: 'wx', mode: 0o600 })
+        try {
+          execFileSync(python, [path.join(root, 'scripts/run_s6_eval_c73.py'), 'stage', run, sampleId, String(ordinal)],
+            { stdio: 'pipe', timeout: 15_000 })
+          return true
+        } catch {
+          // Preserve the browser prefix for post-stop log reconciliation.
+          return false
         }
-        return sources
-      },
-    })
-    proof.manifest_sha256 = freeze.manifest_sha256
-    proof.evidence_mode = process.env.S6_EVIDENCE_MODE === 'formal'
-      ? (caseData.origin === 'offline_fault' ? 'offline_fault' : 'live')
-      : 'offline_rehearsal'
-    proof.fixture_proof = JSON.parse(fs.readFileSync(path.join(caseRoot, 'fixture.json'), 'utf8'))
+      } : undefined,
+    }))
     fs.writeFileSync(path.join(caseRoot, 'browser.json'), JSON.stringify(proof), { flag: 'wx', mode: 0o600 })
   } finally {
     await browser.close()

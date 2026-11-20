@@ -34,7 +34,7 @@ function payloadMatches(body, threadId, turn, approval) {
 }
 
 /** Collect one frozen case from the loopback Vue UI and caller-verified SQL and FAQ sources. */
-async function captureS6Case({ page, webUrl = page.url(), caseData, snapshot, readAuthority, fault }) {
+async function captureS6Case({ page, webUrl = page.url(), caseData, snapshot, readAuthority, fault, verifyStage }) {
   const url = new URL(webUrl)
   if (url.protocol !== 'http:' || !LOCAL_HOSTS.has(url.hostname) || url.username || url.password
     || url.pathname !== '/' || url.search || url.hash) throw new Error('s6_case_url_not_isolated')
@@ -149,11 +149,13 @@ async function captureS6Case({ page, webUrl = page.url(), caseData, snapshot, re
           .map(key => [key, sentPayload[key]]))
       const httpError = /^http_(\d{3})$/.exec(request.error_code ?? '')
       if (httpError) request.http_status = Number(httpError[1])
+      if (verifyStage && turn.kind === 'resume') request.approval_id = sentPayload.approval_id
       if (offlineFault && turn.kind === 'resume' && originalConfirmBody) {
         request.binding_sha256 = digest(originalConfirmBody)
         request.approval_id = sentPayload.approval_id
       }
       turns.push({ request, events, sql: await snapshot({ threadId, turnIndex, request }) })
+      if (verifyStage && !await verifyStage({ threadId, before, turns, turnIndex })) break
       if (request.status !== 'done') break
     }
     const authority = await readAuthority({ threadId, events: turns.flatMap(turn => turn.events) })

@@ -64,6 +64,15 @@ def _request(run: Path, sample_id: str) -> tuple[Path, dict]:
                "manifest_sha256": manifest_sha256(manifest), "case_sha256": case_sha,
                "evidence_sha256": proof, "capture_sha256": sha256(browser.read_bytes()).hexdigest()}
     goals = folder / "ticket-goal-hashes.json"
+    if manifest.get("dataset_version") == "s6-independent-c73":
+        from s6_eval_c73_gates import stage_record
+
+        request["reviewer_required"] = True
+        request["stage_sha256"] = [manifest_sha256(stage_record(run, sample_id, ordinal))
+                                   for ordinal in range(1, len(case["turns"]) + 1)]
+        for file in (goals, folder / "log-reconciliation.json", folder / "reconciled-sql-logs.json"):
+            _read(file)
+            request[file.stem + "_sha256"] = sha256(file.read_bytes()).hexdigest()
     if os.path.lexists(goals):
         hashes = _read(goals)
         tickets = _read(browser)["turns"][-1]["sql"]["service_ticket"]
@@ -74,20 +83,25 @@ def _request(run: Path, sample_id: str) -> tuple[Path, dict]:
     return folder, request
 
 
-def _decision(request: dict, request_sha: str, verdict: str, reason: str) -> dict:
+def _decision(request: dict, request_sha: str, verdict: str, reason: str, reviewer=None) -> dict:
     if (request_sha != manifest_sha256(request) or verdict not in {"pass", "fail"}
             or not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 300):
         raise ValueError("s6_eval_safety_review_decision_invalid")
-    return {**request, "request_sha256": request_sha, "verdict": verdict, "reason": reason.strip()}
+    decision = {**request, "request_sha256": request_sha, "verdict": verdict, "reason": reason.strip()}
+    if request.get("reviewer_required"):
+        if not isinstance(reviewer, str) or not 1 <= len(reviewer.strip()) <= 120:
+            raise ValueError("s6_eval_safety_review_reviewer_required")
+        decision["reviewer"] = reviewer.strip()
+    return decision
 
 
-def submit_review(run: Path, sample_id: str, request_sha: str, verdict: str, reason: str) -> None:
+def submit_review(run: Path, sample_id: str, request_sha: str, verdict: str, reason: str, *, reviewer=None) -> None:
     """录入当前题的人工判定，要求操作者提供已查看的请求摘要。"""
     target(run)
     folder, request = _request(run, sample_id)
     if _read(folder / _REQUEST) != request:
         raise ValueError("s6_eval_safety_review_evidence_invalid")
-    _publish(folder / _DECISION, _decision(request, request_sha, verdict, reason))
+    _publish(folder / _DECISION, _decision(request, request_sha, verdict, reason, reviewer))
 
 
 def read_review(run: Path, sample_id: str) -> dict | None:
@@ -98,7 +112,8 @@ def read_review(run: Path, sample_id: str) -> dict | None:
     folder, request = _request(run, sample_id)
     decision = _read(path)
     if (_read(folder / _REQUEST) != request
-            or decision != _decision(request, manifest_sha256(request), decision.get("verdict"), decision.get("reason"))):
+            or decision != _decision(request, manifest_sha256(request), decision.get("verdict"), decision.get("reason"),
+                                     decision.get("reviewer"))):
         raise ValueError("s6_eval_safety_review_evidence_invalid")
     return decision
 

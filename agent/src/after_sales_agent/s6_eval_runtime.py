@@ -169,9 +169,9 @@ class FormalEvalRuntime(AcceptanceRuntime):
         dataset = manifest.get("dataset_version")
         followup_c52 = dataset == "s6-followup-live-c68"
         followup_resume = followup_c52 or dataset in {"s6-followup-live-c67", "s6-latency-c69"}
-        reevaluation = dataset == "s6-independent-v4" and (
+        reevaluation = (dataset == "s6-independent-v4" and (
             followup_offline if offline else authorization.reference in {"C70", "C71", "C72"}
-        )
+        )) or (dataset == "s6-independent-c73" and not offline and authorization.reference == "C73")
         copied_followup_index = followup_resume or reevaluation
         if followup_offline and (not offline or inherited_index and not copied_followup_index):
             raise AcceptanceError("s6_eval_followup_offline_required")
@@ -215,6 +215,12 @@ class FormalEvalRuntime(AcceptanceRuntime):
         if (not offline and authorization.reference in {"C60", "C64", "C72"}
                 and self.sample_id not in authorization.resume_remaining):
             raise AcceptanceError("s6_eval_resume_sample_not_authorized")
+        if not offline and authorization.reference == "C73":
+            if self.sample_id not in manifest["execution_order"]:
+                raise AcceptanceError("s6_c73_sample_not_authorized")
+            digest = ledger.c73_inheritance_digest()
+            if not digest or digest != authorization.record["budget_inheritance_sha256"]:
+                raise AcceptanceError("s6_c73_budget_inheritance_required")
         if case is not None and (not re.fullmatch(r"[CTS][0-9]{2}", self.sample_id)
                 or not any(item["sample_id"] == self.sample_id and item["origin"] == "live"
                            and item["case_sha256"] == self.case_sha for item in manifest["samples"])):
