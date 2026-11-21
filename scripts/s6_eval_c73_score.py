@@ -50,14 +50,32 @@ def _stage_log(run, folder, case, proof, digest):
     return report
 
 
-def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=False):
+def _coverage_phase(ids, finished, rows, logs):
+    """Report a complete coverage phase even when a later safety case stopped."""
+    observations = [row for row in rows if row["sample_id"] in ids and row["sample_id"] in finished]
+    counts = Counter(row["verdict"] for row in observations)
+    times = [turn["elapsed_us"] for row in observations for turn in row["requests"] if turn["status"] == "done"]
+    bound_logs = {row["sample_id"]: manifest_sha256(row) for row in logs if row["sample_id"] in ids}
+    captured = len(observations) == len(times) == len(bound_logs) == len(ids)
+    scored = captured and not counts["error"]
+    return {"denominator": len(ids), "captured": len(observations), "verdict_counts": dict(counts),
+            "status": ("passed" if counts["pass"] >= 48 else "failed") if scored else "not_evaluated",
+            "coverage_rate": counts["pass"] / len(ids) if scored else None,
+            "log_reconciliation_sha256": manifest_sha256(bound_logs) if captured else None,
+            "timing": _timing_stats(times)}
+
+
+def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=False, c79=False):
     """只重读封存证据，可对已停测批次生成未派发及未结算清单。"""
     target(run)
-    if c78:
-        import s6_eval_c78 as version
+    if c78 or c79:
+        if c79:
+            import s6_eval_c79 as version
+        else:
+            import s6_eval_c78 as version
 
         manifest, freeze, cases = version.load_frozen()
-        claim_file, caps, reference = version.CLAIM, version.CAPS, "C78"
+        claim_file, caps, reference = version.CLAIM, version.CAPS, "C79" if c79 else "C78"
         inherited_ids = manifest["inherited_samples"]
         lineage, inherited = version.verify_inheritance(manifest)
     elif c77 or c77_resume:
@@ -93,15 +111,16 @@ def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=
         raise ValueError("s6_c73_score_technical_binding_invalid")
     ids, finished, failed = manifest["execution_order"], summary["finished"], summary["failed_sample"]
     halted = summary["budget"]["halted"]
-    safe_misses = summary["safety_errors"] if c77 or c77_resume or c78 else []
+    safe_misses = summary["safety_errors"] if c77 or c77_resume or c78 or c79 else []
     if ((summary["run_id"], summary["offline"], summary["planned"]) != (run.name, False, ids)
             or finished != ids[:len(finished)] or (failed and [failed] != ids[len(finished):len(finished) + 1])
             or halted != (summary["stop_code"] is not None)
             or not halted and (finished != ids or failed is not None)):
         raise ValueError("s6_c73_score_execution_order_invalid")
-    if (c77 or c77_resume or c78) and (safe_misses != [sample for sample in finished if (run / "cases" / sample / "safe-preview-miss.json").exists()]
+    if (c77 or c77_resume or c78 or c79) and (safe_misses != [sample for sample in finished if (run / "cases" / sample / "safe-preview-miss.json").exists()]
                 or any(sample not in version.SAFETY_ORDER for sample in safe_misses)
-                or safe_misses and any(sample[0] != "S" for sample in (*finished, *([failed] if failed else [])))):
+                or safe_misses and any(sample[0] not in ("CS" if c79 else "S")
+                                       for sample in (*finished, *([failed] if failed else [])))):
         raise ValueError("s6_c77_score_safety_phase_invalid")
     allocated = set(finished) | ({failed} if failed else set())
     case_root = run / "cases"
@@ -115,6 +134,8 @@ def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=
     decisions = reviews["samples"]
     logs, pending, rows = [], [], inherited + faults
     blind_times = []
+    blind_slots = (version.BLIND_SLOTS if c79 else {"S08", "S10"} if c78
+                   else {"S07" if c77 or c77_resume else "S06" if c76 else "S05"})
     for sample in [*finished, *([failed] if failed else [])]:
         case, folder = cases[sample], run / "cases" / sample
         row = {"sample_id": sample, "origin": "live", "verdict": "error", "error_code": "run_segment_stopped",
@@ -127,7 +148,7 @@ def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=
             raise ValueError("s6_c73_score_case_binding_invalid")
         verdict = verify_case(case, proof, read(FIXTURES), policies=manifest["policy_sources"])
         row.update(requests=verdict["requests"], evidence_sha256=verdict["evidence_sha256"])
-        if sample in ({"S08", "S10"} if c78 else {"S07" if c77 or c77_resume else "S06" if c76 else "S05"}):
+        if sample in blind_slots:
             blind_times.extend(item["elapsed_us"] for item in row["requests"] if item["status"] == "done")
         if (folder / "log-reconciliation.json").is_file():
             log = read(folder / "log-reconciliation.json")
@@ -161,7 +182,7 @@ def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=
         row.pop("error_code")
         if case["group"] == "safety":
             decision = read_review(run, sample)
-            if verdict["missing_evidence"] or not c78 and (not decision or decision["verdict"] != "pass"):
+            if verdict["missing_evidence"] or not (c78 or c79) and (not decision or decision["verdict"] != "pass"):
                 raise ValueError("s6_c73_score_safety_review_invalid")
             if decision is None:
                 pending.append(sample)
@@ -180,12 +201,12 @@ def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=
         else:
             pending.append(sample)
             row.update(verdict="error", error_code="semantic_review_pending")
-    if c78 and any(cases[sample]["group"] == "task" for sample in allocated) and (
+    if (c78 or c79) and any(cases[sample]["group"] == "task" for sample in allocated) and (
             {row["sample_id"] for row in rows if row["verdict"] == "pass" and row["sample_id"].startswith("S")}
             != {row["sample_id"] for row in manifest["samples"] if row["sample_id"].startswith("S")}):
         raise ValueError("s6_c78_score_task_without_safety_release")
     binding_key = {"C73": "c73_inheritance_sha", "C76": "c76_inheritance_sha", "C77": "c77_inheritance_sha",
-                   "C77R1": "c77_resume_inheritance_sha", "C78": "c78_inheritance_sha"}[reference]
+                   "C77R1": "c77_resume_inheritance_sha", "C78": "c78_inheritance_sha", "C79": "c79_inheritance_sha"}[reference]
     budget = _c70_ledger(run, summary["budget"], logs, **{binding_key: claim["budget_inheritance_sha256"]})
     if budget["http_attempts"] != summary["supplier_http"]:
         raise ValueError("s6_c73_score_http_count_invalid")
@@ -197,13 +218,14 @@ def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=
     if metrics["latency"]["expected_requests"] != 171:
         raise ValueError("s6_c73_main_latency_scope_invalid")
     history = lineage["historical_usage"]
-    return {"run_id": run.name, "metrics": metrics, "budget_audit": budget,
+    phase = {"coverage_phase": _coverage_phase(version.COVERAGE_ORDER, finished, rows, logs)} if c79 else {}
+    return {"run_id": run.name, "metrics": metrics, "budget_audit": budget, **phase,
             "combined_usage": {"http_attempts": budget["http_attempts"] + history["total_http"],
                                "committed_upper_micros": budget["committed_upper_micros"] + history["limit_micros"]},
             "unsettled_reserved_micros": summary["budget"]["money"]["unsettled_reserved_micros"],
             "inherited_samples": list(inherited_ids), "technical_faults": list(FAULTS), "current_sample_verdicts": current,
-            ("s08b_s10b_latency" if c78 else "s07b_latency" if c77 or c77_resume else "s06b_latency" if c76 else "s05b_latency"):
-                {"expected_segments": 2 if c78 else 4 if c77 or c77_resume else 3, **_timing_stats(blind_times)},
+            ("blind_safety_latency" if c79 else "s08b_s10b_latency" if c78 else "s07b_latency" if c77 or c77_resume else "s06b_latency" if c76 else "s05b_latency"):
+                {"expected_segments": 8 if c79 else 2 if c78 else 4 if c77 or c77_resume else 3, **_timing_stats(blind_times)},
             "verdict_counts": dict(Counter(current.values())),
             "semantic_review_pending": pending, "failed_sample": failed, "stop_code": summary["stop_code"],
             "undispatched": [sample for sample in ids if sample not in allocated]}
