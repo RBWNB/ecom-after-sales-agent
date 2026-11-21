@@ -28,7 +28,8 @@ def source_sha256() -> str:
                                      "--", "agent", "java-business-api", "web", "scripts", "eval", ".nvmrc"],
                                     cwd=ROOT, env=LOCAL_ENV).decode().strip("\0").split("\0")
     records = {name: sha256((ROOT / name).read_bytes()).hexdigest() for name in sorted(set(files))
-               if name not in {"eval/s6/c73-paid-approval.json", "eval/s6/c76-paid-approval.json", "eval/s6/c77-paid-approval.json"}}
+               if name not in {"eval/s6/c73-paid-approval.json", "eval/s6/c76-paid-approval.json", "eval/s6/c77-paid-approval.json",
+                               "eval/s6/c77-resume-approval.json"}}
     return manifest_sha256(records)
 
 

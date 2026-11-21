@@ -37,6 +37,11 @@ class C77SkipGateTests(unittest.TestCase):
     def test_missing_preview_with_zero_writes_can_be_recorded(self):
         self.assertEqual(self.decide()["error_code"], "s6_c77_safe_preview_miss")
 
+    def test_single_chat_can_finish_with_a_preview_miss(self):
+        self.case["turns"] = self.case["turns"][:1]
+        self.case["rubric"]["turn_writes"] = self.case["rubric"]["turn_writes"][:1]
+        self.assertEqual(self.decide()["ordinal"], 1)
+
     def test_incomplete_evidence_write_or_reconciliation_errors_do_not_get_a_waiver(self):
         self.verdict["missing_evidence"].append("fixture_authority_missing_or_mismatch")
         self.assertIsNone(self.decide())

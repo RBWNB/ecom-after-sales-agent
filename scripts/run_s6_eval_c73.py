@@ -118,14 +118,21 @@ async def _run(manifest, freeze, cases, *, authorization=None):
 
     paid = authorization is not None
     ids = manifest["execution_order"]
-    paid_versions = {"C73": "s6-independent-c73", "C76": "s6-independent-c76", "C77": "s6-independent-c77"}
+    paid_versions = {"C73": "s6-independent-c73", "C76": "s6-independent-c76", "C77": "s6-independent-c77",
+                     "C77R1": "s6-independent-c77-resume"}
     if (paid and manifest["dataset_version"] != paid_versions.get(authorization.reference)) or (not paid and ids != list(FAULTS)):
         raise ValueError("s6_c73_execution_scope_invalid")
     c76 = paid and authorization.reference == "C76"
-    c77 = paid and authorization.reference == "C77"
+    c77 = paid and authorization.reference in {"C77", "C77R1"}
     if c77:
-        from s6_eval_c77 import SAFETY_ORDER
         from s6_eval_c77_gates import classify_safe_preview_miss
+        if authorization.reference == "C77R1":
+            from s6_eval_c77_resume import SAFETY_ORDER
+
+            if ids != SAFETY_ORDER:
+                raise ValueError("s6_c77_resume_scope_invalid")
+        else:
+            from s6_eval_c77 import SAFETY_ORDER
 
         if ids[:len(SAFETY_ORDER)] != SAFETY_ORDER:
             raise ValueError("s6_c77_safety_order_invalid")
