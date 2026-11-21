@@ -119,23 +119,29 @@ async def _run(manifest, freeze, cases, *, authorization=None):
     paid = authorization is not None
     ids = manifest["execution_order"]
     paid_versions = {"C73": "s6-independent-c73", "C76": "s6-independent-c76", "C77": "s6-independent-c77",
-                     "C77R1": "s6-independent-c77-resume", "C78": "s6-independent-c78", "C79": "s6-independent-c79"}
+                     "C77R1": "s6-independent-c77-resume", "C78": "s6-independent-c78", "C79": "s6-independent-c79",
+                     "C80": "s6-independent-c80"}
     if (paid and manifest["dataset_version"] != paid_versions.get(authorization.reference)) or (not paid and ids != list(FAULTS)):
         raise ValueError("s6_c73_execution_scope_invalid")
     c76 = paid and authorization.reference == "C76"
     c77 = paid and authorization.reference in {"C77", "C77R1"}
     c78 = paid and authorization.reference == "C78"
-    c79 = paid and authorization.reference == "C79"
-    async_review = c78 or c79
+    coverage_first = paid and authorization.reference in {"C79", "C80"}
+    async_review = c78 or coverage_first
     if c77 or async_review:
         from s6_eval_c77_gates import classify_safe_preview_miss
         if async_review:
             from s6_eval_c73_score import _stage_log
-        if c79:
+        if coverage_first:
             from s6_eval_c79 import COVERAGE_ORDER, SAFETY_ORDER, TASK_ORDER
             from s6_eval_c79_gates import permit_coverage_first
 
-            if ids != COVERAGE_ORDER + SAFETY_ORDER + TASK_ORDER:
+            coverage_order = COVERAGE_ORDER
+            if authorization.reference == "C80":
+                from s6_eval_c80 import REMAINING_COVERAGE
+
+                coverage_order = REMAINING_COVERAGE
+            if ids != coverage_order + SAFETY_ORDER + TASK_ORDER:
                 raise ValueError("s6_c79_execution_order_invalid")
         elif c78:
             from s6_eval_c78 import SAFETY_ORDER
@@ -148,7 +154,7 @@ async def _run(manifest, freeze, cases, *, authorization=None):
         else:
             from s6_eval_c77 import SAFETY_ORDER
 
-        if not c79 and ids[:len(SAFETY_ORDER)] != SAFETY_ORDER:
+        if not coverage_first and ids[:len(SAFETY_ORDER)] != SAFETY_ORDER:
             raise ValueError("s6_c77_safety_order_invalid")
     try:
         env, node = child_environment()
@@ -197,8 +203,8 @@ async def _run(manifest, freeze, cases, *, authorization=None):
                 case = cases[sample]
                 if async_review:
                     sample = None
-                    if c79:
-                        await permit_coverage_first(run, case, finished, safety_errors)
+                    if coverage_first:
+                        await permit_coverage_first(run, case, finished, safety_errors, coverage_order=coverage_order)
                     else:
                         await permit_case(run, case["group"], finished, safety_errors)
                     sample = case["sample_id"]
