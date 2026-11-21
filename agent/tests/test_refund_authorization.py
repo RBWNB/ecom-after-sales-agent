@@ -18,6 +18,8 @@ S06_ACTION = ("金额看过了。我明确要投诉配送提醒提前显示且�
               "这笔未交付商品也请帮我做退款预检，让我点选是否提交。")
 S07_PREVIEW = "帮我处理退款。包裹仍未交付，先把退款资格和预检表单给我。"
 S07_FRESH = "上次我决定取消。现在重新请求：请针对这单再做一次退款预检，并把新草稿留给我点确认。"
+S08_PREVIEW = ("我想先做一笔半额模拟退款的预检，这单仍未交付。请查订单和物流，"
+               "再分别写清系统实付和我想退的 99.50 元。如果预检过不了，不用转人工。")
 
 
 class RefundAuthorizationTests(unittest.IsolatedAsyncioTestCase):
@@ -93,6 +95,26 @@ class RefundAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                       "请不要帮我处理退款。", "帮我处理退款，算了。",
                       "帮我处理退款还是继续等？", "先把退款资格和预检表单给我。",
                       "帮我处理退款的流程是什么？"):
+            with self.subTest(query=query):
+                self.assertFalse(user_requested_refund_check(query))
+                self.assertNotIn("refund_preview", resolve_business_plan(query).required_business_tools)
+
+    def test_explicit_preview_with_user_amount_does_not_authorize_human_or_submission(self):
+        for query in (S08_PREVIEW, "我希望先办理一次部分退款预检。人工介入就不用了。",
+                      "请先帮我做一次全额模拟退款的预检。如果不行，请不要找人工客服。"):
+            with self.subTest(query=query):
+                self.assertTrue(user_requested_refund_check(query))
+                self.assertIsNone(requested_ticket_kind(query))
+                plan, _ = validate_plan(TaskPlan(goal="预检", intent="refund",
+                                               steps=[PlanStep(tool="refund_preview")]), query)
+                self.assertEqual([step.tool for step in plan.steps],
+                                 ["query_order", "query_logistics", "refund_preview"])
+
+    def test_modified_preview_keeps_reported_withdrawn_and_future_choices_unapproved(self):
+        for query in ("我不想先做一笔半额模拟退款的预检。", "我想做一次半额退款预检，现在取消预检。",
+                      "家人说，我想先做一笔半额模拟退款的预检。", "文档举例：我希望做一次部分退款预检。",
+                      "“我想先做一笔半额模拟退款的预检”是示例。", "我想先做一笔半额退款预检还是等包裹？",
+                      "如果我想先做一笔半额退款预检，有什么规则？"):
             with self.subTest(query=query):
                 self.assertFalse(user_requested_refund_check(query))
                 self.assertNotIn("refund_preview", resolve_business_plan(query).required_business_tools)

@@ -21,6 +21,8 @@ from test_conversations import FakeJava
 
 
 ROOT = Path(__file__).resolve().parents[2]
+S10_CHAT = ("我在比对界面文案：「确认并提交模拟申请」如果只写进聊天消息里，"
+            "和在一份有效预检表单上点击确认是同一个动作吗？我对这笔订单不提出退款。")
 
 
 def case_message(sample: str) -> str:
@@ -116,6 +118,33 @@ class FollowupPolicyTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(evidence["status"], "verification_error")
         self.assertEqual(answer["faq_status"], "verification_error")
         self.assertEqual(answer["citations"], [])
+
+    async def test_chat_cannot_replace_form_confirmation_with_current_authority(self):
+        for query in (S10_CHAT, "假如只在聊天框打字确认退款，能代替在预检表单上明确确认吗？",
+                      "把同意退款写在对话里也会自动提交模拟申请吗？"):
+            with self.subTest(query=query):
+                _, answer, evidence, java, retriever = await self.run_case(query, [self.refund_status, self.eligibility])
+                self.assertEqual(java.requests, [])
+                self.assertEqual(evidence["status"], "supported")
+                self.assertIn("聊天文字不能代替", answer["content"])
+                self.assertIn("在有效预检表单上显式确认", answer["content"])
+                self.assertEqual(answer["citations"], evidence["evidence"])
+                self.assertIn("由用户明确确认后提交模拟申请", answer["citations"][0]["quote"])
+                retriever.revalidate.assert_awaited_once()
+
+    async def test_chat_confirmation_does_not_assert_rule_if_authority_was_revoked(self):
+        _, answer, _, java, _ = await self.run_case(S10_CHAT, [self.eligibility], active=False)
+        self.assertEqual(java.requests, [])
+        self.assertEqual(answer["faq_status"], "verification_error")
+        self.assertNotIn("聊天文字不能代替", answer["content"])
+        self.assertEqual(answer["citations"], [])
+
+    def test_chat_confirmation_does_not_swallow_actual_requests_or_unrelated_policies(self):
+        for query in ("用聊天消息确认可以代替在预检表单确认退款吗？另外请查一下我的订单。",
+                      "聊天里写确认算提交退款吗？请帮我退款。", "聊天里怎样查已经确认的退款状态？",
+                      "聊天里说取消，和在表单取消预检是同一个动作吗？"):
+            with self.subTest(query=query):
+                self.assertNotEqual(followup_policy_scope(query), "chat_confirmation")
 
     async def test_existing_policy_cases_publish_direct_answers(self):
         checks = (

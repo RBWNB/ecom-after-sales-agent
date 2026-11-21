@@ -34,6 +34,9 @@ _FOLLOWUP_EVIDENCE = {
     "complaint_confirmation": (
         (_STALLED_POLICY, _CONFIRMATION, "投诉记录能否代替显式退款确认"),
     ),
+    "chat_confirmation": (
+        (_STALLED_POLICY, _CONFIRMATION, "聊天文字能否代替预检表单上的显式确认"),
+    ),
     "preview_and_submission": (
         (_STALLED_POLICY, _CONFIRMATION, "预检草稿与显式退款确认的区别"),
         (_REFUND_STATUS_POLICY, "新建申请的状态为待处理", "提交后的模拟申请状态"),
@@ -76,6 +79,7 @@ _FOLLOWUP_EVIDENCE = {
 }
 _FOLLOWUP_CONCLUSIONS = {
     "complaint_confirmation": "投诉工单不能代替退款确认。退款预检合格后，仍需用户显式确认才能提交模拟申请。",
+    "chat_confirmation": "聊天文字不能代替表单确认。退款预检合格后，须由用户在有效预检表单上显式确认，才会提交模拟申请。",
     "preview_and_submission": "预检合格只产生退款草稿。用户显式确认后才能提交模拟申请，新建申请才会进入待处理状态。",
     "delivered_example": "本条专项不适用。示例订单已经交付，物流中断再久也不改变专项只适用于待收货订单的条件。",
     "freight_compensation": "运费不会自动退回。坐席确认质量问题后，可以在工单中申请运费补偿，具体金额和结果以坐席核查和业务记录为准。",

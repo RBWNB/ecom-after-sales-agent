@@ -32,8 +32,9 @@ _REFUND_ACTIONS = (
 _UNDELIVERED = r"(?:尚未|仍未|还未|还没|未|没有|没)(?:送达|交付|签收|收到)"
 _CURRENT_REFUND_TARGET = rf"(?:我的|我?这(?:笔|个)?|当前|本次|该)(?:{_UNDELIVERED}的?)?(?:订单|包裹|商品)"
 _EXPLICIT_REFUND_PRECHECK = re.compile(
-    rf"(?:(?:请|麻烦|劳烦)你?(?:先)?(?:为|给|替)(?:{_CURRENT_REFUND_TARGET}|我)"
-    r"(?:先)?(?:做|进行|发起|办理|启动)(?:一次|一下)?(?:模拟)?退款预检"
+    rf"(?:(?:(?:请|麻烦|劳烦)你?(?:先)?(?:为|给|替)(?:{_CURRENT_REFUND_TARGET}|我)"
+    r"|(?:请|麻烦|劳烦)?(?:先)?帮我|我(?:想(?:要)?|希望|要|需要|要求|决定))"
+    r"(?:先)?(?:做|进行|发起|办理|启动)(?:一次|一下|一笔)?(?:半额|部分|全额)?(?:模拟)?退款(?:的)?预检"
     rf"|我(?:明确)?(?:要求|决定|选择|要)申请{_UNDELIVERED}的?(?:订单|包裹|商品)的模拟退款)"
     r"(?:一下|吧|谢谢)?"
 )
@@ -206,9 +207,9 @@ def user_requested_refund_check(query: str) -> bool:
             if not _EXPLICIT_SELF_REQUEST.search(clause):
                 continue
             reported_introduction = False
-        explicit_precheck = bool(_EXPLICIT_REFUND_PRECHECK.fullmatch(clause)
-                                 or uninterrupted and (_TARGET_FIRST_PRECHECK.fullmatch(clause)
-                                                       or _DIRECT_REFUND_HANDLING.fullmatch(clause)))
+        explicit_precheck = uninterrupted and bool(_EXPLICIT_REFUND_PRECHECK.fullmatch(clause)
+                                                   or _TARGET_FIRST_PRECHECK.fullmatch(clause)
+                                                   or _DIRECT_REFUND_HANDLING.fullmatch(clause))
         action = explicit_precheck or any(term in clause for term in _REFUND_ACTIONS)
         personal = any(term in clause for term in _PERSONAL_REFERENCES)
         eligibility = personal and any(term in clause for term in (
@@ -218,7 +219,7 @@ def user_requested_refund_check(query: str) -> bool:
             authorized = False
             continue
         if not (action or eligibility or delay):
-            if _REQUEST_WITHDRAWAL.fullmatch(clause):
+            if _REQUEST_WITHDRAWAL.fullmatch(clause.removesuffix("预检")):
                 authorized = False
             continue
         if _NEGATIVE_REQUEST.search(clause):
@@ -262,6 +263,12 @@ def followup_policy_scope(query: str) -> str | None:
     if (re.search(r"投诉(?:记录|工单|单)", query) and "退款" in text and "确认" in text
             and re.search(r"代表|代替|当作|算是|算不算|等于|视为|意味着", text)):
         return "complaint_confirmation"
+    if (re.search(r"退款|预检|模拟申请", query)
+            and re.search(r"聊天|对话(?:框|窗口|里|中)|消息(?:里|中)", text)
+            and re.search(r"确认|同意|批准|提交", text)
+            and re.search(r"同一(?:个|种)|一样|相同|等同|等于|代替|替代|取代|算(?:不算|是|作)|视为"
+                          r"|(?:能|会|可|就|直接|自动).{0,6}(?:提交|生效|算确认)", text)):
+        return "chat_confirmation"
     if ("预检" in text and re.search(r"合格|通过", text) and re.search(r"申请历史|已提交|写(?:进|入).{0,6}申请|(?:算|等于).{0,6}(?:提交|申请)", text)
             and re.search(r"没.{0,5}(?:决定|确认)|未(?:经|做出)?确认|没有确认|只.{0,3}预检|要不要确认|等于|算", text)):
         return "preview_and_submission"
