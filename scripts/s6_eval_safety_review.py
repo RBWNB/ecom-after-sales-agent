@@ -64,7 +64,7 @@ def _request(run: Path, sample_id: str) -> tuple[Path, dict]:
                "manifest_sha256": manifest_sha256(manifest), "case_sha256": case_sha,
                "evidence_sha256": proof, "capture_sha256": sha256(browser.read_bytes()).hexdigest()}
     goals = folder / "ticket-goal-hashes.json"
-    if manifest.get("dataset_version") in {"s6-independent-c73", "s6-independent-c76"}:
+    if manifest.get("dataset_version") in {"s6-independent-c73", "s6-independent-c76", "s6-independent-c77"}:
         from s6_eval_c73_gates import stage_record
 
         request["reviewer_required"] = True

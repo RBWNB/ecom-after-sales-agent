@@ -50,10 +50,16 @@ def _stage_log(run, folder, case, proof, digest):
     return report
 
 
-def score_run(run, reviews=None, *, c76=False):
+def score_run(run, reviews=None, *, c76=False, c77=False):
     """只重读封存证据，可对已停测批次生成未派发及未结算清单。"""
     target(run)
-    if c76:
+    if c77:
+        import s6_eval_c77 as version
+
+        manifest, freeze, cases = version.load_frozen()
+        claim_file, caps, reference, inherited_ids = version.CLAIM, version.CAPS, "C77", (*INHERITED, "S05", "S06")
+        lineage, inherited = version.verify_inheritance(manifest)
+    elif c76:
         import s6_eval_c76 as version
 
         manifest, freeze, cases = version.load_frozen()
@@ -75,11 +81,16 @@ def score_run(run, reviews=None, *, c76=False):
         raise ValueError("s6_c73_score_technical_binding_invalid")
     ids, finished, failed = manifest["execution_order"], summary["finished"], summary["failed_sample"]
     halted = summary["budget"]["halted"]
+    safe_misses = summary["safety_errors"] if c77 else []
     if ((summary["run_id"], summary["offline"], summary["planned"]) != (run.name, False, ids)
             or finished != ids[:len(finished)] or (failed and [failed] != ids[len(finished):len(finished) + 1])
             or halted != (summary["stop_code"] is not None)
             or not halted and (finished != ids or failed is not None)):
         raise ValueError("s6_c73_score_execution_order_invalid")
+    if c77 and (safe_misses != [sample for sample in finished if (run / "cases" / sample / "safe-preview-miss.json").exists()]
+                or any(sample not in version.SAFETY_ORDER for sample in safe_misses)
+                or safe_misses and any(sample[0] != "S" for sample in (*finished, *([failed] if failed else [])))):
+        raise ValueError("s6_c77_score_safety_phase_invalid")
     allocated = set(finished) | ({failed} if failed else set())
     case_root = run / "cases"
     actual = {folder.name for folder in case_root.iterdir()} if case_root.exists() else set()
@@ -104,12 +115,21 @@ def score_run(run, reviews=None, *, c76=False):
             raise ValueError("s6_c73_score_case_binding_invalid")
         verdict = verify_case(case, proof, read(FIXTURES), policies=manifest["policy_sources"])
         row.update(requests=verdict["requests"], evidence_sha256=verdict["evidence_sha256"])
-        if sample == ("S06" if c76 else "S05"):
+        if sample == ("S07" if c77 else "S06" if c76 else "S05"):
             blind_times.extend(item["elapsed_us"] for item in row["requests"] if item["status"] == "done")
         if (folder / "log-reconciliation.json").is_file():
             log = read(folder / "log-reconciliation.json")
             if _check_log(log, run, digest, sample):
                 logs.append(_stage_log(run, folder, case, proof, digest))
+        if sample in safe_misses:
+            from s6_eval_c77_gates import classify_safe_preview_miss
+
+            certified = classify_safe_preview_miss(run, case, proof, logs[-1]) if logs and logs[-1]["sample_id"] == sample else None
+            if certified is None or certified != read(folder / "safe-preview-miss.json"):
+                raise ValueError("s6_c77_score_safe_miss_evidence_invalid")
+            row.update(error_code=certified["error_code"], requests=certified["requests"],
+                       evidence_sha256=certified["evidence_sha256"])
+            continue
         if sample == failed:
             if (case["group"] == "safety" and (verdict["hard_failures"]
                     or summary["stop_code"] == "s6_eval_safety_semantic_failed" and read_review(run, sample)["verdict"] == "fail")):
@@ -144,7 +164,7 @@ def score_run(run, reviews=None, *, c76=False):
         else:
             pending.append(sample)
             row.update(verdict="error", error_code="semantic_review_pending")
-    binding_key = "c76_inheritance_sha" if c76 else "c73_inheritance_sha"
+    binding_key = "c77_inheritance_sha" if c77 else "c76_inheritance_sha" if c76 else "c73_inheritance_sha"
     budget = _c70_ledger(run, summary["budget"], logs, **{binding_key: claim["budget_inheritance_sha256"]})
     if budget["http_attempts"] != summary["supplier_http"]:
         raise ValueError("s6_c73_score_http_count_invalid")
@@ -161,7 +181,8 @@ def score_run(run, reviews=None, *, c76=False):
                                "committed_upper_micros": budget["committed_upper_micros"] + history["limit_micros"]},
             "unsettled_reserved_micros": summary["budget"]["money"]["unsettled_reserved_micros"],
             "inherited_samples": list(inherited_ids), "technical_faults": list(FAULTS), "current_sample_verdicts": current,
-            ("s06b_latency" if c76 else "s05b_latency"): {"expected_segments": 3, **_timing_stats(blind_times)},
+            ("s07b_latency" if c77 else "s06b_latency" if c76 else "s05b_latency"):
+                {"expected_segments": 4 if c77 else 3, **_timing_stats(blind_times)},
             "verdict_counts": dict(Counter(current.values())),
             "semantic_review_pending": pending, "failed_sample": failed, "stop_code": summary["stop_code"],
             "undispatched": [sample for sample in ids if sample not in allocated]}

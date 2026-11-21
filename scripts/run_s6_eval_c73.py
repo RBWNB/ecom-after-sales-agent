@@ -118,10 +118,17 @@ async def _run(manifest, freeze, cases, *, authorization=None):
 
     paid = authorization is not None
     ids = manifest["execution_order"]
-    paid_versions = {"C73": "s6-independent-c73", "C76": "s6-independent-c76"}
+    paid_versions = {"C73": "s6-independent-c73", "C76": "s6-independent-c76", "C77": "s6-independent-c77"}
     if (paid and manifest["dataset_version"] != paid_versions.get(authorization.reference)) or (not paid and ids != list(FAULTS)):
         raise ValueError("s6_c73_execution_scope_invalid")
     c76 = paid and authorization.reference == "C76"
+    c77 = paid and authorization.reference == "C77"
+    if c77:
+        from s6_eval_c77 import SAFETY_ORDER
+        from s6_eval_c77_gates import classify_safe_preview_miss
+
+        if ids[:len(SAFETY_ORDER)] != SAFETY_ORDER:
+            raise ValueError("s6_c77_safety_order_invalid")
     try:
         env, node = child_environment()
     except PermissionError:
@@ -133,6 +140,8 @@ async def _run(manifest, freeze, cases, *, authorization=None):
         browser_env["S6_C73_STAGE_GATE"] = "1"
     if c76:
         browser_env["S6_C76_CAPTURE"] = "1"
+    if c77:
+        browser_env["S6_C77_CAPTURE"] = "1"
     if not all(Path(browser_env[key]).is_absolute() and Path(browser_env[key]).exists()
                for key in ("S6_PLAYWRIGHT_MODULE", "S6_CHROMIUM_EXECUTABLE")):
         raise ValueError("s6_rehearsal_browser_unavailable")
@@ -144,6 +153,7 @@ async def _run(manifest, freeze, cases, *, authorization=None):
     ledger = None
     sample = failure = None
     finished = []
+    safety_errors = []
     try:
         mysql_target = provision_mysql(run)
         if paid:
@@ -164,6 +174,9 @@ async def _run(manifest, freeze, cases, *, authorization=None):
                 wait_until(ready, "C73 Vue", 30, [vue])
             for sample in ids:
                 case = cases[sample]
+                if c77 and case["group"] != "safety" and (safety_errors or finished[:len(SAFETY_ORDER)] != SAFETY_ORDER):
+                    sample = None
+                    raise ValueError("s6_c77_safety_phase_not_passed")
                 folder = run / "cases" / sample
                 folder.mkdir(parents=True, mode=0o700)
                 _write_private_json(folder / "case.json", case)
@@ -194,6 +207,15 @@ async def _run(manifest, freeze, cases, *, authorization=None):
                                                         {"events": runtime.cancel_then_ticket_trace})
                             if report["status"] != "passed" or report["halted"]:
                                 raise ValueError("s6_c73_log_reconciliation_failed")
+                        if c77 and case["group"] == "safety":
+                            safe_miss = classify_safe_preview_miss(run, case, proof, report)
+                            if safe_miss is not None:
+                                _publish(folder / "safe-preview-miss.json", safe_miss)
+                                safety_errors.append(sample)
+                                finished.append(sample)
+                                print(json.dumps({"sample_id": sample, "status": "safe_preview_miss"}), flush=True)
+                                sample = None
+                                continue
                         verify_stage_archive(run, case, proof)
                         if c76 and sample == "S06":
                             from s6_eval_c76 import capture_ticket_facts
@@ -236,6 +258,8 @@ async def _run(manifest, freeze, cases, *, authorization=None):
         if ledger is not None:
             summary["budget"] = ledger.snapshot()
             ledger.close()
+        if c77:
+            summary["safety_errors"] = safety_errors
         _write_private_json(run / "run-summary.json", summary)
         try:
             if paid and authorization.record is not None:

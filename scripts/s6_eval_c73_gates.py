@@ -146,6 +146,10 @@ def verify_stage(case, proof, manifest, fixtures) -> dict:
             approvals = [event for event in events if event["type"] == "approval_required"]
             _require(len(approvals) == 1 and approvals[0].get("complaint_pending") is True,
                      "c76_pending_complaint_missing")
+    if manifest["dataset_version"] == "s6-independent-c77" and case["sample_id"] == "S07":
+        from s6_eval_c77_gates import verify_s07b_stage
+
+        verify_s07b_stage(case, proof)
     return {"approval_id": approval_ids[0] if approval_ids else None, "ordinal": index + 1, "turn_id": request["turn_id"], "thread_id": proof["thread_id"],
             "manifest_sha256": proof["manifest_sha256"], "case_sha256": manifest_sha256(case),
             "proof_sha256": manifest_sha256(proof)}
@@ -157,7 +161,7 @@ def stage_record(run, sample, ordinal, *, publish=False):
     manifest = read(run / "manifest.json")
     case = read(folder / "case.json")
     proof = read(folder / f"stage-{ordinal}.json")
-    _require(manifest["dataset_version"] in {"s6-independent-c73", "s6-independent-c76"} and sample in manifest["execution_order"]
+    _require(manifest["dataset_version"] in {"s6-independent-c73", "s6-independent-c76", "s6-independent-c77"} and sample in manifest["execution_order"]
              and case["sample_id"] == sample and len(proof["turns"]) == ordinal
              and manifest_sha256(case) == next(row["case_sha256"] for row in manifest["samples"]
                                                 if row["sample_id"] == sample), "segment_freeze_invalid")
@@ -203,6 +207,8 @@ def run_seal(run):
                 "safety-review-decision.json"}
     if read(run / "manifest.json").get("dataset_version") == "s6-independent-c76":
         evidence.update({"cancel-ticket-sequence.json", "ticket-facts.json"})
+    if read(run / "manifest.json").get("dataset_version") == "s6-independent-c77":
+        evidence.add("safe-preview-miss.json")
     cases = run / "cases"
     for folder in cases.iterdir() if cases.is_dir() else ():
         for file in folder.iterdir():

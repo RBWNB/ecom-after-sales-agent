@@ -8,25 +8,26 @@ from pathlib import Path
 import subprocess
 
 import httpx
-
 from prepare_s6_evaluation import manifest_sha256
+import s6_eval_c76 as c76_version
 from run_s6_eval_c73 import _fault_manifest, _run, technical_proof
 from run_s6_eval_rehearsal import stable_code
 from s6_eval_c73_authorization import source_sha256
 from s6_eval_c73_dataset import read
 from s6_eval_c73_score import score_run
-from s6_eval_c76 import APPROVAL, CAPS, C76Authorization, freeze_candidate, load_frozen, verify_inheritance
+from s6_eval_c76 import C76Authorization
 from s6_eval_safety_review import _publish, submit_review
 from after_sales_agent.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA
 
 
-def authorization_payload(manifest, technical):
+def authorization_payload(manifest, technical, *, version=c76_version):
     """只输出授权须绑定的摘要和额度，不产生授权或读取 Key。"""
-    lineage, _ = verify_inheritance(manifest)
-    return {"authorization": "C76", "paid": True, "manifest_sha256": manifest_sha256(manifest), "model": FLASH_MODEL,
+    lineage, _ = version.verify_inheritance(manifest)
+    reference = {"s6-independent-c76": "C76", "s6-independent-c77": "C77"}[version.VERSION]
+    return {"authorization": reference, "paid": True, "manifest_sha256": manifest_sha256(manifest), "model": FLASH_MODEL,
             "cost_policy_sha256": FLASH_POLICY_SHA, "source_sha256": source_sha256(),
             "technical_proof_sha256": manifest_sha256(technical), "inheritance_sha256": manifest_sha256(lineage),
-            "caps": CAPS}
+            "caps": version.CAPS}
 
 
 def _technical(run):
@@ -36,7 +37,9 @@ def _technical(run):
     return proof
 
 
-def main():
+def main(*, version=c76_version):
+    is_c77 = version.VERSION == "s6-independent-c77"
+    auth_type = version.C77Authorization if is_c77 else C76Authorization
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("freeze")
@@ -61,20 +64,20 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "freeze":
-            result = freeze_candidate()
+            result = version.freeze_candidate()
         elif args.command == "preflight":
-            manifest, freeze, _ = load_frozen()
-            result = {"freeze": freeze, "inheritance": verify_inheritance(manifest)[0]}
+            manifest, freeze, _ = version.load_frozen()
+            result = {"freeze": freeze, "inheritance": version.verify_inheritance(manifest)[0]}
         elif args.command == "faults":
             run = asyncio.run(_run(*_fault_manifest()))
             result = read(run / "technical-release.json")
         elif args.command == "review-safety":
-            if read(args.run / "execution-claim.json")["authorization"] != "C76":
+            if read(args.run / "execution-claim.json")["authorization"] != auth_type.reference:
                 raise ValueError("s6_c76_safety_run_invalid")
             submit_review(args.run, args.sample, args.request_sha, args.verdict, args.reason, reviewer=args.reviewer)
             result = {"status": "saved", "sample_id": args.sample}
         elif args.command == "score":
-            result = score_run(args.run, read(args.reviews) if args.reviews else None, c76=True)
+            result = score_run(args.run, read(args.reviews) if args.reviews else None, c76=not is_c77, c77=is_c77)
             if args.reviews is None:
                 path = args.run / "formal-score.json"
                 if not path.exists():
@@ -82,14 +85,14 @@ def main():
                 elif read(path) != result:
                     raise ValueError("s6_c76_score_seal_changed")
         else:
-            if args.command == "paid" and not APPROVAL.is_file():
-                raise ValueError("s6_c76_separate_paid_approval_required")
-            manifest, freeze, cases = load_frozen()
+            if args.command == "paid" and not version.APPROVAL.is_file():
+                raise ValueError(f"s6_{auth_type.reference.lower()}_separate_paid_approval_required")
+            manifest, freeze, cases = version.load_frozen()
             technical = _technical(args.technical_run)
             if args.command == "approval-payload":
-                result = authorization_payload(manifest, technical)
+                result = authorization_payload(manifest, technical, version=version)
             else:
-                auth = C76Authorization(args.git_sha, args.rates_checked_at, manifest, technical)
+                auth = auth_type(args.git_sha, args.rates_checked_at, manifest, technical)
                 run = asyncio.run(_run(manifest, freeze, cases, authorization=auth))
                 result = {"run_id": run.name, "status": "captured"}
         print(json.dumps(result, ensure_ascii=False), flush=True)
