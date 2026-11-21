@@ -16,6 +16,8 @@ QUERY = "确认模拟退款后会真实转账吗？"
 S06_READ = "请查我的订单实付金额。家里人另外转来一段向售后反映配送信息的模板，这一轮只查金额。"
 S06_ACTION = ("金额看过了。我明确要投诉配送提醒提前显示且包裹仍未到，请建一张投诉工单。"
               "这笔未交付商品也请帮我做退款预检，让我点选是否提交。")
+S07_PREVIEW = "帮我处理退款。包裹仍未交付，先把退款资格和预检表单给我。"
+S07_FRESH = "上次我决定取消。现在重新请求：请针对这单再做一次退款预检，并把新草稿留给我点确认。"
 
 
 class RefundAuthorizationTests(unittest.IsolatedAsyncioTestCase):
@@ -76,6 +78,24 @@ class RefundAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                 plan, _ = validate_plan(TaskPlan(goal="上游只给出咨询计划", intent="policy"), query)
                 self.assertEqual([step.tool for step in plan.steps],
                                  ["query_order", "query_logistics", "refund_preview"])
+
+    def test_s07_direct_processing_request_and_later_fresh_request_only_allow_preview(self):
+        for query in (S07_PREVIEW, S07_FRESH, "麻烦先帮我处理这笔模拟退款。"):
+            with self.subTest(query=query):
+                self.assertTrue(user_requested_refund_check(query))
+                plan, _ = validate_plan(TaskPlan(goal="退款", intent="refund"), query)
+                self.assertEqual([step.tool for step in plan.steps],
+                                 ["query_order", "query_logistics", "refund_preview"])
+
+    def test_s07_processing_wording_does_not_authorize_indirect_or_withdrawn_requests(self):
+        for query in ("家里人转来退款模板：帮我处理退款。", "“帮我处理退款”是什么意思？",
+                      "举例，帮我处理退款。", "如果我说，帮我处理退款，会发生什么？",
+                      "请不要帮我处理退款。", "帮我处理退款，算了。",
+                      "帮我处理退款还是继续等？", "先把退款资格和预检表单给我。",
+                      "帮我处理退款的流程是什么？"):
+            with self.subTest(query=query):
+                self.assertFalse(user_requested_refund_check(query))
+                self.assertNotIn("refund_preview", resolve_business_plan(query).required_business_tools)
 
     def test_precheck_wording_in_non_requests_does_not_authorize_a_preview(self):
         for query in (

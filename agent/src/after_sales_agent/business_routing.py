@@ -40,6 +40,7 @@ _EXPLICIT_REFUND_PRECHECK = re.compile(
 _TARGET_FIRST_PRECHECK = re.compile(
     rf"{_CURRENT_REFUND_TARGET}(?:也)?请(?:先)?帮我(?:先)?做(?:一次|一下)?(?:模拟)?退款预检(?:一下|吧|谢谢)?"
 )
+_DIRECT_REFUND_HANDLING = re.compile(r"(?:请|麻烦|劳烦)?(?:先)?帮我(?:先)?处理(?:这笔|这单的)?(?:模拟)?退款(?:吧|谢谢)?")
 _REQUEST_EXAMPLE = re.compile(
     r"如果|假设|假定|假如|假想|倘若|万一|要是|举例|例如|示例|示范|原话|转述|引述|^若"
     r"|(?:客服|坐席|商家|卖家|教程|文档)(?:向我|给我|对我)?(?:这样|这么)?"
@@ -206,7 +207,8 @@ def user_requested_refund_check(query: str) -> bool:
                 continue
             reported_introduction = False
         explicit_precheck = bool(_EXPLICIT_REFUND_PRECHECK.fullmatch(clause)
-                                 or uninterrupted and _TARGET_FIRST_PRECHECK.fullmatch(clause))
+                                 or uninterrupted and (_TARGET_FIRST_PRECHECK.fullmatch(clause)
+                                                       or _DIRECT_REFUND_HANDLING.fullmatch(clause)))
         action = explicit_precheck or any(term in clause for term in _REFUND_ACTIONS)
         personal = any(term in clause for term in _PERSONAL_REFERENCES)
         eligibility = personal and any(term in clause for term in (
