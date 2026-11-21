@@ -87,6 +87,24 @@ _REQUEST_WITHDRAWAL = re.compile(
     r"(?:了|吧|啦|谢谢)?$"
 )
 _REFUND_CLAUSE_BOUNDARY = re.compile(_REQUEST_CLAUSE_BOUNDARY + r"|并且|并|同时")
+_REFUND_REQUEST_BOUNDARY = re.compile(r"[。.!！?？；;\n]+|但是|不过|然而|但|改为|改成|然后|接着|后来|另外|顺便")
+_CURRENT_CASE_REFERENCE = re.compile(
+    r"(?:我(?:的|(?:就)?这(?:一(?:笔|个)?|笔|个)?)|这(?:一(?:笔|个)?|笔|个)?|本(?:次|笔|单)?|当前)(?:订单|包裹|商品|单)"
+)
+_CURRENT_CASE_LOOKUP = re.compile(r"(?:帮|给|替|为)我(?:先)?(?:查|核实|核对|看)|(?:请|麻烦|劳烦)(?:先)?(?:查|核实|核对|看)")
+_CASE_ELIGIBILITY = re.compile(
+    r"(?:有(?:没有)?|具备|够不够|符合)(?:申请|办理)?(?:模拟)?退款(?:的)?(?:资格|条件)"
+    r"|(?:有(?:没有)?|具备|够不够|符合)(?:资格|条件)(?:来)?(?:申请|办理)?(?:模拟)?退款"
+    r"|能否申请退款"
+)
+_NON_CASE_QUALIFICATION = re.compile(r"一般(?:情况下|而言|来说)|通常|只想了解政策|通用规则|别人的|家人的|朋友的|其他(?:人|订单)")
+_DECLINED_HUMAN_ACTION = re.compile(
+    r"(?:不用|不要|不需要|不想|不打算|不必|别)(?:再|先)?(?:转(?:接)?人工|找(?:人工)?客服|投诉)"
+    r"|(?:转(?:接)?人工|找(?:人工)?客服|投诉)(?:就|先|暂时)?(?:不用了?|不要了?|不需要|不必)"
+)
+REFUND_RECEIPT_ID = re.compile(
+    r"(?<![0-9a-z_-])(?:RF-[0-9a-z-]{1,40}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?![0-9a-z_-])", re.I,
+)
 _REFUND_FORM = r"(?:表单|草稿|预检结果)"
 _REFUND_SUBMISSION_OPTION = r"(?:提交|确认)(?:(?:模拟)?退款申请)?"
 _DEFERRED_REFUND_CHOICE = re.compile(
@@ -181,10 +199,14 @@ def user_requested_human(query: str) -> bool:
 
 
 def _refund_request_clauses(text: str):
-    """Preserve the usual split unless the whole span is a future choice."""
-    for span in _REFUND_CLAUSE_BOUNDARY.split(text):
-        if not _DEFERRED_REFUND_CHOICE.fullmatch(span):
-            yield from ((clause, clause == span) for clause in filter(None, span.split("还是")))
+    """Keep only preceding context from the same request for an eligibility question."""
+    for request in _REFUND_REQUEST_BOUNDARY.split(text):
+        prior = []
+        for span in filter(None, _REFUND_CLAUSE_BOUNDARY.split(request)):
+            if not _DEFERRED_REFUND_CHOICE.fullmatch(span):
+                scope = "，".join([*prior, span])
+                yield from ((clause, clause == span, scope) for clause in filter(None, span.split("还是")))
+                prior.append(span)
 
 
 def user_requested_refund_check(query: str) -> bool:
@@ -197,7 +219,7 @@ def user_requested_refund_check(query: str) -> bool:
     authorized = False
     reported_introduction = False
     example_introduction = False
-    for clause, uninterrupted in _refund_request_clauses(text):
+    for clause, uninterrupted, scope in _refund_request_clauses(text):
         # A request-shaped continuation can still be part of a hypothetical example.
         example_introduction |= bool(_REQUEST_EXAMPLE.search(clause))
         if _REPORTED_REQUEST.search(clause) or _HISTORICAL_REQUEST.search(clause):
@@ -214,15 +236,19 @@ def user_requested_refund_check(query: str) -> bool:
         personal = any(term in clause for term in _PERSONAL_REFERENCES)
         eligibility = personal and any(term in clause for term in (
             *_REFUND_ELIGIBILITY_QUESTIONS, "退款资格", "退款预检", "退款金额"))
+        scoped_eligibility = (uninterrupted and not (example_introduction or _NON_CASE_QUALIFICATION.search(scope))
+                              and _CASE_ELIGIBILITY.search(clause) and _CURRENT_CASE_REFERENCE.search(scope)
+                              and (_CURRENT_CASE_REFERENCE.search(clause) or _CURRENT_CASE_LOOKUP.search(scope)))
         delay = bool(_CURRENT_DELAY.search(clause)) and "退款" in clause
-        if "退款" in clause and _NEGATIVE_REQUEST.search(clause):
+        refund_declined = _NEGATIVE_REQUEST.search(_DECLINED_HUMAN_ACTION.sub("", clause))
+        if "退款" in clause and refund_declined:
             authorized = False
             continue
-        if not (action or eligibility or delay):
+        if not (action or eligibility or scoped_eligibility or delay):
             if _REQUEST_WITHDRAWAL.fullmatch(clause.removesuffix("预检")):
                 authorized = False
             continue
-        if _NEGATIVE_REQUEST.search(clause):
+        if refund_declined:
             authorized = False
             continue
         if explicit_precheck and example_introduction:
@@ -231,6 +257,20 @@ def user_requested_refund_check(query: str) -> bool:
             continue
         authorized = True
     return authorized
+
+
+def is_original_refund_receipt_lookup(query: str) -> bool:
+    """A narrow request for the saved receipt in this session, without a new case action."""
+    text = re.sub(r"\s+", "", _QUOTED_TEXT.sub("", query))
+    if ("回执" not in text or not re.search(r"退款|模拟申请", text)
+            or not re.search(r"原(?:来|始|编号|退款|申请|回执)|刚(?:才)?提交|已提交|当时|提交时|回执(?:上|所载|里的)", text)
+            or not re.search(r"查|回显|给我|发我|告诉我|复制|看|核对", text)
+            or re.search(r"(?:现在|当前|最新)(?:的)?(?:退款)?(?:状态|进度)|到账|如何|怎么|政策|流程|样例|例子|举例"
+                         r"|假设|如果|别人|他人|家人|朋友|其他(?:订单|会话)|另外|顺便|同时"
+                         r"|(?:再|也|并)(?:请|帮我)?(?:查|查询|核对)(?:一下)?(?:订单|物流|工单)"
+                         r"|(?:还要|也要|还想|也想|还需要)(?:投诉|转人工|退款|申请退款|建单|建工单)", text)):
+        return False
+    return not (user_requested_refund_check(query) or user_requested_human(query))
 
 
 def followup_policy_scope(query: str) -> str | None:

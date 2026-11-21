@@ -53,6 +53,7 @@ class FakeJava:
     def __init__(self):
         self.requests: list[tuple[str, dict]] = []
         self.refunds: list[dict] = []
+        self.refund_receipt_id: str | None = None
         self.tokens: set[str] = set()
         self.preview_reads: list[dict] = []
         self.submit_timeout = False
@@ -97,7 +98,8 @@ class FakeJava:
             self.refunds.append(deepcopy(payload))
             if self.submit_timeout:
                 raise httpx.ReadTimeout("simulated response lost", request=httpx.Request("POST", "http://fake/refunds"))
-            return Response({"ok": True, "simulated": True, "refund_id": f"RF-{len(self.refunds)}", "amount": 199, "status": "待处理"})
+            return Response({"ok": True, "simulated": True, "refund_id": self.refund_receipt_id or f"RF-{len(self.refunds)}",
+                             "amount": 199, "status": "待处理"})
         if path == "/internal/tools/refunds/cancel":
             if self.cancel_timeout:
                 raise httpx.ReadTimeout("simulated cancellation response lost", request=httpx.Request("POST", "http://fake/refunds/cancel"))
@@ -365,6 +367,59 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("已按你的要求创建演示人工工单 TK-1", ticket)
         history = await self.detail(thread)
         self.assertEqual(history["messages"][-1]["text"], answer)
+
+    async def test_original_refund_receipt_uses_only_confirmed_owned_session_results(self):
+        self.java.refund_receipt_id = "6f0d7354-81ce-4bb9-b29c-d4950f3fd8ee"
+        thread = await self.create()
+        await self.chat(thread, "我要退款，请先帮我做退款预检。")
+        approval = (await self.detail(thread))["approval"]
+        await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+            action="confirm", approval_id=approval["approval_id"]))
+        before = deepcopy(self.java.requests)
+        query = "只查刚提交的模拟申请回执，我要复制原编号和状态。界面上的「确认并提交模拟申请」是我抄的文案。"
+        with patch.object(MockModelAdapter, "plan", side_effect=AssertionError("回查回执不能请求模型规划")) as planner:
+            events = await self.chat(thread, query)
+            answer = next(event["content"] for event in events if event["type"] == "assistant_message")
+            self.assertIn(self.java.refund_receipt_id, answer)
+            self.assertIn("待处理", answer)
+            unrelated = await self.chat(await self.create(), query)
+            self.assertNotIn(self.java.refund_receipt_id, json.dumps(unrelated, ensure_ascii=False))
+            planner.assert_not_awaited()
+        self.assertEqual(self.java.requests, before)
+        self.assertEqual(len(self.java.refunds), 1)
+
+    async def test_unknown_refund_receipt_stays_unknown_with_no_new_case_operations(self):
+        thread = await self.create()
+        await self.chat(thread, "我要退款，请先帮我做退款预检。")
+        approval = (await self.detail(thread))["approval"]
+        self.java.submit_timeout = True
+        await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+            action="confirm", approval_id=approval["approval_id"]))
+        before = deepcopy(self.java.requests)
+        events = await self.chat(thread, "请查原退款回执的编号和状态。")
+        answer = next(event["content"] for event in events if event["type"] == "assistant_message")
+        self.assertIn("尚未确认", answer)
+        self.assertNotIn("RF-", answer)
+        self.assertEqual(events[-1]["status"], "UNKNOWN")
+        self.assertEqual(self.java.requests, before)
+
+    async def test_unselected_same_session_ticket_candidates_clarify_before_model_planning(self):
+        thread = await self.create()
+        await self.chat(thread, "我要投诉配送拖延，请建工单。")
+        await self.chat(thread, "这是新事项，我要投诉通知错误，请新建一张投诉工单。")
+        before = deepcopy(self.java.requests)
+        query = "请帮我继续跟进其中一张工单，我还没选定具体是哪张。"
+        with patch.object(MockModelAdapter, "plan", side_effect=AssertionError("候选未选时应直接澄清")) as planner:
+            events = await self.chat(thread, query)
+            question = next(event for event in events if event["type"] == "clarification_required")
+            snapshot = await self.graph.aget_state(self.service.config(thread))
+            self.assertEqual(snapshot.values["pending_question"]["kind"], "ticket_matter")
+            self.assertIn("TK-1", question["prompt"])
+            self.assertIn("TK-2", question["prompt"])
+            planner.assert_not_awaited()
+        self.assertEqual(events[-1]["status"], "WAITING_USER")
+        self.assertEqual(self.java.requests, before)
+        self.assertEqual(self.java.count("/tickets"), 2)
 
     async def test_reversed_combination_proposal_waits_for_refund_decision_before_ticket(self):
         query = "帮我投诉配送记录长时间没动静。对这笔未收到的订单，我也要求帮我退款，先出表单。"

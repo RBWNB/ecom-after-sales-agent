@@ -51,6 +51,16 @@ def needs_context(text: str, has_previous: bool) -> bool:
     return has_previous or reference
 
 
+def has_unselected_ticket_reference(text: str) -> bool:
+    """Recognize an explicit deferral among existing tickets in a direct request."""
+    current = _selection_text(text)
+    return bool(_CONTINUE.search(current) and not (_NEW.search(current) or _TICKET.search(current))
+                and re.search(r"(?:这|那)?(?:两|二|三|几|多)张|其中(?:某)?一张|这(?:几|两)个工单", current)
+                and re.search(r"(?:还|尚|暂)?(?:没(?:有)?|未)(?:选|决定|确定|想好)|先不选", current)
+                and not re.search(r"假设|如果|假如|举例|示例|转述|另外|顺便|同时"
+                                  r"|(?:再|也|并)(?:请|帮我)?(?:查|查询|核对)(?:一下)?(?:订单|物流|工单)", current))
+
+
 def select_matter(text: str, matters: list[dict[str, Any]], *, task_id: str,
                   thread_id: str, has_previous: bool) -> tuple[dict[str, Any] | None, str]:
     """Resolve a current request against Java's safe same-session results."""

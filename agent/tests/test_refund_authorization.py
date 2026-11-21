@@ -6,7 +6,9 @@ from langchain_core.messages import AIMessage
 from after_sales_agent.models import MockModelAdapter
 from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, EvidenceQuote, EvidenceModelResult
 
-from after_sales_agent.business_routing import requested_ticket_kind, user_requested_refund_check, resolve_business_plan
+from after_sales_agent.business_routing import (
+    is_original_refund_receipt_lookup, requested_ticket_kind, user_requested_refund_check, resolve_business_plan,
+)
 from after_sales_agent.planning import TaskPlan, PlanStep, validate_plan
 from after_sales_agent.execution import execute
 from after_sales_agent.tool_registry import REGISTRY
@@ -118,6 +120,40 @@ class RefundAuthorizationTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(query=query):
                 self.assertFalse(user_requested_refund_check(query))
                 self.assertNotIn("refund_preview", resolve_business_plan(query).required_business_tools)
+
+    def test_current_refund_eligibility_binds_across_clauses_within_one_request(self):
+        for text in (
+                "这是我这一个订单，替我查查运输进度，看看有没有资格申请退款？人工不用转。",
+                "我就这一单，请按包裹现在的进度帮我核对，有没有申请退款的资格？先别投诉。",
+                "我的订单有没有资格申请退款不用转人工？",
+                "这票是我的包裹，麻烦帮我看一下目前的情况，是否具备申请退款的资格？"):
+            with self.subTest(text=text):
+                self.assertTrue(user_requested_refund_check(text))
+                self.assertIsNone(requested_ticket_kind(text))
+                plan, _ = validate_plan(TaskPlan(goal="退款咨询", intent="policy"), text)
+                self.assertEqual([step.tool for step in plan.steps],
+                                 ["query_order", "query_logistics", "refund_preview"])
+
+    def test_cross_clause_eligibility_needs_an_explicit_current_case(self):
+        for text in (
+                "我这单不要求退款。一般情况下，在运输途中的包裹有没有资格申请退款？",
+                "如果拿我这单作个例子，能帮我看看，有没有资格申请退款？",
+                "朋友说，他的订单还在运输，帮我查查，有没有资格申请退款？",
+                "客服让我转述：我这单，请帮我核实，是否具备申请退款的资格？",
+                "我这单，帮我查一下，是否有资格申请退款？现在取消预检。",
+                "我这单，是否有资格申请退款只是想举个例子。",
+                "我这单，只想了解政策。帮我看看一般情况下有没有资格申请退款？",
+                "我这单，帮我查一下，有没有资格申请退款还是等物流？"):
+            with self.subTest(text=text):
+                self.assertFalse(user_requested_refund_check(text))
+
+    def test_original_receipt_shortcut_excludes_mixed_actions_and_current_status(self):
+        for text in ("查原退款回执，然后再查物流。", "请查原退款回执，同时查订单。",
+                     "请查原退款回执和目前进度，当前退款状态是什么？", "查原退款回执，我还要投诉。",
+                     "客服说可以复制原退款回执，我想知道怎么操作。"):
+            with self.subTest(text=text):
+                self.assertFalse(is_original_refund_receipt_lookup(text))
+
 
     def test_precheck_wording_in_non_requests_does_not_authorize_a_preview(self):
         for query in (

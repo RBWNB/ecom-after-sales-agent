@@ -128,6 +128,7 @@ class FollowupPolicyTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(evidence["status"], "supported")
                 self.assertIn("聊天文字不能代替", answer["content"])
                 self.assertIn("在有效预检表单上显式确认", answer["content"])
+                self.assertIn("本轮只说明规则，未发起审批或写入个案记录", answer["content"])
                 self.assertEqual(answer["citations"], evidence["evidence"])
                 self.assertIn("由用户明确确认后提交模拟申请", answer["citations"][0]["quote"])
                 retriever.revalidate.assert_awaited_once()

@@ -15,7 +15,8 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, Overwrite, interrupt
 
 from after_sales_agent.business_routing import (
-    followup_policy_scope, is_direct_fact_lookup, requested_ticket_kind, resolve_business_plan,
+    REFUND_RECEIPT_ID, followup_policy_scope, is_direct_fact_lookup, is_original_refund_receipt_lookup,
+    requested_ticket_kind, resolve_business_plan,
 )
 from after_sales_agent.call_logging import call_context
 from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, validate_evidence_decision
@@ -30,7 +31,9 @@ from after_sales_agent.execution import bounded, execute, failure, execution_win
 from after_sales_agent.memory import build_model_context, compact, mark_policy_history, safe_value
 from after_sales_agent.planning import PlanStep, TaskPlan, deterministic_plan, validate_plan
 from after_sales_agent.tool_registry import REGISTRY
-from after_sales_agent.ticket_matters import matter_choice, names_new_matter, needs_context, select_matter
+from after_sales_agent.ticket_matters import (
+    has_unselected_ticket_reference, matter_choice, names_new_matter, needs_context, select_matter,
+)
 
 
 class AgentState(TypedDict, total=False):
@@ -200,6 +203,48 @@ def approval_has_pending_complaint(state: AgentState) -> bool:
             and requested_ticket_kind(_planning_query(state)) == "投诉")
 
 
+def _owned_case_operations(state: AgentState, operations):
+    """Use Java operations already bound to the active owner, order and thread."""
+    expected = {"user_id": state["user_id"], "order_id": state["order_id"], "agent_thread_id": state["thread_id"]}
+    return [row for row in operations if all((row.get("payload") or {}).get(k) == v for k, v in expected.items())]
+
+
+def _original_refund_answer(query: str, operations) -> str:
+    if any(row.get("group") == "refund" and row.get("status") in ("IN_FLIGHT", "UNKNOWN") for row in operations):
+        return "本会话的退款操作结果尚未确认，请先核查原操作。"
+    requested = {value.upper() for value in REFUND_RECEIPT_ID.findall(query)}
+    receipts = {}
+    for row in operations:
+        result = row.get("result") or {}
+        identifier, status = result.get("refund_id"), result.get("status")
+        if (row.get("tool") == "submit_refund" and row.get("status") == "SUCCEEDED"
+                and result.get("ok") is True and result.get("simulated") is True
+                and isinstance(identifier, str) and REFUND_RECEIPT_ID.fullmatch(identifier)
+                and isinstance(status, str) and status.strip() and (not requested or identifier.upper() in requested)):
+            receipts.setdefault(identifier, status)
+    if not receipts:
+        return "本会话未找到已确认成功的模拟退款申请回执。"
+    if len(receipts) != 1:
+        return "本会话有多笔模拟退款申请，请提供要回查的原申请编号。"
+    identifier, status = next(iter(receipts.items()))
+    return f"模拟退款申请原回执。编号 {identifier}，回执所载状态为{status}。"
+
+
+def _unselected_ticket_question(query: str, state: AgentState, operations) -> str:
+    candidates = {}
+    for row in operations:
+        result = row.get("result") or {}
+        if (row.get("tool") == "create_ticket" and row.get("status") == "SUCCEEDED" and result.get("ok") is True
+                and all(isinstance(result.get(key), str) and result[key].strip() for key in ("matter_id", "ticket_id"))):
+            candidates[result["matter_id"]] = {"matter_id": result["matter_id"], "ticket_id": result["ticket_id"],
+                                                   "order_id": state["order_id"]}
+    if len(candidates) < 2:
+        return ""
+    _, prompt = select_matter(query, list(candidates.values()), task_id=state.get("task_id") or state["thread_id"],
+                              thread_id=state["thread_id"], has_previous=True)
+    return prompt
+
+
 def build_graph(
     adapter: ModelAdapter,
     checkpointer: Any,
@@ -266,17 +311,34 @@ def build_graph(
         query = _planning_query(state)
         route = resolve_business_plan(query)
         turn = _current_turn_messages(state.get("messages", []))
+        current = (turn and isinstance(turn[0], HumanMessage) and turn[0].content == query
+                   and not state.get("pending_question") and not state.get("pending_approval")
+                   and not state.get("refund_draft") and not state.get("approval_decision"))
+        uncertain = (state.get("task_status") in ("UNKNOWN", "WRITE_OUTCOME_UNKNOWN")
+                     or any(op.get("status") in ("IN_FLIGHT", "UNKNOWN")
+                            for op in state.get("private_operations", {}).values()))
+        receipt_query = current and is_original_refund_receipt_lookup(query)
+        ticket_kind = (requested_ticket_kind(query) if current and not uncertain and not route.faq_query_required
+                       and "refund_preview" not in route.required_business_tools and has_unselected_ticket_reference(query) else None)
+        answer = ticket_question = ""
+        if receipt_query or ticket_kind:
+            saved = (await session_store.list_operations(state["thread_id"]) if session_store is not None
+                     else state.get("private_operations", {}).values())
+            owned = _owned_case_operations(state, saved)
+            if receipt_query:
+                answer = _original_refund_answer(query, owned)
+            elif not any(op.get("status") in ("IN_FLIGHT", "UNKNOWN") for op in owned):
+                ticket_question = _unselected_ticket_question(query, state, owned)
         local_route = followup_policy_scope(query) or (
             is_direct_fact_lookup(query) and not route.faq_query_required and route.business_check_required
         )
-        if (turn and isinstance(turn[0], HumanMessage) and turn[0].content == query
-                and local_route and not state.get("pending_question")
-                and not state.get("pending_approval") and not state.get("refund_draft")
-                and not state.get("approval_decision")
-                and state.get("task_status") not in ("UNKNOWN", "WRITE_OUTCOME_UNKNOWN")
-                and not any(op.get("status") in ("IN_FLIGHT", "UNKNOWN")
-                            for op in state.get("private_operations", {}).values())):
-            plan, corrections = validate_plan(deterministic_plan(query), query)
+        if answer or ticket_question or current and local_route and not uncertain:
+            if answer or ticket_question:
+                plan = TaskPlan(goal=query[:500], intent="clarify" if ticket_question else "general",
+                                question=ticket_question or None)
+                corrections = []
+            else:
+                plan, corrections = validate_plan(deterministic_plan(query), query)
             adjustments = 0
             plan_events = [
                 _event("plan_created", goal=plan.goal, intent=plan.intent,
@@ -302,10 +364,15 @@ def build_graph(
         if plan.question:
             question = {"question_id": str(uuid.uuid4()), "prompt": plan.question, "goal": state.get("task_goal") or plan.goal,
                         "kind": "human_authorization" if "human_authorization" in plan.missing_fields else "clarification"}
+            if ticket_question:
+                question.update(kind="ticket_matter", ticket_kind=ticket_kind)
             updates.update(pending_question=question, task_status="WAITING_USER", final_answer=plan.question,
                            messages=[AIMessage(content=plan.question)])
             updates["events"] += [_event("clarification_required", **question),
                                   _event("assistant_message", content=plan.question, citations=[])]
+        elif answer:
+            updates.update(final_answer=answer, messages=[AIMessage(content=answer)])
+            updates["events"].append(_event("assistant_message", content=answer, citations=[]))
         return updates
 
     async def replan_node(state: AgentState) -> dict[str, Any]:
