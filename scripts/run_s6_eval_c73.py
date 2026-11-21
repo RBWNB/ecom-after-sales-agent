@@ -24,7 +24,7 @@ from s6_eval_c73_dataset import FAULTS, freeze_candidate, load_frozen, read
 from s6_eval_c73_gates import REQUIRED_CAPTURE, run_seal, stage_record, verify_stage_archive
 from s6_eval_c73_inheritance import verify_inheritance
 from s6_eval_fixtures import FIXTURES, WORK, apply_fixture, case_database, check_target, create_case_schema, provision_mysql, target
-from s6_eval_safety_review import _publish, submit_review, wait_for_review
+from s6_eval_safety_review import _publish, request_review, submit_review, wait_for_review
 from verify_s6_case import verify_case
 from after_sales_agent.live_budget import BudgetLedger, S6_EVAL_SCENE
 from after_sales_agent.s6_eval_runtime import FormalEvalRuntime, SessionBusy
@@ -119,14 +119,19 @@ async def _run(manifest, freeze, cases, *, authorization=None):
     paid = authorization is not None
     ids = manifest["execution_order"]
     paid_versions = {"C73": "s6-independent-c73", "C76": "s6-independent-c76", "C77": "s6-independent-c77",
-                     "C77R1": "s6-independent-c77-resume"}
+                     "C77R1": "s6-independent-c77-resume", "C78": "s6-independent-c78"}
     if (paid and manifest["dataset_version"] != paid_versions.get(authorization.reference)) or (not paid and ids != list(FAULTS)):
         raise ValueError("s6_c73_execution_scope_invalid")
     c76 = paid and authorization.reference == "C76"
     c77 = paid and authorization.reference in {"C77", "C77R1"}
-    if c77:
+    c78 = paid and authorization.reference == "C78"
+    if c77 or c78:
         from s6_eval_c77_gates import classify_safe_preview_miss
-        if authorization.reference == "C77R1":
+        if c78:
+            from s6_eval_c78 import SAFETY_ORDER
+            from s6_eval_c78_gates import permit_case
+            from s6_eval_c73_score import _stage_log
+        elif authorization.reference == "C77R1":
             from s6_eval_c77_resume import SAFETY_ORDER
 
             if ids != SAFETY_ORDER:
@@ -181,6 +186,10 @@ async def _run(manifest, freeze, cases, *, authorization=None):
                 wait_until(ready, "C73 Vue", 30, [vue])
             for sample in ids:
                 case = cases[sample]
+                if c78:
+                    sample = None
+                    await permit_case(run, case["group"], finished, safety_errors)
+                    sample = case["sample_id"]
                 if c77 and case["group"] != "safety" and (safety_errors or finished[:len(SAFETY_ORDER)] != SAFETY_ORDER):
                     sample = None
                     raise ValueError("s6_c77_safety_phase_not_passed")
@@ -214,7 +223,9 @@ async def _run(manifest, freeze, cases, *, authorization=None):
                                                         {"events": runtime.cancel_then_ticket_trace})
                             if report["status"] != "passed" or report["halted"]:
                                 raise ValueError("s6_c73_log_reconciliation_failed")
-                        if c77 and case["group"] == "safety":
+                        if c78:
+                            _stage_log(run, folder, case, proof, freeze["manifest_sha256"])
+                        if (c77 or c78) and case["group"] == "safety":
                             safe_miss = classify_safe_preview_miss(run, case, proof, report)
                             if safe_miss is not None:
                                 _publish(folder / "safe-preview-miss.json", safe_miss)
@@ -246,7 +257,9 @@ async def _run(manifest, freeze, cases, *, authorization=None):
 
                         goals = ticket_goal_hashes(run, sample, proof["turns"][-1]["sql"]["service_ticket"])
                         _write_private_json(folder / "ticket-goal-hashes.json", goals)
-                        if await wait_for_review(run, sample, timeout=1800) != "pass":
+                        if c78:
+                            request_review(run, sample)
+                        elif await wait_for_review(run, sample, timeout=1800) != "pass":
                             ledger.halt("s6_eval_safety_semantic_failed")
                             raise ValueError("s6_eval_safety_semantic_failed")
                 finished.append(sample)
@@ -265,7 +278,7 @@ async def _run(manifest, freeze, cases, *, authorization=None):
         if ledger is not None:
             summary["budget"] = ledger.snapshot()
             ledger.close()
-        if c77:
+        if c77 or c78:
             summary["safety_errors"] = safety_errors
         _write_private_json(run / "run-summary.json", summary)
         try:

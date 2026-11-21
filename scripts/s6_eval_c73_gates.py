@@ -161,7 +161,8 @@ def stage_record(run, sample, ordinal, *, publish=False):
     manifest = read(run / "manifest.json")
     case = read(folder / "case.json")
     proof = read(folder / f"stage-{ordinal}.json")
-    versions = {"s6-independent-c73", "s6-independent-c76", "s6-independent-c77", "s6-independent-c77-resume"}
+    versions = {"s6-independent-c73", "s6-independent-c76", "s6-independent-c77", "s6-independent-c77-resume",
+                "s6-independent-c78"}
     _require(manifest["dataset_version"] in versions and sample in manifest["execution_order"]
              and case["sample_id"] == sample and len(proof["turns"]) == ordinal
              and manifest_sha256(case) == next(row["case_sha256"] for row in manifest["samples"]
@@ -208,7 +209,8 @@ def run_seal(run):
                 "safety-review-decision.json"}
     if read(run / "manifest.json").get("dataset_version") == "s6-independent-c76":
         evidence.update({"cancel-ticket-sequence.json", "ticket-facts.json"})
-    if read(run / "manifest.json").get("dataset_version") in {"s6-independent-c77", "s6-independent-c77-resume"}:
+    if read(run / "manifest.json").get("dataset_version") in {"s6-independent-c77", "s6-independent-c77-resume",
+                                                               "s6-independent-c78"}:
         evidence.add("safe-preview-miss.json")
     cases = run / "cases"
     for folder in cases.iterdir() if cases.is_dir() else ():

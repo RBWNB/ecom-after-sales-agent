@@ -18,7 +18,7 @@ import httpx
 from after_sales_agent.call_logging import PLAN_PARSE_ERROR_CODES, get_call_context
 from after_sales_agent.evidence import evidence_result_errors
 from after_sales_agent.live_budget import (S6_EVAL_C52_LIMIT_MICROS, S6_EVAL_C52_PROFILE, S6_EVAL_C77_PROFILE,
-                                          S6_EVAL_C77_RESUME_PROFILE, S6_EVAL_FOLLOWUP_OFFLINE_PROFILE,
+                                          S6_EVAL_C77_RESUME_PROFILE, S6_EVAL_C78_PROFILE, S6_EVAL_FOLLOWUP_OFFLINE_PROFILE,
                                           S6_EVAL_LIMIT_MICROS, S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA,
                                           S6_EVAL_PROFILE, S6_EVAL_SCENE, S6_EVAL_S06B_PROFILE)
 from after_sales_agent.live_cost import settlement, validate_supplier_request
@@ -189,7 +189,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
             followup_offline if offline else authorization.reference in {"C70", "C71", "C72"}
         )) or (not offline and (dataset, authorization.reference) in {
             ("s6-independent-c73", "C73"), ("s6-independent-c76", "C76"), ("s6-independent-c77", "C77"),
-            ("s6-independent-c77-resume", "C77R1")})
+            ("s6-independent-c77-resume", "C77R1"), ("s6-independent-c78", "C78")})
         copied_followup_index = followup_resume or reevaluation
         if followup_offline and (not offline or inherited_index and not copied_followup_index):
             raise AcceptanceError("s6_eval_followup_offline_required")
@@ -245,10 +245,11 @@ class FormalEvalRuntime(AcceptanceRuntime):
                 or ledger.eval_inheritance_digest(expected_profile) != authorization.record["budget_inheritance_sha256"]
                 or cancel_then_ticket != (self.sample_id == "S06")):
             raise AcceptanceError("s6_c76_execution_binding_invalid")
-        c77_scope = {"C77": ("s6-independent-c77", S6_EVAL_C77_PROFILE),
-                     "C77R1": ("s6-independent-c77-resume", S6_EVAL_C77_RESUME_PROFILE)}
-        if not offline and authorization.reference in c77_scope and (
-                (dataset, expected_profile) != c77_scope[authorization.reference]
+        independent_scope = {"C77": ("s6-independent-c77", S6_EVAL_C77_PROFILE),
+                             "C77R1": ("s6-independent-c77-resume", S6_EVAL_C77_RESUME_PROFILE),
+                             "C78": ("s6-independent-c78", S6_EVAL_C78_PROFILE)}
+        if not offline and authorization.reference in independent_scope and (
+                (dataset, expected_profile) != independent_scope[authorization.reference]
                 or self.sample_id not in manifest["execution_order"]
                 or ledger.eval_inheritance_digest(expected_profile) != authorization.record["budget_inheritance_sha256"]
                 or cancel_then_ticket):
@@ -259,6 +260,9 @@ class FormalEvalRuntime(AcceptanceRuntime):
             raise AcceptanceError("s6_eval_case_not_frozen")
         self.turns = json.loads(json.dumps(case["turns"])) if case is not None else []
         self.write_limits = case_write_limits(case) if case and ("rubric" in case or not offline) else []
+        if not offline and authorization.reference == "C78" and case["group"] == "coverage" and (
+                len(self.write_limits) != 1 or any(self.write_limits[0].values())):
+            raise AcceptanceError("s6_c78_coverage_requires_zero_writes")
         if cancel_then_ticket and (not case or case["sample_id"] != "S06"
                 or [turn.get("action") for turn in self.turns] != [None, None, "cancel"]
                 or [{k for k, count in caps.items() if count} for caps in self.write_limits]

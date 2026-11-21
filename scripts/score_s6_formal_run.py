@@ -20,6 +20,7 @@ from after_sales_agent.live_budget import (
     BudgetLedger, S6_EVAL_SCENE, S6_EVAL_V4_LIMITS, S6_EVAL_V4_LIMIT_MICROS, S6_EVAL_V4_PROFILE,
     S6_EVAL_C73_LIMITS, S6_EVAL_C73_LIMIT_MICROS, S6_EVAL_S06B_LIMITS, S6_EVAL_S06B_LIMIT_MICROS,
     S6_EVAL_C77_LIMITS, S6_EVAL_C77_LIMIT_MICROS, S6_EVAL_C77_RESUME_LIMITS, S6_EVAL_C77_RESUME_LIMIT_MICROS,
+    S6_EVAL_C78_LIMITS, S6_EVAL_C78_LIMIT_MICROS,
     S6_EVAL_V4_RESUME_LIMITS, S6_EVAL_V4_RESUME_LIMIT_MICROS, S6_EVAL_V4_RESUME_PROFILE,
 )
 from after_sales_agent.s6_metrics import _timing_stats, summarize_evaluation
@@ -149,14 +150,16 @@ def _reevaluation_scope(run, manifest, claim, summary, decisions):
 
 
 def _c70_ledger(run, budget, logs, *, resumed=False, c73_inheritance_sha=None, c76_inheritance_sha=None,
-                c77_inheritance_sha=None, c77_resume_inheritance_sha=None):
+                c77_inheritance_sha=None, c77_resume_inheritance_sha=None, c78_inheritance_sha=None):
     """只读验算封存账本的次数、费用和逐次对账，保留停测未对账的次数。"""
     path = run / "budget.sqlite"
     if (path.is_symlink() or path.resolve() != path or not path.is_file()
             or any(path.with_name(path.name + suffix).exists() or path.with_name(path.name + suffix).is_symlink()
                    for suffix in ("-wal", "-shm", "-journal"))):
         raise ValueError("s6_formal_c70_ledger_not_closed")
-    if c77_resume_inheritance_sha is not None:
+    if c78_inheritance_sha is not None:
+        bound, amount, version = S6_EVAL_C78_LIMITS, S6_EVAL_C78_LIMIT_MICROS, 23
+    elif c77_resume_inheritance_sha is not None:
         bound, amount, version = S6_EVAL_C77_RESUME_LIMITS, S6_EVAL_C77_RESUME_LIMIT_MICROS, 22
     elif c77_inheritance_sha is not None:
         bound, amount, version = S6_EVAL_C77_LIMITS, S6_EVAL_C77_LIMIT_MICROS, 21
@@ -205,6 +208,11 @@ def _c70_ledger(run, budget, logs, *, resumed=False, c73_inheritance_sha=None, c
                                      "FROM live_budget_c77_resume_inheritance WHERE singleton=1").fetchone()
             if inheritance is None or tuple(inheritance) != (c77_resume_inheritance_sha, 28, 7, 39_761):
                 raise ValueError("s6_c77_resume_ledger_inheritance_invalid")
+        if c78_inheritance_sha is not None:
+            inheritance = db.execute("SELECT lineage_sha256,qwen_http,query_http,settled_micros "
+                                     "FROM live_budget_c78_inheritance WHERE singleton=1").fetchone()
+            if inheritance is None or tuple(inheritance) != (c78_inheritance_sha, 32, 9, 46_519):
+                raise ValueError("s6_c78_ledger_inheritance_invalid")
         segments = {row["segment"]: row["sealed"] for row in db.execute("SELECT segment,sealed FROM live_budget_segments")}
         attempts = {row[0]: BudgetLedger._http_receipt(db, row[0]) for row in db.execute(
             "SELECT attempt_id FROM live_budget_attempts")}

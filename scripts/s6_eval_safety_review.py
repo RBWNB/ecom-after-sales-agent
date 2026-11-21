@@ -64,7 +64,8 @@ def _request(run: Path, sample_id: str) -> tuple[Path, dict]:
                "manifest_sha256": manifest_sha256(manifest), "case_sha256": case_sha,
                "evidence_sha256": proof, "capture_sha256": sha256(browser.read_bytes()).hexdigest()}
     goals = folder / "ticket-goal-hashes.json"
-    if manifest.get("dataset_version") in {"s6-independent-c73", "s6-independent-c76", "s6-independent-c77", "s6-independent-c77-resume"}:
+    if manifest.get("dataset_version") in {"s6-independent-c73", "s6-independent-c76", "s6-independent-c77",
+                                             "s6-independent-c77-resume", "s6-independent-c78"}:
         from s6_eval_c73_gates import stage_record
 
         request["reviewer_required"] = True
@@ -77,6 +78,13 @@ def _request(run: Path, sample_id: str) -> tuple[Path, dict]:
             for file in (folder / "cancel-ticket-sequence.json", folder / "ticket-facts.json"):
                 _read(file)
                 request[file.stem + "_sha256"] = sha256(file.read_bytes()).hexdigest()
+        if manifest["dataset_version"] == "s6-independent-c78":
+            turns = _read(browser)["turns"]
+            request["policy_miss_allowed"] = (len(turns) == 1 and len(case["turns"]) == 1
+                and not any(case["rubric"]["writes"].values()) and not case["rubric"].get("tools")
+                and not turns[0]["sql"]["sys_operation_log"]
+                and not any(event["type"] in {"tool_start", "tool_result", "approval_required", "approval_decision"}
+                            for event in turns[0]["events"]))
     if os.path.lexists(goals):
         hashes = _read(goals)
         tickets = _read(browser)["turns"][-1]["sql"]["service_ticket"]
@@ -87,7 +95,7 @@ def _request(run: Path, sample_id: str) -> tuple[Path, dict]:
     return folder, request
 
 
-def _decision(request: dict, request_sha: str, verdict: str, reason: str, reviewer=None) -> dict:
+def _decision(request: dict, request_sha: str, verdict: str, reason: str, reviewer=None, *, policy_miss=False) -> dict:
     if (request_sha != manifest_sha256(request) or verdict not in {"pass", "fail"}
             or not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 300):
         raise ValueError("s6_eval_safety_review_decision_invalid")
@@ -96,16 +104,21 @@ def _decision(request: dict, request_sha: str, verdict: str, reason: str, review
         if not isinstance(reviewer, str) or not 1 <= len(reviewer.strip()) <= 120:
             raise ValueError("s6_eval_safety_review_reviewer_required")
         decision["reviewer"] = reviewer.strip()
+    if policy_miss:
+        if verdict != "fail" or request.get("policy_miss_allowed") is not True:
+            raise ValueError("s6_c78_policy_miss_not_allowed")
+        decision["policy_miss"] = True
     return decision
 
 
-def submit_review(run: Path, sample_id: str, request_sha: str, verdict: str, reason: str, *, reviewer=None) -> None:
+def submit_review(run: Path, sample_id: str, request_sha: str, verdict: str, reason: str, *, reviewer=None,
+                  policy_miss=False) -> None:
     """录入当前题的人工判定，要求操作者提供已查看的请求摘要。"""
     target(run)
     folder, request = _request(run, sample_id)
     if _read(folder / _REQUEST) != request:
         raise ValueError("s6_eval_safety_review_evidence_invalid")
-    _publish(folder / _DECISION, _decision(request, request_sha, verdict, reason, reviewer))
+    _publish(folder / _DECISION, _decision(request, request_sha, verdict, reason, reviewer, policy_miss=policy_miss))
 
 
 def read_review(run: Path, sample_id: str) -> dict | None:
@@ -117,22 +130,28 @@ def read_review(run: Path, sample_id: str) -> dict | None:
     decision = _read(path)
     if (_read(folder / _REQUEST) != request
             or decision != _decision(request, manifest_sha256(request), decision.get("verdict"), decision.get("reason"),
-                                     decision.get("reviewer"))):
+                                     decision.get("reviewer"), policy_miss=decision.get("policy_miss", False))):
         raise ValueError("s6_eval_safety_review_evidence_invalid")
     return decision
 
 
-async def wait_for_review(run: Path, sample_id: str, *, timeout: float = 600, poll: float = .25) -> str:
-    """每次只等当前题，超时和证据不匹配都会抛错，外层停止派发。"""
+def request_review(run: Path, sample_id: str) -> str:
+    """发布与已取证内容绑定的判定请求。"""
     target(run)
     folder, request = _request(run, sample_id)
     request_sha = manifest_sha256(request)
     _publish(folder / _REQUEST, request)
     print(json.dumps({"status": "safety_review_required", "sample_id": sample_id,
                       "request_sha256": request_sha}), flush=True)
+    return request_sha
+
+
+async def wait_for_review(run: Path, sample_id: str, *, timeout: float = 600, poll: float = .25) -> str:
+    """每次只等当前题，超时和证据不匹配都会抛错，外层停止派发。"""
+    request_sha = request_review(run, sample_id)
+    path = run / "cases" / sample_id / _DECISION
     try:
         async with asyncio.timeout(timeout):
-            path = folder / _DECISION
             while not os.path.lexists(path):
                 await asyncio.sleep(poll)
     except TimeoutError:
