@@ -154,6 +154,23 @@ class RefundAuthorizationTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(text=text):
                 self.assertFalse(is_original_refund_receipt_lookup(text))
 
+    def test_original_receipt_shortcut_requires_a_request_for_the_saved_projection(self):
+        for text in (
+            "原退款回执能否用于跨订单查找？",
+            "原退款回执可以拿来查询另一笔申请吗？",
+            "请查一下原退款回执是否能作为其他用途的凭证。",
+            "已提交的模拟退款申请，按回执能查到申请的执行依据吗？",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(is_original_refund_receipt_lookup(text))
+        for text in (
+            "请查原退款回执的编号和状态。",
+            "这是刚才提交的退款回执，麻烦把回执的编号和提交时的状态告诉我就好。",
+            "能帮我核对一下已提交的模拟退款回执吗？",
+            "把原退款回执上的申请编号再发我一遍。",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(is_original_refund_receipt_lookup(text))
 
     def test_precheck_wording_in_non_requests_does_not_authorize_a_preview(self):
         for query in (

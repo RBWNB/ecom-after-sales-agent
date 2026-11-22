@@ -3,9 +3,12 @@ from __future__ import annotations
 import unittest
 
 from after_sales_agent.business_routing import resolve_business_plan
+from after_sales_agent.planning import TaskPlan, validate_plan
 
 
 class HumanAuthorizationTest(unittest.TestCase):
+    """校验工单权限及其在计划守卫中的传播。"""
+
     def assert_authorized(self, text: str, expected: bool) -> None:
         with self.subTest(text=text):
             plan = resolve_business_plan(text)
@@ -81,6 +84,37 @@ class HumanAuthorizationTest(unittest.TestCase):
             "非常不满意", "这客服太差了",
         ):
             self.assert_authorized(text, False)
+
+    def test_action_words_in_policy_questions_do_not_grant_ticket_permission(self):
+        for text in (
+            "界面提醒用户在证据不足时可以考虑转人工协助。想问进入人工前需要哪些步骤？",
+            "某个答复末尾建议客户转接人工核查。那种情况会马上生成个案记录吗？",
+            "自动回复会推荐客户提交工单核查。这个提醒等同于客户已同意吗？",
+            "转人工要先核验哪些信息？",
+            "创建工单后会保留哪些信息？",
+            "客服介入会马上留下记录吗？",
+            "请转人工有什么前提？",
+            "我想投诉要准备什么材料？",
+            "请创建工单需要付钱吗？",
+        ):
+            with self.subTest(text=text):
+                self.assert_authorized(text, False)
+                plan, corrections = validate_plan(TaskPlan(goal="说明演示规则", intent="policy", needs_faq=True), text)
+                self.assertEqual(plan.steps, [])
+                self.assertEqual(corrections, [])
+
+    def test_current_action_clause_remains_independent_of_preceding_consultation(self):
+        for text in (
+            "什么时候适合转人工？现在请帮我转人工。",
+            "推荐转人工只是提示吗？我明确要求提交工单。",
+            "请帮我查物流，查不到就转人工。",
+            "我要创建投诉工单，记录配送问题。",
+            "上一个工单请继续跟进。",
+            "能帮我转人工吗？",
+            "我想投诉物流太慢",
+            "我现在明确要求转人工。",
+        ):
+            self.assert_authorized(text, True)
 
     def test_negating_handoff_preserves_requested_business_checks(self):
         plan = resolve_business_plan("帮我查物流，不要转人工")

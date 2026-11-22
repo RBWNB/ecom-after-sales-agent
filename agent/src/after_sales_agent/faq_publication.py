@@ -91,7 +91,7 @@ _FOLLOWUP_CONCLUSIONS = {
     "ticket_order_state": "可以。工单处理状态与订单、物流状态分别记录，工单已处理不能用来判断订单是否送达。",
 }
 _ORDER_AND_STALL_GAP = "当前订单的个案物流状态和实际经过时长"
-_RULE_EXAMPLE = re.compile(r"演示(?:规则|政策)|政策(?:例子|示例)|假设|假如|如果|举(?:个)?例")
+_RULE_EXAMPLE = re.compile(r"演示(?:规则|政策)|政策(?:例子|示例)|假设|假如|假定|如果|例如|举(?:个)?例")
 _RECEIVED_EXAMPLE = re.compile(
     r"(?<!未)(?<!没)(?<!不)(?<!没有)(?<!不是)(?<!并非)"
     r"(?:(?:已经|已)(?:签收|收货|收到)|(?:收到商品|签收|收货|到货)(?:之后|后|时))"
@@ -104,7 +104,8 @@ _AMBIGUOUS_QUALITY_EXAMPLE = re.compile(
 _TIME_QUESTION = re.compile(r"(?:时间|时长|停滞)门槛|时间条件|(?:达到|满足|超过).{0,4}门槛")
 _ELAPSED = re.compile(
     r"(?:实际|已经|已|只|仅)(?:只|仅)?(?:经过了?|过去了?|过了)\s*"
-    r"(\d{1,4}|[一二三四五六七八九]?十[一二三四五六七八九]?|[零一二两三四五六七八九])\s*(?:个)?小时"
+    r"(?P<hours>\d{1,4}|[一二三四五六七八九]?十[一二三四五六七八九]?|[零一二两三四五六七八九])"
+    r"\s*(?:个)?(?P<hour_unit>小时)(?:\s*(?:又\s*)?(?P<minutes>\d{1,2})\s*分钟)?"
 )
 _UNCERTAIN_TIME = re.compile(
     r"约|左右|上下|差不多|至少|至多|不到|不足|或者|分钟|秒|半小时"
@@ -326,13 +327,19 @@ def deterministic_policy_conclusion(
             )
         return None
 
-    if (not _TIME_QUESTION.search(question) or _UNCERTAIN_TIME.search(question)
-            or not any(_TIME_RULE in quote for quote in stalled)):
+    if not _TIME_QUESTION.search(question) or not any(_TIME_RULE in quote for quote in stalled):
         return None
-    durations = _ELAPSED.findall(question)
+    durations = list(_ELAPSED.finditer(question))
     if len(durations) != 1:
         return None
-    token = durations[0]
+    duration = durations[0]
+    minutes_text = duration.group("minutes")
+    minutes = int(minutes_text) if minutes_text else 0
+    # Keep the hour expression and surrounding words for ambiguity checks. Only
+    # the exact optional minute component belongs to the recognized duration.
+    if minutes >= 60 or _UNCERTAIN_TIME.search(question[:duration.end("hour_unit")] + question[duration.end():]):
+        return None
+    token = duration.group("hours")
     if token.isdecimal():
         hours = int(token)
     else:
@@ -340,9 +347,10 @@ def deterministic_policy_conclusion(
         digits["两"] = 2
         tens, sep, units = token.partition("十")
         hours = 10 * digits.get(tens, 1) + digits.get(units, 0) if sep else digits[tens]
-    if hours < _STALL_HOURS:
-        return f"按示例给出的实际时长，{hours} 小时未满 {_STALL_HOURS} 小时，尚未达到物流停滞专项的时间门槛。"
-    return f"按示例给出的实际时长，{hours} 小时已满 {_STALL_HOURS} 小时，达到物流停滞专项的时间门槛。"
+    elapsed = f"{hours} 小时" + (f" {minutes} 分钟" if minutes_text else "")
+    if hours * 60 + minutes < _STALL_HOURS * 60:
+        return f"按示例给出的实际时长，{elapsed}未满 {_STALL_HOURS} 小时，尚未达到物流停滞专项的时间门槛。"
+    return f"按示例给出的实际时长，{elapsed}已满 {_STALL_HOURS} 小时，达到物流停滞专项的时间门槛。"
 
 
 def _quoted_policy_answer(

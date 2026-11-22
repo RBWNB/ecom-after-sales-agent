@@ -64,7 +64,8 @@ _EXPLICIT_COMPLAINT_CREATE = (
     r"我要为(?:本次|这次)?(?:配送|派送|物流|快递)(?:通知|服务)?(?:问题|延误|异常)新建投诉工单"
 )
 _HUMAN_ACTION = re.compile("|".join(
-    [f"^{_EXPLICIT_COMPLAINT_CREATE}$", *(re.escape(item) for item in sorted(_HUMAN_ACTIONS, key=len, reverse=True))]
+    [f"^{_EXPLICIT_COMPLAINT_CREATE}$", r"我(?:现在|目前|这次|也|还|明确)*需要人工",
+     *(re.escape(item) for item in sorted(_HUMAN_ACTIONS, key=len, reverse=True))]
 ))
 _CURRENT_COMPLAINT = re.compile(r"^我明确要投诉|^请(?:你)?(?:建|新建|创建)一张投诉工单(?:吧|谢谢)?$")
 _DIRECT_COMPLAINT_CLAUSE = re.compile(rf"(?:^|[，,。！!；;\n]){_EXPLICIT_COMPLAINT_CREATE}(?=$|[，,。！!；;\n])")
@@ -115,8 +116,20 @@ _DEFERRED_REFUND_CHOICE = re.compile(
 )
 _INFORMATIONAL_REQUEST = re.compile(r"如何|怎么|什么意思|是什么意思|什么是|规则|政策|流程|收费|费用|按钮|选项|功能|例子|示例|引用|转述")
 _DIRECT_REQUEST_PREFIX = re.compile(
-    r"(?:请|麻烦|劳烦|帮我|为我|替我|给我|我(?:要|需要|希望|同意|决定|选择|要求)|我想(?:要|请|让))"
-    r"(?:你|马上|直接|立即|先|继续|帮我|为我|替我|给我|让|安排|一下|尽快)*$"
+    r"(?:请|麻烦|劳烦|帮我|为我|替我|给我|我(?:现在|这次|就|也|还|明确)*"
+    r"(?:要|需要|希望|同意|决定|选择|要求|想(?:要|请|让)?))"
+    r"(?:你|现在|马上|直接|立即|先|继续|再次|重新|帮我|为我|替我|给我|让|安排|一下|尽快)*$"
+)
+_TICKET_COMMAND_PREFIX = re.compile(
+    r"(?:现在|这次|本次|先|就|直接|马上|立即|继续|再次|再|也|并且|并|同时)*"
+    r"(?:(?:查不到|查不了|查询失败|查询不成功)(?:就|再))?"
+)
+_TICKET_COMMAND_SUFFIX = re.compile(r"(?:我|处理|跟进|一下|吧|呀|啦|啊|谢谢)*")
+_TICKET_MENTION_PREFIX = re.compile(r"建议|推荐|提示|提到|提及|为例|(?:客户|用户|买家|助手|模型).{0,8}说")
+_TICKET_HYPOTHETICAL_SUFFIX = re.compile(
+    r"^(?:的话|的时候|(?:时|后)(?:会|是否|要|能)|的(?:说法|条件|含义)"
+    r"|有没有|有什么|有哪些|需不需要|要不要"
+    r"|(?:还|也)?(?:需要|需|要|得|会)[^。！？!?]*(?:什么|哪些|多少|[吗么]$))"
 )
 _EXPLICIT_SELF_REQUEST = re.compile(r"我(?:明确)?(?:要求|决定|选择|同意)|我的请求是|明确要求")
 _CURRENT_DELAY = re.compile(
@@ -166,28 +179,37 @@ def requested_ticket_kind(query: str) -> str | None:
             if _REQUEST_WITHDRAWAL.fullmatch(clause):
                 authorized = None
             continue
-        if re.search(r"如果|假如|倘若|万一|要是", clause):
+        if _REQUEST_EXAMPLE.search(clause):
             continue
         for match in matches:
+            action = match.group()
             prefix, suffix = clause[:match.start()], clause[match.end():]
             # “别忘了转人工” is a reminder, rather than a refusal of handoff.
             prefix = re.sub(r"(?:别|不要)忘(?:记|了)?", "", prefix)
+            direct = _DIRECT_REQUEST_PREFIX.search(prefix)
             if _NEGATIVE_REQUEST.search(prefix) or re.match(
                 r"^(?:就|先|暂时)?(?:不用|不要|不需要|不必|算了|免了|取消)", suffix
             ):
                 authorized = None
             elif re.search(r"进度|处理好了吗|处理结果|工单状态", clause) and re.search(r"查|询问|看看|如何", clause):
                 continue
-            elif _INFORMATIONAL_REQUEST.search(clause) and not _DIRECT_REQUEST_PREFIX.search(prefix):
+            elif _INFORMATIONAL_REQUEST.search(clause) and not direct:
                 continue
-            elif match.group().endswith("新建投诉工单"):
+            elif _TICKET_MENTION_PREFIX.search(prefix) or _TICKET_HYPOTHETICAL_SUFFIX.search(suffix):
+                continue
+            elif action.endswith("新建投诉工单"):
                 if (_DIRECT_COMPLAINT_CLAUSE.search(text)
                         and not re.search(r"如果|假设|假如|倘若|万一|要是|示例|转述|引述", text)):
                     authorized = "投诉"
-            elif match.group() in ("退款并投诉", "退款且投诉") and (prefix or suffix in ("吗", "么")) and not _DIRECT_REQUEST_PREFIX.search(prefix):
+            elif action in ("退款并投诉", "退款且投诉") and (prefix or suffix in ("吗", "么")) and not direct:
+                continue
+            elif not (direct or action.startswith(("请", "我", "帮我", "替我"))
+                      or _TICKET_COMMAND_PREFIX.fullmatch(prefix) and _TICKET_COMMAND_SUFFIX.fullmatch(suffix)):
+                # A weak action word can authorize only as a standalone command
+                # or with a current request marker. Narrative mentions alone cannot.
                 continue
             else:
-                if "投诉" in match.group():
+                if "投诉" in action:
                     authorized = "投诉"
                 elif authorized is None:
                     authorized = "人工协助"
@@ -259,18 +281,31 @@ def user_requested_refund_check(query: str) -> bool:
     return authorized
 
 
+_RECEIPT_READ_PREFIX = r"(?:现在|这次|请|麻烦|劳烦|帮我|替我|能帮我|我只想|我想|只|仅|先|再|就)*"
+_RECEIPT_READ_FIELD = r"(?:回执(?:记录|内容)?|编号|状态)"
+_RECEIPT_READ_COMMAND = re.compile(
+    rf"{_RECEIPT_READ_PREFIX}(?:查(?:一下|询|下)?|看(?:看|一下)?|查看|核对|回显|复制|给我|告诉我|发我)"
+    rf"(?:一下)?.*{_RECEIPT_READ_FIELD}(?:原样|一下|吧|吗|谢谢)?"
+    rf"|{_RECEIPT_READ_PREFIX}(?:把|将).*{_RECEIPT_READ_FIELD}(?:原样)?(?:再|都|一起)?"
+    r"(?:告诉我|给我|发我|回显|展示给我|复制给我)(?:一遍|吧|吗|谢谢|就好|就行|即可|就可以)?"
+)
+
+
 def is_original_refund_receipt_lookup(query: str) -> bool:
     """A narrow request for the saved receipt in this session, without a new case action."""
     text = re.sub(r"\s+", "", _QUOTED_TEXT.sub("", query))
     if ("回执" not in text or not re.search(r"退款|模拟申请", text)
             or not re.search(r"原(?:来|始|编号|退款|申请|回执)|刚(?:才)?提交|已提交|当时|提交时|回执(?:上|所载|里的)", text)
-            or not re.search(r"查|回显|给我|发我|告诉我|复制|看|核对", text)
             or re.search(r"(?:现在|当前|最新)(?:的)?(?:退款)?(?:状态|进度)|到账|如何|怎么|政策|流程|样例|例子|举例"
                          r"|假设|如果|别人|他人|家人|朋友|其他(?:订单|会话)|另外|顺便|同时"
                          r"|(?:再|也|并)(?:请|帮我)?(?:查|查询|核对)(?:一下)?(?:订单|物流|工单)"
                          r"|(?:还要|也要|还想|也想|还需要)(?:投诉|转人工|退款|申请退款|建单|建工单)", text)):
         return False
-    return not (user_requested_refund_check(query) or user_requested_human(query))
+    clauses = re.split(r"[，,。！？!?；;：:]+", text)
+    direct = any(_RECEIPT_READ_COMMAND.fullmatch(clause)
+                 and not re.search(r"是否|能否|可否|能不能|可不可以|用于|用来|跨订单|跨会话", clause)
+                 for clause in clauses)
+    return direct and not (user_requested_refund_check(query) or user_requested_human(query))
 
 
 def followup_policy_scope(query: str) -> str | None:

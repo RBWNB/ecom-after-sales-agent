@@ -58,7 +58,7 @@ class PolicyConclusionTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.eligibility, self.quality = _sources()
 
-    async def _run_example(self, sample, evidence, *, status="supported", active=True, candidates=None):
+    async def _run_example(self, sample, evidence, *, status="supported", active=True, candidates=None, question=None):
         # Only test doubles implement authority and model behavior in this test.
         from test_conversations import FakeJava
         java = FakeJava()
@@ -72,7 +72,7 @@ class PolicyConclusionTests(unittest.IsolatedAsyncioTestCase):
             "test-double", "test-double", {}))
         adapter.invoke = AsyncMock(wraps=adapter.invoke)
         graph = build_graph(adapter, MemorySaver(), faq_retriever=retriever, business_client_factory=java.client)
-        result = await graph.ainvoke({"messages": [HumanMessage(content=_question(sample))],
+        result = await graph.ainvoke({"messages": [HumanMessage(content=question or _question(sample))],
             "user_id": "demo-user", "order_id": "OD20261015001", "thread_id": "faq-example",
             "turn_id": "turn-1", "task_id": "task-1", "final_answer": "", "turn_count": 0},
             {"configurable": {"thread_id": "faq-example"}, "recursion_limit": 60})
@@ -103,6 +103,18 @@ class PolicyConclusionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("由坐席根据订单和材料人工核查", result["final_answer"])
         self.assertEqual(result["events"][-1]["citations"], [
             _citation(self.eligibility, STALLED), _citation(self.quality, MATERIAL), _citation(self.quality, REVIEW)])
+
+    async def test_exact_minutes_are_applied_in_read_only_example_after_source_revalidation(self):
+        question = "按演示政策，假设物流停滞实际经过了71小时又59分钟，达到时间门槛了吗？"
+        result, adapter = await self._run_example(None, [_quote(self.eligibility, ELAPSED)], question=question)
+        adapter.invoke.assert_not_awaited()
+        self.assertIn("71 小时 59 分钟未满 72 小时", result["final_answer"])
+        self.assertIn(ELAPSED, result["final_answer"])
+        self.assertEqual(result["events"][-1]["citations"], [_citation(self.eligibility, ELAPSED)])
+
+        revoked, _ = await self._run_example(None, [_quote(self.eligibility, ELAPSED)], question=question, active=False)
+        self.assertNotIn("71 小时 59 分钟", revoked["final_answer"])
+        self.assertEqual(revoked["events"][-1]["faq_status"], "verification_error")
 
     async def test_quality_example_completes_model_omission_before_authority_revalidation(self):
         result, adapter = await self._run_example("C18", [
@@ -151,6 +163,7 @@ class PolicyConclusionTests(unittest.IsolatedAsyncioTestCase):
                 {"faq_query_required": True, "messages": [HumanMessage(content=text)], **flags},
                 list(citations), "supported")
         self.assertIn("72 小时已满 72 小时", conclude("假设实际经过72小时，时间门槛到了吗？"))
+        self.assertIn("72 小时 0 分钟已满 72 小时", conclude("假定实际经过72小时0分钟，时间门槛到了吗？"))
         for text in (
             "假设实际没过了60小时，时间门槛到了吗？",
             "假设实际经过60小时到70小时，时间门槛到了吗？",
@@ -159,6 +172,9 @@ class PolicyConclusionTests(unittest.IsolatedAsyncioTestCase):
             "假设实际经过60小时，时间门槛到了吗？金额怎么确认？",
             "假设实际经过了71小时90分钟，时间门槛到了吗？",
             "假设实际经过71小时90分，时间门槛到了吗？",
+            "假设实际经过71小时59分钟左右，时间门槛到了吗？",
+            "假设实际经过71小时59分钟到72小时，时间门槛到了吗？",
+            "假设实际没过了71小时59分钟，时间门槛到了吗？",
             "假设质保实际经过了60小时，时间门槛到了吗？",
         ):
             with self.subTest(text=text):
