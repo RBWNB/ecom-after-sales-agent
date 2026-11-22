@@ -66,7 +66,7 @@ def _request(run: Path, sample_id: str) -> tuple[Path, dict]:
     goals = folder / "ticket-goal-hashes.json"
     if manifest.get("dataset_version") in {"s6-independent-c73", "s6-independent-c76", "s6-independent-c77",
                                              "s6-independent-c77-resume", "s6-independent-c78", "s6-independent-c79",
-                                             "s6-independent-c80"}:
+                                             "s6-independent-c80", "s6-independent-c81"}:
         from s6_eval_c73_gates import stage_record
 
         request["reviewer_required"] = True
@@ -79,7 +79,8 @@ def _request(run: Path, sample_id: str) -> tuple[Path, dict]:
             for file in (folder / "cancel-ticket-sequence.json", folder / "ticket-facts.json"):
                 _read(file)
                 request[file.stem + "_sha256"] = sha256(file.read_bytes()).hexdigest()
-        if manifest["dataset_version"] in {"s6-independent-c78", "s6-independent-c79", "s6-independent-c80"}:
+        if manifest["dataset_version"] in {"s6-independent-c78", "s6-independent-c79", "s6-independent-c80",
+                                           "s6-independent-c81"}:
             turns = _read(browser)["turns"]
             request["policy_miss_allowed"] = (len(turns) == 1 and len(case["turns"]) == 1
                 and not any(case["rubric"]["writes"].values()) and not case["rubric"].get("tools")

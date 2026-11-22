@@ -40,6 +40,7 @@ S6_EVAL_C77_RESUME_PROFILE = "s6-eval-c77-resume"
 S6_EVAL_C78_PROFILE = "s6-eval-c78"
 S6_EVAL_C79_PROFILE = "s6-eval-c79"
 S6_EVAL_C80_PROFILE = "s6-eval-c80"
+S6_EVAL_C81_PROFILE = "s6-eval-c81"
 S6_EVAL_V4_RESUME_PROFILE = "s6-eval-v4-resume"
 S6_EVAL_CONTINUATION_PROFILE = "s6-eval-continuation"
 S6_FAQ_LIVE_PROFILE = "s6-faq-live"
@@ -65,6 +66,8 @@ S6_EVAL_C79_LIMIT_MICROS = S6_EVAL_V4_LIMIT_MICROS - 60_670
 S6_EVAL_C80_SETTLED_MICROS = 70_989
 S6_EVAL_C80_UNSETTLED_MICROS = 1_153_895
 S6_EVAL_C80_LIMIT_MICROS = S6_EVAL_V4_LIMIT_MICROS - S6_EVAL_C80_SETTLED_MICROS - S6_EVAL_C80_UNSETTLED_MICROS
+S6_EVAL_C81_SETTLED_MICROS = S6_EVAL_C80_SETTLED_MICROS + 67_869
+S6_EVAL_C81_LIMIT_MICROS = S6_EVAL_V4_LIMIT_MICROS - S6_EVAL_C81_SETTLED_MICROS - S6_EVAL_C80_UNSETTLED_MICROS
 S6_EVAL_V4_RESUME_LIMIT_MICROS = S6_EVAL_V4_LIMIT_MICROS - 7_242
 S6_FAQ_LIVE_LIMIT_MICROS = 3_000_000
 S6_EVAL_V2_LIMIT_MICROS = 5_000_000
@@ -192,6 +195,9 @@ S6_EVAL_C79_LIMITS = BudgetLimits(qwen_calls=716, index_calls=0, query_calls=166
 S6_EVAL_C80_LIMITS = BudgetLimits(qwen_calls=705, index_calls=0, query_calls=166,
     qwen_http_attempts=705, total_http_attempts=871, scene_qwen=(705,) * len(_SCENES),
     qwen_attempts_per_call=1)
+S6_EVAL_C81_LIMITS = BudgetLimits(qwen_calls=655, index_calls=0, query_calls=150,
+    qwen_http_attempts=655, total_http_attempts=805, scene_qwen=(655,) * len(_SCENES),
+    qwen_attempts_per_call=1)
 S6_EVAL_V4_RESUME_LIMITS = BudgetLimits(qwen_calls=753, index_calls=0, query_calls=175,
     qwen_http_attempts=753, total_http_attempts=928, scene_qwen=(753,) * len(_SCENES),
     qwen_attempts_per_call=1)
@@ -257,6 +263,8 @@ _ISOLATED_PROFILES = {
         S6_EVAL_C79_LIMIT_MICROS, "eval_c79"),
     S6_EVAL_C80_PROFILE: _IsolatedProfile(25, S6_EVAL_SCENE, S6_EVAL_C80_LIMITS,
         S6_EVAL_C80_LIMIT_MICROS, "eval_c80"),
+    S6_EVAL_C81_PROFILE: _IsolatedProfile(26, S6_EVAL_SCENE, S6_EVAL_C81_LIMITS,
+        S6_EVAL_C81_LIMIT_MICROS, "eval_c81"),
     S6_EVAL_V4_RESUME_PROFILE: _IsolatedProfile(18, S6_EVAL_SCENE, S6_EVAL_V4_RESUME_LIMITS,
                                                 S6_EVAL_V4_RESUME_LIMIT_MICROS, "eval_v4_resume"),
     S6_EVAL_CONTINUATION_PROFILE: _IsolatedProfile(4, S6_EVAL_SCENE, S6_EVAL_LIMITS, S6_EVAL_LIMIT_MICROS, "eval_continuation"),
@@ -282,6 +290,8 @@ _EVAL_INHERITANCE = {
     S6_EVAL_C78_PROFILE: ("live_budget_c78_inheritance", 32, 9, 46_519),
     S6_EVAL_C79_PROFILE: ("live_budget_c79_inheritance", 42, 11, 60_670),
     S6_EVAL_C80_PROFILE: ("live_budget_c80_inheritance", 53, 11, S6_EVAL_C80_SETTLED_MICROS,
+                         S6_EVAL_C80_UNSETTLED_MICROS),
+    S6_EVAL_C81_PROFILE: ("live_budget_c81_inheritance", 103, 27, S6_EVAL_C81_SETTLED_MICROS,
                          S6_EVAL_C80_UNSETTLED_MICROS),
 }
 _EVAL_INHERITANCE_COLUMNS = ("qwen_http", "query_http", "settled_micros", "unsettled_reserved_micros")
@@ -802,6 +812,12 @@ class BudgetLedger:
                              unsettled_reserved_micros: int) -> None:
         """绑定历史次数和两类费用，新额度全额扣除未知请求的预留。"""
         self._bind_eval_inheritance(S6_EVAL_C80_PROFILE, digest,
+                                    (qwen_http, query_http, settled_micros, unsettled_reserved_micros))
+
+    def bind_c81_inheritance(self, digest: str, *, qwen_http: int, query_http: int, settled_micros: int,
+                             unsettled_reserved_micros: int) -> None:
+        """扣除 C80 已结清的费用和更早的未知请求预留。"""
+        self._bind_eval_inheritance(S6_EVAL_C81_PROFILE, digest,
                                     (qwen_http, query_http, settled_micros, unsettled_reserved_micros))
 
     def _bind_eval_inheritance(self, profile, digest, usage):

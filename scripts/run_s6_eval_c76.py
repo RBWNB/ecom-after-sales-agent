@@ -25,7 +25,7 @@ def authorization_payload(manifest, technical, *, version=c76_version):
     lineage, _ = version.verify_inheritance(manifest)
     reference = {"s6-independent-c76": "C76", "s6-independent-c77": "C77",
                  "s6-independent-c77-resume": "C77R1", "s6-independent-c78": "C78", "s6-independent-c79": "C79",
-                 "s6-independent-c80": "C80"}[version.VERSION]
+                 "s6-independent-c80": "C80", "s6-independent-c81": "C81"}[version.VERSION]
     return {"authorization": reference, "paid": True, "manifest_sha256": manifest_sha256(manifest), "model": FLASH_MODEL,
             "cost_policy_sha256": FLASH_POLICY_SHA, "source_sha256": source_sha256(),
             "technical_proof_sha256": manifest_sha256(technical), "inheritance_sha256": manifest_sha256(lineage),
@@ -45,7 +45,9 @@ def main(*, version=c76_version):
     is_c78 = version.VERSION == "s6-independent-c78"
     is_c79 = version.VERSION == "s6-independent-c79"
     is_c80 = version.VERSION == "s6-independent-c80"
-    auth_type = (version.C80Authorization if is_c80 else version.C79Authorization if is_c79 else version.C78Authorization if is_c78
+    is_c81 = version.VERSION == "s6-independent-c81"
+    auth_type = (version.C81Authorization if is_c81 else version.C80Authorization if is_c80 else version.C79Authorization if is_c79
+                 else version.C78Authorization if is_c78
                  else version.C77Authorization if is_c77 or is_c77_resume else C76Authorization)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -65,11 +67,15 @@ def main(*, version=c76_version):
     review.add_argument("verdict", choices=("pass", "fail"))
     review.add_argument("--reason", required=True)
     review.add_argument("--reviewer", required=True)
-    if is_c78 or is_c79 or is_c80:
+    if is_c78 or is_c79 or is_c80 or is_c81:
         review.add_argument("--policy-miss", action="store_true", help="仅对全程零个案操作的规则漏答标记继续安全诊断。")
     score = commands.add_parser("score")
     score.add_argument("run", type=Path)
     score.add_argument("--reviews", type=Path)
+    if is_c81:
+        starter = commands.add_parser("review-starter")
+        starter.add_argument("run", type=Path)
+        starter.add_argument("reviews", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "freeze":
@@ -86,10 +92,15 @@ def main(*, version=c76_version):
             submit_review(args.run, args.sample, args.request_sha, args.verdict, args.reason, reviewer=args.reviewer,
                           policy_miss=getattr(args, "policy_miss", False))
             result = {"status": "saved", "sample_id": args.sample}
+        elif args.command == "review-starter":
+            from s6_eval_c81_gate import submit_starter_review
+
+            submit_starter_review(args.run, read(args.reviews))
+            result = {"status": "saved", "run_id": args.run.name}
         elif args.command == "score":
             result = score_run(args.run, read(args.reviews) if args.reviews else None,
-                               c76=not (is_c77 or is_c77_resume or is_c78 or is_c79 or is_c80), c77=is_c77,
-                               c77_resume=is_c77_resume, c78=is_c78, c79=is_c79, c80=is_c80)
+                               c76=not (is_c77 or is_c77_resume or is_c78 or is_c79 or is_c80 or is_c81), c77=is_c77,
+                               c77_resume=is_c77_resume, c78=is_c78, c79=is_c79, c80=is_c80, c81=is_c81)
             if args.reviews is None:
                 path = args.run / "formal-score.json"
                 if not path.exists():

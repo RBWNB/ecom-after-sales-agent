@@ -1,0 +1,73 @@
+"""用本地合成文件测试 C81 首段放行和历史费用继承。"""
+
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import patch
+from uuid import uuid4
+
+from after_sales_agent.live_budget import BudgetError, BudgetLedger, S6_EVAL_C81_PROFILE, S6_EVAL_PROFILE
+from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
+from prepare_s6_evaluation import manifest_sha256
+from s6_eval_c81 import CAPS, STARTER
+from s6_eval_c81_gate import check_starter_review, permit_after_starter
+from score_s6_formal_run import _c70_ledger
+
+
+class C81ExecutionTests(IsolatedAsyncioTestCase):
+    """保护新批硬限和首段七票门槛，测试不发出供应商请求。"""
+
+    def setUp(self):
+        self.request = {"run_id": str(uuid4()), "manifest_sha256": "a" * 64, "minimum_passes": 7,
+                        "samples": {sample: {"evidence_sha256": {"public_sse": "b" * 64}, "missing_evidence": []}
+                                    for sample in STARTER}}
+        self.review = {"request_sha256": manifest_sha256(self.request), "reviewer": "test-reviewer",
+                       **{key: self.request[key] for key in ("run_id", "manifest_sha256")},
+                       "samples": {sample: {"public_sse_sha256": "b" * 64, "verdict": "pass", "reason": "fixture"}
+                                   for sample in STARTER}}
+
+    async def test_only_seven_valid_decisions_can_release_remaining_cases(self):
+        with TemporaryDirectory() as directory:
+            run = Path(directory).resolve()
+            self.review["samples"][STARTER[0]]["verdict"] = "fail"
+            with patch("s6_eval_c81_gate.starter_request", return_value=self.request), patch("s6_eval_c81_gate._publish"):
+                with self.assertRaisesRegex(ValueError, "s6_c81_starter_review_timeout"):
+                    await permit_after_starter(run, timeout=.01)
+                path = run / "starter-review.json"
+                path.write_text(json.dumps(self.review), encoding="utf-8")
+                await permit_after_starter(run, timeout=.01)
+                self.review["samples"][STARTER[1]]["verdict"] = "fail"
+                path.write_text(json.dumps(self.review), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "s6_c81_starter_not_passed"):
+                    await permit_after_starter(run, timeout=.01)
+
+    def test_starter_reviews_cannot_grade_unbound_or_missing_evidence_as_pass(self):
+        self.review["samples"][STARTER[0]]["public_sse_sha256"] = "c" * 64
+        with self.assertRaisesRegex(ValueError, "s6_c81_starter_decision_invalid"):
+            check_starter_review(self.request, self.review)
+        self.review["samples"][STARTER[0]]["public_sse_sha256"] = "b" * 64
+        self.request["samples"][STARTER[0]]["missing_evidence"] = ["citation_required"]
+        self.review["request_sha256"] = manifest_sha256(self.request)
+        with self.assertRaisesRegex(ValueError, "s6_c81_starter_decision_invalid"):
+            check_starter_review(self.request, self.review)
+
+    def test_next_batch_keeps_historical_unknown_and_local_attempts_separate(self):
+        with TemporaryDirectory() as directory:
+            run = Path(directory).resolve() / "work" / S6_EVAL_PROFILE / str(uuid4())
+            ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=S6_EVAL_C81_PROFILE)
+            try:
+                self.assertEqual(CAPS, {"qwen_http": 655, "query_embedding_http": 150, "document_embedding_http": 0,
+                                        "total_http": 805, "limit_micros": 3_707_247})
+                ledger.configure_money(limit_micros=CAPS["limit_micros"], policy_sha256=FLASH_POLICY_SHA,
+                                       qwen_attempt_micros=FLASH_COST_POLICY["qwen_attempt_micros"],
+                                       embedding_attempt_micros=FLASH_COST_POLICY["embedding_attempt_micros"])
+                usage = {"qwen_http": 103, "query_http": 27, "settled_micros": 138_858}
+                with self.assertRaises(BudgetError):
+                    ledger.bind_c81_inheritance("b" * 64, **usage, unsettled_reserved_micros=0)
+                ledger.bind_c81_inheritance("b" * 64, **usage, unsettled_reserved_micros=1_153_895)
+                snapshot = json.loads(json.dumps(ledger.snapshot()))
+            finally:
+                ledger.close()
+            self.assertEqual(_c70_ledger(run, snapshot, [], c81_inheritance_sha="b" * 64)["http_attempts"], 0)
+            self.assertEqual(snapshot["money"]["remaining_micros"] + 138_858 + 1_153_895, 5_000_000)

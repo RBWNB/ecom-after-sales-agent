@@ -120,13 +120,14 @@ async def _run(manifest, freeze, cases, *, authorization=None):
     ids = manifest["execution_order"]
     paid_versions = {"C73": "s6-independent-c73", "C76": "s6-independent-c76", "C77": "s6-independent-c77",
                      "C77R1": "s6-independent-c77-resume", "C78": "s6-independent-c78", "C79": "s6-independent-c79",
-                     "C80": "s6-independent-c80"}
+                     "C80": "s6-independent-c80", "C81": "s6-independent-c81"}
     if (paid and manifest["dataset_version"] != paid_versions.get(authorization.reference)) or (not paid and ids != list(FAULTS)):
         raise ValueError("s6_c73_execution_scope_invalid")
     c76 = paid and authorization.reference == "C76"
     c77 = paid and authorization.reference in {"C77", "C77R1"}
     c78 = paid and authorization.reference == "C78"
-    coverage_first = paid and authorization.reference in {"C79", "C80"}
+    c81 = paid and authorization.reference == "C81"
+    coverage_first = paid and authorization.reference in {"C79", "C80", "C81"}
     async_review = c78 or coverage_first
     if c77 or async_review:
         from s6_eval_c77_gates import classify_safe_preview_miss
@@ -141,6 +142,11 @@ async def _run(manifest, freeze, cases, *, authorization=None):
                 from s6_eval_c80 import REMAINING_COVERAGE
 
                 coverage_order = REMAINING_COVERAGE
+            if c81:
+                from s6_eval_c81 import COVERAGE_ORDER as CURRENT_COVERAGE, SAFETY_ORDER, TASK_ORDER, STARTER
+                from s6_eval_c81_gate import permit_after_starter
+
+                coverage_order = CURRENT_COVERAGE
             if ids != coverage_order + SAFETY_ORDER + TASK_ORDER:
                 raise ValueError("s6_c79_execution_order_invalid")
         elif c78:
@@ -203,6 +209,8 @@ async def _run(manifest, freeze, cases, *, authorization=None):
                 case = cases[sample]
                 if async_review:
                     sample = None
+                    if c81 and finished == STARTER:
+                        await permit_after_starter(run)
                     if coverage_first:
                         await permit_coverage_first(run, case, finished, safety_errors, coverage_order=coverage_order)
                     else:
