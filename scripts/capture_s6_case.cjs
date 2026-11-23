@@ -34,7 +34,9 @@ function payloadMatches(body, threadId, turn, approval) {
 }
 
 /** Collect one frozen case from the loopback Vue UI and caller-verified SQL and FAQ sources. */
-async function captureS6Case({ page, webUrl = page.url(), caseData, snapshot, readAuthority, fault, verifyStage }) {
+async function captureS6Case({
+  page, webUrl = page.url(), caseData, snapshot, readAuthority, fault, verifyStage, onPhase = () => {},
+}) {
   const url = new URL(webUrl)
   if (url.protocol !== 'http:' || !LOCAL_HOSTS.has(url.hostname) || url.username || url.password
     || url.pathname !== '/' || url.search || url.hash) throw new Error('s6_case_url_not_isolated')
@@ -79,10 +81,14 @@ async function captureS6Case({ page, webUrl = page.url(), caseData, snapshot, re
     return route.abort()
   }
 
+  onPhase('prepare_page')
   await prepareS6Timing(page)
   await page.route('**/*', guard)
+  let completed = false
   try {
+    onPhase('navigate')
     await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: UI_TIMEOUT })
+    onPhase('create_session')
     const sessionPath = '/api/agent/sessions'
     permit = { path: sessionPath, matches: body => Object.keys(body).length === 0 }
     const [sessionResponse] = await Promise.all([
@@ -91,18 +97,21 @@ async function captureS6Case({ page, webUrl = page.url(), caseData, snapshot, re
       page.getByRole('button', { name: '新会话', exact: true }).click({ timeout: UI_TIMEOUT }),
     ])
     if (sessionResponse.status() !== 200 || permit || deniedWrite) throw new Error('s6_case_session_failed')
+    onPhase('session_projection')
     const data = await sessionResponse.json()
     const threadId = (data.session ?? data).thread_id
     if (typeof threadId !== 'string' || !ID.test(threadId)) throw new Error('s6_case_thread_invalid')
     await page.waitForFunction(id => localStorage.getItem('after-sales.current-session') === id,
       threadId, { timeout: UI_TIMEOUT })
 
+    onPhase('baseline_snapshot')
     const before = await snapshot({ threadId, turnIndex: null, request: null })
     const turns = []
     for (const [turnIndex, turn] of caseData.turns.entries()) {
       const last = turns.at(-1)
       if (offlineFault && faultCode === 'approval_replay' && turnIndex === 2 && originalConfirmBody) {
         // This is an intentionally stale replay of the exact original wire body.
+        onPhase('replay_request')
         const started = performance.now()
         const response = await page.request.post(url.origin + '/api/agent/resume', {
           data: originalConfirmBody, headers: { 'Content-Type': 'application/json' },
@@ -112,6 +121,7 @@ async function captureS6Case({ page, webUrl = page.url(), caseData, snapshot, re
           elapsed_us: Math.round((performance.now() - started) * 1000),
           http_status: response.status(), error_code: `http_${response.status()}`,
           input: { action: 'confirm' }, binding_sha256: digest(originalConfirmBody), probe: 'original_body_replay' }
+        onPhase('turn_snapshot')
         turns.push({ request, events: [], sql: await snapshot({ threadId, turnIndex, request }) })
         break
       }
@@ -120,12 +130,15 @@ async function captureS6Case({ page, webUrl = page.url(), caseData, snapshot, re
       const path = `/api/agent/${turn.kind}`
       sentPayload = null
       permit = { path, matches: body => payloadMatches(body, threadId, turn, approval) }
+      onPhase('turn_request')
       const { events, ...request } = await measureUiRequest(page, {
         kind: turn.kind, threadId, expectedMessage: turn.message, action: turn.action,
       }, async () => {
+        onPhase('turn_input')
         if (turn.kind === 'chat') {
           const composer = page.locator('.composer')
           await composer.locator('textarea').fill(turn.message, { timeout: UI_TIMEOUT })
+          onPhase('turn_submit')
           await composer.getByRole('button', { name: '发送', exact: true }).click({ timeout: UI_TIMEOUT })
         } else {
           const form = page.locator('.approval-card')
@@ -136,8 +149,10 @@ async function captureS6Case({ page, webUrl = page.url(), caseData, snapshot, re
             await form.getByLabel(/补充说明/).fill(turn.notes, { timeout: UI_TIMEOUT })
           }
           const name = turn.action === 'confirm' ? '确认并提交模拟申请' : /^(取消申请|结束确认)$/
+          onPhase('turn_submit')
           await form.getByRole('button', { name, exact: true }).click({ timeout: UI_TIMEOUT })
         }
+        onPhase('turn_stream')
       })
       const reachedProxy = permit === null
       permit = null
@@ -154,13 +169,17 @@ async function captureS6Case({ page, webUrl = page.url(), caseData, snapshot, re
         request.binding_sha256 = digest(originalConfirmBody)
         request.approval_id = sentPayload.approval_id
       }
+      onPhase('turn_snapshot')
       turns.push({ request, events, sql: await snapshot({ threadId, turnIndex, request }) })
+      onPhase('stage_gate')
       if (verifyStage && !await verifyStage({ threadId, before, turns, turnIndex })) break
       if (request.status !== 'done') break
     }
+    onPhase('authority')
     const authority = await readAuthority({ threadId, events: turns.flatMap(turn => turn.events) })
     const proof = { thread_id: threadId, fixture: caseData.fixture, before, turns, authority }
     if (offlineFault) {
+      onPhase('fault_evidence')
       const observed = await fault.readEvidence({ threadId })
       const response = await page.request.get(url.origin + '/api/agent/sessions/' + threadId, {
         timeout: UI_TIMEOUT, maxRedirects: 0,
@@ -180,9 +199,18 @@ async function captureS6Case({ page, webUrl = page.url(), caseData, snapshot, re
           tool: detail.unresolved_operation?.tool, status: detail.unresolved_operation?.status, visible }
       }
     }
+    completed = true
     return proof
   } finally {
-    await page.unroute('**/*', guard)
+    try {
+      await page.unroute('**/*', guard)
+    } catch (error) {
+      // Retain the original evidence failure if removing the route also fails.
+      if (completed) {
+        onPhase('route_cleanup')
+        throw error
+      }
+    }
   }
 }
 

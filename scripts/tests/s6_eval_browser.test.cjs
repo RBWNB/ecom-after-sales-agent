@@ -5,6 +5,8 @@ const { randomUUID } = require('node:crypto')
 const http = require('node:http')
 const { test } = require('node:test')
 const { prepareS6Timing, measureUiRequest } = require('../s6_eval_browser.cjs')
+const { captureS6Case } = require('../capture_s6_case.cjs')
+const { captureFailure } = require('../capture_s6_rehearsal.cjs')
 
 const browserModule = process.env.S6_PLAYWRIGHT_MODULE
 const browserPath = process.env.S6_CHROMIUM_EXECUTABLE
@@ -42,6 +44,52 @@ document.querySelector('#chat').onclick = () => send('chat', { message: ${JSON.s
 </script>`
 
 const frame = event => `data: ${JSON.stringify(event)}\r\n\r\n`
+
+test('S6 浏览器诊断仅记录脱敏阶段和稳定错误码', () => {
+  const failed = Object.assign(new Error('private request text'), {
+    code: 'ETIMEDOUT', stderr: 'private fixture data',
+  })
+  assert.deepEqual(captureFailure('baseline_snapshot', failed), {
+    phase: 'baseline_snapshot', code: 's6_capture_timeout',
+  })
+  assert.deepEqual(captureFailure('session_projection', new Error('s6_case_thread_invalid')), {
+    phase: 'session_projection', code: 's6_case_thread_invalid',
+  })
+  assert.deepEqual(captureFailure('archive', { name: 'Error', message: 'private path', code: 'private code' }), {
+    phase: 'archive', code: 's6_capture_unexpected_error',
+  })
+})
+
+test('S6 会话创建后的前置快照错误不会被路由清理覆盖', async () => {
+  const stages = []
+  const failed = new Error('fixture unavailable')
+  let guard
+  // Playwright stub covers only the pre-dispatch evaluation boundary.
+  const page = {
+    addInitScript: async () => {},
+    route: async (_pattern, handler) => { guard = handler },
+    goto: async () => {},
+    waitForResponse: async () => ({ status: () => 200, json: async () => ({ thread_id: threadId }) }),
+    getByRole: () => ({ click: () => guard({
+      request: () => ({
+        url: () => 'http://127.0.0.1:5173/api/agent/sessions',
+        method: () => 'POST', postDataJSON: () => ({}),
+      }),
+      continue: async () => {},
+      abort: () => assert.fail('frozen session request was blocked'),
+    }) }),
+    waitForFunction: async () => {},
+    unroute: async () => { throw new Error('cleanup failure') },
+  }
+  await assert.rejects(captureS6Case({
+    page, webUrl: 'http://127.0.0.1:5173/',
+    caseData: { origin: 'live', fixture: 'stalled_eligible', turns: [{ kind: 'chat', message: utterance }] },
+    snapshot: async () => { throw failed },
+    readAuthority: async () => { assert.fail('authority read reached after baseline failure') },
+    onPhase: phase => stages.push(phase),
+  }), error => error === failed)
+  assert.deepEqual(stages, ['prepare_page', 'navigate', 'create_session', 'session_projection', 'baseline_snapshot'])
+})
 
 test('S6 浏览器计时覆盖完整 SSE 边界、HITL 和异常停止', {
   skip: !browserModule || !browserPath ? 'set S6_PLAYWRIGHT_MODULE and S6_CHROMIUM_EXECUTABLE for loopback Chrome' : false,
