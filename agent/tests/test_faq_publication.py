@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
@@ -84,6 +84,35 @@ class PublicationTests(unittest.IsolatedAsyncioTestCase):
             answer_delta(citations=[], status="unsupported"), None, "订单 OD-1：待收货")
         self.assertNotIn(QUOTE, result["final_answer"])
         self.assertIn("订单 OD-1", result["final_answer"])
+
+    async def test_unsupported_attachment_question_uses_only_requested_gap_labels(self):
+        question = "演示工单的图片附件允许什么文件格式？单个大小上限是多少？上传后会保存多久？"
+        invented = "附件只支持 PNG，最多 10 MB，保留七天。"
+        state = pure_policy_state(messages=[HumanMessage(content=question)], unsupported_aspects=[invented])
+        result = await guard_policy_answer(state, answer_delta(invented, citations=[], status="unsupported"), None)
+        expected_gaps = (
+            "本轮已核验的演示资料未说明附件文件格式。",
+            "本轮已核验的演示资料未说明单个附件大小上限。",
+            "本轮已核验的演示资料未说明附件保存期限。",
+        )
+        for gap in expected_gaps:
+            self.assertIn(gap, result["final_answer"])
+        self.assertIn("可另查平台的附件规则", result["final_answer"])
+        self.assertNotIn(invented, result["final_answer"])
+        self.assertEqual(result["events"][0]["faq_status"], "unsupported")
+        self.assertEqual(result["events"][0]["citations"], [])
+
+        unavailable = await guard_policy_answer(
+            state, answer_delta(invented, citations=[], status="verification_error"), None)
+        self.assertNotIn(expected_gaps[0], unavailable["final_answer"])
+        self.assertEqual(unavailable["events"][0]["faq_status"], "verification_error")
+
+    async def test_unsupported_attachment_question_does_not_add_unasked_requirements(self):
+        state = pure_policy_state(messages=[HumanMessage(content="演示工单的照片附件有哪些文件格式？")])
+        result = await guard_policy_answer(state, answer_delta(citations=[], status="unsupported"), None)
+        self.assertIn("附件文件格式", result["final_answer"])
+        self.assertNotIn("大小上限", result["final_answer"])
+        self.assertNotIn("保存期限", result["final_answer"])
 
     async def test_nonpolicy_unknown_write_message_is_not_changed(self):
         delta = {"messages": [AIMessage(content="结果未知")], "final_answer": "结果未知",
@@ -186,10 +215,47 @@ class GraphPublicationTests(unittest.IsolatedAsyncioTestCase):
         self.graph = build_graph(self.adapter, MemorySaver(), faq_retriever=self.retriever)
         self.config = {"configurable": {"thread_id": "faq-publication"}, "recursion_limit": 60}
 
-    async def ask(self):
-        return await self.graph.ainvoke({"messages": [HumanMessage(content="退货运费谁承担？")],
+    async def ask(self, question="退货运费谁承担？"):
+        return await self.graph.ainvoke({"messages": [HumanMessage(content=question)],
             "user_id": "demo-user", "order_id": "OD20261015001", "thread_id": "faq-publication",
             "turn_id": "turn-1", "task_id": "task-1", "final_answer": "", "turn_count": 0}, self.config)
+
+    async def test_refund_precheck_address_gap_limits_selected_authority(self):
+        question = "咨询演示规则，如果重新确认模拟退款之前改了收货地址，原退款预检需要重新做吗？"
+        cited_rule = "规则版本或金额变化时，用户须重新预检并确认。"
+        for revision, retained, expected in (("frozen", True, "partial"), ("later", True, "supported"),
+                                             ("frozen", False, "verification_error")):
+            with self.subTest(revision=revision, retained=retained):
+                self.setup_graph()
+                candidate = EvidenceCandidate(
+                    doc_id="FAQ-REFUND-STATUS", title="模拟退款确认",
+                    version="demo-policy-v0.2", source="s4-policy-refund-status-v02", distance=0,
+                    text="Java 在确认时复验退款资格及草稿金额。" + cited_rule, content_version=1,
+                    content_hash=("2eb079044a84e45ff5a6058b5f41a692ad42b6b45d933114547a4859cbf76d8a"
+                                  if revision == "frozen" else "b" * 64),
+                    index_fingerprint="test-index", synthetic=True,
+                )
+                checked = EvidenceModelResult(EvidenceDecision(status="supported",
+                    evidence=[EvidenceQuote(doc_id=candidate.doc_id, quote=cited_rule)]), "fake", "fake", {})
+                with patch.object(self.retriever, "search", AsyncMock(return_value=[candidate])), \
+                        patch.object(self.retriever, "revalidate", AsyncMock(return_value=retained)) as revalidate, \
+                        patch.object(self.adapter, "check_evidence", AsyncMock(return_value=checked)):
+                    result = await self.ask(question)
+                revalidate.assert_awaited_once()
+                answer = result["events"][-1]
+                self.assertEqual(answer["faq_status"], expected)
+                self.assertEqual(result["final_answer"], answer["content"])
+                self.assertEqual(result["messages"][-1].content, answer["content"])
+                self.assertFalse(result["business_check_required"])
+                self.assertNotIn("approval_required", [event["type"] for event in result["events"]])
+                if expected == "partial":
+                    self.assertIn(cited_rule, answer["content"])
+                    self.assertIn("来源未覆盖：收件地址变更是否需要重新预检", answer["content"])
+                else:
+                    self.assertNotIn("收件地址变更是否需要重新预检", answer["content"])
+                if not retained:
+                    self.assertEqual(answer["citations"], [])
+                    self.assertNotIn(cited_rule, answer["content"])
 
     async def test_delete_after_evidence_rewrites_checkpoint_and_stream_event(self):
         self.setup_graph()

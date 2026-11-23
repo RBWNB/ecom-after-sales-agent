@@ -9,7 +9,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from after_sales_agent.business_routing import followup_policy_scope
+from after_sales_agent.business_routing import _QUOTED_TEXT, followup_policy_scope
 from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, EvidenceQuote, numbered_evidence_candidates
 
 # Narrow deductions are reviewed against these exact source revisions. Editing a
@@ -26,6 +26,7 @@ _TIME_RULE = f"从最后一次物流事件到业务核验时刻计算实际经�
 _CONFIRMATION = "合格时展示实付全额的只读退款金额，由用户明确确认后提交模拟申请"
 _QUALITY_MATERIAL = "请保留商品和包装，并在工单中说明问题现象"
 _QUALITY_REVIEW = "坐席根据订单和问题材料人工核查"
+_ORDINARY_RETURN_COMPLETENESS = "商品、配件和包装应保持完整"
 
 # A recognized question scoped to one decision needs all of its reviewed facts.
 # A same-topic fragment such as the new application's status cannot explain
@@ -51,7 +52,7 @@ _FOLLOWUP_EVIDENCE = {
          "运费补偿的核查与结果"),
     ),
     "quality_vs_ordinary_returns": (
-        (_RETURN_POLICY, "签收后 7 个自然日内，可以提交退货或换货申请；商品、配件和包装应保持完整",
+        (_RETURN_POLICY, f"签收后 7 个自然日内，可以提交退货或换货申请；{_ORDINARY_RETURN_COMPLETENESS}",
          "普通退换的时限和材料"),
         (_RETURN_POLICY, "不要仅凭这条普通退换规则自动拒绝", "质量问题是否适用普通退换限制"),
         (_QUALITY_POLICY, _QUALITY_MATERIAL, "质量工单的材料"),
@@ -91,7 +92,7 @@ _FOLLOWUP_CONCLUSIONS = {
     "ticket_order_state": "可以。工单处理状态与订单、物流状态分别记录，工单已处理不能用来判断订单是否送达。",
 }
 _ORDER_AND_STALL_GAP = "当前订单的个案物流状态和实际经过时长"
-_RULE_EXAMPLE = re.compile(r"演示(?:规则|政策)|政策(?:例子|示例)|假设|假如|假定|如果|例如|举(?:个)?例")
+_RULE_EXAMPLE = re.compile(r"演示(?:规则|政策|条件|规定)|政策(?:例子|示例)|假设|假如|假定|如果|例如|举(?:个)?例")
 _RECEIVED_EXAMPLE = re.compile(
     r"(?<!未)(?<!没)(?<!不)(?<!没有)(?<!不是)(?<!并非)"
     r"(?:(?:已经|已)(?:签收|收货|收到)|(?:收到商品|签收|收货|到货)(?:之后|后|时))"
@@ -113,6 +114,16 @@ _UNCERTAIN_TIME = re.compile(
     r"|(?:没|未|不曾|并非|不是)(?:有|曾|实际|已经|已|只|仅|经过|过去|过|满|到){0,8}\s*(?:\d|[零一二两三四五六七八九十])"
     r"|(?:下单|付款|支付|发货|签收|收货)后|从.{0,4}(?:下单|付款|支付|发货|签收|收货)"
     r"|保修|质保|换货|运费|补偿|赔偿|到账|审核时限"
+)
+_RETURN_MATERIAL = re.compile(
+    r"(?:缺少|缺了|少了|找不到|没找到|丢了|遗失了?)[^，,。！？!?；;]{0,8}(?P<object>配件|包装|商品)"
+    r"|(?P<subject>配件|包装|商品)(?:已|已经|仍|还|也)?(?:缺失|不全|不齐|不完整|找不到|丢失|遗失)"
+)
+_RETURN_MATERIAL_AMBIGUITY = re.compile(
+    r"不确定|不清楚|可能|也许|听说|据说|转述|引述|另外|顺便|再问"
+    r"|(?:没有|并非|不是|未|不)(?:存在|发现|有)?(?:缺少|缺了|缺失|缺件|少了|找不到|遗失|丢失|丢了)"
+    r"|(?:是否|有没有)(?:真的|确实)?(?:缺少|缺失|缺件|找不到|遗失|丢失)"
+    r"|找回|补齐|(?:已(?:经)?|都)找到"
 )
 
 
@@ -181,7 +192,7 @@ def _policy_example(state: dict[str, Any]) -> str | None:
                      if isinstance(message, HumanMessage)), None)
     if (not isinstance(question, str) or question.count("？") + question.count("?") > 1
             or not _RULE_EXAMPLE.search(question)
-            or not re.search(r"吗|么|是否|算不算|够不够", question)):
+            or not re.search(r"吗|么|是否|算不算|够不够|能否|可否|能不能", question)):
         return None
     return question
 
@@ -302,6 +313,25 @@ def complete_quality_scope_evidence(
     return EvidenceDecision(status="partial", evidence=[scope], unsupported_aspects=["签收后质量问题的材料和核查流程"])
 
 
+def _ordinary_return_material_example(question: str, quotes: list[str]) -> str | None:
+    """Apply the completeness condition to stated missing items, without deciding a return."""
+    if not any(_ORDINARY_RETURN_COMPLETENESS in quote for quote in quotes):
+        return None
+    text = _QUOTED_TEXT.sub("", question)
+    if (not re.search(r"普通(?:退换|退货|换货)", text)
+            or not re.search(r"符合|满足|适用|条件|能不能|可不可以|能否|可否", text)
+            or _RETURN_MATERIAL_AMBIGUITY.search(text)):
+        return None
+    missing = _RETURN_MATERIAL.search(text)
+    if missing is None:
+        return None
+    material = missing.group("object") or missing.group("subject")
+    if re.search(rf"(?<!其余)(?<!其他){material}(?:都|均|仍|还)?(?:齐全|完整)", text):
+        return None
+    return (f"按题述，{material}缺失或不完整。即使仍在申请期限内，也不满足普通退换要求的完整性条件。"
+            "具体处理结果需要核查。")
+
+
 def deterministic_policy_conclusion(
     state: dict[str, Any], citations: list[dict[str, Any]], status: str,
 ) -> str | None:
@@ -318,6 +348,9 @@ def deterministic_policy_conclusion(
 
     stalled = excerpts.get(_STALLED_POLICY, [])
     quality = excerpts.get(_QUALITY_POLICY, [])
+    material_conclusion = _ordinary_return_material_example(question, excerpts.get(_RETURN_POLICY, []))
+    if material_conclusion:
+        return material_conclusion
     if _quality_scope_example(question):
         if (any(_STALLED_SCOPE in quote for quote in stalled)
                 and all(any(anchor in quote for quote in quality) for anchor in (_QUALITY_MATERIAL, _QUALITY_REVIEW))):
@@ -353,6 +386,49 @@ def deterministic_policy_conclusion(
     return f"按示例给出的实际时长，{elapsed}已满 {_STALL_HOURS} 小时，达到物流停滞专项的时间门槛。"
 
 
+_REFUND_ADDRESS_CHANGE = re.compile(
+    r"(?:改动|更改|修改|改了|变更|变化|调整|更换|换了|更新)[^。！？!?，,]{0,6}地址"
+    r"|地址[^。！？!?，,]{0,6}(?:改动|更改|修改|改了|变更|变化|调整|更换|换了|更新)"
+)
+_REFUND_RECHECK_ANCHORS = ("Java 在确认时复验退款资格及草稿金额", "规则版本或金额变化时，用户须重新预检并确认")
+_ATTACHMENT_REQUEST = re.compile(r"附件|(?:上传|附上|提供)[^。！？!?]{0,8}(?:文件|视频|音频|照片|图片|截图|凭证)")
+_ATTACHMENT_GAPS = (
+    ("附件文件格式", re.compile(r"格式|扩展名|后缀|文件类型")),
+    ("单个附件大小上限", re.compile(r"大小|容量|体积|多大|(?:单个|每个|单份).{0,5}上限")),
+    ("附件保存期限", re.compile(
+        r"(?:保存|保留|留存|存储)[^。！？!?]{0,5}(?:期|时间|多久|多长|几)"
+        r"|(?:多久|多长时间)[^。！？!?]{0,5}(?:删除|清理|保存|保留|过期)"
+    )),
+)
+
+
+def _current_gap_question(state: dict[str, Any], business_summary: str = "") -> str:
+    if (state.get("pending_question") or state.get("user_requested_human")
+            or not _pure_policy_turn(state, business_summary)):
+        return ""
+    question = next((message.content for message in reversed(state.get("messages", []))
+                     if isinstance(message, HumanMessage)), "")
+    return question if isinstance(question, str) else ""
+
+
+def mark_refund_address_gap(
+    state: dict[str, Any], candidates: list[EvidenceCandidate], decision: EvidenceDecision,
+) -> EvidenceDecision:
+    """保留确认规则的原文，标明已知退款规则没有覆盖地址变化。"""
+    question = _current_gap_question(state)
+    if (decision.status != "supported" or not decision.evidence or "退款" not in question
+            or not re.search(r"预检|确认|申请|草稿", question) or not _REFUND_ADDRESS_CHANGE.search(question)):
+        return decision
+    approved = {source.doc_id: source.text for source in candidates
+                if (source.version, source.content_hash) == _REFUND_STATUS_POLICY and source.synthetic is True
+                and source.content_version == 1 and source.index_fingerprint}
+    if (not all(item.doc_id in approved and item.quote in approved[item.doc_id] for item in decision.evidence)
+            or not any(anchor in item.quote for item in decision.evidence for anchor in _REFUND_RECHECK_ANCHORS)):
+        return decision
+    return decision.model_copy(update={"status": "partial",
+        "unsupported_aspects": ["收件地址变更是否需要重新预检及如何影响现有退款预检"]})
+
+
 def _quoted_policy_answer(
     citations: list[dict[str, Any]], state: dict[str, Any], status: str, conclusion: str | None = None,
 ) -> str:
@@ -364,9 +440,16 @@ def _quoted_policy_answer(
     return content
 
 
-def _policy_unavailable(status: str) -> str:
-    return ("现有演示政策没有提供足以回答该问题的直接依据。" if status == "unsupported"
-            else "当前FAQ来源检索或证据核验未能完成，不能确认相关政策细节。")
+def _policy_unavailable(status: str, state: dict[str, Any], business_summary: str = "") -> str:
+    if status != "unsupported":
+        return "当前FAQ来源检索或证据核验未能完成，不能确认相关政策细节。"
+    question = _current_gap_question(state, business_summary)
+    if _ATTACHMENT_REQUEST.search(question):
+        gaps = [label for label, pattern in _ATTACHMENT_GAPS if pattern.search(question)]
+        if gaps:
+            return "\n".join([*(f"本轮已核验的演示资料未说明{label}。" for label in gaps),
+                              "可另查平台的附件规则，或向支持人员核实。"])
+    return "现有演示政策没有提供足以回答该问题的直接依据。"
 
 
 def pure_policy_answer(state: dict[str, Any], citations: list[dict[str, Any]], status: str) -> str | None:
@@ -376,7 +459,7 @@ def pure_policy_answer(state: dict[str, Any], citations: list[dict[str, Any]], s
     if citations and status in ("supported", "partial"):
         return _quoted_policy_answer(citations, state, status)
     if not citations and status in ("unsupported", "verification_error"):
-        return _policy_unavailable(status)
+        return _policy_unavailable(status, state)
     return None
 
 
@@ -447,7 +530,7 @@ async def guard_policy_answer(
         elif state.get("faq_query_required") and status in ("unsupported", "verification_error"):
             # Do not let earlier assistant text reintroduce a deleted policy
             # when this turn has no valid evidence, even if a model repeats it.
-            content = followup_policy_response(state, citations, status) or _policy_unavailable(status)
+            content = followup_policy_response(state, citations, status) or _policy_unavailable(status, state, business_summary)
             if business_summary:
                 content += "\n" + business_summary
         replacements[old_content] = (content, snapshot)

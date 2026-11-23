@@ -23,7 +23,7 @@ from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, vali
 from after_sales_agent.evidence_graph import build_evidence_check_graph
 from after_sales_agent.faq_publication import (
     complete_quality_scope_evidence, deterministic_policy_conclusion, followup_evidence,
-    followup_policy_response, guard_policy_answer, has_current_ticket_receipt, pure_policy_answer,
+    followup_policy_response, guard_policy_answer, has_current_ticket_receipt, mark_refund_address_gap, pure_policy_answer,
 )
 from after_sales_agent.models import ModelAdapter, TOOLS, system_message
 from after_sales_agent.rag import FAQRetriever, create_faq_retriever
@@ -489,6 +489,7 @@ def build_graph(
             complete = local if local is not None else selected
             if complete is selected and status == "supported":
                 complete = complete_quality_scope_evidence(state, candidates, selected)
+                complete = mark_refund_address_gap(state, candidates, complete)
             evidence_completed = complete is not selected and complete.status == "supported"
             status, decision = complete.status, complete.model_dump(mode="json")
         candidate_by_id = {item.doc_id: item for item in candidates}

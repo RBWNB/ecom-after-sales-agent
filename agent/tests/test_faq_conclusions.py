@@ -22,19 +22,21 @@ STALLED = "物流停滞专项规则适用于待收货、实付金额大于零且
 ELAPSED = "从最后一次物流事件到业务核验时刻计算实际经过时间，满72小时后达到时间门槛。"
 MATERIAL = "请保留商品和包装，并在工单中说明问题现象；"
 REVIEW = "坐席根据订单和问题材料人工核查，再告知后续处理方式。"
+ORDINARY_RETURN = "商品、配件和包装应保持完整，具体结果由坐席核查。"
 
 
 def _sources():
     """Use frozen policy text with a test-only index and authoritative source stub."""
     eligibility = json.loads((ROOT / "outputs/模拟电商售后政策语料-S4-v0.2.json").read_text(encoding="utf-8"))["entries"][0]
-    quality = next(item["metadata"] for item in read_approved_demo_faqs() if item["id"] == "FAQ-DEMO-004")
-    quality = {**quality, "answer": quality["source_text"]}
+    demo = {item["id"]: item["metadata"] for item in read_approved_demo_faqs()}
+    quality, ordinary = ({**demo[key], "answer": demo[key]["source_text"]}
+                         for key in ("FAQ-DEMO-004", "FAQ-DEMO-003"))
     return [
         EvidenceCandidate(doc_id=doc_id, title=item["title"], version=item["version"],
                           source=item["source_location"], text=item["answer"], distance=0,
                           content_version=1, content_hash=content_hash(item), index_fingerprint="test-index",
                           synthetic=True)
-        for doc_id, item in (("FAQ-LOCAL-ELIGIBILITY", eligibility), ("FAQ-DEMO-004", quality))
+        for doc_id, item in (("FAQ-LOCAL-ELIGIBILITY", eligibility), ("FAQ-DEMO-004", quality), ("FAQ-DEMO-003", ordinary))
     ]
 
 
@@ -56,7 +58,7 @@ class PolicyConclusionTests(unittest.IsolatedAsyncioTestCase):
     """Check authorized read-only conclusions, no model tail, and source revocation."""
 
     def setUp(self):
-        self.eligibility, self.quality = _sources()
+        self.eligibility, self.quality, self.ordinary = _sources()
 
     async def _run_example(self, sample, evidence, *, status="supported", active=True, candidates=None, question=None):
         # Only test doubles implement authority and model behavior in this test.
@@ -115,6 +117,31 @@ class PolicyConclusionTests(unittest.IsolatedAsyncioTestCase):
         revoked, _ = await self._run_example(None, [_quote(self.eligibility, ELAPSED)], question=question, active=False)
         self.assertNotIn("71 小时 59 分钟", revoked["final_answer"])
         self.assertEqual(revoked["events"][-1]["faq_status"], "verification_error")
+
+    async def test_return_material_is_applied_to_the_example_even_inside_the_time_window(self):
+        question = "按演示规定，假设收到包裹第3天，外包装完整但遗失了一个原装配件，还符合普通退货条件吗？"
+        evidence = [_quote(self.ordinary, ORDINARY_RETURN)]
+        result, adapter = await self._run_example(None, evidence, candidates=[self.ordinary], question=question)
+        adapter.invoke.assert_not_awaited()
+        self.assertIn("配件缺失或不完整", result["final_answer"])
+        self.assertIn("不满足普通退换要求的完整性条件", result["final_answer"])
+        self.assertEqual(result["events"][-1]["citations"], [_citation(self.ordinary, ORDINARY_RETURN)])
+
+        revoked, _ = await self._run_example(None, evidence, candidates=[self.ordinary], question=question, active=False)
+        self.assertNotIn("不满足普通退换", revoked["final_answer"])
+        self.assertEqual(revoked["events"][-1]["faq_status"], "verification_error")
+
+    def test_return_example_does_not_deduce_missing_material_from_ambiguous_or_quoted_text(self):
+        citation = _citation(self.ordinary, ORDINARY_RETURN)
+        for statement in ("不确定是否缺少配件", "包装没有缺失", "早先找不到配件，后来已经找到",
+                          "材料里写着“配件缺失”", "物品全部齐全", "并非缺少配件", "配件不缺少任何零件"):
+            with self.subTest(statement=statement):
+                state = {"faq_query_required": True,
+                         "messages": [HumanMessage(content=f"按演示条件，假设{statement}，符合普通退换条件吗？")]}
+                self.assertIsNone(deterministic_policy_conclusion(state, [citation], "supported"))
+        concrete = {"faq_query_required": True, "required_business_tools": ["query_order"],
+                    "messages": [HumanMessage(content="假设配件缺失，我这笔订单符合普通退换条件吗？")]}
+        self.assertIsNone(deterministic_policy_conclusion(concrete, [citation], "supported"))
 
     async def test_quality_example_completes_model_omission_before_authority_revalidation(self):
         result, adapter = await self._run_example("C18", [
