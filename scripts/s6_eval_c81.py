@@ -38,18 +38,23 @@ PARENT_REVIEW = "c7712b8bb1f374ce1afc650c7581ab312df5284a47d2fda0a9f54da846c76f5
 PARENT_SCORE = "79899319522b9fe4aea9d369617fc083833e8f5d312c13608ea52595e66bcb94"
 
 
-def _require_frozen_application():
+def _require_frozen_application(application=APPLICATION):
     paths = subprocess.check_output(
-        ["git", "--no-optional-locks", "diff", "--name-only", APPLICATION, "--",
+        ["git", "--no-optional-locks", "diff", "--name-only", application, "--",
          "agent", "java-business-api", "web", "eval", ".nvmrc"], cwd=ROOT, env=LOCAL_ENV, text=True).splitlines()
     if set(paths) - {"agent/src/after_sales_agent/live_budget.py", "agent/src/after_sales_agent/s6_eval_runtime.py"}:
         raise ValueError("s6_c81_frozen_application_changed")
 
 
 def _build():
-    manifest, intake = prepare_reevaluation(CANDIDATE)
-    cases = {row["sample_id"]: row for row in load_cases(CANDIDATE)}
-    review = read(CANDIDATE / "review.json")
+    return _build_candidate(CANDIDATE, VERSION, CAPS)
+
+
+def _build_candidate(dataset, version, caps):
+    """沿用相同的独立题单形状和首段分层，锁定本批复核与额度。"""
+    manifest, intake = prepare_reevaluation(dataset)
+    cases = {row["sample_id"]: row for row in load_cases(dataset)}
+    review = read(dataset / "review.json")
     groups = review.get("groups", {})
     if (review.get("dataset_sha256") != intake["dataset_sha256"] or set(groups) != {"coverage", "task", "safety"}
             or any(not row.get("author") or not row.get("reviewer") or row["author"] == row["reviewer"]
@@ -63,11 +68,11 @@ def _build():
             or intake["planned_live_inserts"] != {"preview": 27, "refund": 22, "ticket": 29, "supplement": 12}):
         raise ValueError("s6_c81_scope_invalid")
     stages = {"starter": STARTER, "coverage": COVERAGE_ORDER, "safety": SAFETY_ORDER, "tasks": TASK_ORDER}
-    manifest.update(dataset_version=VERSION, execution_order=COVERAGE_ORDER + SAFETY_ORDER + TASK_ORDER,
-                    stages=stages, inherited_samples=[], proposed_caps=CAPS, candidate_sha256=intake["dataset_sha256"],
+    manifest.update(dataset_version=version, execution_order=COVERAGE_ORDER + SAFETY_ORDER + TASK_ORDER,
+                    stages=stages, inherited_samples=[], proposed_caps=caps, candidate_sha256=intake["dataset_sha256"],
                     faq_labeled_count=sum("faq_expected_status" in row["rubric"] for row in cases.values()),
                     independent_review_sha256=manifest_sha256(review), starter_minimum_passes=7)
-    freeze = {"manifest_sha256": manifest_sha256(manifest), "stages": stages, "caps": CAPS, "main_segments": 171,
+    freeze = {"manifest_sha256": manifest_sha256(manifest), "stages": stages, "caps": caps, "main_segments": 171,
               "estimated_http": 935, "starter_http_max": 40, "candidate_sha256": intake["dataset_sha256"],
               "independent_review_sha256": manifest["independent_review_sha256"]}
     return manifest, freeze, cases
@@ -75,8 +80,13 @@ def _build():
 
 def freeze_candidate():
     _require_frozen_application()
-    _, freeze, cases = _build()
-    if not FREEZE.exists():
+    return _freeze_candidate(_build, FREEZE)
+
+
+def _freeze_candidate(build, freeze_path):
+    """首次冻结时查已派发输入，往后只复核同一份快照。"""
+    _, freeze, cases = build()
+    if not freeze_path.exists():
         used = set()
         for path in WORK.glob("*/cases/*/case.json"):
             case = read(path)
@@ -85,8 +95,10 @@ def freeze_candidate():
         if any(normalize_question(row["message"]) in used for case in cases.values() if case["origin"] == "live"
                for row in case["turns"] if row["kind"] == "chat"):
             raise ValueError("s6_c81_prior_dispatched_question")
-        _publish(FREEZE, freeze)
-    return load_frozen()[1]
+        _publish(freeze_path, freeze)
+    if read(freeze_path) != freeze:
+        raise ValueError("s6_c81_freeze_changed")
+    return freeze
 
 
 def load_frozen():

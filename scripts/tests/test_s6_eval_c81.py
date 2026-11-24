@@ -1,4 +1,4 @@
-"""用本地合成文件测试 C81 首段放行和历史费用继承。"""
+"""用本地合成文件测试首段放行和 C81/C82 历史费用继承。"""
 
 import json
 from pathlib import Path
@@ -7,11 +7,14 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 from uuid import uuid4
 
-from after_sales_agent.live_budget import BudgetError, BudgetLedger, S6_EVAL_C81_PROFILE, S6_EVAL_PROFILE
+from after_sales_agent.live_budget import (
+    BudgetError, BudgetLedger, S6_EVAL_C81_PROFILE, S6_EVAL_C82_PROFILE, S6_EVAL_PROFILE,
+)
 from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
 from prepare_s6_evaluation import manifest_sha256
 from s6_eval_c81 import CAPS, STARTER
 from s6_eval_c81_gate import check_starter_review, permit_after_starter
+from s6_eval_c82 import CAPS as C82_CAPS, C82Authorization
 from score_s6_formal_run import _c70_ledger
 
 
@@ -71,3 +74,25 @@ class C81ExecutionTests(IsolatedAsyncioTestCase):
                 ledger.close()
             self.assertEqual(_c70_ledger(run, snapshot, [], c81_inheritance_sha="b" * 64)["http_attempts"], 0)
             self.assertEqual(snapshot["money"]["remaining_micros"] + 138_858 + 1_153_895, 5_000_000)
+
+    def test_c82_carries_c81_spend_and_unknown_reserve_without_copying_calls(self):
+        self.assertEqual(C82_CAPS, {"qwen_http": 640, "query_embedding_http": 145, "document_embedding_http": 0,
+                                    "total_http": 785, "limit_micros": 3_687_915})
+        usage = {"qwen_http": 118, "query_embedding_http": 32, "settled_micros": 158_190,
+                 "unsettled_reserved_micros": 1_153_895}
+        with TemporaryDirectory() as directory:
+            run = Path(directory).resolve() / "work" / S6_EVAL_PROFILE / str(uuid4())
+            ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=S6_EVAL_C82_PROFILE)
+            try:
+                ledger.configure_money(limit_micros=C82_CAPS["limit_micros"], policy_sha256=FLASH_POLICY_SHA,
+                                       qwen_attempt_micros=FLASH_COST_POLICY["qwen_attempt_micros"],
+                                       embedding_attempt_micros=FLASH_COST_POLICY["embedding_attempt_micros"])
+                with self.assertRaises(BudgetError):
+                    C82Authorization.bind_budget(ledger, "c" * 64, {**usage, "settled_micros": 138_858})
+                C82Authorization.bind_budget(ledger, "c" * 64, usage)
+                snapshot = json.loads(json.dumps(ledger.snapshot()))
+            finally:
+                ledger.close()
+            audit = _c70_ledger(run, snapshot, [], c82_inheritance_sha="c" * 64)
+            self.assertEqual(audit["http_attempts"], 0)
+            self.assertEqual(snapshot["money"]["remaining_micros"] + 158_190 + 1_153_895, 5_000_000)

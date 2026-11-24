@@ -70,13 +70,17 @@ def _coverage_phase(ids, finished, rows, logs, *, inherited_logs=None):
             "timing": _timing_stats(times)}
 
 
-def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=False, c79=False, c80=False, c81=False):
+def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=False, c79=False,
+              c80=False, c81=False, c82=False):
     """只重读封存证据，可对已停测批次生成未派发及未结算清单。"""
     target(run)
-    coverage_first = c79 or c80 or c81
+    starter_gate = c81 or c82
+    coverage_first = c79 or c80 or starter_gate
     async_review = c78 or coverage_first
     if async_review:
-        if c81:
+        if c82:
+            import s6_eval_c82 as version
+        elif c81:
             import s6_eval_c81 as version
         elif c80:
             import s6_eval_c80 as version
@@ -86,8 +90,7 @@ def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=
             import s6_eval_c78 as version
 
         manifest, freeze, cases = version.load_frozen()
-        claim_file, caps, reference = (version.CLAIM, version.CAPS,
-                                       "C81" if c81 else "C80" if c80 else "C79" if c79 else "C78")
+        claim_file, caps, reference = version.CLAIM, version.CAPS, version.VERSION.rsplit("-", 1)[1].upper()
         inherited_ids = manifest["inherited_samples"]
         lineage, inherited = version.verify_inheritance(manifest)
     elif c77 or c77_resume:
@@ -145,7 +148,7 @@ def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=
         raise ValueError("s6_c73_score_review_binding_invalid")
     decisions = reviews["samples"]
     starter_phase = {}
-    if c81:
+    if starter_gate:
         from s6_eval_c81_gate import check_starter_review, starter_request
 
         starter_path = run / "starter-review.json"
@@ -166,7 +169,7 @@ def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=
                                            "passed": starter_passes, "minimum_passes": 7, "released": released}}
     logs, pending, rows = [], [], inherited + faults
     blind_times = []
-    blind_slots = (version.SAFETY_ORDER if c81 else version.BLIND_SLOTS if coverage_first else {"S08", "S10"} if c78
+    blind_slots = (version.SAFETY_ORDER if starter_gate else version.BLIND_SLOTS if coverage_first else {"S08", "S10"} if c78
                    else {"S07" if c77 or c77_resume else "S06" if c76 else "S05"})
     for sample in [*finished, *([failed] if failed else [])]:
         case, folder = cases[sample], run / "cases" / sample
@@ -239,7 +242,7 @@ def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=
         raise ValueError("s6_c78_score_task_without_safety_release")
     binding_key = {"C73": "c73_inheritance_sha", "C76": "c76_inheritance_sha", "C77": "c77_inheritance_sha",
                    "C77R1": "c77_resume_inheritance_sha", "C78": "c78_inheritance_sha", "C79": "c79_inheritance_sha",
-                   "C80": "c80_inheritance_sha", "C81": "c81_inheritance_sha"}[reference]
+                   "C80": "c80_inheritance_sha", "C81": "c81_inheritance_sha", "C82": "c82_inheritance_sha"}[reference]
     budget = _c70_ledger(run, summary["budget"], logs, **{binding_key: claim["budget_inheritance_sha256"]})
     if budget["http_attempts"] != summary["supplier_http"]:
         raise ValueError("s6_c73_score_http_count_invalid")
@@ -256,15 +259,15 @@ def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=
     coverage_finished = [*inherited_logs, *finished]
     phase = {"coverage_phase": _coverage_phase(version.COVERAGE_ORDER, coverage_finished, rows, logs,
                                               inherited_logs=inherited_logs)} if coverage_first else {}
-    if c80 or c81:
+    if c80 or starter_gate:
         phase["inherited_unsettled_reserved_micros"] = history["unsettled_reserved_micros"]
     return {"run_id": run.name, "metrics": metrics, "budget_audit": budget, **phase, **starter_phase,
             "combined_usage": {"http_attempts": budget["http_attempts"] + history["total_http"],
                                "committed_upper_micros": budget["committed_upper_micros"] + history["limit_micros"]},
             "unsettled_reserved_micros": summary["budget"]["money"]["unsettled_reserved_micros"],
             "inherited_samples": list(inherited_ids), "technical_faults": list(FAULTS), "current_sample_verdicts": current,
-            ("safety_latency" if c81 else "blind_safety_latency" if coverage_first else "s08b_s10b_latency" if c78 else "s07b_latency" if c77 or c77_resume else "s06b_latency" if c76 else "s05b_latency"):
-                {"expected_segments": 31 if c81 else 8 if coverage_first else 2 if c78 else 4 if c77 or c77_resume else 3,
+            ("safety_latency" if starter_gate else "blind_safety_latency" if coverage_first else "s08b_s10b_latency" if c78 else "s07b_latency" if c77 or c77_resume else "s06b_latency" if c76 else "s05b_latency"):
+                {"expected_segments": 31 if starter_gate else 8 if coverage_first else 2 if c78 else 4 if c77 or c77_resume else 3,
                  **_timing_stats(blind_times)},
             "verdict_counts": dict(Counter(current.values())),
             "semantic_review_pending": pending, "failed_sample": failed, "stop_code": summary["stop_code"],
