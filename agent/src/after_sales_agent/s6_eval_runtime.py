@@ -20,7 +20,7 @@ from after_sales_agent.evidence import evidence_result_errors
 from after_sales_agent.live_budget import (S6_EVAL_C52_LIMIT_MICROS, S6_EVAL_C52_PROFILE, S6_EVAL_C77_PROFILE,
                                           S6_EVAL_C77_RESUME_PROFILE, S6_EVAL_C78_PROFILE, S6_EVAL_C79_PROFILE,
                                           S6_EVAL_C80_PROFILE, S6_EVAL_C81_PROFILE, S6_EVAL_C82_PROFILE,
-                                          S6_EVAL_C83_PROFILE, S6_EVAL_FOLLOWUP_OFFLINE_PROFILE,
+                                          S6_EVAL_C83_PROFILE, S6_EVAL_C84_PROFILE, S6_EVAL_FOLLOWUP_OFFLINE_PROFILE,
                                           S6_EVAL_LIMIT_MICROS, S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA,
                                           S6_EVAL_PROFILE, S6_EVAL_SCENE, S6_EVAL_S06B_PROFILE)
 from after_sales_agent.live_cost import settlement, validate_supplier_request
@@ -193,7 +193,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
             ("s6-independent-c73", "C73"), ("s6-independent-c76", "C76"), ("s6-independent-c77", "C77"),
             ("s6-independent-c77-resume", "C77R1"), ("s6-independent-c78", "C78"), ("s6-independent-c79", "C79"),
             ("s6-independent-c80", "C80"), ("s6-independent-c81", "C81"), ("s6-independent-c82", "C82"),
-            ("s6-independent-c83", "C83")})
+            ("s6-independent-c83", "C83"), ("s6-independent-c84", "C84")})
         copied_followup_index = followup_resume or reevaluation
         if followup_offline and (not offline or inherited_index and not copied_followup_index):
             raise AcceptanceError("s6_eval_followup_offline_required")
@@ -256,7 +256,8 @@ class FormalEvalRuntime(AcceptanceRuntime):
                              "C80": ("s6-independent-c80", S6_EVAL_C80_PROFILE),
                              "C81": ("s6-independent-c81", S6_EVAL_C81_PROFILE),
                              "C82": ("s6-independent-c82", S6_EVAL_C82_PROFILE),
-                             "C83": ("s6-independent-c83", S6_EVAL_C83_PROFILE)}
+                             "C83": ("s6-independent-c83", S6_EVAL_C83_PROFILE),
+                             "C84": ("s6-independent-c84", S6_EVAL_C84_PROFILE)}
         if not offline and authorization.reference in independent_scope and (
                 (dataset, expected_profile) != independent_scope[authorization.reference]
                 or self.sample_id not in manifest["execution_order"]
@@ -269,7 +270,7 @@ class FormalEvalRuntime(AcceptanceRuntime):
             raise AcceptanceError("s6_eval_case_not_frozen")
         self.turns = json.loads(json.dumps(case["turns"])) if case is not None else []
         self.write_limits = case_write_limits(case) if case and ("rubric" in case or not offline) else []
-        if (not offline and authorization.reference in {"C78", "C79", "C80", "C81", "C82", "C83"}
+        if (not offline and authorization.reference in {"C78", "C79", "C80", "C81", "C82", "C83", "C84"}
                 and case["group"] == "coverage" and (len(self.write_limits) != 1 or any(self.write_limits[0].values()))):
             raise AcceptanceError("s6_c78_coverage_requires_zero_writes")
         if cancel_then_ticket and (not case or case["sample_id"] != "S06"

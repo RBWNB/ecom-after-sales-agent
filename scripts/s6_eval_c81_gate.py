@@ -20,7 +20,7 @@ def starter_request(run):
     target(run)
     manifest = read(run / "manifest.json")
     digest = manifest_sha256(manifest)
-    if (manifest.get("dataset_version") not in {VERSION, "s6-independent-c82", "s6-independent-c83"}
+    if (manifest.get("dataset_version") not in {VERSION, "s6-independent-c82", "s6-independent-c83", "s6-independent-c84"}
             or manifest["execution_order"][:8] != STARTER
             or manifest["starter_minimum_passes"] != 7):
         raise ValueError("s6_c81_starter_scope_invalid")

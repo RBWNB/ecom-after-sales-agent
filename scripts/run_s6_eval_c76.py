@@ -26,7 +26,7 @@ def authorization_payload(manifest, technical, *, version=c76_version):
     reference = {"s6-independent-c76": "C76", "s6-independent-c77": "C77",
                  "s6-independent-c77-resume": "C77R1", "s6-independent-c78": "C78", "s6-independent-c79": "C79",
                  "s6-independent-c80": "C80", "s6-independent-c81": "C81", "s6-independent-c82": "C82",
-                 "s6-independent-c83": "C83"}[version.VERSION]
+                 "s6-independent-c83": "C83", "s6-independent-c84": "C84"}[version.VERSION]
     return {"authorization": reference, "paid": True, "manifest_sha256": manifest_sha256(manifest), "model": FLASH_MODEL,
             "cost_policy_sha256": FLASH_POLICY_SHA, "source_sha256": source_sha256(),
             "technical_proof_sha256": manifest_sha256(technical), "inheritance_sha256": manifest_sha256(lineage),
@@ -49,8 +49,10 @@ def main(*, version=c76_version):
     is_c81 = version.VERSION == "s6-independent-c81"
     is_c82 = version.VERSION == "s6-independent-c82"
     is_c83 = version.VERSION == "s6-independent-c83"
-    starter_gate = is_c81 or is_c82 or is_c83
-    auth_type = (version.C83Authorization if is_c83 else version.C82Authorization if is_c82
+    is_c84 = version.VERSION == "s6-independent-c84"
+    starter_gate = is_c81 or is_c82 or is_c83 or is_c84
+    auth_type = (version.C84Authorization if is_c84 else version.C83Authorization if is_c83
+                 else version.C82Authorization if is_c82
                  else version.C81Authorization if is_c81
                  else version.C80Authorization if is_c80 else version.C79Authorization if is_c79
                  else version.C78Authorization if is_c78
@@ -109,7 +111,7 @@ def main(*, version=c76_version):
             result = score_run(args.run, read(args.reviews) if args.reviews else None,
                                c76=not (is_c77 or is_c77_resume or is_c78 or is_c79 or is_c80 or starter_gate),
                                c77=is_c77, c77_resume=is_c77_resume, c78=is_c78, c79=is_c79, c80=is_c80,
-                               c81=is_c81, c82=is_c82, c83=is_c83)
+                               c81=is_c81, c82=is_c82, c83=is_c83, c84=is_c84)
             if args.reviews is None:
                 path = args.run / "formal-score.json"
                 if not path.exists():

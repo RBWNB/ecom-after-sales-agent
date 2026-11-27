@@ -71,14 +71,16 @@ def _coverage_phase(ids, finished, rows, logs, *, inherited_logs=None):
 
 
 def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=False, c79=False,
-              c80=False, c81=False, c82=False, c83=False):
+              c80=False, c81=False, c82=False, c83=False, c84=False):
     """只重读封存证据，可对已停测批次生成未派发及未结算清单。"""
     target(run)
-    starter_gate = c81 or c82 or c83
+    starter_gate = c81 or c82 or c83 or c84
     coverage_first = c79 or c80 or starter_gate
     async_review = c78 or coverage_first
     if async_review:
-        if c83:
+        if c84:
+            import s6_eval_c84 as version
+        elif c83:
             import s6_eval_c83 as version
         elif c82:
             import s6_eval_c82 as version
@@ -245,7 +247,7 @@ def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=
     binding_key = {"C73": "c73_inheritance_sha", "C76": "c76_inheritance_sha", "C77": "c77_inheritance_sha",
                    "C77R1": "c77_resume_inheritance_sha", "C78": "c78_inheritance_sha", "C79": "c79_inheritance_sha",
                    "C80": "c80_inheritance_sha", "C81": "c81_inheritance_sha", "C82": "c82_inheritance_sha",
-                   "C83": "c83_inheritance_sha"}[reference]
+                   "C83": "c83_inheritance_sha", "C84": "c84_inheritance_sha"}[reference]
     budget = _c70_ledger(run, summary["budget"], logs, **{binding_key: claim["budget_inheritance_sha256"]})
     if budget["http_attempts"] != summary["supplier_http"]:
         raise ValueError("s6_c73_score_http_count_invalid")

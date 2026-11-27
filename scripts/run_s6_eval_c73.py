@@ -144,13 +144,13 @@ async def _run(manifest, freeze, cases, *, authorization=None):
     paid_versions = {"C73": "s6-independent-c73", "C76": "s6-independent-c76", "C77": "s6-independent-c77",
                      "C77R1": "s6-independent-c77-resume", "C78": "s6-independent-c78", "C79": "s6-independent-c79",
                      "C80": "s6-independent-c80", "C81": "s6-independent-c81", "C82": "s6-independent-c82",
-                     "C83": "s6-independent-c83"}
+                     "C83": "s6-independent-c83", "C84": "s6-independent-c84"}
     if (paid and manifest["dataset_version"] != paid_versions.get(authorization.reference)) or (not paid and ids != list(FAULTS)):
         raise ValueError("s6_c73_execution_scope_invalid")
     c76 = paid and authorization.reference == "C76"
     c77 = paid and authorization.reference in {"C77", "C77R1"}
     c78 = paid and authorization.reference == "C78"
-    starter_gate = paid and authorization.reference in {"C81", "C82", "C83"}
+    starter_gate = paid and authorization.reference in {"C81", "C82", "C83", "C84"}
     coverage_first = starter_gate or (paid and authorization.reference in {"C79", "C80"})
     async_review = c78 or coverage_first
     if c77 or async_review:
