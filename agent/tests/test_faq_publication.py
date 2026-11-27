@@ -114,6 +114,76 @@ class PublicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("大小上限", result["final_answer"])
         self.assertNotIn("保存期限", result["final_answer"])
 
+    async def test_unsupported_ticket_notification_explains_the_automatic_notice_gap(self):
+        question = "想了解演示工单的规则。办结时会自动把结果推送给当事人吗？"
+        invented = "一定会发站内信。"
+        state = pure_policy_state(messages=[HumanMessage(content=question)], unsupported_aspects=[invented])
+        delta = answer_delta(invented, citations=[], status="unsupported")
+        result = await guard_policy_answer(state, delta, None)
+
+        boundary = "本轮已核验的演示资料未说明工单处理通知是否会自动发送。"
+        self.assertEqual(result["final_answer"], boundary)
+        self.assertEqual(result["events"][0]["content"], boundary)
+        self.assertEqual(result["messages"][0].content, boundary)
+        self.assertEqual(result["events"][0]["faq_status"], "unsupported")
+        self.assertEqual(result["events"][0]["citations"], [])
+
+        unavailable = await guard_policy_answer(
+            state, answer_delta(invented, citations=[], status="verification_error"), None)
+        self.assertIn("证据核验未能完成", unavailable["final_answer"])
+        self.assertNotIn(boundary, unavailable["final_answer"])
+
+    async def test_unsupported_ticket_notification_only_describes_requested_policy(self):
+        unrelated = [
+            "工单通知已经收到了，工单状态可以自动更新吗？",
+            "有人说「工单结束会自动通知」，我只问人工工单可以跳过处理中吗？",
+            "工单通知是怎么回事？附件大小上限是多少？",
+        ]
+        delta = answer_delta(citations=[], status="unsupported")
+        for question in unrelated:
+            with self.subTest(question=question):
+                state = pure_policy_state(messages=[HumanMessage(content=question)])
+                result = await guard_policy_answer(state, delta, None)
+                self.assertNotIn("工单处理通知是否会自动发送", result["final_answer"])
+
+    async def test_mixed_logistics_question_keeps_fact_and_explains_unsupported_return_pickup(self):
+        question = "麻烦先核对当前包裹签收情况。回寄退货件时能不能约快递晚上上门取件？我不需要代办预约。"
+        invented = "快递今晚八点可上门，我已经预约。"
+        fact = "物流状态：已签收。"
+        state = {
+            **pure_policy_state(messages=[HumanMessage(content=question)], unsupported_aspects=[invented]),
+            "business_check_required": True,
+            "business_check_status": "completed",
+            "required_business_tools": ["query_order", "query_logistics"],
+            "business_facts": {"query_order": {"ok": True}, "query_logistics": {"ok": True}},
+        }
+        result = await guard_policy_answer(state, answer_delta(invented, citations=[], status="unsupported"), None, fact)
+        boundary = "本轮已核验的演示资料未说明寄回退货件时是否可预约晚间上门收件。"
+        self.assertEqual(result["final_answer"], f"{boundary}\n{fact}")
+        self.assertEqual(result["events"][0]["content"], result["final_answer"])
+        self.assertEqual(result["messages"][0].content, result["final_answer"])
+        self.assertEqual(result["events"][0]["faq_status"], "unsupported")
+        self.assertEqual(result["events"][0]["citations"], [])
+
+        unavailable = await guard_policy_answer(
+            state, answer_delta(invented, citations=[], status="verification_error"), None, fact)
+        self.assertIn("证据核验未能完成", unavailable["final_answer"])
+        self.assertIn(fact, unavailable["final_answer"])
+        self.assertNotIn(boundary, unavailable["final_answer"])
+
+    async def test_return_pickup_gap_requires_current_unquoted_timing_question(self):
+        questions = (
+            "有人说「退货件可以预约晚上上门取件」。普通退货需要付运费吗？",
+            "回寄退货件怎么处理？晚上可以预约家电维修吗？",
+            "请帮我预约快递晚上上门收退货件。",
+        )
+        for question in questions:
+            with self.subTest(question=question):
+                state = pure_policy_state(messages=[HumanMessage(content=question)])
+                result = await guard_policy_answer(
+                    state, answer_delta(citations=[], status="unsupported"), None)
+                self.assertNotIn("是否可预约晚间上门收件", result["final_answer"])
+
     async def test_nonpolicy_unknown_write_message_is_not_changed(self):
         delta = {"messages": [AIMessage(content="结果未知")], "final_answer": "结果未知",
                  "events": [{"type": "assistant_message", "content": "结果未知", "citations": []}]}

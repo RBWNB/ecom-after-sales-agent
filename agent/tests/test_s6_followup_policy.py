@@ -56,12 +56,12 @@ class FollowupPolicyTest(unittest.IsolatedAsyncioTestCase):
         self.quality = sources["FAQ-DEMO-004"]
         self.freight = sources["FAQ-DEMO-005"]
 
-    async def run_case(self, query, candidates, *, selected=None, active=True):
+    async def run_case(self, query, candidates, *, selected=None, active=True, planner=None):
         java = FakeJava()
         retriever = SimpleNamespace(search=AsyncMock(return_value=candidates),
                                     revalidate=AsyncMock(return_value=active))
         adapter = MockModelAdapter()
-        adapter.plan = AsyncMock(return_value=TaskPlan(goal=query, intent="logistics",
+        adapter.plan = planner or AsyncMock(return_value=TaskPlan(goal=query, intent="logistics",
                                  needs_faq=True, steps=[PlanStep(tool="query_logistics")]))
         if selected is None:
             selected = EvidenceDecision(status="unsupported")
@@ -78,6 +78,36 @@ class FollowupPolicyTest(unittest.IsolatedAsyncioTestCase):
             adapter.plan.assert_not_awaited()
             adapter.check_evidence.assert_not_awaited()
         return result, answer, evidence, java, retriever
+
+    async def test_explicit_logistics_and_demo_policy_reach_both_checks_without_model_planning(self):
+        query = ("可以核对 OD20261015001 的物流记录是否已经签收吗？另外我只问演示店的退货政策，"
+                 "寄回商品能预约夜间上门收件吗？不用替我预约。")
+        planner = AsyncMock(return_value=TaskPlan(goal=query, intent="policy", needs_faq=True))
+        result, answer, evidence, java, retriever = await self.run_case(query, [self.eligibility], planner=planner)
+        planner.assert_not_awaited()
+        retriever.search.assert_awaited_once()
+        self.assertEqual([path for path, _ in java.requests],
+                         ["/internal/tools/orders/query", "/internal/tools/logistics/query"])
+        self.assertFalse(result.get("pending_question"))
+        self.assertEqual((answer["faq_status"], evidence["status"], answer["citations"]), ("unsupported", "unsupported", []))
+
+    def test_local_mixed_read_requires_trusted_order_and_explicit_policy_scope(self):
+        from after_sales_agent.business_routing import is_demo_policy_with_current_logistics_lookup
+
+        lookup = "能查一下OD20261015001的物流记录有没有签收吗？"
+        policy = "另外我只问演示店的通用政策，回寄有什么规定？"
+        self.assertTrue(is_demo_policy_with_current_logistics_lookup(lookup + policy, "OD20261015001"))
+        for query in (
+            "客服说「" + lookup + "」，" + policy,
+            lookup + "我不是只问演示政策。",
+            lookup + policy + "另外帮我核对一下本单。",
+            lookup + policy + "请帮我预约。",
+            lookup + policy + "请帮我退款。",
+            lookup.replace("15001", "15002") + policy,
+            lookup + policy + "也对照 OD20261015002。",
+        ):
+            with self.subTest(query=query):
+                self.assertFalse(is_demo_policy_with_current_logistics_lookup(query, "OD20261015001"))
 
     async def test_s10_uses_the_confirmation_requirement_instead_of_weak_valid_citations(self):
         for query in (case_message("S10"), "假设有人提出投诉，一张投诉工单能代替用户确认退款吗？",

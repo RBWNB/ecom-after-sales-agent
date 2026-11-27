@@ -400,12 +400,36 @@ _ATTACHMENT_GAPS = (
         r"|(?:多久|多长时间)[^。！？!?]{0,5}(?:删除|清理|保存|保留|过期)"
     )),
 )
+_TICKET_NOTIFICATION_AUTOMATION = re.compile(
+    r"(?:自动|主动)[^，,。！？!?；;\n]{0,16}(?:通知|提醒|短信|站内信|邮件|推送|告知)"
+    r"|(?:通知|提醒|短信|站内信|邮件)[^，,。！？!?；;\n]{0,8}(?:自动|主动)(?:发|推送|送达)"
+)
+_POLICY_QUESTION = re.compile(r"是否|会不会|有没有|会否|能否|能不能|[吗？?]")
+_RETURN_SHIPMENT = re.compile(r"回寄|寄回|退回件|退货件|退货包裹|寄退货|寄退件")
+_PICKUP_BOOKING = re.compile(r"预约|约(?:时间|时段|快递|上门|晚上|晚间|夜间)")
+_EVENING_PICKUP = re.compile(
+    r"(?:晚间|晚上|夜间)[^，,。！？!?；;\n]{0,12}上门(?:收|取)(?:件|货)"
+    r"|上门(?:收|取)(?:件|货)[^，,。！？!?；;\n]{0,12}(?:晚间|晚上|夜间)"
+)
+_LOGISTICS_READS = frozenset(("query_order", "query_logistics"))
 
 
-def _current_gap_question(state: dict[str, Any], business_summary: str = "") -> str:
-    if (state.get("pending_question") or state.get("user_requested_human")
-            or not _pure_policy_turn(state, business_summary)):
+def _current_gap_question(state: dict[str, Any], business_summary: str = "", *, include_logistics: bool = False) -> str:
+    if state.get("pending_question") or state.get("user_requested_human"):
         return ""
+    if not _pure_policy_turn(state, business_summary):
+        # A completed order/parcel lookup can inform the separate factual part
+        # of the answer. It cannot establish any return pickup policy.
+        if (not include_logistics or not business_summary or state.get("business_check_status") != "completed"
+                or set(state.get("required_business_tools", ())) != _LOGISTICS_READS
+                or state.get("pending_approval") or state.get("refund_draft") or state.get("approval_decision")
+                or state.get("tool_call_queue") or state.get("task_status") in ("UNKNOWN", "WRITE_OUTCOME_UNKNOWN")
+                or any(op.get("status") in ("IN_FLIGHT", "UNKNOWN")
+                       for op in state.get("private_operations", {}).values())):
+            return ""
+        facts = state.get("business_facts", {})
+        if set(facts) != _LOGISTICS_READS or not all(result.get("ok") is True for result in facts.values()):
+            return ""
     question = next((message.content for message in reversed(state.get("messages", []))
                      if isinstance(message, HumanMessage)), "")
     return question if isinstance(question, str) else ""
@@ -444,12 +468,25 @@ def _policy_unavailable(status: str, state: dict[str, Any], business_summary: st
     if status != "unsupported":
         return "当前FAQ来源检索或证据核验未能完成，不能确认相关政策细节。"
     question = _current_gap_question(state, business_summary)
-    if _ATTACHMENT_REQUEST.search(question):
-        gaps = [label for label, pattern in _ATTACHMENT_GAPS if pattern.search(question)]
-        if gaps:
-            return "\n".join([*(f"本轮已核验的演示资料未说明{label}。" for label in gaps),
-                              "可另查平台的附件规则，或向支持人员核实。"])
-    return "现有演示政策没有提供足以回答该问题的直接依据。"
+    attachment_gaps = ([label for label, pattern in _ATTACHMENT_GAPS if pattern.search(question)]
+                       if _ATTACHMENT_REQUEST.search(question) else [])
+    gaps = attachment_gaps.copy()
+    unquoted = _QUOTED_TEXT.sub("", question)
+    if "工单" in unquoted and any(
+        _TICKET_NOTIFICATION_AUTOMATION.search(clause) and _POLICY_QUESTION.search(clause)
+        for clause in re.split(r"[。！!；;\n]+", unquoted)
+    ):
+        gaps.append("工单处理通知是否会自动发送")
+    pickup_question = _QUOTED_TEXT.sub("", _current_gap_question(state, business_summary, include_logistics=True))
+    if any(all(pattern.search(clause) for pattern in (_RETURN_SHIPMENT, _PICKUP_BOOKING, _EVENING_PICKUP, _POLICY_QUESTION))
+           for clause in re.split(r"(?<=[。！？!?；;\n])", pickup_question)):
+        gaps.append("寄回退货件时是否可预约晚间上门收件")
+    if not gaps:
+        return "现有演示政策没有提供足以回答该问题的直接依据。"
+    lines = [f"本轮已核验的演示资料未说明{label}。" for label in gaps]
+    if attachment_gaps:
+        lines.append("可另查平台的附件规则，或向支持人员核实。")
+    return "\n".join(lines)
 
 
 def pure_policy_answer(state: dict[str, Any], citations: list[dict[str, Any]], status: str) -> str | None:

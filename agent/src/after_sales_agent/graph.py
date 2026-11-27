@@ -15,8 +15,8 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, Overwrite, interrupt
 
 from after_sales_agent.business_routing import (
-    REFUND_RECEIPT_ID, followup_policy_scope, is_direct_fact_lookup, is_original_refund_receipt_lookup,
-    requested_ticket_kind, resolve_business_plan,
+    REFUND_RECEIPT_ID, followup_policy_scope, is_demo_policy_with_current_logistics_lookup, is_direct_fact_lookup,
+    is_original_refund_receipt_lookup, requested_ticket_kind, resolve_business_plan,
 )
 from after_sales_agent.call_logging import call_context
 from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, validate_evidence_decision
@@ -329,7 +329,8 @@ def build_graph(
                 answer = _original_refund_answer(query, owned)
             elif not any(op.get("status") in ("IN_FLIGHT", "UNKNOWN") for op in owned):
                 ticket_question = _unselected_ticket_question(query, state, owned)
-        local_route = followup_policy_scope(query) or (
+        mixed_read = current and not uncertain and is_demo_policy_with_current_logistics_lookup(query, state["order_id"])
+        local_route = mixed_read or followup_policy_scope(query) or (
             is_direct_fact_lookup(query) and not route.faq_query_required and route.business_check_required
         )
         if answer or ticket_question or current and local_route and not uncertain:
@@ -338,7 +339,11 @@ def build_graph(
                                 question=ticket_question or None)
                 corrections = []
             else:
-                plan, corrections = validate_plan(deterministic_plan(query), query)
+                local_plan = deterministic_plan(query)
+                if mixed_read:
+                    local_plan.intent = "logistics"
+                    local_plan.needs_faq = True
+                plan, corrections = validate_plan(local_plan, query)
             adjustments = 0
             plan_events = [
                 _event("plan_created", goal=plan.goal, intent=plan.intent,
@@ -352,7 +357,8 @@ def build_graph(
         payload = {"faq_query_required": plan.needs_faq,
             "faq_support_status": "pending" if plan.needs_faq else "not_checked",
             "business_check_required": bool(required_tools), "required_business_tools": required_tools,
-            "reason_codes": list(route.business_check_reason_codes)}
+            "reason_codes": (["current_logistics_fact"] if mixed_read
+                             else list(route.business_check_reason_codes))}
         updates = {"task_plan": plan.model_dump(), "planner_adjustments": adjustments,
             "faq_query_required": plan.needs_faq, "faq_query": query,
             "faq_candidates": [], "faq_retrieval_error": "", "faq_evidence": [], "unsupported_aspects": [],

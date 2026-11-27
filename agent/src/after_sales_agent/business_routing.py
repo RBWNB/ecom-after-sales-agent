@@ -140,11 +140,36 @@ _DIRECT_LOOKUP = re.compile(
     r"(?:我这笔|我的|当前|这笔|这)?(?:订单(?:(?:的)?(?:当前)?(?:状态|详情|信息|实付金额|支付金额|付款时间))?"
     r"|物流(?:(?:的)?(?:当前)?(?:状态|信息|轨迹))?)(?:[。！!？?])?"
 )
+_NUMBERED_LOGISTICS_LOOKUP = re.compile(
+    r"(?:请|麻烦|劳烦|能否|能|可以)?(?:帮我|给我)?(?:查(?:询|看|下)?|核实|核对)(?:一下)?"
+    r"(?P<order_id>OD\d+)(?:的)?物流(?:记录|状态|信息|轨迹)"
+    r"(?:(?:有没有|有无|是否|是不是|是否已经)(?:已经|已)?(?:签收|送达|交付)(?:记录)?)?(?:吗|么)?"
+)
+_DEMO_POLICY_ONLY_CLAUSE = re.compile(
+    r"(?:另外|这里)?(?:我)?(?:本轮|这轮|本次|这次)?(?:只(?:问|咨询|想了解)|仅(?:问|咨询|了解))"
+    r"[^，,。！？!?；;]{0,10}演示[^，,。！？!?；;]{0,6}(?:政策|规则)"
+)
 
 
 def is_direct_fact_lookup(query: str) -> bool:
     """只有完整的单一查询句式才采用确定性订单或物流答复。"""
     return _DIRECT_LOOKUP.fullmatch(re.sub(r"\s+", "", query)) is not None
+
+
+def is_demo_policy_with_current_logistics_lookup(query: str, order_id: str) -> bool:
+    """识别指定当前订单的只读物流问句及单独声明的演示政策问句。"""
+    text = re.sub(r"[^\S\n]+", "", _QUOTED_TEXT.sub("", query))
+    if set(re.findall(r"OD\d+", text)) != {order_id}:
+        return False
+    clauses = [clause for clause in re.split(_REQUEST_CLAUSE_BOUNDARY, text) if clause]
+    lookups = [clause for clause in clauses if _NUMBERED_LOGISTICS_LOOKUP.fullmatch(clause)]
+    if (len(lookups) != 1 or not any(_DEMO_POLICY_ONLY_CLAUSE.match(clause) for clause in clauses)
+            or user_requested_refund_check(query) or user_requested_human(query)):
+        return False
+    other_clauses = (re.sub(r"^(?:另外|再|也|同时|顺便)", "", clause) for clause in clauses if clause != lookups[0])
+    return not any(_DIRECT_LOOKUP.fullmatch(clause) or _CURRENT_CASE_LOOKUP.match(clause)
+                   or re.match(r"(?:请|麻烦|劳烦)?(?:帮我|为我|替我|给我)?(?:预约|安排上门)", clause)
+                   for clause in other_clauses)
 
 
 def requested_ticket_kind(query: str) -> str | None:
