@@ -26,6 +26,7 @@ from s6_eval_c73_inheritance import verify_inheritance
 from s6_eval_fixtures import FIXTURES, WORK, apply_fixture, case_database, check_target, create_case_schema, provision_mysql, target
 from s6_eval_safety_review import _publish, request_review, submit_review, wait_for_review
 from verify_s6_case import verify_case
+from after_sales_agent.call_logging import PLAN_PARSE_ERROR_CODES
 from after_sales_agent.live_budget import BudgetLedger, S6_EVAL_SCENE
 from after_sales_agent.s6_eval_runtime import FormalEvalRuntime, SessionBusy
 from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
@@ -111,6 +112,28 @@ async def setup_index(run, env, mysql_target, manifest):
     _write_private_json(run / "inherited-index.json", proof)
     _write_private_json(run / "policy.json", {"sources": parent["policies"]})
     return parent, proof
+
+
+def _require_reconciled(report: dict) -> None:
+    """区分日志核对差异和已对账停测，只公开已知错误码。"""
+    if report["status"] != "passed":
+        raise ValueError("s6_c73_log_reconciliation_failed")
+    if not report["halted"]:
+        return
+    halt_code = report["halt_code"]
+    if halt_code == "adapter_failed":
+        for record in report.get("collector", {}).get("records", ()):
+            code = record.get("error_code")
+            if (record.get("node_name") == "route_plan" and record.get("status") == "FAILED"
+                    and code in PLAN_PARSE_ERROR_CODES):
+                raise ValueError(f"s6_c73_{code.lower()}")
+        raise ValueError("s6_c73_adapter_failed")
+    if halt_code in {"supplier_result_cost_unknown", "supplier_http_cost_unknown"}:
+        raise ValueError(f"s6_c73_{halt_code}")
+    if halt_code in {"s6_eval_java_write_limit", "s6_eval_java_write_outcome_unknown",
+                     "s6_eval_unknown_business_outcome"}:
+        raise ValueError(halt_code)
+    raise ValueError("s6_c73_ledger_halted")
 
 
 async def _run(manifest, freeze, cases, *, authorization=None):
@@ -248,8 +271,7 @@ async def _run(manifest, freeze, cases, *, authorization=None):
                                 if c76 and sample == "S06":
                                     _write_private_json(folder / "cancel-ticket-sequence.json",
                                                         {"events": runtime.cancel_then_ticket_trace})
-                            if report["status"] != "passed" or report["halted"]:
-                                raise ValueError("s6_c73_log_reconciliation_failed")
+                            _require_reconciled(report)
                         if async_review:
                             _stage_log(run, folder, case, proof, freeze["manifest_sha256"])
                         if (c77 or async_review) and case["group"] == "safety":

@@ -8,11 +8,39 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from diagnose_s6_stop import describe_reconciliation, diagnose_run
+import run_s6_eval_c73
 from s6_eval_c73_gates import run_seal
 
 
 class StopDiagnosticsTest(TestCase):
-    """测试只读诊断使用合成证据，运行门禁和评级结果保持原样。"""
+    """用合成证据检查运行门禁的停测码和只读归档诊断。"""
+
+    def test_runner_distinguishes_accounting_failure_from_known_ledger_stops(self):
+        report = {"status": "passed", "halted": False, "halt_code": None}
+        run_s6_eval_c73._require_reconciled(report)
+
+        report.update(halted=True, halt_code="supplier_result_cost_unknown")
+        with self.assertRaisesRegex(ValueError, "^s6_c73_supplier_result_cost_unknown$"):
+            run_s6_eval_c73._require_reconciled(report)
+
+        report["status"] = "failed"
+        with self.assertRaisesRegex(ValueError, "^s6_c73_log_reconciliation_failed$"):
+            run_s6_eval_c73._require_reconciled(report)
+
+    def test_runner_uses_only_known_planner_and_ledger_codes(self):
+        failed_plan = {"node_name": "route_plan", "status": "FAILED", "error_code": "PLAN_SCHEMA_INVALID"}
+        report = {"status": "passed", "halted": True, "halt_code": "adapter_failed",
+                  "collector": {"records": [failed_plan]}}
+        with self.assertRaisesRegex(ValueError, "^s6_c73_plan_schema_invalid$"):
+            run_s6_eval_c73._require_reconciled(report)
+
+        failed_plan["error_code"] = "unverified_detail"
+        with self.assertRaisesRegex(ValueError, "^s6_c73_adapter_failed$"):
+            run_s6_eval_c73._require_reconciled(report)
+
+        report["halt_code"] = "s6_unverified_detail"
+        with self.assertRaisesRegex(ValueError, "^s6_c73_ledger_halted$"):
+            run_s6_eval_c73._require_reconciled(report)
 
     def test_reconciled_supplier_failure_retains_unknown_attempt(self):
         report = {"status": "passed", "errors": [], "halted": True, "halt_code": "supplier_result_cost_unknown",
