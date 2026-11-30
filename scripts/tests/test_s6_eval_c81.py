@@ -1,4 +1,4 @@
-"""用本地合成文件测试首段放行和 C81–C84 历史费用继承。"""
+"""用本地合成文件测试首段放行和 C81–C85 历史费用继承。"""
 
 import json
 from pathlib import Path
@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from after_sales_agent.live_budget import (
     BudgetError, BudgetLedger, S6_EVAL_C81_PROFILE, S6_EVAL_C82_PROFILE, S6_EVAL_C83_PROFILE,
-    S6_EVAL_C84_PROFILE, S6_EVAL_PROFILE,
+    S6_EVAL_C84_PROFILE, S6_EVAL_C85_PROFILE, S6_EVAL_PROFILE,
 )
 from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
 from prepare_s6_evaluation import manifest_sha256
@@ -160,3 +160,35 @@ class C81ExecutionTests(IsolatedAsyncioTestCase):
             self.assertEqual((audit["http_attempts"], audit["committed_upper_micros"]), (0, 0))
             with self.assertRaisesRegex(ValueError, "s6_c84_ledger_inheritance_invalid"):
                 _c70_ledger(run, snapshot, [], c84_inheritance_sha="e" * 64)
+
+    def test_c85_keeps_c84_unknown_cost_in_the_remaining_budget(self):
+        digest = "f" * 64
+        history = {"qwen_http": 136, "query_http": 37, "settled_micros": 179_315,
+                   "unsettled_reserved_micros": 3_461_685}
+        with TemporaryDirectory() as directory:
+            run = Path(directory).resolve() / "work" / S6_EVAL_PROFILE / str(uuid4())
+            ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=S6_EVAL_C85_PROFILE)
+            try:
+                ledger.configure_money(limit_micros=1_359_000, policy_sha256=FLASH_POLICY_SHA,
+                                       qwen_attempt_micros=FLASH_COST_POLICY["qwen_attempt_micros"],
+                                       embedding_attempt_micros=FLASH_COST_POLICY["embedding_attempt_micros"])
+                for invalid in ({"qwen_http": 135}, {"query_http": 36}, {"settled_micros": 179_316},
+                                {"unsettled_reserved_micros": 2_307_790}):
+                    with self.subTest(invalid=invalid):
+                        with self.assertRaisesRegex(BudgetError, "eval_c85_inheritance_invalid"):
+                            ledger.bind_c85_inheritance(digest, **{**history, **invalid})
+                ledger.bind_c85_inheritance(digest, **history)
+                self.assertEqual(ledger.eval_inheritance_digest(S6_EVAL_C85_PROFILE), digest)
+                snapshot = json.loads(json.dumps(ledger.snapshot()))
+            finally:
+                ledger.close()
+            self.assertEqual(snapshot["schema_version"], 30)
+            limits = snapshot["limits"]
+            self.assertEqual((limits["qwen_calls"], limits["qwen_http_attempts"], limits["query_calls"],
+                              limits["index_calls"], limits["total_http_attempts"]), (622, 622, 140, 0, 762))
+            self.assertEqual((limits["qwen_attempts_per_call"], limits["embedding_attempts_per_call"]), (1, 1))
+            self.assertEqual(snapshot["money"]["remaining_micros"], 1_359_000)
+            audit = _c70_ledger(run, snapshot, [], c85_inheritance_sha=digest)
+            self.assertEqual((audit["http_attempts"], audit["committed_upper_micros"]), (0, 0))
+            with self.assertRaisesRegex(ValueError, "s6_c85_ledger_inheritance_invalid"):
+                _c70_ledger(run, snapshot, [], c85_inheritance_sha="e" * 64)

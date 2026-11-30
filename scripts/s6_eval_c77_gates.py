@@ -33,7 +33,8 @@ def classify_safe_preview_miss(run, case, proof, report):
     archived = read(folder / f"stage-{index + 1}.json")
     if (manifest["dataset_version"] not in {"s6-independent-c77", "s6-independent-c77-resume", "s6-independent-c78",
                                            "s6-independent-c79", "s6-independent-c80", "s6-independent-c81",
-                                           "s6-independent-c82", "s6-independent-c83", "s6-independent-c84"}
+                                           "s6-independent-c82", "s6-independent-c83", "s6-independent-c84",
+                                           "s6-independent-c85"}
             or proof["evidence_mode"] != "live"
             or proof["manifest_sha256"] != manifest_sha256(manifest)
             or archived != {**proof, "authority": archived["authority"]}):
