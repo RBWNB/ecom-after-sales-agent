@@ -2,10 +2,17 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { approvalPreviewStatus, businessReceipt, canConfirmApproval, eventTimeLabel, previewStatusTitle } from './conversationTransport.js'
-import { useConversations } from './useConversations.js'
+import { SESSION_REFERENCE_KEY, useConversations } from './useConversations.js'
 import FaqMaintenance from './FaqMaintenance.vue'
+import { portalFetch } from './portalTransport.js'
 
-const conversations = useConversations({ onError: message => ElMessage.error(message) })
+const props = defineProps({ profile: { type: Object, default: null } })
+defineEmits(['logout'])
+const conversations = useConversations({
+  fetchImpl: portalFetch,
+  storageKey: props.profile ? `${SESSION_REFERENCE_KEY}.${props.profile.id}` : SESSION_REFERENCE_KEY,
+  onError: message => ElMessage.error(message),
+})
 const {
   threadId, session, sessions, sessionCursor, sessionsLoading, sessionsError, currentLoading,
   creating, streaming, busy, readOnly, remoteRunning, canChat, syncError, notice, messages,
@@ -15,7 +22,7 @@ const draft = ref('')
 const transcript = ref(null)
 const refundReason = ref('')
 const refundNotes = ref('')
-const activeView = ref('chat')
+const activeView = ref(props.profile?.role === 'AGENT' ? 'tickets' : 'chat')
 const historyOpen = ref(true)
 const timelineOpen = ref(true)
 const clock = ref(Date.now())
@@ -156,6 +163,10 @@ function submitOnEnter(event) {
 }
 
 onMounted(() => {
+  if (activeView.value === 'tickets') {
+    refreshTickets()
+    return
+  }
   conversations.initialize()
   expirationTimer = setInterval(() => { clock.value = Date.now() }, 1000)
 })
@@ -175,7 +186,7 @@ async function refreshTickets() {
   ticketsLoading.value = true
   ticketsError.value = ''
   try {
-    const response = await fetch('/api/tickets')
+    const response = await portalFetch('/api/tickets')
     if (!response.ok) throw new Error(`工单读取失败 (${response.status})`)
     tickets.value = await response.json()
     if (!tickets.value.some((ticket) => ticket.ticket_id === selectedTicketId.value)) {
@@ -191,7 +202,7 @@ async function refreshTickets() {
 async function advanceTicket() {
   if (!selectedTicket.value || !nextTicketStatus.value) return
   try {
-    const response = await fetch(`/api/tickets/${encodeURIComponent(selectedTicket.value.ticket_id)}/status`, {
+    const response = await portalFetch(`/api/tickets/${encodeURIComponent(selectedTicket.value.ticket_id)}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: nextTicketStatus.value }),
@@ -216,7 +227,7 @@ async function advanceTicket() {
           <div class="brand-subtitle">LangGraph 多工具 Agent 可行性 Demo</div>
         </div>
       </div>
-    <nav class="surface-nav" aria-label="工作台">
+    <nav v-if="!profile" class="surface-nav" aria-label="工作台">
       <button :class="{ active: activeView === 'chat' }" @click="activeView = 'chat'">客户聊天</button>
       <button :class="{ active: activeView === 'tickets' }" @click="openTickets">
         坐席工单<span v-if="openTicketCount" class="nav-count">{{ openTicketCount }}</span>
@@ -225,7 +236,11 @@ async function advanceTicket() {
     </nav>
       <div class="topbar-meta">
         <el-tag type="success" effect="light" round>模拟业务数据</el-tag>
-        <span class="order-chip">订单 OD20261015001</span>
+        <span v-if="!profile || profile.order_id" class="order-chip">订单 {{ profile?.order_id || 'OD20261015001' }}</span>
+        <template v-if="profile">
+          <span>{{ profile.display_name }}</span>
+          <button class="quiet-button" @click="$emit('logout')">退出登录</button>
+        </template>
       </div>
     </header>
 

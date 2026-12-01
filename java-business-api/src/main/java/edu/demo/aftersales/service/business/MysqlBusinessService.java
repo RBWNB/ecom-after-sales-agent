@@ -22,6 +22,7 @@ import edu.demo.aftersales.service.RefundCommand;
 import edu.demo.aftersales.service.RefundPolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
@@ -47,6 +48,8 @@ public class MysqlBusinessService implements BusinessService {
     private final FailedBusinessAudit failedAudit;
     private final MysqlRefundTransaction refundTransaction;
     private final MysqlTicketService ticketService;
+    @Value("${after-sales.auth.mode:demo}")
+    private String authMode = "demo";
 
     public MysqlBusinessService(SalesOrderMapper orderMapper, OrderLogisticsMapper logisticsMapper,
                                 RefundPreviewMapper previewMapper, SysOperationLogMapper auditMapper,
@@ -70,7 +73,7 @@ public class MysqlBusinessService implements BusinessService {
                     "paid_amount", order.paidAmount, "status", status,
                     "paid_at", order.paidAt.atOffset(ZoneOffset.UTC)
                             .atZoneSameInstant(DISPLAY_ZONE).toOffsetDateTime().toString());
-            auditQuery("QUERY_ORDER", order.orderId, threadId(request));
+            auditQuery("QUERY_ORDER", order, threadId(request));
             return result;
         } catch (RuntimeException failure) {
             recordFailure("QUERY_ORDER", request, failure);
@@ -94,7 +97,7 @@ public class MysqlBusinessService implements BusinessService {
                     : logistics.lastEventSummary == null ? "暂无物流详情" : logistics.lastEventSummary;
             Map<String, Object> result = Map.of("ok", true, "order_id", order.orderId, "status", status,
                     "stalled_days", stalledDays, "summary", summary);
-            auditQuery("QUERY_LOGISTICS", order.orderId, threadId(request));
+            auditQuery("QUERY_LOGISTICS", order, threadId(request));
             return result;
         } catch (RuntimeException failure) {
             recordFailure("QUERY_LOGISTICS", request, failure);
@@ -105,8 +108,8 @@ public class MysqlBusinessService implements BusinessService {
     @Override
     public Map<String, Object> previewRefund(Map<String, Object> request) {
         try {
-            requireCustomer(request);
-            Map<String, Object> result = refundTransaction.preview(CUSTOMER_ID, RefundCommand.orderId(request),
+            String customer = customer(request);
+            Map<String, Object> result = refundTransaction.preview(customer, RefundCommand.orderId(request),
                     RefundCommand.bounded(request.get("reason"), "物流长时间未更新", 60),
                     RefundCommand.bounded(request.get("notes"), "", 200), threadId(request),
                     RefundCommand.optional(request.get("operation_id"), 128));
@@ -122,7 +125,7 @@ public class MysqlBusinessService implements BusinessService {
     public RefundPreviewStatus previewRefundStatus(Map<String, Object> request) {
         SalesOrder order = ownedOrder(request);
         RefundPreview preview = previewMapper.selectByTokenHash(RefundCommand.tokenHash(request));
-        if (preview != null && (!CUSTOMER_ID.equals(preview.customerId) || !order.orderId.equals(preview.orderId))) {
+        if (preview != null && (!customer(request).equals(preview.customerId) || !order.orderId.equals(preview.orderId))) {
             preview = null;
         }
         return RefundPolicy.status(preview, LocalDateTime.now(ZoneOffset.UTC));
@@ -141,11 +144,12 @@ public class MysqlBusinessService implements BusinessService {
     private Map<String, Object> changeRefund(Map<String, Object> request, boolean submit) {
         String operation = submit ? MysqlRefundTransaction.SUBMIT : MysqlRefundTransaction.CANCEL;
         try {
+            String customer = customer(request);
             ownedOrder(request);
             RefundCommand command = RefundCommand.parse(request, submit);
-            Map<String, Object> prior = refundTransaction.replay(CUSTOMER_ID, operation, command);
+            Map<String, Object> prior = refundTransaction.replay(customer, operation, command);
             if (prior != null) return prior;
-            Map<String, Object> result = executeChange(operation, command, submit);
+            Map<String, Object> result = executeChange(customer, operation, command, submit);
             auditRejection(operation, request, result);
             return result;
         } catch (RuntimeException failure) {
@@ -154,14 +158,14 @@ public class MysqlBusinessService implements BusinessService {
         }
     }
 
-    private Map<String, Object> executeChange(String operation, RefundCommand command, boolean submit) {
+    private Map<String, Object> executeChange(String customer, String operation, RefundCommand command, boolean submit) {
         for (int attempt = 0; ; attempt++) {
             try {
-                return submit ? refundTransaction.submit(CUSTOMER_ID, command)
-                        : refundTransaction.cancel(CUSTOMER_ID, command);
+                return submit ? refundTransaction.submit(customer, command)
+                        : refundTransaction.cancel(customer, command);
             } catch (DuplicateKeyException | PessimisticLockingFailureException conflict) {
                 // 事务代理退出后才重读。仅对已回滚的冲突沿原键有限重试。
-                Map<String, Object> prior = refundTransaction.replay(CUSTOMER_ID, operation, command);
+                Map<String, Object> prior = refundTransaction.replay(customer, operation, command);
                 if (prior != null) return prior;
                 if (attempt >= 2) throw conflict;
             }
@@ -176,8 +180,13 @@ public class MysqlBusinessService implements BusinessService {
 
     private void recordFailure(String operation, Map<String, Object> request, RuntimeException failure) {
         try {
-            failedAudit.record(operation, "SALES_ORDER", requestField(request, "order_id"),
-                    requestField(request, "agent_thread_id"), failure);
+            if ("sa-token".equals(authMode)) {
+                failedAudit.recordForActor(requestField(request, "user_id"), operation, "SALES_ORDER",
+                        requestField(request, "order_id"), requestField(request, "agent_thread_id"), failure);
+            } else {
+                failedAudit.record(operation, "SALES_ORDER", requestField(request, "order_id"),
+                        requestField(request, "agent_thread_id"), failure);
+            }
         } catch (RuntimeException auditFailure) {
             LOGGER.warn("业务失败审计未写入：{}", auditFailure.getClass().getSimpleName());
         }
@@ -190,12 +199,14 @@ public class MysqlBusinessService implements BusinessService {
 
     @Override
     public Map<String, Object> createTicket(Map<String, Object> request) {
-        return ticketService.createTicket(request);
+        return "sa-token".equals(authMode) ? ticketService.createTicket(request, customer(request))
+                : ticketService.createTicket(request);
     }
 
     @Override
     public Map<String, Object> ticketContext(Map<String, Object> request) {
-        return ticketService.ticketContext(request);
+        return "sa-token".equals(authMode) ? ticketService.ticketContext(request, customer(request))
+                : ticketService.ticketContext(request);
     }
 
     @Override
@@ -208,26 +219,38 @@ public class MysqlBusinessService implements BusinessService {
         return ticketService.updateTicketStatus(ticketId, nextStatus);
     }
 
-    private void requireCustomer(Map<String, Object> request) {
-        if (!CUSTOMER_ID.equals(request.get("user_id"))) {
-            throw new IllegalArgumentException("演示用户无权访问该订单");
+    @Override
+    public List<Map<String, Object>> listSharedTickets() {
+        return ticketService.listSharedTickets();
+    }
+
+    @Override
+    public Map<String, Object> updateSharedTicket(String ticketId, String nextStatus, String operatorId) {
+        return ticketService.updateTicketStatus(ticketId, nextStatus, operatorId);
+    }
+
+    private String customer(Map<String, Object> request) {
+        String identity = requestField(request, "user_id");
+        if (CUSTOMER_ID.equals(identity) || ("sa-token".equals(authMode) && identity != null
+                && identity.matches("[A-Za-z0-9_.:/-]{1,64}"))) {
+            return identity;
         }
+        throw new IllegalArgumentException("用户无权访问该订单");
     }
 
     private SalesOrder ownedOrder(Map<String, Object> request) {
-        requireCustomer(request);
-        SalesOrder order = orderMapper.selectOwnedOrder(RefundCommand.orderId(request), CUSTOMER_ID);
-        if (order == null) throw new IllegalArgumentException("演示用户无权访问该订单");
+        SalesOrder order = orderMapper.selectOwnedOrder(RefundCommand.orderId(request), customer(request));
+        if (order == null) throw new IllegalArgumentException("用户无权访问该订单");
         return order;
     }
 
-    private void auditQuery(String action, String orderId, String threadId) {
+    private void auditQuery(String action, SalesOrder order, String threadId) {
         SysOperationLog audit = new SysOperationLog();
         audit.id = UUID.randomUUID().toString();
-        audit.customerId = CUSTOMER_ID;
+        audit.customerId = order.customerId;
         audit.operationType = action;
         audit.bizType = "SALES_ORDER";
-        audit.bizId = orderId;
+        audit.bizId = order.orderId;
         audit.result = "SUCCESS";
         audit.agentThreadId = threadId;
         audit.createdAt = LocalDateTime.now(ZoneOffset.UTC);

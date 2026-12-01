@@ -15,7 +15,9 @@ function sessionProjection(value) {
   return Object.fromEntries(sessionFields.filter(key => value[key] !== undefined).map(key => [key, value[key]]))
 }
 
-export function useConversations({ fetchImpl = globalThis.fetch, storage = browserStorage(), onError = () => {} } = {}) {
+export function useConversations({
+  fetchImpl = globalThis.fetch, storage = browserStorage(), storageKey = SESSION_REFERENCE_KEY, onError = () => {},
+} = {}) {
   const threadId = ref('')
   const session = ref(null)
   const sessions = ref([])
@@ -50,8 +52,8 @@ export function useConversations({ fetchImpl = globalThis.fetch, storage = brows
 
   function remember(id) {
     try {
-      if (id) storage?.setItem(SESSION_REFERENCE_KEY, id)
-      else storage?.removeItem(SESSION_REFERENCE_KEY)
+      if (id) storage?.setItem(storageKey, id)
+      else storage?.removeItem(storageKey)
     } catch { /* Browser storage can be disabled; server history remains usable. */ }
   }
 
@@ -298,7 +300,7 @@ export function useConversations({ fetchImpl = globalThis.fetch, storage = brows
     await refreshSessions({ quiet: true })
     if (disposed) return
     let saved = ''
-    try { saved = storage?.getItem(SESSION_REFERENCE_KEY) || '' } catch { /* Optional browser storage. */ }
+    try { saved = storage?.getItem(storageKey) || '' } catch { /* Optional browser storage. */ }
     if (saved) await selectSession(saved)
     else if (sessions.value[0]) await selectSession(sessions.value[0].thread_id)
   }

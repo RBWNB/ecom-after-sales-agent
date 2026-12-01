@@ -72,6 +72,10 @@ flowchart LR
 - **RAG子系统**：Java/MySQL保存在线权威政策正文，Markdown为种子来源档案；向量索引是可重建派生物。候选与输出前均核对Java来源快照，证据支持度仍独立于Java业务许可。
 - **部署层**：当前为本机单进程 Python、Java 服务、Vite 和本地 MySQL 容器，未完成全栈容器化。
 
+### 毕业后台登录模式
+
+`AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。默认演示入口仍使用独立的固定身份与 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
+
 ## 3. 当前 Agent 流程及目标差距
 
 ~~~mermaid

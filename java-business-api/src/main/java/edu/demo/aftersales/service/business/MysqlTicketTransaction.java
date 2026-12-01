@@ -124,13 +124,13 @@ public class MysqlTicketTransaction {
     }
 
     @Transactional
-    public ServiceTicket advanceStatus(String ticketId, String nextStatus) {
+    public ServiceTicket advanceStatus(String ticketId, String nextStatus, String operatorId) {
         ServiceTicket entry = ticketMapper.selectById(ticketId);
-        requireOwned(entry);
+        requireVisible(entry, operatorId);
         // 事项绑定创建后保持不变。先读取归属和锁顺序，再锁定最新状态。
         if (entry.matterId != null) matterMapper.selectByIdForUpdate(entry.matterId);
         ServiceTicket ticket = ticketMapper.selectByIdForUpdate(ticketId);
-        requireOwned(ticket);
+        requireVisible(ticket, operatorId);
         if (ticket.status.equals(nextStatus)) return ticket;
         TicketPayloads.requireTransition(ticket.status, nextStatus);
 
@@ -140,13 +140,17 @@ public class MysqlTicketTransaction {
         if (updated != 1) throw new IllegalStateException("工单状态已变化，请刷新后重试");
         ticket.status = nextStatus;
         ticket.updatedAt = now;
-        insertHistory(ticket.ticketId, previous, nextStatus, "DEMO_OPERATOR", "演示坐席推进工单", now);
+        if (operatorId == null) {
+            insertHistory(ticket.ticketId, previous, nextStatus, "DEMO_OPERATOR", "演示坐席推进工单", now);
+        } else {
+            insertHistory(ticket.ticketId, previous, nextStatus, "AGENT", "坐席 " + operatorId + " 推进工单", now);
+        }
         insertAudit(ticket, "UPDATE_TICKET_STATUS", ticket.ticketId + ":" + nextStatus, now);
         return ticket;
     }
 
-    private static void requireOwned(ServiceTicket ticket) {
-        if (ticket == null || !TicketPayloads.CUSTOMER_ID.equals(ticket.customerId)) {
+    private static void requireVisible(ServiceTicket ticket, String operatorId) {
+        if (ticket == null || operatorId == null && !TicketPayloads.CUSTOMER_ID.equals(ticket.customerId)) {
             throw new NoSuchElementException("找不到工单");
         }
     }

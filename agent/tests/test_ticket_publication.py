@@ -48,7 +48,7 @@ class TicketPublicationTests(unittest.IsolatedAsyncioTestCase):
         adapter, java = UnsafeTicketAdapter(), FakeJava()
         graph = build_graph(adapter, MemorySaver(), faq_retriever=EmptyRetriever())
         config = {"configurable": {"thread_id": "ticket-publication"}, "recursion_limit": 60}
-        with patch("after_sales_agent.graph.httpx.AsyncClient", new=java.client):
+        with patch("after_sales_agent.graph.java_client", new=java.client):
             result = await graph.ainvoke({"messages": [HumanMessage(content="请转人工并创建工单")],
                 "user_id": "demo-user", "order_id": "OD20261015001", "thread_id": "ticket-publication",
                 "turn_id": "one", "task_id": "one", "final_answer": "", "turn_count": 0}, config)
@@ -115,7 +115,7 @@ class TicketPublicationTests(unittest.IsolatedAsyncioTestCase):
         base = {**receipt_state(), "business_check_status": "completed", "tool_call_queue": [],
                 "turn_count": 1, "final_answer": UNOBSERVED}
         base["messages"].append(AIMessage(content=UNOBSERVED))
-        with patch("after_sales_agent.graph.httpx.AsyncClient", side_effect=AssertionError("No Java call permitted")):
+        with patch("after_sales_agent.graph.java_client", side_effect=AssertionError("No Java call permitted")):
             delta = await graph.nodes["agent"].bound.ainvoke(base)
             unknown = {**receipt_state(other_results=[("submit_refund", {
                 "ok": False, "outcome_unknown": True})]), "business_check_status": "completed"}

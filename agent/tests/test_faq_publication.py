@@ -344,7 +344,7 @@ class GraphPublicationTests(unittest.IsolatedAsyncioTestCase):
         self.setup_graph()
         invented = "当前操作仅为生成退款预览草稿。"
         self.adapter.answer_content = QUOTE + invented
-        with patch("after_sales_agent.graph.httpx.AsyncClient", new=java.client):
+        with patch("after_sales_agent.graph.java_client", new=java.client):
             first = await self.ask()
             expected = f"【演示政策】依据本轮已核验来源：\n《{CITATION['title']}》：“{QUOTE}”"
             self.assertEqual(first["final_answer"], expected)
@@ -382,7 +382,7 @@ class GraphPublicationTests(unittest.IsolatedAsyncioTestCase):
         from test_conversations import FakeJava
         java = FakeJava()
         self.setup_graph()
-        with patch("after_sales_agent.graph.httpx.AsyncClient", new=java.client):
+        with patch("after_sales_agent.graph.java_client", new=java.client):
             first = await self.graph.ainvoke({"messages": [HumanMessage(content="我要申请退款")],
                 "user_id": "demo-user", "order_id": "OD20261015001", "thread_id": "faq-publication",
                 "turn_id": "refund-turn", "task_id": "refund-task", "final_answer": "", "turn_count": 0}, self.config)

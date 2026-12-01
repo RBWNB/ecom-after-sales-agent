@@ -54,8 +54,12 @@ public class MysqlTicketService {
     }
 
     public Map<String, Object> createTicket(Map<String, Object> request) {
+        return createTicket(request, null);
+    }
+
+    Map<String, Object> createTicket(Map<String, Object> request, String customerId) {
         try {
-            TicketPayloads.Draft draft = payloads.draft(request);
+            TicketPayloads.Draft draft = customerId == null ? payloads.draft(request) : payloads.draft(request, customerId);
             Map<String, Object> result = createWithRetry(draft);
             if (draft.matterId() != null) return result;
             // 历史调用保留完整工单投影；新事项调用只返回安全的操作回执。
@@ -63,7 +67,7 @@ public class MysqlTicketService {
             return payloads.view(ticket, List.of());
         } catch (RuntimeException failure) {
             String orderId = requestField(request, "order_id");
-            recordFailure("CREATE_TICKET", orderId == null ? "SERVICE_TICKET" : "SALES_ORDER",
+            recordFailure(customerId, "CREATE_TICKET", orderId == null ? "SERVICE_TICKET" : "SALES_ORDER",
                     orderId, requestField(request, "agent_thread_id"), failure);
             throw failure;
         }
@@ -90,15 +94,30 @@ public class MysqlTicketService {
     }
 
     public Map<String, Object> ticketContext(Map<String, Object> request) {
-        String threadId = TicketPayloads.contextThread(request);
-        List<Map<String, Object>> matters = matterMapper.selectCurrentTickets(DEMO_CUSTOMER_ID, threadId)
+        return currentMatters(DEMO_CUSTOMER_ID, TicketPayloads.contextThread(request));
+    }
+
+    Map<String, Object> ticketContext(Map<String, Object> request, String customerId) {
+        return currentMatters(customerId, TicketPayloads.threadId(request));
+    }
+
+    private Map<String, Object> currentMatters(String customerId, String threadId) {
+        List<Map<String, Object>> matters = matterMapper.selectCurrentTickets(customerId, threadId)
                 .stream().map(ticket -> TicketPayloads.matterSummary(ticket, ticket.customerGoal)).toList();
         return Map.of("ok", true, "matters", matters);
     }
 
     public List<Map<String, Object>> listTickets() {
+        return listTickets(false);
+    }
+
+    public List<Map<String, Object>> listSharedTickets() {
+        return listTickets(true);
+    }
+
+    private List<Map<String, Object>> listTickets(boolean shared) {
         List<ServiceTicket> tickets = ticketMapper.selectList(new QueryWrapper<ServiceTicket>()
-                .eq("customer_id", DEMO_CUSTOMER_ID).orderByDesc("created_at", "ticket_id"));
+                .eq(!shared, "customer_id", DEMO_CUSTOMER_ID).orderByDesc("created_at", "ticket_id"));
         List<String> ids = tickets.stream().filter(ticket -> ticket.matterId != null)
                 .map(ticket -> ticket.ticketId).toList();
         Map<String, List<TicketSupplement>> supplements = ids.isEmpty() ? Map.of()
@@ -110,12 +129,16 @@ public class MysqlTicketService {
     }
 
     public Map<String, Object> updateTicketStatus(String ticketId, String nextStatus) {
+        return updateTicketStatus(ticketId, nextStatus, null);
+    }
+
+    public Map<String, Object> updateTicketStatus(String ticketId, String nextStatus, String operatorId) {
         ServiceTicket ticket;
         try {
             if (ticketId == null || ticketId.isBlank()) throw new IllegalArgumentException("缺少工单编号");
-            ticket = transaction.advanceStatus(ticketId, TicketPayloads.statusCode(nextStatus));
+            ticket = transaction.advanceStatus(ticketId, TicketPayloads.statusCode(nextStatus), operatorId);
         } catch (RuntimeException failure) {
-            recordFailure("UPDATE_TICKET_STATUS", "SERVICE_TICKET", ticketId, null, failure);
+            recordFailure(operatorId, "UPDATE_TICKET_STATUS", "SERVICE_TICKET", ticketId, null, failure);
             throw failure;
         }
         List<TicketSupplement> supplements = ticket.matterId == null ? List.of()
@@ -124,9 +147,13 @@ public class MysqlTicketService {
         return payloads.view(ticket, supplements);
     }
 
-    private void recordFailure(String operation, String type, String id, String thread, RuntimeException failure) {
+    private void recordFailure(String actorId, String operation, String type, String id, String thread, RuntimeException failure) {
         try {
-            failedAudit.record(operation, type, id, thread, failure);
+            if (actorId == null) {
+                failedAudit.record(operation, type, id, thread, failure);
+            } else {
+                failedAudit.recordForActor(actorId, operation, type, id, thread, failure);
+            }
         } catch (RuntimeException auditFailure) {
             LOGGER.warn("工单失败审计未写入：{}", auditFailure.getClass().getSimpleName());
         }

@@ -15,3 +15,14 @@ spring:
     enabled: false
 agent:
   base-url: ${PYTHON_AGENT_URL:http://127.0.0.1:8000}
+after-sales:
+  auth:
+    mode: ${AFTER_SALES_AUTH_MODE:demo}
+    internal-token: ${AFTER_SALES_INTERNAL_TOKEN:}
+    admin-username: ${AFTER_SALES_ADMIN_USERNAME:admin}
+    admin-password: ${AFTER_SALES_ADMIN_PASSWORD:}
+    secure-cookie: ${AFTER_SALES_SECURE_COOKIE:false}
+sa-token:
+  timeout: 28800
+  token-style: random-64
+  is-share: false

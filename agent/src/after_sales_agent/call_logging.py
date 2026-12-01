@@ -22,6 +22,8 @@ from typing import Any, AsyncIterator, Iterator, Mapping
 
 import httpx
 
+from after_sales_agent.service_auth import java_client
+
 
 LOGGER = logging.getLogger(__name__)
 _BATCH_PATH = "/internal/telemetry/llm-calls/batch"
@@ -226,7 +228,7 @@ class AICallLogSink:
                 LOGGER.warning("AI 调用日志队列已满，累计丢弃 %s 条元数据", self._dropped)
 
     async def _run(self) -> None:
-        async with httpx.AsyncClient(base_url=self.java_api, timeout=5.0) as client:
+        async with java_client(base_url=self.java_api, timeout=5.0) as client:
             while True:
                 first = await self._queue.get()
                 batch = [first]
@@ -315,7 +317,7 @@ class AICallLogSink:
         database_count: int | None = None
         if self.enabled:
             try:
-                async with httpx.AsyncClient(base_url=self.java_api, timeout=5.0) as client:
+                async with java_client(base_url=self.java_api, timeout=5.0) as client:
                     response = await client.get(
                         "/internal/telemetry/llm-calls/count", params={"turn_id": turn_id}
                     )

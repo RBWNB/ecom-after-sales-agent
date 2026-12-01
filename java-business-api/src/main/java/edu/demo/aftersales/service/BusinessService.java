@@ -22,4 +22,12 @@ public interface BusinessService {
     Map<String, Object> ticketContext(Map<String, Object> request);
     List<Map<String, Object>> listTickets();
     Map<String, Object> updateTicketStatus(String ticketId, String nextStatus);
+
+    default List<Map<String, Object>> listSharedTickets() {
+        return listTickets();
+    }
+
+    default Map<String, Object> updateSharedTicket(String ticketId, String nextStatus, String operatorId) {
+        return updateTicketStatus(ticketId, nextStatus);
+    }
 }

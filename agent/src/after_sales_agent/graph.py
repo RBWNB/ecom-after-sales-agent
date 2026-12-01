@@ -9,7 +9,6 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Annotated, Any, TypedDict
 
-import httpx
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, Overwrite, interrupt
@@ -25,6 +24,7 @@ from after_sales_agent.faq_publication import (
     complete_quality_scope_evidence, deterministic_policy_conclusion, followup_evidence,
     followup_policy_response, guard_policy_answer, has_current_ticket_receipt, mark_refund_address_gap, pure_policy_answer,
 )
+from after_sales_agent.service_auth import java_client
 from after_sales_agent.models import ModelAdapter, TOOLS, system_message
 from after_sales_agent.rag import FAQRetriever, create_faq_retriever
 from after_sales_agent.execution import bounded, execute, failure, execution_window, operation_id_for, remaining_seconds
@@ -257,7 +257,7 @@ def build_graph(
     evidence_graph = build_evidence_check_graph(adapter)
 
     async def call_java(path: str, payload: dict[str, Any]) -> dict[str, Any]:
-        client_factory = business_client_factory or httpx.AsyncClient
+        client_factory = business_client_factory or java_client
         async with client_factory(base_url=java_api, timeout=15) as client:
             response = await client.post(path, json=payload)
             response.raise_for_status()

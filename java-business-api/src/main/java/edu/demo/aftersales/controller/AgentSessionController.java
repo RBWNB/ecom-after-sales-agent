@@ -3,6 +3,7 @@ package edu.demo.aftersales.controller;
 import java.util.Map;
 import java.util.Optional;
 
+import edu.demo.aftersales.config.PortalAccessFilter;
 import org.springframework.http.MediaType;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.server.reactive.ServerHttpResponse;
@@ -13,19 +14,18 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Flux;
 
 /**
  * @author FlnyXx
  * @version 1.0
  * @date 2026/10/29
- * @Description 代理会话创建、目录和历史查询，始终携带 Java 控制的演示身份。
+ * @Description 代理客户会话创建、目录和历史查询，使用 Java 核定的身份与所属订单。
  */
 @RestController
 @RequestMapping("/api/agent/sessions")
 public class AgentSessionController {
-    private static final String DEMO_USER_ID = "demo-user";
-    private static final String DEMO_ORDER_ID = "OD20261015001";
     private final WebClient agentClient;
 
     public AgentSessionController(WebClient agentWebClient) {
@@ -33,21 +33,23 @@ public class AgentSessionController {
     }
 
     @PostMapping
-    public Flux<DataBuffer> create(ServerHttpResponse response) {
+    public Flux<DataBuffer> create(ServerWebExchange exchange) {
+        var customer = PortalAccessFilter.customer(exchange);
         return proxy(agentClient.post().uri("/agent/sessions")
                 .contentType(MediaType.APPLICATION_JSON)
-                .bodyValue(Map.of("user_id", DEMO_USER_ID, "order_id", DEMO_ORDER_ID)), response);
+                .bodyValue(Map.of("user_id", customer.userId(), "order_id", customer.orderId())), exchange.getResponse());
     }
 
     @GetMapping
     public Flux<DataBuffer> list(
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Integer limit,
-            ServerHttpResponse response) {
+            ServerWebExchange exchange) {
+        var customer = PortalAccessFilter.customer(exchange);
         return proxy(agentClient.get().uri(uri -> uri.path("/agent/sessions")
-                .queryParam("user_id", DEMO_USER_ID).queryParam("order_id", DEMO_ORDER_ID)
+                .queryParam("user_id", customer.userId()).queryParam("order_id", customer.orderId())
                 .queryParamIfPresent("cursor", Optional.ofNullable(cursor))
-                .queryParamIfPresent("limit", Optional.ofNullable(limit)).build()), response);
+                .queryParamIfPresent("limit", Optional.ofNullable(limit)).build()), exchange.getResponse());
     }
 
     @GetMapping("/{threadId}")
@@ -55,11 +57,12 @@ public class AgentSessionController {
             @PathVariable String threadId,
             @RequestParam(name = "after_sequence", required = false) Long afterSequence,
             @RequestParam(required = false) Integer limit,
-            ServerHttpResponse response) {
+            ServerWebExchange exchange) {
+        var customer = PortalAccessFilter.customer(exchange);
         return proxy(agentClient.get().uri(uri -> uri.path("/agent/sessions/{threadId}")
-                .queryParam("user_id", DEMO_USER_ID).queryParam("order_id", DEMO_ORDER_ID)
+                .queryParam("user_id", customer.userId()).queryParam("order_id", customer.orderId())
                 .queryParamIfPresent("after_sequence", Optional.ofNullable(afterSequence))
-                .queryParamIfPresent("limit", Optional.ofNullable(limit)).build(threadId)), response);
+                .queryParamIfPresent("limit", Optional.ofNullable(limit)).build(threadId)), exchange.getResponse());
     }
 
     private Flux<DataBuffer> proxy(WebClient.RequestHeadersSpec<?> request, ServerHttpResponse proxyResponse) {
@@ -67,7 +70,7 @@ public class AgentSessionController {
             proxyResponse.setStatusCode(response.statusCode());
             proxyResponse.getHeaders().setContentType(
                     response.headers().contentType().orElse(MediaType.APPLICATION_JSON));
-            proxyResponse.getHeaders().setCacheControl("no-cache");
+            proxyResponse.getHeaders().setCacheControl("no-store");
             return response.bodyToFlux(DataBuffer.class);
         });
     }

@@ -2,8 +2,9 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import { canRetryFaq, emptyFaqDraft, faqSyncLabel, faqSyncReason } from './faqTransport.js'
 import { useFaqMaintenance } from './useFaqMaintenance.js'
+import { portalFetch } from './portalTransport.js'
 
-const client = useFaqMaintenance()
+const client = useFaqMaintenance({ fetchImpl: portalFetch })
 const {
   items, selected, selectedId, mode, total, nextOffset, includeDeleted, syncEnabled,
   loading, detailLoading, busy, error, detailError, mutationError, notice, unavailable, hasPending,

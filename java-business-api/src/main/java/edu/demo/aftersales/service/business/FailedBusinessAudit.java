@@ -37,11 +37,11 @@ public class FailedBusinessAudit {
         recordForActor(MysqlTicketService.DEMO_CUSTOMER_ID, operationType, bizType, bizId, agentThreadId, failure);
     }
 
-    /** FAQ maintenance has a distinct trusted demo actor; existing business callers retain their identity. */
+    /** 调用方提供可信服务认证后的客户或维护者标识。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordForActor(String actorId, String operationType, String bizType, String bizId,
                                String agentThreadId, RuntimeException failure) {
-        if (!MysqlTicketService.DEMO_CUSTOMER_ID.equals(actorId) && !"demo-maintainer".equals(actorId)) {
+        if (actorId == null || actorId.length() > 64 || !IDENTIFIER.matcher(actorId).matches()) {
             throw new IllegalArgumentException("Unknown audit actor");
         }
         String code = failureCode(failure);

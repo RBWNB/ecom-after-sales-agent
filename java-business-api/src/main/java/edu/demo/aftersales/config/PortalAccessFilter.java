@@ -1,0 +1,133 @@
+package edu.demo.aftersales.config;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.stream.Collectors;
+
+import edu.demo.aftersales.entity.PortalAccount;
+import edu.demo.aftersales.service.portal.PortalAccounts;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpCookie;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.server.PathContainer.PathSegment;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.server.WebFilter;
+import org.springframework.web.server.WebFilterChain;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
+
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/12/01
+ * @Description 校验 WebFlux 请求的会话、角色和服务凭据，并在 JDBC 线程读取可信业务身份。
+ */
+@Component
+@ConditionalOnProperty(name = "after-sales.auth.mode", havingValue = "sa-token")
+public class PortalAccessFilter implements WebFilter {
+    public static final String INTERNAL_HEADER = "X-After-Sales-Internal";
+    public static final String COOKIE = "after_sales_session";
+    public static final String ACTOR = "portal.actor";
+    public static final String CUSTOMER_SCOPE = "portal.customerScope";
+    private static final CustomerScope DEMO = new CustomerScope("demo-user", "OD20261015001");
+    private final PortalAccounts accounts;
+    private final Scheduler scheduler;
+    private final byte[] internalToken;
+
+    public PortalAccessFilter(PortalAccounts accounts, Scheduler jdbcBlockingScheduler,
+                              @Value("${after-sales.auth.internal-token}") String internalToken) {
+        if (!internalToken.matches("[A-Za-z0-9._~-]{32,128}")) {
+            throw new IllegalStateException("Sa-Token 模式须配置 32 至 128 位服务凭据");
+        }
+        this.accounts = accounts;
+        this.scheduler = jdbcBlockingScheduler;
+        this.internalToken = internalToken.getBytes(StandardCharsets.UTF_8);
+    }
+
+    @Override
+    public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
+        String path = exchange.getRequest().getPath().pathWithinApplication().elements().stream()
+                .map(part -> part instanceof PathSegment segment ? segment.valueToMatch() : part.value())
+                .collect(Collectors.joining());
+        HttpMethod method = exchange.getRequest().getMethod();
+        if (under(path, "/internal")) {
+            String provided = exchange.getRequest().getHeaders().getFirst(INTERNAL_HEADER);
+            return provided != null && MessageDigest.isEqual(internalToken, provided.getBytes(StandardCharsets.UTF_8))
+                    ? chain.filter(exchange) : deny(exchange, HttpStatus.FORBIDDEN);
+        }
+        if (!under(path, "/api")) {
+            return chain.filter(exchange);
+        }
+        exchange.getResponse().getHeaders().setCacheControl("no-store");
+        if (HttpMethod.GET.equals(method) && "/api/auth/mode".equals(path)) {
+            return chain.filter(exchange);
+        }
+        if (!HttpMethod.GET.equals(method) && !HttpMethod.HEAD.equals(method)
+                && !"1".equals(exchange.getRequest().getHeaders().getFirst("X-After-Sales-Request"))) {
+            return deny(exchange, HttpStatus.FORBIDDEN);
+        }
+        if (HttpMethod.POST.equals(method) && ("/api/auth/login".equals(path) || "/api/auth/logout".equals(path))) {
+            return chain.filter(exchange);
+        }
+        String token = token(exchange);
+        if (token == null) {
+            return deny(exchange, HttpStatus.UNAUTHORIZED);
+        }
+        return Mono.fromCallable(() -> {
+            PortalAccount account = accounts.authenticate(token);
+            if (account == null) {
+                return HttpStatus.UNAUTHORIZED;
+            }
+            if (!permitted(path, account.role())) {
+                return HttpStatus.FORBIDDEN;
+            }
+            if (under(path, "/api/agent")) {
+                String order = accounts.firstOrder(account.customerId());
+                if (order == null) {
+                    return HttpStatus.NOT_FOUND;
+                }
+                exchange.getAttributes().put(CUSTOMER_SCOPE, new CustomerScope(account.customerId(), order));
+            }
+            exchange.getAttributes().put(ACTOR, account);
+            return HttpStatus.OK;
+        }).subscribeOn(scheduler).flatMap(status ->
+                status == HttpStatus.OK ? chain.filter(exchange) : deny(exchange, status));
+    }
+
+    public static String token(ServerWebExchange exchange) {
+        HttpCookie cookie = exchange.getRequest().getCookies().getFirst(COOKIE);
+        return cookie != null && cookie.getValue().matches("[A-Za-z0-9]{64}") ? cookie.getValue() : null;
+    }
+
+    public static CustomerScope customer(ServerWebExchange exchange) {
+        return exchange.getAttributeOrDefault(CUSTOMER_SCOPE, DEMO);
+    }
+
+    private static boolean permitted(String path, String role) {
+        if ("/api/auth/me".equals(path)) {
+            return true;
+        }
+        return switch (role) {
+            case PortalAccounts.CUSTOMER -> under(path, "/api/agent");
+            case PortalAccounts.AGENT -> under(path, "/api/tickets");
+            case PortalAccounts.ADMIN -> under(path, "/api/admin") || under(path, "/api/faqs");
+            default -> false;
+        };
+    }
+
+    private static boolean under(String path, String prefix) {
+        return path.equals(prefix) || path.startsWith(prefix + "/");
+    }
+
+    private static Mono<Void> deny(ServerWebExchange exchange, HttpStatus status) {
+        exchange.getResponse().setStatusCode(status);
+        return exchange.getResponse().setComplete();
+    }
+
+    /** 身份和订单均由 Java 选定，独立于请求体字段。 */
+    public record CustomerScope(String userId, String orderId) {
+    }
+}

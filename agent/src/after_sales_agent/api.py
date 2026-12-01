@@ -20,6 +20,7 @@ from after_sales_agent.rag import create_faq_retriever
 from after_sales_agent.faq_contracts import FAQContractError, FaqSyncRequest
 from after_sales_agent.faq_sync import FaqIndexSynchronizer
 from after_sales_agent.retention import RetentionWorker
+from after_sales_agent.service_auth import ServiceAuthMiddleware, internal_token, java_client
 from after_sales_agent.session_store import SessionStore
 from after_sales_agent.state_contracts import InvalidCursor, OwnershipDenied, SessionNotFound, StoreError
 
@@ -50,6 +51,7 @@ class ResumeRequest(SessionRequest):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    internal_token()
     runtime = getattr(app.state, "acceptance_runtime", None)
     if runtime is not None:
         runtime.verify_environment()
@@ -79,7 +81,7 @@ async def lifespan(app: FastAPI):
                     graph = build_graph(adapter, saver, faq_retriever=retriever, session_store=store, **options)
                     java_api = os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/")
                     async def preview_status(payload):
-                        client_factory = runtime.business_client if runtime else httpx.AsyncClient
+                        client_factory = runtime.business_client if runtime else java_client
                         async with client_factory(base_url=java_api, timeout=5) as client:
                             response = await client.post("/internal/tools/refunds/preview-status", json=payload)
                             response.raise_for_status()
@@ -104,6 +106,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="After-sales LangGraph Agent", version="0.2.0", lifespan=lifespan)
+app.add_middleware(ServiceAuthMiddleware)
 
 
 @app.exception_handler(StoreError)
@@ -161,6 +164,18 @@ async def list_sessions(user_id: str, order_id: str, cursor: str | None = None, 
 async def session_detail(thread_id: str, user_id: str, order_id: str,
                          after_sequence: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=200)):
     return await app.state.conversations.detail(thread_id, user_id, order_id, after_sequence=after_sequence, limit=limit)
+
+
+@app.get("/internal/admin/sessions")
+async def admin_sessions(user_id: str = Query(min_length=1, max_length=64), cursor: str | None = None,
+                         limit: int = Query(default=20, ge=1, le=100)):
+    return await app.state.conversations.listing(user_id, None, cursor=cursor, limit=limit)
+
+
+@app.get("/internal/admin/sessions/{thread_id}")
+async def admin_messages(thread_id: str, user_id: str = Query(min_length=1, max_length=64),
+                         after_sequence: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=200)):
+    return await app.state.conversations.admin_messages(thread_id, user_id, after_sequence=after_sequence, limit=limit)
 
 
 def stream(events):

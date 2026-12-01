@@ -5,10 +5,10 @@ import 'element-plus/theme-chalk/el-button.css'
 import 'element-plus/theme-chalk/el-input.css'
 import 'element-plus/theme-chalk/el-tag.css'
 import 'element-plus/theme-chalk/el-message.css'
-import App from './App.vue'
+import Portal from './Portal.vue'
 import './style.css'
 
-const app = createApp(App)
+const app = createApp(Portal)
 app.component('ElButton', ElButton)
 app.component('ElInput', ElInput)
 app.component('ElTag', ElTag)

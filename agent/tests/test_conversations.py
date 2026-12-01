@@ -139,7 +139,7 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.path = Path(self.directory.name) / "checkpoint.sqlite"
         self.now = datetime(2026, 10, 29, 12, tzinfo=timezone.utc)
         self.java = FakeJava()
-        self.patch = patch("after_sales_agent.graph.httpx.AsyncClient", new=self.java.client)
+        self.patch = patch("after_sales_agent.graph.java_client", new=self.java.client)
         self.patch.start()
         self.store = None
         self.saver_context = None

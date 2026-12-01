@@ -91,7 +91,7 @@ class HumanHandoffAfterFailedLookupTest(unittest.IsolatedAsyncioTestCase):
                     "refund_draft": {}, "approval_decision": {},
                     "final_answer": "", "turn_count": 0}
 
-        with patch("after_sales_agent.graph.httpx.AsyncClient", FakeJavaClient):
+        with patch("after_sales_agent.graph.java_client", FakeJavaClient):
             first = await graph.ainvoke(graph_input("请帮我查物流，查不到就转人工"), config=config)
             second = await graph.ainvoke(graph_input("另一个事项，请再次转人工处理"), config=config)
 
@@ -124,7 +124,7 @@ class HumanHandoffAfterFailedLookupTest(unittest.IsolatedAsyncioTestCase):
                         "refund_draft": {}, "approval_decision": {},
                         "final_answer": "", "turn_count": 0}
 
-            with patch("after_sales_agent.graph.httpx.AsyncClient", FakeJavaClient):
+            with patch("after_sales_agent.graph.java_client", FakeJavaClient):
                 for _ in range(2):
                     await graph.ainvoke(graph_input(), config=config)
                     self.assertTrue(has_pending_interrupt(await graph.aget_state(config)))

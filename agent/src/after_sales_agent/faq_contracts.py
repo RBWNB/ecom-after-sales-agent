@@ -8,7 +8,7 @@ import os
 import re
 from typing import Any, Literal
 
-import httpx
+from after_sales_agent.service_auth import java_client
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 
@@ -130,7 +130,7 @@ class JavaFAQAuthority:
         self.transport = transport
 
     async def _request(self, method: str, path: str, **kwargs) -> dict[str, Any]:
-        async with httpx.AsyncClient(base_url=self.base_url, timeout=5, transport=self.transport) as client:
+        async with java_client(base_url=self.base_url, timeout=5, transport=self.transport) as client:
             response = await client.request(method, path, **kwargs)
             response.raise_for_status()
             body = response.json()

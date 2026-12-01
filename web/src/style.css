@@ -12,6 +12,28 @@ button, input, textarea { font: inherit; }
 .order-chip { background: #eaf0f8; color: #65758b; padding: 7px 11px; border-radius: 9px; font-size: 11px; font-weight: 600; letter-spacing: .025em; }
 .workspace-grid { display: grid; grid-template-columns: 205px minmax(0, 1.52fr) minmax(280px, .88fr); gap: 16px; flex: 1; min-height: 600px; }
 .panel { background: rgba(255,255,255,.94); border: 1px solid #e7edf4; border-radius: 18px; box-shadow: 0 9px 28px #25436808; overflow: hidden; }
+.portal-entry { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.portal-login { width: min(100%, 380px); padding: 32px; }
+.portal-login h1 { margin: 20px 0; font-size: 21px; }
+.portal-login form, .portal-create-form { display: grid; gap: 13px; }
+.portal-login label, .portal-card label { display: grid; gap: 6px; color: #46566b; font-size: 13px; font-weight: 600; }
+.portal-login input, .portal-card input, .portal-card select { width: 100%; min-height: 38px; padding: 6px 10px; border: 1px solid #cbd8e7; border-radius: 8px; background: #fff; color: #243349; font-weight: 400; }
+.portal-error, .portal-session-error { color: #a33848; }
+.portal-session-error { padding: 12px 24px 0; }
+.portal-admin-grid { display: grid; grid-template-columns: minmax(300px, .85fr) minmax(0, 1.15fr); gap: 18px; }
+.portal-card { padding: 22px; }
+.portal-card h2 { margin: 0 0 16px; font-size: 17px; }
+.portal-list { display: grid; gap: 0; padding: 0; list-style: none; }
+.portal-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid #e7edf4; overflow-wrap: anywhere; }
+.portal-list small { display: block; color: #65758b; margin-top: 4px; }
+.portal-list-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.portal-messages { display: grid; gap: 12px; margin-top: 18px; }
+.portal-messages article { padding: 12px 16px; border-radius: 10px; background: #eef4fa; overflow-wrap: anywhere; }
+.portal-messages article p { white-space: pre-wrap; margin: 8px 0 0; }
+@media (max-width: 760px) {
+  .portal-admin-grid { grid-template-columns: minmax(0, 1fr); }
+  .portal-admin .topbar { flex-wrap: wrap; gap: 10px; }
+}
 .chat-panel { display: flex; flex-direction: column; min-height: 650px; }
 .panel-heading { padding: 20px 24px; border-bottom: 1px solid #eef2f6; }
 .panel-heading h1, .panel-heading h2 { margin: 0; color: #243349; font-size: 16px; font-weight: 700; }

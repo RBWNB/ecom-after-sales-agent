@@ -160,8 +160,11 @@ class Conversations:
 
     async def listing(self, owner, order, *, cursor=None, limit=20):
         result = await self.store.list_sessions(owner, cursor=cursor, limit=limit)
-        return {"items": [public_session(item) for item in result["items"] if item["order_id"] == order],
-                "next_cursor": result["next_cursor"]}
+        if order is None:
+            items = [{**public_session(item), "order_id": item["order_id"]} for item in result["items"]]
+        else:
+            items = [public_session(item) for item in result["items"] if item["order_id"] == order]
+        return {"items": items, "next_cursor": result["next_cursor"]}
 
     async def approval_view(self, session, values):
         approval = project_approval(session.get("pending_approval"))
@@ -193,19 +196,29 @@ class Conversations:
         page = await self.store.list_events(thread_id, owner_id=owner, after_sequence=after_sequence, limit=limit)
         values = (await self.graph.aget_state(self.config(thread_id))).values or {}
         approval = await self.approval_view(session, values)
-        messages = [{"id": item.get("message_id") or item["event_id"],
-                     "role": "user" if item["type"] == "user_message" else "assistant",
-                     "text": item.get("content", ""), "citations": item.get("citations", []),
-                     "turn_id": item.get("turn_id"), "sequence": item["sequence"], "faq_status": item.get("faq_status")}
-                    for item in page["items"] if item["type"] in ("user_message", "assistant_message")]
         unresolved = await self.store.get_unresolved(thread_id)
         question = session.get("task_state", {})
         question = ({"question_id": question["question_id"], "prompt": question.get("question", "")}
                     if question.get("question_id") else None)
-        return {"session": public_session(session), "messages": messages, "events": page["items"],
+        return {"session": public_session(session), "messages": self._messages(page), "events": page["items"],
                 "next_sequence": page["next_sequence"], "has_more": page["has_more"],
                 "approval": approval, "task_status": session["status"], "question": question,
                 "unresolved_operation": project_operation(unresolved[0]) if unresolved else None}
+
+    async def admin_messages(self, thread_id, owner, *, after_sequence=0, limit=100):
+        """Project only public messages of the customer selected by the authorized Java portal."""
+        session = await self.store.get_session(thread_id, owner)
+        page = await self.store.list_events(thread_id, owner_id=owner, after_sequence=after_sequence, limit=limit)
+        return {"session": public_session(session), "messages": self._messages(page),
+                "next_sequence": page["next_sequence"], "has_more": page["has_more"]}
+
+    @staticmethod
+    def _messages(page):
+        return [{"id": item.get("message_id") or item["event_id"],
+                 "role": "user" if item["type"] == "user_message" else "assistant",
+                 "text": item.get("content", ""), "citations": item.get("citations", []),
+                 "turn_id": item.get("turn_id"), "sequence": item["sequence"], "faq_status": item.get("faq_status")}
+                for item in page["items"] if item["type"] in ("user_message", "assistant_message")]
 
     async def _start(self, thread_id, owner, order, version):
         session = await self.get(thread_id, owner, order)

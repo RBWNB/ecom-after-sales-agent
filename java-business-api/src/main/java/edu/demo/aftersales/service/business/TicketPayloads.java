@@ -49,6 +49,10 @@ public final class TicketPayloads {
 
     public Draft draft(Map<String, Object> request) {
         requireCustomer(request);
+        return draft(request, CUSTOMER_ID);
+    }
+
+    Draft draft(Map<String, Object> request, String customerId) {
         String key = required(request.get("idempotency_key"), 128, "幂等键");
         String orderId = optional(request.get("order_id"), 40, "订单号");
         String threadId = optional(request.get("agent_thread_id"), 80, "会话 ID");
@@ -63,8 +67,8 @@ public final class TicketPayloads {
                 || request.get("context_snapshot") != null;
         if (!matterRequest) {
             String snapshot = encode(legacySnapshot(request));
-            return new Draft(CUSTOMER_ID, orderId, type, priority, goal, snapshot, key,
-                    digest(CUSTOMER_ID, orderId, type, priority, goal, snapshot, threadId),
+            return new Draft(customerId, orderId, type, priority, goal, snapshot, key,
+                    digest(customerId, orderId, type, priority, goal, snapshot, threadId),
                     threadId, null, null, null);
         }
         threadId = required(threadId, 80, "会话 ID");
@@ -75,13 +79,17 @@ public final class TicketPayloads {
         }
         String turnId = required(request.get("turn_id"), 80, "轮次 ID");
         String snapshot = encode(structuredSnapshot(request.get("context_snapshot")));
-        return new Draft(CUSTOMER_ID, orderId, type, priority, goal, snapshot, key,
-                digest(CUSTOMER_ID, orderId, type, priority, goal, snapshot, threadId, matterId, action, turnId),
+        return new Draft(customerId, orderId, type, priority, goal, snapshot, key,
+                digest(customerId, orderId, type, priority, goal, snapshot, threadId, matterId, action, turnId),
                 threadId, matterId, action, turnId);
     }
 
     public static String contextThread(Map<String, Object> request) {
         requireCustomer(request);
+        return threadId(request);
+    }
+
+    static String threadId(Map<String, Object> request) {
         return required(request.get("agent_thread_id"), 80, "会话 ID");
     }
 

@@ -1,0 +1,36 @@
+export const SESSION_ENDED = 'after-sales-session-ended'
+
+export async function portalFetch(path, options = {}) {
+  const headers = new Headers(options.headers)
+  if (!['GET', 'HEAD'].includes((options.method || 'GET').toUpperCase())) {
+    headers.set('X-After-Sales-Request', '1')
+  }
+  const response = await fetch(path, { ...options, headers })
+  if (response.status === 401 && path !== '/api/auth/login') {
+    window.dispatchEvent(new Event(SESSION_ENDED))
+  }
+  return response
+}
+
+export async function portalRequest(path, options = {}) {
+  const { body, ...request } = options
+  const response = await portalFetch(path, {
+    ...request,
+    cache: 'no-store',
+    ...(body === undefined ? {} : {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  })
+  if (!response.ok) {
+    const message = {
+      400: '请核对填写的资料。',
+      401: '账号或口令无效，或登录已过期。',
+      403: '当前账号无权执行此操作。',
+      404: '未找到对应记录。',
+      409: '账号名或客户绑定已存在。',
+    }[response.status]
+    throw new Error(message || '暂时无法完成请求，请稍后重试。')
+  }
+  return response.status === 204 ? null : response.json()
+}

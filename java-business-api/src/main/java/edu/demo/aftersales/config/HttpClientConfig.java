@@ -14,7 +14,12 @@ import org.springframework.web.reactive.function.client.WebClient;
 @Configuration
 public class HttpClientConfig {
     @Bean
-    WebClient agentWebClient(WebClient.Builder builder, @Value("${agent.base-url}") String baseUrl) {
+    WebClient agentWebClient(WebClient.Builder builder, @Value("${agent.base-url}") String baseUrl,
+                             @Value("${after-sales.auth.mode:demo}") String mode,
+                             @Value("${after-sales.auth.internal-token:}") String internalToken) {
+        if ("sa-token".equals(mode)) {
+            builder.defaultHeader(PortalAccessFilter.INTERNAL_HEADER, internalToken);
+        }
         return builder.baseUrl(baseUrl).build();
     }
 }
