@@ -27,6 +27,7 @@ from after_sales_agent.live_budget import (
     S6_EVAL_C83_LIMITS, S6_EVAL_C83_LIMIT_MICROS, S6_EVAL_C83_SETTLED_MICROS, S6_EVAL_C83_UNSETTLED_MICROS,
     S6_EVAL_C84_LIMITS, S6_EVAL_C84_LIMIT_MICROS, S6_EVAL_C84_SETTLED_MICROS, S6_EVAL_C84_UNSETTLED_MICROS,
     S6_EVAL_C85_LIMITS, S6_EVAL_C85_LIMIT_MICROS, S6_EVAL_C85_SETTLED_MICROS, S6_EVAL_C85_UNSETTLED_MICROS,
+    S6_EVAL_C86_LIMITS, S6_EVAL_C86_LIMIT_MICROS, S6_EVAL_C86_SETTLED_MICROS, S6_EVAL_C86_UNSETTLED_MICROS,
     S6_EVAL_V4_RESUME_LIMITS, S6_EVAL_V4_RESUME_LIMIT_MICROS, S6_EVAL_V4_RESUME_PROFILE,
 )
 from after_sales_agent.s6_metrics import _timing_stats, summarize_evaluation
@@ -158,14 +159,17 @@ def _reevaluation_scope(run, manifest, claim, summary, decisions):
 def _c70_ledger(run, budget, logs, *, resumed=False, c73_inheritance_sha=None, c76_inheritance_sha=None,
                 c77_inheritance_sha=None, c77_resume_inheritance_sha=None, c78_inheritance_sha=None,
                 c79_inheritance_sha=None, c80_inheritance_sha=None, c81_inheritance_sha=None,
-                c82_inheritance_sha=None, c83_inheritance_sha=None, c84_inheritance_sha=None, c85_inheritance_sha=None):
+                c82_inheritance_sha=None, c83_inheritance_sha=None, c84_inheritance_sha=None, c85_inheritance_sha=None,
+                c86_inheritance_sha=None):
     """只读验算封存账本的次数、费用和逐次对账，保留停测未对账的次数。"""
     path = run / "budget.sqlite"
     if (path.is_symlink() or path.resolve() != path or not path.is_file()
             or any(path.with_name(path.name + suffix).exists() or path.with_name(path.name + suffix).is_symlink()
                    for suffix in ("-wal", "-shm", "-journal"))):
         raise ValueError("s6_formal_c70_ledger_not_closed")
-    if c85_inheritance_sha is not None:
+    if c86_inheritance_sha is not None:
+        bound, amount, version = S6_EVAL_C86_LIMITS, S6_EVAL_C86_LIMIT_MICROS, 31
+    elif c85_inheritance_sha is not None:
         bound, amount, version = S6_EVAL_C85_LIMITS, S6_EVAL_C85_LIMIT_MICROS, 30
     elif c84_inheritance_sha is not None:
         bound, amount, version = S6_EVAL_C84_LIMITS, S6_EVAL_C84_LIMIT_MICROS, 29
@@ -276,6 +280,12 @@ def _c70_ledger(run, budget, logs, *, resumed=False, c73_inheritance_sha=None, c
             if inheritance is None or tuple(inheritance) != (
                     c85_inheritance_sha, 136, 37, S6_EVAL_C85_SETTLED_MICROS, S6_EVAL_C85_UNSETTLED_MICROS):
                 raise ValueError("s6_c85_ledger_inheritance_invalid")
+        if c86_inheritance_sha is not None:
+            inheritance = db.execute("SELECT lineage_sha256,qwen_http,query_http,settled_micros,unsettled_reserved_micros "
+                                     "FROM live_budget_c86_inheritance WHERE singleton=1").fetchone()
+            if inheritance is None or tuple(inheritance) != (
+                    c86_inheritance_sha, 155, 44, S6_EVAL_C86_SETTLED_MICROS, S6_EVAL_C86_UNSETTLED_MICROS):
+                raise ValueError("s6_c86_ledger_inheritance_invalid")
         segments = {row["segment"]: row["sealed"] for row in db.execute("SELECT segment,sealed FROM live_budget_segments")}
         attempts = {row[0]: BudgetLedger._http_receipt(db, row[0]) for row in db.execute(
             "SELECT attempt_id FROM live_budget_attempts")}

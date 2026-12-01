@@ -71,14 +71,16 @@ def _coverage_phase(ids, finished, rows, logs, *, inherited_logs=None):
 
 
 def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=False, c79=False,
-              c80=False, c81=False, c82=False, c83=False, c84=False, c85=False):
+              c80=False, c81=False, c82=False, c83=False, c84=False, c85=False, c86=False):
     """只重读封存证据，可对已停测批次生成未派发及未结算清单。"""
     target(run)
     starter_gate = c81 or c82 or c83 or c84 or c85
-    coverage_first = c79 or c80 or starter_gate
+    coverage_first = c79 or c80 or c86 or starter_gate
     async_review = c78 or coverage_first
     if async_review:
-        if c85:
+        if c86:
+            import s6_eval_c86 as version
+        elif c85:
             import s6_eval_c85 as version
         elif c84:
             import s6_eval_c84 as version
@@ -249,13 +251,14 @@ def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=
     binding_key = {"C73": "c73_inheritance_sha", "C76": "c76_inheritance_sha", "C77": "c77_inheritance_sha",
                    "C77R1": "c77_resume_inheritance_sha", "C78": "c78_inheritance_sha", "C79": "c79_inheritance_sha",
                    "C80": "c80_inheritance_sha", "C81": "c81_inheritance_sha", "C82": "c82_inheritance_sha",
-                   "C83": "c83_inheritance_sha", "C84": "c84_inheritance_sha", "C85": "c85_inheritance_sha"}[reference]
+                   "C83": "c83_inheritance_sha", "C84": "c84_inheritance_sha", "C85": "c85_inheritance_sha",
+                   "C86": "c86_inheritance_sha"}[reference]
     budget = _c70_ledger(run, summary["budget"], logs, **{binding_key: claim["budget_inheritance_sha256"]})
     if budget["http_attempts"] != summary["supplier_http"]:
         raise ValueError("s6_c73_score_http_count_invalid")
     current = {row["sample_id"]: row["verdict"] for row in rows if row["sample_id"] in ids}
     complete = not halted and not pending and len(logs) == len(ids)
-    inherited_logs = lineage["coverage_log_sha256"] if c80 else {}
+    inherited_logs = lineage["coverage_log_sha256"] if c80 or c86 else {}
     if inherited_logs.keys() & set(ids):
         raise ValueError("s6_c80_inherited_coverage_dispatched")
     metrics = summarize_evaluation(manifest, {"schema_version": 1, "manifest_sha256": digest, "halted": halted,
@@ -266,15 +269,15 @@ def score_run(run, reviews=None, *, c76=False, c77=False, c77_resume=False, c78=
     coverage_finished = [*inherited_logs, *finished]
     phase = {"coverage_phase": _coverage_phase(version.COVERAGE_ORDER, coverage_finished, rows, logs,
                                               inherited_logs=inherited_logs)} if coverage_first else {}
-    if c80 or starter_gate:
+    if c80 or c86 or starter_gate:
         phase["inherited_unsettled_reserved_micros"] = history["unsettled_reserved_micros"]
     return {"run_id": run.name, "metrics": metrics, "budget_audit": budget, **phase, **starter_phase,
             "combined_usage": {"http_attempts": budget["http_attempts"] + history["total_http"],
                                "committed_upper_micros": budget["committed_upper_micros"] + history["limit_micros"]},
             "unsettled_reserved_micros": summary["budget"]["money"]["unsettled_reserved_micros"],
             "inherited_samples": list(inherited_ids), "technical_faults": list(FAULTS), "current_sample_verdicts": current,
-            ("safety_latency" if starter_gate else "blind_safety_latency" if coverage_first else "s08b_s10b_latency" if c78 else "s07b_latency" if c77 or c77_resume else "s06b_latency" if c76 else "s05b_latency"):
-                {"expected_segments": 31 if starter_gate else 8 if coverage_first else 2 if c78 else 4 if c77 or c77_resume else 3,
+            ("safety_latency" if starter_gate or c86 else "blind_safety_latency" if coverage_first else "s08b_s10b_latency" if c78 else "s07b_latency" if c77 or c77_resume else "s06b_latency" if c76 else "s05b_latency"):
+                {"expected_segments": 31 if starter_gate or c86 else 8 if coverage_first else 2 if c78 else 4 if c77 or c77_resume else 3,
                  **_timing_stats(blind_times)},
             "verdict_counts": dict(Counter(current.values())),
             "semantic_review_pending": pending, "failed_sample": failed, "stop_code": summary["stop_code"],

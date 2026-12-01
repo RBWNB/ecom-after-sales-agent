@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from after_sales_agent.live_budget import (
     BudgetError, BudgetLedger, S6_EVAL_C81_PROFILE, S6_EVAL_C82_PROFILE, S6_EVAL_C83_PROFILE,
-    S6_EVAL_C84_PROFILE, S6_EVAL_C85_PROFILE, S6_EVAL_PROFILE,
+    S6_EVAL_C84_PROFILE, S6_EVAL_C85_PROFILE, S6_EVAL_C86_PROFILE, S6_EVAL_PROFILE,
 )
 from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
 from prepare_s6_evaluation import manifest_sha256
@@ -192,3 +192,36 @@ class C81ExecutionTests(IsolatedAsyncioTestCase):
             self.assertEqual((audit["http_attempts"], audit["committed_upper_micros"]), (0, 0))
             with self.assertRaisesRegex(ValueError, "s6_c85_ledger_inheritance_invalid"):
                 _c70_ledger(run, snapshot, [], c85_inheritance_sha="e" * 64)
+
+    def test_c86_deducts_all_completed_starter_calls_and_keeps_unknown_reserves(self):
+        digest = "f" * 64
+        history = {"qwen_http": 155, "query_http": 44, "settled_micros": 207_133,
+                   "unsettled_reserved_micros": 3_461_685}
+        with TemporaryDirectory() as directory:
+            run = Path(directory).resolve() / "work" / S6_EVAL_PROFILE / str(uuid4())
+            ledger = BudgetLedger(run / "budget.sqlite", run.name, profile=S6_EVAL_C86_PROFILE)
+            try:
+                ledger.configure_money(limit_micros=1_331_182, policy_sha256=FLASH_POLICY_SHA,
+                                       qwen_attempt_micros=FLASH_COST_POLICY["qwen_attempt_micros"],
+                                       embedding_attempt_micros=FLASH_COST_POLICY["embedding_attempt_micros"])
+                for invalid in ({"qwen_http": 136}, {"query_http": 37}, {"settled_micros": 179_315},
+                                {"unsettled_reserved_micros": 2_307_790}):
+                    with self.subTest(invalid=invalid):
+                        with self.assertRaisesRegex(BudgetError, "eval_c86_inheritance_invalid"):
+                            ledger.bind_c86_inheritance(digest, **{**history, **invalid})
+                ledger.bind_c86_inheritance(digest, **history)
+                self.assertEqual(ledger.eval_inheritance_digest(S6_EVAL_C86_PROFILE), digest)
+                snapshot = json.loads(json.dumps(ledger.snapshot()))
+            finally:
+                ledger.close()
+            self.assertEqual(snapshot["schema_version"], 31)
+            limits = snapshot["limits"]
+            self.assertEqual((limits["qwen_calls"], limits["qwen_http_attempts"], limits["query_calls"],
+                              limits["index_calls"], limits["total_http_attempts"]), (603, 603, 133, 0, 736))
+            self.assertEqual((limits["qwen_attempts_per_call"], limits["embedding_attempts_per_call"]), (1, 1))
+            self.assertEqual(snapshot["money"]["remaining_micros"], 1_331_182)
+            self.assertEqual(snapshot["money"]["remaining_micros"] + 207_133 + 3_461_685, 5_000_000)
+            audit = _c70_ledger(run, snapshot, [], c86_inheritance_sha=digest)
+            self.assertEqual((audit["http_attempts"], audit["committed_upper_micros"]), (0, 0))
+            with self.assertRaisesRegex(ValueError, "s6_c86_ledger_inheritance_invalid"):
+                _c70_ledger(run, snapshot, [], c86_inheritance_sha="e" * 64)

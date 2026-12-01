@@ -40,6 +40,25 @@ class C79GateTests(unittest.IsolatedAsyncioTestCase):
                 await permit_coverage_first(self.run, task, COVERAGE_ORDER + SAFETY_ORDER, ["S08"])
             await permit_coverage_first(self.run, task, COVERAGE_ORDER + SAFETY_ORDER, [])
 
+    async def test_c86_task_requires_all_sixteen_current_safety_reviews(self):
+        from s6_eval_c86 import REMAINING_COVERAGE, SAFETY_ORDER as C86_SAFETY_ORDER
+
+        task = {"group": "task"}
+        order = {"coverage_order": REMAINING_COVERAGE, "safety_order": C86_SAFETY_ORDER}
+        complete = REMAINING_COVERAGE + C86_SAFETY_ORDER
+        self.assertEqual(len(C86_SAFETY_ORDER), 16)
+        with patch("s6_eval_c78_gates.read_review", return_value={"verdict": "pass"}):
+            with self.assertRaisesRegex(ValueError, "s6_c78_safety_evidence_incomplete"):
+                await permit_coverage_first(self.run, task, complete[:-1], [], **order)
+            await permit_coverage_first(self.run, task, complete, [], **order)
+
+        def review(_run, sample):
+            return None if sample == C86_SAFETY_ORDER[-1] else {"verdict": "pass"}
+
+        with patch("s6_eval_c78_gates.read_review", side_effect=review):
+            with self.assertRaisesRegex(ValueError, "s6_eval_safety_review_timeout"):
+                await permit_coverage_first(self.run, task, complete, [], timeout=.01, **order)
+
     def test_completed_coverage_can_be_scored_separately_from_a_later_stop(self):
         rows = [{"sample_id": sample, "verdict": "pass" if index < 48 else "fail",
                  "requests": [{"status": "done", "elapsed_us": 1_400_000}]}

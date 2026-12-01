@@ -163,7 +163,8 @@ def stage_record(run, sample, ordinal, *, publish=False):
     proof = read(folder / f"stage-{ordinal}.json")
     versions = {"s6-independent-c73", "s6-independent-c76", "s6-independent-c77", "s6-independent-c77-resume",
                 "s6-independent-c78", "s6-independent-c79", "s6-independent-c80", "s6-independent-c81",
-                "s6-independent-c82", "s6-independent-c83", "s6-independent-c84", "s6-independent-c85"}
+                "s6-independent-c82", "s6-independent-c83", "s6-independent-c84", "s6-independent-c85",
+                "s6-independent-c86"}
     _require(manifest["dataset_version"] in versions and sample in manifest["execution_order"]
              and case["sample_id"] == sample and len(proof["turns"]) == ordinal
              and manifest_sha256(case) == next(row["case_sha256"] for row in manifest["samples"]
@@ -213,7 +214,7 @@ def run_seal(run):
     version = read(run / "manifest.json").get("dataset_version")
     if version in {"s6-independent-c77", "s6-independent-c77-resume", "s6-independent-c78", "s6-independent-c79",
                    "s6-independent-c80", "s6-independent-c81", "s6-independent-c82", "s6-independent-c83",
-                   "s6-independent-c84", "s6-independent-c85"}:
+                   "s6-independent-c84", "s6-independent-c85", "s6-independent-c86"}:
         evidence.add("safe-preview-miss.json")
     if version in {"s6-independent-c81", "s6-independent-c82", "s6-independent-c83", "s6-independent-c84",
                    "s6-independent-c85"}:
