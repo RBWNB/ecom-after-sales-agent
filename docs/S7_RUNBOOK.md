@@ -38,6 +38,8 @@ MAVEN_USER_HOME=../work/cache/maven-home \
 
 Java 监听 `127.0.0.1:8080`，在 `after_sales_s7` 执行 Flyway V1–V8。Java 与 Agent 的内部认证使用生成的同一服务凭据。新建库首次 Java 启动会使用 `secrets/admin_password` 初始化 `admin`，已有账号的实例沿用原口令。下次运行 `up` 会从生成的 Java 环境文件移除一次性管理员口令值。继续把这些配置和凭据文件保留在私有目录。
 
+Java 控制台默认以 INFO 记录 HTTP 方法、路径、状态码和耗时，查询参数、请求头及正文均省略。聊天和审批的 SSE 请求在流结束时记录。需要关闭时，可添加应用参数 `--logging.level.reactor.netty.http.server.AccessLog=OFF`。
+
 **Vue**
 
 ```bash
