@@ -1,0 +1,131 @@
+x-runtime: &runtime
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 30s
+  logging:
+    driver: local
+    options:
+      max-size: 10m
+      max-file: '3'
+
+services:
+  gateway:
+    <<: *runtime
+    image: after-sales-s7/gateway:${S7_IMAGE_TAG:?}
+    build:
+      context: .
+      dockerfile: deploy/s7/gateway.Dockerfile
+    pull_policy: never
+    ports:
+      - '127.0.0.1:${S7_PORT:?}:8080'
+    networks: [front]
+    depends_on:
+      java:
+        condition: service_healthy
+      agent:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD-SHELL, 'wget -qO /dev/null http://127.0.0.1:8080/']
+      interval: 5s
+      timeout: 3s
+      retries: 6
+
+  java:
+    <<: *runtime
+    image: after-sales-s7/java:${S7_IMAGE_TAG:?}
+    build:
+      context: .
+      dockerfile: deploy/s7/java.Dockerfile
+    pull_policy: never
+    environment:
+      AFTER_SALES_AUTH_MODE: sa-token
+      AFTER_SALES_SECURE_COOKIE: 'false'
+      SPRING_PROFILES_ACTIVE: business-mysql
+      MYSQL_JDBC_URL: 'jdbc:mysql://mysql:3306/after_sales_s7?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true'
+      MYSQL_USER: s7_app
+      SERVER_ADDRESS: 0.0.0.0
+      PYTHON_AGENT_URL: http://agent:8000
+      FAQ_INDEX_SYNC_ENABLED: 'false'
+    secrets: [internal_token, mysql_password]
+    networks: [front, agent, database]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, /opt/s7/java-health.sh]
+      interval: 5s
+      timeout: 4s
+      start_period: 25s
+      retries: 12
+
+  agent:
+    <<: *runtime
+    image: after-sales-s7/agent:${S7_IMAGE_TAG:?}
+    build:
+      context: .
+      dockerfile: deploy/s7/agent.Dockerfile
+    pull_policy: never
+    environment:
+      AFTER_SALES_AUTH_MODE: sa-token
+      JAVA_BUSINESS_API: http://java:8080
+      AGENT_MODEL_PROVIDER: mock
+      FAQ_INDEX_SYNC_ENABLED: 'false'
+      AI_CALL_LOG_ENABLED: 'false'
+      ANONYMIZED_TELEMETRY: 'False'
+      AGENT_CHECKPOINT_DB: /data/conversations/checkpoints.sqlite
+      FAQ_CHROMA_PATH: /data/chroma
+    secrets: [internal_token]
+    volumes:
+      - conversations:/data/conversations
+      - chroma:/data/chroma
+    networks: [agent]
+    depends_on:
+      java:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import json,urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2))['model_provider'] == 'mock'"]
+      interval: 5s
+      timeout: 3s
+      start_period: 15s
+      retries: 12
+
+  mysql:
+    <<: *runtime
+    image: ${S7_MYSQL_IMAGE:?}
+    environment:
+      MYSQL_DATABASE: after_sales_s7
+      MYSQL_USER: s7_app
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_password
+      TZ: UTC
+    secrets: [mysql_root_password, mysql_password]
+    volumes:
+      - mysql:/var/lib/mysql
+      - ./deploy/s7/mysql-client.sh:/opt/s7/mysql-client.sh:ro
+    networks: [database]
+    healthcheck:
+      test: [CMD, sh, /opt/s7/mysql-client.sh, mysql, --batch, --skip-column-names, -e, 'SELECT 1']
+      interval: 5s
+      timeout: 3s
+      start_period: 40s
+      retries: 12
+
+networks:
+  front: {}
+  agent:
+    internal: true
+  database:
+    internal: true
+
+volumes:
+  mysql:
+  conversations:
+  chroma:
+
+secrets:
+  internal_token:
+    file: ${S7_SECRET_DIR:?}/internal_token
+  mysql_root_password:
+    file: ${S7_SECRET_DIR:?}/mysql_root_password
+  mysql_password:
+    file: ${S7_SECRET_DIR:?}/mysql_password

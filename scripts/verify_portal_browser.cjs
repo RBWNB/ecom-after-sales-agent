@@ -35,7 +35,7 @@ async function verify(page, phase) {
     return events
   }
 
-  await page.goto('http://127.0.0.1:5173/')
+  await page.goto(process.env.PORTAL_BASE_URL || 'http://127.0.0.1:5173/')
   if (phase === 'expiry') {
     await login('client-b')
     await page.getByText('订单 OD20261201002', { exact: true }).waitFor()

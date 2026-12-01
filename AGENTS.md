@@ -70,6 +70,7 @@
 64. [C86 实测](docs/S6_S06_FOLLOWUP.md#c86-实测与预算停测)：继承八条并补齐覆盖，26/60，低于 80%。安全封存 8/20 通过，S07 预留不足后停测。新增 170 次 HTTP、¥0.178942 上界均结算，任务及完整主时延待测。
 65. [C87 无付费修复](docs/S6_S06_FOLLOWUP.md#c87-无付费修复)：S05、三类政策应用与 S07 对账回归通过，Agent 435 项、评测脚本 71 项、Chrome 与独立 MySQL 的技术对照四场。原正式指标沿用，下一步 [C46 后台实施对齐](docs/RBAC_SELECTION_PROPOSAL.md#13-毕业交付实施切片待确认)。
 66. [C88 毕业后台](docs/RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)：Sa-Token 登录模式、客户与坐席账号管理、共享工单队列和管理员跨用户对话审计。使用独立 V8 库与 Agent 状态。默认演示入口继续支持 S1–S6。 后续[完整验收](docs/RBAC_SELECTION_PROPOSAL.md#15-登录模式完整验收)已验证双服务重启、过期重新登录和逐页审计，Java 53 项通过、零跳过。
+67. [C89 S7 本机部署](docs/S7_REPORT.md)：macOS ARM、全栈 Compose、回环 HTTP、独立新库与状态卷。发布镜像经实际 Chrome、V7→V8 和新卷恢复通过，模型出站为零。运行和复跑见 [S7 操作手册](docs/S7_RUNBOOK.md)。
 
 详细来源按需读取，避免每次加载整个历史：
 

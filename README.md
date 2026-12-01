@@ -129,6 +129,8 @@ Java业务默认保留无数据库的内存演示；启用`business-mysql`后，
 
 ## 毕业后台 Sa-Token 模式
 
+S7 提供 C89 确认的全栈本机 Compose 入口，默认监听 `http://127.0.0.1:18080`，独立库与 Agent 卷、Mock 和无供应商 Key。使用 [S7 Compose 操作手册](docs/S7_RUNBOOK.md#干净启动) 从干净环境构建、启动及验证备份恢复。下列命令保留给本机开发及 C88 验收复跑。
+
 准备独立 MySQL 数据库和独立 Agent 数据目录。在 Java 及 Python 两个进程设置相同的 `AFTER_SALES_AUTH_MODE=sa-token`、`AFTER_SALES_INTERNAL_TOKEN`，服务凭据可用 `openssl rand -hex 32` 生成并由环境传入。Java 另设 `SPRING_PROFILES_ACTIVE=business-mysql` 和该独立库的 `MYSQL_JDBC_URL`、`MYSQL_USER`、`MYSQL_PASSWORD`，首次启动设置 `AFTER_SALES_ADMIN_PASSWORD`（至少 12 字符）；管理员名默认 `admin`，可在首次初始化前通过 `AFTER_SALES_ADMIN_USERNAME` 指定。Python 设置独立的 `AGENT_CHECKPOINT_DB`、`FAQ_CHROMA_PATH`，无付费演练使用 `AGENT_MODEL_PROVIDER=mock` 和关闭 FAQ 同步。然后按上面的三个命令分别启动。
 
 打开 `http://127.0.0.1:5173`，用管理员账号创建客户与坐席。将一个客户账号绑定已有的 `demo-user` 业务档案，即可复用种子订单。新建业务档案需要该客户已有订单才会开放聊天工作台。坐席登录后进入共享工单队列；管理员可从账号列表分页查阅客户对话，成功读取会写入 Java 审计。Web、Java 和 Python 本地运行，正式 HTTPS 环境应启用 `AFTER_SALES_SECURE_COOKIE=true`。

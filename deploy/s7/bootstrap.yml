@@ -1,0 +1,7 @@
+services:
+  java:
+    secrets: [admin_password]
+
+secrets:
+  admin_password:
+    file: ${S7_SECRET_DIR:?}/admin_password

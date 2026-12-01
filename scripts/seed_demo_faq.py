@@ -14,11 +14,12 @@ import uuid
 import httpx
 
 from after_sales_agent.faq_index import read_approved_demo_faqs
+from after_sales_agent.service_auth import java_client
 
 
 async def seed(java_url: str) -> list[dict]:
     results = []
-    async with httpx.AsyncClient(base_url=java_url.rstrip("/"), timeout=10) as client:
+    async with java_client(base_url=java_url.rstrip("/"), timeout=10) as client:
         for faq in read_approved_demo_faqs():
             metadata = faq["metadata"]
             request = {"faq_id": faq["id"],

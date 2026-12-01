@@ -34,8 +34,8 @@
 | Web | Vue 3.5.43 + Element Plus 2.14.7 | 前端方向来自材料并被原型采用；精确版本已锁定、构建通过 |
 | Web 构建 | Vite 8.3.4 + @vitejs/plugin-vue 6.0.10 | 当前 package.json/package-lock 基线 |
 | Node | 24.19.0；engines 为 >=24.19.0 <25 | .nvmrc 固定开发版本；已有本机构建记录 |
-| 部署 | 本机脚本 + MySQL Docker Compose | 当前只有 mysql:8.4.13 的 Compose；Engine 29.7.2/Compose 5.4.0 是既有本机记录 |
-| 完整多服务部署 | Docker Compose 方向来自开题材料 | Java/Python/Web 容器与网关、卷、服务网络设计未定稿、未实现 |
+| 本地开发 | 本机脚本 + MySQL Docker Compose | 历史演示与评测沿用既有脚本和环境隔离 |
+| S7 本机部署 | Docker Compose，Nginx 静态 Web 与同源 `/api`，Java JAR、单 worker Agent、MySQL 8.4.13 | C89 确认 macOS ARM 回环部署，独立项目与卷，默认 Mock。见 [S7 操作手册](S7_RUNBOOK.md) |
 | Redis / WebSocket | 当前不引入 | Redis 首版暂缓；实时坐席聊天未进入 MVP，现有流式事件采用 SSE |
 
 精确依赖来源：[pom.xml](../java-business-api/pom.xml)、[pyproject.toml](../agent/pyproject.toml)、[requirements.lock](../agent/requirements.lock)、[uv.lock](../agent/uv.lock)、[package.json](../web/package.json)、[package-lock.json](../web/package-lock.json)。以上是本项目版本快照，不宣称这些是当前最新发行版。
@@ -70,7 +70,7 @@ flowchart LR
 - **Agent 编排层**：维护图状态、拆分 FAQ 与业务事实需求、调用允许工具、检查结果、进入 HITL 和组织答复。
 - **模型适配层**：包装 provider/model、消息、工具调用、能力声明、usage、结束原因及异常，降低图对供应商的依赖。当前公共类型仍含 LangChain AIMessage，不是完全脱离 LangChain 的自定义消息协议。
 - **RAG子系统**：Java/MySQL保存在线权威政策正文，Markdown为种子来源档案；向量索引是可重建派生物。候选与输出前均核对Java来源快照，证据支持度仍独立于Java业务许可。
-- **部署层**：当前为本机单进程 Python、Java 服务、Vite 和本地 MySQL 容器，未完成全栈容器化。
+- **部署层**：本地开发仍可通过 Vite、Java、Python 和 MySQL 容器运行。S7 单设 Docker Compose 项目，只有 Nginx 发布回环端口，Java 联接网关、Agent 和 MySQL，Agent 和 MySQL 位于独立内部网络。[S7 操作手册](S7_RUNBOOK.md)
 
 ### 毕业后台登录模式
 
@@ -174,6 +174,8 @@ Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生
 | FAQ/政策正文与派生索引 | 所选MySQL的faq_document＋Chroma | Java/MySQL为在线权威源，Python经HTTP取源及核验；Markdown保留来源档案，Chroma可重建 |
 
 原演示库仍为Flyway V1—V4九表。S3独立库追加V5后为十表，S4代码追加V6和V7后为十三表。V1部分表由business-mysql复用，V1—V5脚本保留原样。
+
+S7 登录模式使用独立 MySQL `after_sales_s7`。V8 增加认证账号及审计操作者列。现有业务表、事务和支付模拟边界继续沿用，SQLite 会话与 Chroma 派生索引使用各自的 Compose 命名卷。
 
 | 表 | 用途与核心关系 |
 |---|---|
