@@ -130,10 +130,10 @@ async def read_managed_sources(authority) -> list[FAQSource]:
     return sources
 
 
-async def check_managed_index(path: str | Path, config: IndexConfig, authority) -> dict[str, Any]:
+async def check_managed_index(path: str | Path, config: IndexConfig, authority, *, chroma_url=None) -> dict[str, Any]:
     """Read-only reconciliation; never turns missing vectors into source records."""
     from after_sales_agent.faq_sync import FaqIndexSynchronizer, blocking_write
-    worker = FaqIndexSynchronizer(path, authority=authority, config=config, enabled=False)
+    worker = FaqIndexSynchronizer(path, authority=authority, config=config, enabled=False, chroma_url=chroma_url)
     sources = await read_managed_sources(authority)
     expected = {source.faq_id: source for source in sources if not source.deleted and source.active}
 
@@ -153,8 +153,10 @@ async def check_managed_index(path: str | Path, config: IndexConfig, authority) 
     return await blocking_write(check)
 
 
-async def rebuild_managed_index(path: str | Path, config: IndexConfig, authority, embedder) -> dict[str, Any]:
-    """Build into a new, explicit staging directory; never deletes a collection."""
+async def rebuild_managed_index(path: str | Path, config: IndexConfig, authority, embedder,
+                                *, chroma_url=None) -> dict[str, Any]:
+    """Build an isolated collection and save its manifest in a new directory."""
+    from chromadb.errors import NotFoundError
     from after_sales_agent.faq_sync import FaqIndexSynchronizer, blocking_write
     target = Path(path).resolve()
     live = Path(os.getenv("FAQ_CHROMA_PATH", PROJECT_ROOT / "work" / "faq-index" / "chroma")).resolve()
@@ -163,9 +165,24 @@ async def rebuild_managed_index(path: str | Path, config: IndexConfig, authority
         raise FAQContractError("FAQ_REBUILD_TARGET_NOT_ISOLATED")
     sources = await read_managed_sources(authority)
     snapshot = {s.faq_id: (s.desired_revision, s.content_hash, s.deleted) for s in sources}
-    worker = FaqIndexSynchronizer(target, authority=authority, embedder=embedder, config=config, enabled=True)
+    worker = FaqIndexSynchronizer(target, authority=authority, embedder=embedder, config=config, enabled=True,
+                                 chroma_url=chroma_url)
+
+    def prepare_target():
+        if not chroma_url:
+            worker._collection(create=True)
+            return
+        # Shared server collections need an atomic create even when the local manifest path is new.
+        client = worker._client()
+        try:
+            client.get_collection(config.collection)
+        except NotFoundError:
+            client.create_collection(config.collection, metadata=config.collection_metadata())
+        else:
+            raise FAQContractError("FAQ_REBUILD_TARGET_NOT_ISOLATED")
+
     # Creating an empty staging collection is necessary for a legitimately empty source set.
-    await blocking_write(lambda: worker._collection(create=True))
+    await blocking_write(prepare_target)
     for source in sources:
         if source.deleted or not source.active:
             continue
@@ -180,7 +197,9 @@ async def rebuild_managed_index(path: str | Path, config: IndexConfig, authority
     current_sources = await read_managed_sources(authority)
     if {s.faq_id: (s.desired_revision, s.content_hash, s.deleted) for s in current_sources} != snapshot:
         raise FAQContractError("FAQ_SOURCE_CHANGED_DURING_REBUILD")
-    result = await check_managed_index(target, config, authority)
+    result = await check_managed_index(target, config, authority, chroma_url=chroma_url)
+    if chroma_url:
+        target.mkdir(parents=True)
     (target / "rebuild-manifest.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     return result
 
@@ -190,23 +209,28 @@ async def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("check", "rebuild"):
         command = commands.add_parser(name)
-        command.add_argument("--path", required=True, help="显式索引目录；rebuild必须是尚不存在的隔离目录")
+        command.add_argument("--chroma-url", default=os.getenv("FAQ_CHROMA_URL"), help="Chroma HTTP 服务地址")
+        command.add_argument("--path", required=name == "rebuild",
+                             help="本地索引目录；HTTP 重建时用于保存验证清单的新目录")
         command.add_argument("--collection", required=True, help="显式集合名；rebuild不得使用当前或旧演示集合名")
         if name == "rebuild":
             command.add_argument("--confirm-paid-embedding", action="store_true",
                                  help="明确知悉本命令会调用真实Embedding并可能计费")
     args = parser.parse_args()
+    if not args.path and not args.chroma_url:
+        parser.error("本地索引检查需要 --path")
     config = IndexConfig.from_env()
     config = IndexConfig(config.model, config.dimension, args.collection)
     authority = JavaFAQAuthority()
     async with active_call_logging_from_env() as sink:
         if args.command == "check":
-            result = await check_managed_index(args.path, config, authority)
+            result = await check_managed_index(args.path or ".", config, authority, chroma_url=args.chroma_url)
         else:
             if not args.confirm_paid_embedding:
                 parser.error("rebuild需要显式--confirm-paid-embedding；未发起付费调用")
             from after_sales_agent.faq_sync import DashScopeDocumentEmbedder
-            result = await rebuild_managed_index(args.path, config, authority, DashScopeDocumentEmbedder())
+            result = await rebuild_managed_index(args.path, config, authority, DashScopeDocumentEmbedder(),
+                                                 chroma_url=args.chroma_url)
         print(json.dumps(result, ensure_ascii=False))
         if sink.enabled:
             print(f"Embedding 调用日志对账：{await sink.flush()}")

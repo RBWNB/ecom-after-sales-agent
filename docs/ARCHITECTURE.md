@@ -29,13 +29,13 @@
 | 聊天模型接入 | langchain-openai 1.7.1，ChatOpenAI compatible API | 当前实现；统一 ModelAdapter 包装供应商调用 |
 | 对话/核验模型 | 百炼 qwen-plus | 用户确认首版与同模型独立核验；别名不是不可变模型快照 |
 | Embedding | 百炼 text-embedding-v4，1024 维 | 用户明确确认；document/query 类型分别用于建索引/查询，已实际连通 |
-| RAG | ChromaDB 1.5.9 PersistentClient | 当前锁定、检索已验证；适合单机原型，非已确认的多实例生产方案 |
+| RAG | ChromaDB 1.5.9 | C90 S7 使用 HTTP 连接单机 Chroma；历史演示和受控评测使用 PersistentClient |
 | 辅助 Python 依赖 | httpx 0.28.1；Pydantic 2.14.1 等 | 以 requirements.lock/uv.lock 为准，不逐个视作用户选型决策 |
 | Web | Vue 3.5.43 + Element Plus 2.14.7 | 前端方向来自材料并被原型采用；精确版本已锁定、构建通过 |
 | Web 构建 | Vite 8.3.4 + @vitejs/plugin-vue 6.0.10 | 当前 package.json/package-lock 基线 |
 | Node | 24.19.0；engines 为 >=24.19.0 <25 | .nvmrc 固定开发版本；已有本机构建记录 |
 | 本地开发 | 本机脚本 + MySQL Docker Compose | 历史演示与评测沿用既有脚本和环境隔离 |
-| S7 本机部署 | Docker Compose，Nginx 静态 Web 与同源 `/api`，Java JAR、单 worker Agent、MySQL 8.4.13 | C89 确认 macOS ARM 回环部署，独立项目与卷，默认 Mock。见 [S7 操作手册](S7_RUNBOOK.md) |
+| S7 本机部署 | Compose 启动 MySQL 与 Chroma；Vue、Java 与单 worker Agent 在宿主机手动启动 | C89 确认 macOS ARM 回环和独立数据，C90 确认应用手动启动，默认 Mock。见 [S7 操作手册](S7_RUNBOOK.md) |
 | Redis / WebSocket | 当前不引入 | Redis 首版暂缓；实时坐席聊天未进入 MVP，现有流式事件采用 SSE |
 
 精确依赖来源：[pom.xml](../java-business-api/pom.xml)、[pyproject.toml](../agent/pyproject.toml)、[requirements.lock](../agent/requirements.lock)、[uv.lock](../agent/uv.lock)、[package.json](../web/package.json)、[package-lock.json](../web/package-lock.json)。以上是本项目版本快照，不宣称这些是当前最新发行版。
@@ -70,7 +70,7 @@ flowchart LR
 - **Agent 编排层**：维护图状态、拆分 FAQ 与业务事实需求、调用允许工具、检查结果、进入 HITL 和组织答复。
 - **模型适配层**：包装 provider/model、消息、工具调用、能力声明、usage、结束原因及异常，降低图对供应商的依赖。当前公共类型仍含 LangChain AIMessage，不是完全脱离 LangChain 的自定义消息协议。
 - **RAG子系统**：Java/MySQL保存在线权威政策正文，Markdown为种子来源档案；向量索引是可重建派生物。候选与输出前均核对Java来源快照，证据支持度仍独立于Java业务许可。
-- **部署层**：本地开发仍可通过 Vite、Java、Python 和 MySQL 容器运行。S7 单设 Docker Compose 项目，只有 Nginx 发布回环端口，Java 联接网关、Agent 和 MySQL，Agent 和 MySQL 位于独立内部网络。[S7 操作手册](S7_RUNBOOK.md)
+- **部署层**：S7 使用独立 Docker Compose 项目，MySQL 与 Chroma 仅发布回环端口。Vite 在宿主机同源转发 `/api` 至 Java，Java 代理 Agent。Java 访问 MySQL，Agent 经 HTTP 查询 Chroma，并经内部认证的 Java 接口核对 FAQ 来源。[S7 操作手册](S7_RUNBOOK.md)
 
 ### 毕业后台登录模式
 
@@ -175,7 +175,7 @@ Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生
 
 原演示库仍为Flyway V1—V4九表。S3独立库追加V5后为十表，S4代码追加V6和V7后为十三表。V1部分表由business-mysql复用，V1—V5脚本保留原样。
 
-S7 登录模式使用独立 MySQL `after_sales_s7`。V8 增加认证账号及审计操作者列。现有业务表、事务和支付模拟边界继续沿用，SQLite 会话与 Chroma 派生索引使用各自的 Compose 命名卷。
+S7 登录模式使用独立 MySQL `after_sales_s7`。V8 增加认证账号及审计操作者列。MySQL 与 Chroma 使用各自的 Compose 命名卷。SQLite 会话由宿主机 Agent 写入 `work/s7/<实例>/data/checkpoints.sqlite`。
 
 | 表 | 用途与核心关系 |
 |---|---|

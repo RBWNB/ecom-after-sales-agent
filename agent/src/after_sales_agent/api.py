@@ -54,6 +54,8 @@ async def lifespan(app: FastAPI):
     internal_token()
     runtime = getattr(app.state, "acceptance_runtime", None)
     if runtime is not None:
+        if os.getenv("FAQ_CHROMA_URL"):
+            raise RuntimeError("受控验收需要独立本地索引，不能使用 FAQ_CHROMA_URL")
         runtime.verify_environment()
     path = Path(os.getenv("AGENT_CHECKPOINT_DB", "./data/agent-checkpoints.sqlite"))
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -74,7 +76,7 @@ async def lifespan(app: FastAPI):
                     if runtime:
                         retriever = runtime.prepare_retriever(retriever)
                     app.state.faq_sync = FaqIndexSynchronizer(retriever.path, authority=retriever.authority,
-                                                            config=retriever.config)
+                                                            config=retriever.config, chroma_url=retriever.chroma_url)
                     if runtime:
                         app.state.faq_sync = runtime.prepare_synchronizer(app.state.faq_sync)
                     options = {"business_client_factory": runtime.business_client} if runtime else {}

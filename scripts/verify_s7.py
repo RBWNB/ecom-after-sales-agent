@@ -15,7 +15,7 @@ from uuid import uuid4
 
 import httpx
 
-from s7 import ROOT, Stack, docker, require_local_docker
+from s7_full_stack import ROOT, Stack, docker, require_local_docker
 
 
 HEADERS = {"X-After-Sales-Request": "1"}

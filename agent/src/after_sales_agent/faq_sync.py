@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from after_sales_agent.chroma_client import open_chroma
 from after_sales_agent.faq_contracts import (
     FAQContractError, FAQSource, FaqSyncRequest, IndexConfig, JavaFAQAuthority,
 )
@@ -58,8 +59,9 @@ async def blocking_write(function, *args):
 class FaqIndexSynchronizer:
     """按FAQ串行执行幂等索引更新和删除，写入前复核Java目标且取消不提前释放写锁。"""
     def __init__(self, path: str | Path, authority=None, embedder=None, *,
-                 config: IndexConfig | None = None, enabled: bool | None = None):
+                 config: IndexConfig | None = None, enabled: bool | None = None, chroma_url: str | None = None):
         self.path = str(path)
+        self.chroma_url = chroma_url
         self.config = config or IndexConfig.from_env()
         self.authority = authority or JavaFAQAuthority()
         self.embedder = embedder or DashScopeDocumentEmbedder()
@@ -68,9 +70,7 @@ class FaqIndexSynchronizer:
         self._locks: dict[str, asyncio.Lock] = {}
 
     def _client(self):
-        import chromadb
-        from chromadb.config import Settings
-        return chromadb.PersistentClient(path=self.path, settings=Settings(anonymized_telemetry=False))
+        return open_chroma(self.path, self.chroma_url)
 
     def _collection(self, *, create=False):
         import chromadb

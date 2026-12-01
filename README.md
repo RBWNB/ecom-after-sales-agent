@@ -129,7 +129,7 @@ Java业务默认保留无数据库的内存演示；启用`business-mysql`后，
 
 ## 毕业后台 Sa-Token 模式
 
-S7 提供 C89 确认的全栈本机 Compose 入口，默认监听 `http://127.0.0.1:18080`，独立库与 Agent 卷、Mock 和无供应商 Key。使用 [S7 Compose 操作手册](docs/S7_RUNBOOK.md#干净启动) 从干净环境构建、启动及验证备份恢复。下列命令保留给本机开发及 C88 验收复跑。
+S7 按 C90 使用 `python3 scripts/s7.py up` 一键启动本机 MySQL 和 Chroma。Agent、Java 和 Vue 分别手动启动，浏览器使用 `http://127.0.0.1:5173/`。独立账号库及会话目录、Mock 与无供应商 Key 的配置见 [S7 操作手册](docs/S7_RUNBOOK.md)。下列命令保留给本机开发及 C88 验收复跑。
 
 准备独立 MySQL 数据库和独立 Agent 数据目录。在 Java 及 Python 两个进程设置相同的 `AFTER_SALES_AUTH_MODE=sa-token`、`AFTER_SALES_INTERNAL_TOKEN`，服务凭据可用 `openssl rand -hex 32` 生成并由环境传入。Java 另设 `SPRING_PROFILES_ACTIVE=business-mysql` 和该独立库的 `MYSQL_JDBC_URL`、`MYSQL_USER`、`MYSQL_PASSWORD`，首次启动设置 `AFTER_SALES_ADMIN_PASSWORD`（至少 12 字符）；管理员名默认 `admin`，可在首次初始化前通过 `AFTER_SALES_ADMIN_USERNAME` 指定。Python 设置独立的 `AGENT_CHECKPOINT_DB`、`FAQ_CHROMA_PATH`，无付费演练使用 `AGENT_MODEL_PROVIDER=mock` 和关闭 FAQ 同步。然后按上面的三个命令分别启动。
 
@@ -164,6 +164,8 @@ agent/.venv/bin/python scripts/run_s5_demo.py start main
 页面的“FAQ维护”入口用于新增、查看、删除演示内容。新增须明确确认内容与来源；“已保存、待索引”不等于已经可用，只有匹配当前版本的同步完成后才参与回答。删除在Java事务提交时先使来源失效，再清理派生向量；清理失败仍不供新的检索使用。生成中的答复输出前复核，已通过最后复核的请求按原来源快照结束，历史引用继续保留。
 
 受管集合默认`after_sales_faq_managed_v1`，与旧`after_sales_faq_demo_v01`隔离。Python默认目录为`work/faq-index/chroma`；模板中的相对路径`../work/faq-index/chroma`以`agent/`为工作目录。实际运行配置中的`FAQ_CHROMA_PATH`、Java/Python共同使用的Embedding型号、维度和集合名必须一致。不要覆盖已有真实`.env`或扫描旧目录来自动搬迁数据。
+
+S7 生成的 `FAQ_CHROMA_URL` 使用独立 Chroma 服务器。清空该变量时使用前述嵌入式目录。下面的目录操作示例适用于嵌入式索引。独立服务的只读核对与备份见 [S7 FAQ 与数据保护](docs/S7_RUNBOOK.md#faq-与数据保护)。
 
 `FAQ_INDEX_SYNC_ENABLED=false`是Java扫描器和Python写索引接口的默认值；普通启动不会因为已有FAQ源记录就自动调用文档Embedding。需要真实新增/重试同步时，在获准后明确为**两个进程**启用该项并重启；单独启动服务时须分别传入相同配置。开启后会对待同步记录和有限重试调用既定`text-embedding-v4`/1024维，可能计费。即使开关关闭，配置有效Key后发起FAQ查询仍可能产生查询Embedding费用。
 

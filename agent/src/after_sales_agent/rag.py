@@ -10,6 +10,7 @@ from typing import Any, Protocol
 import httpx
 
 from after_sales_agent.call_logging import CallTimer
+from after_sales_agent.chroma_client import open_chroma
 from after_sales_agent.evidence import EvidenceCandidate
 from after_sales_agent.faq_contracts import (
     DEFAULT_COLLECTION, EMBEDDING_API_URL, EMBEDDING_DIMENSION, EMBEDDING_MODEL,
@@ -129,17 +130,15 @@ class ChromaFAQRetriever:
     """Chroma proposes IDs; Java supplies the currently eligible source snapshots."""
 
     def __init__(self, path: str | Path, embedder: DashScopeQueryEmbedder | None = None,
-                 *, authority=None, config: IndexConfig | None = None):
+                 *, authority=None, config: IndexConfig | None = None, chroma_url: str | None = None):
         self.path = str(path)
+        self.chroma_url = chroma_url
         self.embedder = embedder or DashScopeQueryEmbedder()
         self.authority = authority or JavaFAQAuthority()
         self.config = config or IndexConfig.from_env()
 
     def _collection(self):
-        import chromadb
-        from chromadb.config import Settings
-        client = chromadb.PersistentClient(path=self.path, settings=Settings(anonymized_telemetry=False))
-        collection = client.get_collection(self.config.collection)
+        collection = open_chroma(self.path, self.chroma_url).get_collection(self.config.collection)
         if (collection.metadata or {}).get("index_fingerprint") != self.config.fingerprint:
             raise FAQContractError("FAQ_INDEX_CONFIG_MISMATCH")
         return collection
@@ -264,4 +263,4 @@ class ChromaFAQRetriever:
 def create_faq_retriever() -> FAQRetriever:
     project_root = Path(__file__).resolve().parents[3]
     store_path = Path(os.getenv("FAQ_CHROMA_PATH", project_root / "work" / "faq-index" / "chroma"))
-    return ChromaFAQRetriever(store_path)
+    return ChromaFAQRetriever(store_path, chroma_url=os.getenv("FAQ_CHROMA_URL"))

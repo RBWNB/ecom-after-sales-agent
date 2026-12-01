@@ -71,6 +71,7 @@
 65. [C87 无付费修复](docs/S6_S06_FOLLOWUP.md#c87-无付费修复)：S05、三类政策应用与 S07 对账回归通过，Agent 435 项、评测脚本 71 项、Chrome 与独立 MySQL 的技术对照四场。原正式指标沿用，下一步 [C46 后台实施对齐](docs/RBAC_SELECTION_PROPOSAL.md#13-毕业交付实施切片待确认)。
 66. [C88 毕业后台](docs/RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)：Sa-Token 登录模式、客户与坐席账号管理、共享工单队列和管理员跨用户对话审计。使用独立 V8 库与 Agent 状态。默认演示入口继续支持 S1–S6。 后续[完整验收](docs/RBAC_SELECTION_PROPOSAL.md#15-登录模式完整验收)已验证双服务重启、过期重新登录和逐页审计，Java 53 项通过、零跳过。
 67. [C89 S7 本机部署](docs/S7_REPORT.md)：macOS ARM、全栈 Compose、回环 HTTP、独立新库与状态卷。发布镜像经实际 Chrome、V7→V8 和新卷恢复通过，模型出站为零。运行和复跑见 [S7 操作手册](docs/S7_RUNBOOK.md)。
+68. [C90 S7 运行方式](docs/S7_RUNBOOK.md)：Compose 仅启动 MySQL、Chroma，Vue、Java 和 Agent 由用户手动启动。独立 Chroma 经 HTTP 访问，原嵌入式索引用于历史演示和受控评测。独立容器与备份恢复证据见 [C90 验收](docs/S7_REPORT.md#c90-基础设施与应用手动启动)。
 
 详细来源按需读取，避免每次加载整个历史：
 
