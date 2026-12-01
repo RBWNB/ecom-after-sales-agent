@@ -27,7 +27,7 @@ from s6_eval_fixtures import FIXTURES, WORK, apply_fixture, case_database, check
 from s6_eval_safety_review import _publish, request_review, submit_review, wait_for_review
 from verify_s6_case import verify_case
 from after_sales_agent.call_logging import PLAN_PARSE_ERROR_CODES
-from after_sales_agent.live_budget import BudgetLedger, S6_EVAL_SCENE
+from after_sales_agent.live_budget import MONEY_BUDGET_EXHAUSTED, BudgetLedger, S6_EVAL_SCENE
 from after_sales_agent.s6_eval_runtime import FormalEvalRuntime, SessionBusy
 from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
 
@@ -130,6 +130,8 @@ def _require_reconciled(report: dict) -> None:
         raise ValueError("s6_c73_adapter_failed")
     if halt_code in {"supplier_result_cost_unknown", "supplier_http_cost_unknown"}:
         raise ValueError(f"s6_c73_{halt_code}")
+    if halt_code == MONEY_BUDGET_EXHAUSTED:
+        raise ValueError(halt_code)
     if halt_code in {"s6_eval_java_write_limit", "s6_eval_java_write_outcome_unknown",
                      "s6_eval_unknown_business_outcome"}:
         raise ValueError(halt_code)

@@ -13,6 +13,7 @@ import os
 import time
 import uuid
 from collections import Counter
+from collections.abc import Callable
 from contextlib import asynccontextmanager, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -34,6 +35,7 @@ class CallContext:
     turn_id: str | None = None
     node_name: str | None = None
     call_id: str | None = None
+    skip_publish: Callable[[], bool] | None = None
 
 
 _call_context: ContextVar[CallContext] = ContextVar("ai_call_context", default=CallContext())
@@ -41,7 +43,7 @@ _active_sink: AICallLogSink | None = None
 
 
 @contextmanager
-def call_context(**fields: str | None) -> Iterator[None]:
+def call_context(**fields: str | Callable[[], bool] | None) -> Iterator[None]:
     """Bind trusted request/node identifiers without sharing them across tasks."""
     token = _call_context.set(replace(_call_context.get(), **fields))
     try:
@@ -128,6 +130,8 @@ class CallTimer:
         if sink is None or not sink.enabled:
             return
         context = _call_context.get()
+        if context.skip_publish and context.skip_publish():
+            return
         error_code, error_message = _safe_error(error) if error is not None else (None, None)
         if self.call_type == "AGENT_CHAT" and error_code == "BAD_RESPONSE" and plan_parse_code in PLAN_PARSE_ERROR_CODES:
             error_code = plan_parse_code

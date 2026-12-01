@@ -109,10 +109,14 @@ REFUND_RECEIPT_ID = re.compile(
 _REFUND_FORM = r"(?:表单|草稿|预检结果)"
 _REFUND_SUBMISSION_OPTION = r"(?:提交|确认)(?:(?:模拟)?退款申请)?"
 _DEFERRED_REFUND_CHOICE = re.compile(
-    rf"(?:等)?(?:(?:我)?(?:打开|查看|核对|看完|拿到)(?:完)?{_REFUND_FORM}|{_REFUND_FORM}出来)"
+    rf"(^|{_REFUND_CLAUSE_BOUNDARY.pattern})"
     # Without 再/才, require an explicit 之后/后 to mark the decision as future.
-    r"(?:(?:之后|后)(?:我)?(?:再|才)?|(?:我)?(?:再|才))(?:决定|选择)(?:是|要)?"
+    rf"(?:(?:等)?(?:(?:我)?(?:打开|查看|核对|看完|拿到)(?:完)?{_REFUND_FORM}|{_REFUND_FORM}出来)"
+    r"(?:(?:之后|后)(?:我)?(?:再|才)?|(?:我)?(?:再|才))"
+    r"|(?:我)?(?:准备|打算|会先)(?:查看|核对|看完)(?:退款)?草稿(?:金额)?[，,](?:我)?(?:再|才))"
+    r"(?:决定|选择)(?:是|要)?"
     rf"(?:{_REFUND_SUBMISSION_OPTION}还是取消|取消还是{_REFUND_SUBMISSION_OPTION})"
+    rf"(?=$|{_REFUND_CLAUSE_BOUNDARY.pattern})"
 )
 _INFORMATIONAL_REQUEST = re.compile(r"如何|怎么|什么意思|是什么意思|什么是|规则|政策|流程|收费|费用|按钮|选项|功能|例子|示例|引用|转述")
 _DIRECT_REQUEST_PREFIX = re.compile(
@@ -248,12 +252,14 @@ def user_requested_human(query: str) -> bool:
 def _refund_request_clauses(text: str):
     """Keep only preceding context from the same request for an eligibility question."""
     for request in _REFUND_REQUEST_BOUNDARY.split(text):
+        # Keep an explicitly deferred two-option decision intact across the
+        # comma so its trailing 取消 does not look like a current withdrawal.
+        request = _DEFERRED_REFUND_CHOICE.sub(r"\1", request)
         prior = []
         for span in filter(None, _REFUND_CLAUSE_BOUNDARY.split(request)):
-            if not _DEFERRED_REFUND_CHOICE.fullmatch(span):
-                scope = "，".join([*prior, span])
-                yield from ((clause, clause == span, scope) for clause in filter(None, span.split("还是")))
-                prior.append(span)
+            scope = "，".join([*prior, span])
+            yield from ((clause, clause == span, scope) for clause in filter(None, span.split("还是")))
+            prior.append(span)
 
 
 def user_requested_refund_check(query: str) -> bool:

@@ -5,6 +5,7 @@ import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable
+from decimal import Decimal
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -93,6 +94,25 @@ _FOLLOWUP_CONCLUSIONS = {
 }
 _ORDER_AND_STALL_GAP = "当前订单的个案物流状态和实际经过时长"
 _RULE_EXAMPLE = re.compile(r"演示(?:规则|政策|条件|规定)|政策(?:例子|示例)|假设|假如|假定|如果|例如|举(?:个)?例")
+_REFUND_EXAMPLE = re.compile(rf"{_RULE_EXAMPLE.pattern}|演示退款规则|譬如|虚构订单")
+_EXAMPLE_CLAUSE_END = r"(?=$|[，,。！？!?；;\n])"
+_LATEST_EVENT = r"(?:最近一条|末次|最后一次)(?:物流事件|物流)"
+_LATEST_EVENT_YESTERDAY = re.compile(
+    rf"(?:^|[，,。；;])(?:但|可)?{_LATEST_EVENT}(?:在)?昨天(?:才)?(?:发生|更新){_EXAMPLE_CLAUSE_END}"
+)
+_LATEST_EVENT_HOURS = re.compile(
+    rf"(?:^|[，,。；;]){_LATEST_EVENT}(?:距|到)(?:业务)?核验(?:时刻)?\s*(\d{{1,4}})\s*小时{_EXAMPLE_CLAUSE_END}"
+)
+_ZERO_PAID = re.compile(rf"实付(?:金额)?(?:是|为)?(?:零|0(?:\.00?)?)(?:元)?{_EXAMPLE_CLAUSE_END}")
+_QUALIFIED_PREVIEW_EXAMPLE = re.compile(
+    r"(?:^|[：:，,。]|有(?:一)?个)(?:已|已经|已明确)通过(?:了)?(?:模拟)?退款预检"
+)
+_PAID_AMOUNT = re.compile(
+    rf"实付(?:金额)?(?:是|为)?\s*[¥￥]?\s*(\d{{1,10}}(?:\.\d{{1,2}})?)\s*元{_EXAMPLE_CLAUSE_END}"
+)
+_UNCERTAIN_PAID = re.compile(r"(?:并非|不是|没有|未|不确定|不清楚|可能|大约|约|估计)[^，,。！？!?]{0,6}实付")
+_DRAFT_AMOUNT_QUESTION = re.compile(r"草稿金额[^。！？!?]{0,12}(?:展示|显示)(?:哪个|哪一个|什么|多少)")
+_MIXED_REFUND_EXAMPLE = re.compile(r"我(?:这|的)|另(?:外|一笔)|顺便|同时|还想|退款到账|转账|运费|保修|赔偿")
 _RECEIVED_EXAMPLE = re.compile(
     r"(?<!未)(?<!没)(?<!不)(?<!没有)(?<!不是)(?<!并非)"
     r"(?:(?:已经|已)(?:签收|收货|收到)|(?:收到商品|签收|收货|到货)(?:之后|后|时))"
@@ -184,15 +204,18 @@ def _pure_policy_turn(state: dict[str, Any], business_summary: str) -> bool:
     return not any(isinstance(message, ToolMessage) for message in messages[start:])
 
 
-def _policy_example(state: dict[str, Any]) -> str | None:
+def _policy_example(state: dict[str, Any], *, include_refund_examples: bool = False) -> str | None:
     if (not _pure_policy_turn(state, "")
             or state.get("pending_question") or state.get("user_requested_human")):
         return None
     question = next((message.content for message in reversed(state.get("messages", []))
                      if isinstance(message, HumanMessage)), None)
-    if (not isinstance(question, str) or question.count("？") + question.count("?") > 1
-            or not _RULE_EXAMPLE.search(question)
-            or not re.search(r"吗|么|是否|算不算|够不够|能否|可否|能不能", question)):
+    if not isinstance(question, str) or question.count("？") + question.count("?") > 1:
+        return None
+    examples = _REFUND_EXAMPLE if include_refund_examples else _RULE_EXAMPLE
+    if (not examples.search(question) or not (
+            re.search(r"吗|么|是否|算不算|够不够|能否|可否|能不能", question)
+            or include_refund_examples and _DRAFT_AMOUNT_QUESTION.search(question))):
         return None
     return question
 
@@ -332,11 +355,40 @@ def _ordinary_return_material_example(question: str, quotes: list[str]) -> str |
             "具体处理结果需要核查。")
 
 
+def _refund_policy_example(question: str, quotes: list[str]) -> str | None:
+    """Apply the admitted policy to explicit hypothetical facts, with no case inference."""
+    text = re.sub(r"\s+", "", _QUOTED_TEXT.sub("", question))
+    if not _REFUND_EXAMPLE.search(text) or _MIXED_REFUND_EXAMPLE.search(text):
+        return None
+    if _DRAFT_AMOUNT_QUESTION.search(text) and any(_CONFIRMATION in quote for quote in quotes):
+        amounts = _PAID_AMOUNT.findall(text)
+        if (_QUALIFIED_PREVIEW_EXAMPLE.search(text) and not _UNCERTAIN_PAID.search(text)
+                and text.count("实付") == len(amounts) == 1
+                and (amount := Decimal(amounts[0])) > 0):
+            return f"按题设，合格的退款草稿金额应展示 ¥{amount:.2f}，即实际支付的全额。"
+    if not any(_TIME_RULE in quote for quote in quotes):
+        return None
+    if (_TIME_QUESTION.search(text) and len(_LATEST_EVENT_YESTERDAY.findall(text)) == 1
+            and len(re.findall(_LATEST_EVENT, text)) == 1):
+        return (f"按题设，最近一次物流事件在昨天发生，距核验未满 {_STALL_HOURS} 小时。"
+                "时间从最后一次物流事件起算，包裹发出的时间不能用于判断是否达到门槛。")
+    durations = _LATEST_EVENT_HOURS.findall(text)
+    if (len(durations) == 1 and len(re.findall(_LATEST_EVENT, text)) == 1
+            and not _UNCERTAIN_PAID.search(text) and text.count("实付") == 1 and _ZERO_PAID.search(text)
+            and re.search(r"(?:时间|时长|门槛)[^。！？!?]{0,12}(?:符合|适用|满足|合格)", text)
+            and any(_STALLED_SCOPE in quote for quote in quotes)):
+        hours = int(durations[0])
+        comparison = "已满" if hours >= _STALL_HOURS else "未满"
+        return (f"按题设，末次物流事件到核验的 {hours} 小时{comparison} {_STALL_HOURS} 小时，"
+                "但实付为零，不符合专项要求的实付金额大于零条件。")
+    return None
+
+
 def deterministic_policy_conclusion(
     state: dict[str, Any], citations: list[dict[str, Any]], status: str,
 ) -> str | None:
     """Derive a read-only conclusion from a known policy excerpt and explicit example."""
-    question = _policy_example(state)
+    question = _policy_example(state, include_refund_examples=True)
     if status != "supported" or question is None:
         return None
     excerpts: dict[tuple[str, str], list[str]] = {}
@@ -347,6 +399,11 @@ def deterministic_policy_conclusion(
             excerpts.setdefault((version, digest), []).append(quote)
 
     stalled = excerpts.get(_STALLED_POLICY, [])
+    refund_conclusion = _refund_policy_example(question, stalled)
+    if refund_conclusion:
+        return refund_conclusion
+    if not _RULE_EXAMPLE.search(question):
+        return None
     quality = excerpts.get(_QUALITY_POLICY, [])
     material_conclusion = _ordinary_return_material_example(question, excerpts.get(_RETURN_POLICY, []))
     if material_conclusion:

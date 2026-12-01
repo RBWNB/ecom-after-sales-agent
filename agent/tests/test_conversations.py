@@ -323,6 +323,25 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.java.requests, [])
         self.assertFalse((await self.graph.aget_state(self.service.config(thread))).values)
 
+    async def test_explicit_precheck_survives_a_deferred_choice_and_can_be_cancelled(self):
+        thread = await self.create()
+        events = await self.chat(thread,
+            "这件货是给展台准备的，活动已经结束了。请先为本次订单做退款预检，我准备核对草稿金额，再决定是提交还是取消。")
+        approval = (await self.detail(thread))["approval"]
+        self.assertTrue(any(event["type"] == "approval_required" for event in events))
+        self.assertEqual(self.java.count("/preview"), 1)
+        self.assertEqual(self.java.count("/submit"), 0)
+
+        events = await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+            action="cancel", approval_id=approval["approval_id"]))
+        self.assertTrue(any(event["type"] == "refund_cancelled" for event in events))
+        self.assertEqual(self.java.count("/cancel"), 1)
+        self.assertEqual(self.java.count("/submit"), 0)
+        await self.chat(thread, "请重新查询这笔订单的物流状态，直接告诉我这次查到的结果。")
+        self.assertEqual(self.java.count("/logistics/query"), 2)
+        self.assertEqual(self.java.count("/preview"), 1)
+        self.assertEqual(self.java.count("/submit"), 0)
+
     async def test_expired_preview_can_be_cancelled_without_submit(self):
         thread = await self.create()
         await self.chat(thread)

@@ -23,6 +23,10 @@ class StopDiagnosticsTest(TestCase):
         with self.assertRaisesRegex(ValueError, "^s6_c73_supplier_result_cost_unknown$"):
             run_s6_eval_c73._require_reconciled(report)
 
+        report["halt_code"] = "money_budget_exhausted"
+        with self.assertRaisesRegex(ValueError, "^money_budget_exhausted$"):
+            run_s6_eval_c73._require_reconciled(report)
+
         report["status"] = "failed"
         with self.assertRaisesRegex(ValueError, "^s6_c73_log_reconciliation_failed$"):
             run_s6_eval_c73._require_reconciled(report)

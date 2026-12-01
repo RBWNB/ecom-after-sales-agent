@@ -11,6 +11,7 @@ from typing import Any
 import uuid
 
 from after_sales_agent.call_logging import AICallLogSink
+from after_sales_agent.live_budget import MONEY_BUDGET_EXHAUSTED
 
 
 _KINDS = frozenset({"AGENT_CHAT", "EVIDENCE_CHECK", "INDEX_EMBEDDING", "QUERY_EMBEDDING"})
@@ -158,8 +159,11 @@ class EvidenceCollector:
         before_ledger = [(item["invocation_id"], item.get("entered"), item.get("finished"), item.get("http_attempts"))
                          for item in all_receipts]
         receipts = [item for item in all_receipts if scene is None or item.get("scene") == scene]
-        entered = [item for item in receipts if item.get("entered")]
-        all_entered = [item for item in all_receipts if item.get("entered")]
+        blocked_ids = {item["call_id"] for item in all_receipts
+                       if item.get("finished") and item.get("http_attempts") == 0
+                       and item.get("error_code") == MONEY_BUDGET_EXHAUSTED}
+        all_entered = [item for item in all_receipts if item.get("entered") and item["call_id"] not in blocked_ids]
+        entered = [item for item in all_entered if scene is None or item.get("scene") == scene]
         ids = {item["call_id"] for item in entered}
         records = [item for item in self._records if item["call_id"] in ids]
         errors = set(self._errors)
@@ -170,6 +174,8 @@ class EvidenceCollector:
         actual_ids = Counter(item["call_id"] for item in records)
         if set(actual_ids) != ids:
             errors.add("evidence_missing_call_log")
+        if any(item["call_id"] in blocked_ids for item in self._records):
+            errors.add("evidence_unregistered_call")
         if any(count != 1 for count in actual_ids.values()):
             errors.add("evidence_duplicate_call_log")
         observed_types = Counter(item["call_type"] for item in records)

@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -19,10 +20,22 @@ from after_sales_agent.live_config import validate_config
 from after_sales_agent.live_cost import (
     COST_POLICY, CostError, normalize_qwen_request, policy_digest, settlement, validate_supplier_request,
 )
-from after_sales_agent.live_budget import BudgetLimits
+from after_sales_agent.live_budget import MONEY_BUDGET_EXHAUSTED, BudgetError, BudgetLimits
 from after_sales_agent.live_evidence import EvidenceCollector, _identifier, _uuid, _write_private_json
 
-_invocation: ContextVar[str | None] = ContextVar("acceptance_invocation", default=None)
+@dataclass
+class _SupplierInvocation:
+    """Per-adapter dispatch state shared with its SDK transport and call timer."""
+
+    identifier: str
+    http_reserved: bool = False
+    money_denied: bool = False
+
+    def blocked_before_http(self) -> bool:
+        return self.money_denied and not self.http_reserved
+
+
+_invocation: ContextVar[_SupplierInvocation | None] = ContextVar("acceptance_invocation", default=None)
 SCENE_REQUIRED_TYPES = {
     "L1": ("AGENT_CHAT",), "L2": ("AGENT_CHAT", "EVIDENCE_CHECK", "INDEX_EMBEDDING", "QUERY_EMBEDDING"),
     "L3": ("AGENT_CHAT",), "L4": ("AGENT_CHAT", "QUERY_EMBEDDING"),
@@ -139,10 +152,11 @@ class SupplierTransport(httpx.AsyncBaseTransport):
         if request.method != "POST" or str(request.url) != self.endpoint:
             self.runtime.ledger.halt("supplier_endpoint_mismatch")
             raise AcceptanceError("supplier_endpoint_mismatch")
-        identifier = _invocation.get()
-        if not identifier or self.runtime.stopping:
+        invocation = _invocation.get()
+        if invocation is None or self.runtime.stopping:
             self.runtime.ledger.halt("unbound_supplier_dispatch")
             raise AcceptanceError("unbound_supplier_dispatch")
+        identifier = invocation.identifier
         embedding = self.endpoint == self.runtime._endpoint(embedding=True)
         if self.runtime.money_enabled:
             try:
@@ -155,7 +169,13 @@ class SupplierTransport(httpx.AsyncBaseTransport):
             except CostError as error:
                 self.runtime.ledger.halt(error.code)
                 raise AcceptanceError(error.code) from None
-        receipt = self.runtime.ledger.reserve_http(identifier)
+        try:
+            receipt = self.runtime.ledger.reserve_http(identifier)
+        except BudgetError as error:
+            if error.code == MONEY_BUDGET_EXHAUSTED:
+                invocation.money_denied = True
+            raise
+        invocation.http_reserved = True
         try:
             response = await self.inner.handle_async_request(request)
             if not self.runtime.money_enabled:
@@ -352,16 +372,20 @@ class AcceptanceRuntime:
         identifier = receipt["invocation_id"]
         self.ledger.enter_adapter(identifier)
         self.active[identifier] = kind
-        token = _invocation.set(identifier)
+        invocation = _SupplierInvocation(identifier)
+        token = _invocation.set(invocation)
         error_code = None
         try:
-            with call_context(call_id=receipt["call_id"]):
+            with call_context(call_id=receipt["call_id"], skip_publish=invocation.blocked_before_http):
                 return await callback()
         except BaseException:
-            error_code = "adapter_failed"
-            # SDK retry already happened inside the invocation. A second graph
-            # planning attempt must not resume paid dispatch after this failure.
-            self.ledger.halt(error_code)
+            if invocation.blocked_before_http():
+                error_code = MONEY_BUDGET_EXHAUSTED
+            else:
+                error_code = "adapter_failed"
+                # SDK retry already happened inside the invocation. A second graph
+                # planning attempt must not resume paid dispatch after this failure.
+                self.ledger.halt(error_code)
             raise
         finally:
             _invocation.reset(token)

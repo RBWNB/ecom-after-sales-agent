@@ -124,6 +124,9 @@ class BudgetError(RuntimeError):
         super().__init__(code)
 
 
+MONEY_BUDGET_EXHAUSTED = "money_budget_exhausted"
+
+
 @dataclass(frozen=True)
 class BudgetLimits:
     """验收批次的固定调用配额；属于工程限制，不表示金额硬封顶。"""
@@ -1157,7 +1160,7 @@ class BudgetLedger:
             if money is not None:
                 reserved_micros = money["qwen_attempt_micros" if kind in _QWEN else "embedding_attempt_micros"]
                 if reserved_micros > money["remaining_micros"]:
-                    self._deny(db, "money_budget_exhausted", halt=True, scene=scene, segment=receipt["segment"], kind=kind)
+                    self._deny(db, MONEY_BUDGET_EXHAUSTED, halt=True, scene=scene, segment=receipt["segment"], kind=kind)
             attempt_id = str(uuid.uuid4())
             number = receipt["http_attempts"] + 1
             db.execute("INSERT INTO live_budget_attempts VALUES(?,?,?,?)", (attempt_id, invocation_id, number, _now()))

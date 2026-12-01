@@ -257,6 +257,39 @@ class FormalEvalRuntimeTest(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(report["halted"])
                 self.assertIsNotNone(report["http_attempts"][0]["settled_at"])
 
+    async def test_pre_dispatch_money_denial_keeps_prior_http_and_has_no_supplier_log(self):
+        runtime = self.runtime()
+        set_active_call_log_sink(self.sink)
+        with patch.dict("os.environ", runtime.environment()):
+            async with runtime.lifecycle(self.app, self.sink):
+                await runtime.create_session(self.conversations, SessionRequest())
+                adapter = runtime.create_model_adapter()
+                with runtime.admit(operation="chat", request=self.chat()):
+                    with call_context(agent_thread_id=self.thread_id, turn_id=self.turn_id, node_name="agent"):
+                        await adapter.invoke([HumanMessage(content="离线请求")], [])
+                    money_snapshot = self.ledger._money_snapshot
+
+                    def insufficient_funds(db):
+                        money = money_snapshot(db)
+                        return {**money, "remaining_micros": money["qwen_attempt_micros"] - 1}
+
+                    # Use the real reservation and transport with a simulated remaining balance.
+                    with patch.object(self.ledger, "_money_snapshot", side_effect=insufficient_funds), call_context(
+                            agent_thread_id=self.thread_id, turn_id=self.turn_id, node_name="route_plan"):
+                        with self.assertRaises(Exception):
+                            await adapter.plan([HumanMessage(content="预算不足的请求")])
+                self.done(status="WAITING_USER")
+                report = await runtime.reconcile(self.sql, requests=self.requests)
+                self.assertEqual(report["status"], "passed", report["errors"])
+                self.assertTrue(report["halted"])
+                self.assertEqual(report["halt_code"], "money_budget_exhausted")
+                self.assertEqual(len(self.http), 1)
+                self.assertEqual(len(self.sink.rows), 1)
+                self.assertEqual(report["http_attempts"][0]["call_id"], self.sink.rows[0]["call_id"])
+                blocked = next(row for row in self.ledger.records(runtime.segment) if row["node"] == "route_plan")
+                self.assertEqual(blocked["http_attempts"], 0)
+                self.assertEqual(blocked["error_code"], "money_budget_exhausted")
+
     async def test_modified_input_denied_before_adapter_or_http(self):
         runtime = self.runtime()
         await runtime.create_session(self.conversations, SessionRequest())

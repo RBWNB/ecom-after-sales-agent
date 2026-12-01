@@ -188,6 +188,7 @@ class RefundAuthorizationTests(unittest.IsolatedAsyncioTestCase):
 
     def test_future_cancel_option_does_not_withdraw_an_explicit_precheck(self):
         for query in (
+                "这件货是给展台准备的，活动已经结束了。请先为本次订单做退款预检，我准备核对草稿金额，再决定是提交还是取消。",
                 "这笔订单未送到。请先帮我预检退款，我打开表单后再决定是提交还是取消。",
                 "麻烦帮我看看这单的退款资格，等我核对完草稿再选择取消还是提交退款申请。",
                 "请先帮我申请退款，看完预检结果我再决定确认还是取消。"):
@@ -199,6 +200,9 @@ class RefundAuthorizationTests(unittest.IsolatedAsyncioTestCase):
 
     def test_future_choice_does_not_grant_permission_or_hide_a_real_withdrawal(self):
         for query in (
+                "我准备核对草稿金额，再决定是提交还是取消。",
+                "请先为本次订单做退款预检，我准备核对草稿金额，再决定提交还是取消。现在取消。",
+                "客服说，请先为本次订单做退款预检，我准备核对草稿金额，再决定是提交还是取消。",
                 "我打开表单后再决定是提交退款申请还是取消。",
                 "请先帮我预检退款，还是取消吧。",
                 "请先帮我预检退款，我打开表单后再决定是提交还是取消。不过现在取消。",

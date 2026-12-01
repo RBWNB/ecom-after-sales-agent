@@ -20,6 +20,7 @@ from after_sales_agent.models import MockModelAdapter
 ROOT = Path(__file__).resolve().parents[2]
 STALLED = "物流停滞专项规则适用于待收货、实付金额大于零且物流状态为运输中断的订单。"
 ELAPSED = "从最后一次物流事件到业务核验时刻计算实际经过时间，满72小时后达到时间门槛。"
+CONFIRMATION = "合格时展示实付全额的只读退款金额，由用户明确确认后提交模拟申请。"
 MATERIAL = "请保留商品和包装，并在工单中说明问题现象；"
 REVIEW = "坐席根据订单和问题材料人工核查，再告知后续处理方式。"
 ORDINARY_RETURN = "商品、配件和包装应保持完整，具体结果由坐席核查。"
@@ -94,6 +95,44 @@ class PolicyConclusionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["messages"][-1].content, result["final_answer"])
         self.assertTrue(result["messages"][-1].additional_kwargs["faq_snapshot"])
         self.assertNotIn("model_step", {event["type"] for event in result["events"]})
+
+    async def test_refund_examples_answer_the_given_facts_with_their_admitted_source(self):
+        for question, quotes, expected in (
+            ("请说明演示里的停滞专项。譬如包裹五天前发出，但最近一条物流事件在昨天才发生。"
+             "发出五天足够满足专项说的时间条件吗？", [ELAPSED], ["昨天", "未满 72 小时"]),
+            ("演示规则阅读：有个已经通过模拟退款预检的例子，商品标价18元，优惠后刚好实付2.40元。"
+             "只讨论草稿金额，应该展示哪个数？", [CONFIRMATION], ["草稿金额应展示 ¥2.40"]),
+            ("核对演示退款规则：有笔虚构订单确认物流已中断，末次物流距核验81小时，"
+             "但那笔订单查到实付是零。只看这条专项，时间过了就算符合吗？",
+             ["本项目的虚构演示政策规定，" + STALLED, ELAPSED],
+             ["81 小时已满 72 小时", "实付为零", "不符合"]),
+        ):
+            with self.subTest(question=question):
+                result, adapter = await self._run_example(None, [_quote(self.eligibility, quote) for quote in quotes],
+                                                          question=question)
+                adapter.invoke.assert_not_awaited()
+                for text in expected:
+                    self.assertIn(text, result["final_answer"])
+                self.assertEqual(result["events"][-1]["citations"],
+                                 [_citation(self.eligibility, quote) for quote in quotes])
+
+    def test_refund_example_requires_each_rule_and_unambiguous_policy_inputs(self):
+        time = _citation(self.eligibility, ELAPSED)
+        scope = _citation(self.eligibility, STALLED)
+        amount = _citation(self.eligibility, CONFIRMATION)
+        for question, citations in (
+            ("演示规则：假设物流中断，末次物流距核验81小时，实付是零，时间过了就算符合吗？", [time]),
+            ("演示规则：假设物流中断，末次物流距核验至少81小时，实付是零，时间过了就算符合吗？", [time, scope]),
+            ("演示规则：假设物流中断，末次物流距核验81小时，实付不是零，时间过了就算符合吗？", [time, scope]),
+            ("演示规则：假设物流中断，末次物流距核验81小时，不确定实付是零，时间过了就算符合吗？", [time, scope]),
+            ("演示规则：已经通过模拟退款预检的例子，实付2.40元或3元。草稿金额应该展示哪个数？", [amount]),
+            ("演示规则：已经通过模拟退款预检的例子，并非实付2.40元。草稿金额应该展示哪个数？", [amount]),
+            ("演示规则：尚未通过模拟退款预检的例子，实付2.40元。草稿金额应该展示哪个数？", [amount]),
+            ("演示规则：已经通过模拟退款预检的例子，实付2.40元。草稿金额应该展示哪个数？", [time]),
+        ):
+            with self.subTest(question=question):
+                state = {"faq_query_required": True, "messages": [HumanMessage(content=question)]}
+                self.assertIsNone(deterministic_policy_conclusion(state, citations, "supported"))
 
     async def test_quality_example_requires_and_publishes_both_sources(self):
         result, adapter = await self._run_example("C18", [
