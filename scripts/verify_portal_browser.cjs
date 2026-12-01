@@ -1,0 +1,149 @@
+const assert = require('node:assert/strict')
+const { randomBytes } = require('node:crypto')
+const { chromium } = require(process.env.S6_PLAYWRIGHT_MODULE)
+
+async function verify(page, phase) {
+  const button = name => page.getByRole('button', { name, exact: true })
+  const passwords = {
+    admin: process.env.PORTAL_ADMIN_PASSWORD,
+    operator: process.env.PORTAL_OPERATOR_PASSWORD,
+    'client-a': process.env.PORTAL_A_PASSWORD,
+    'client-b': process.env.PORTAL_B_PASSWORD,
+    'empty-client': process.env.PORTAL_EMPTY_PASSWORD,
+  }
+  const login = async username => {
+    await page.getByRole('heading', { name: '登录售后工作台' }).waitFor()
+    await page.getByLabel('账号', { exact: true }).fill(username)
+    await page.getByLabel('口令', { exact: true }).fill(passwords[username])
+    await button('登录').click()
+  }
+  const responseTo = async (path, action) => {
+    const [response] = await Promise.all([
+      page.waitForResponse(reply => reply.request().method() === 'POST' && new URL(reply.url()).pathname === path),
+      action(),
+    ])
+    assert.equal(response.status(), 200)
+    return response
+  }
+  const actOnDraft = async label => {
+    const reply = await responseTo('/api/agent/resume', () => button(label).click())
+    const events = (await reply.text()).split(/\r?\n/).filter(line => line.startsWith('data:'))
+      .map(line => JSON.parse(line.slice(5)))
+    assert.equal(events.at(-1).type, 'done')
+    assert.ok(!events.some(event => ['error', 'write_outcome_unknown'].includes(event.type)))
+    await page.locator('.approval-card').waitFor({ state: 'hidden' })
+    return events
+  }
+
+  await page.goto('http://127.0.0.1:5173/')
+  if (phase === 'expiry') {
+    await login('client-b')
+    await page.getByText('订单 OD20261201002', { exact: true }).waitFor()
+    const [cookie] = (await page.context().cookies()).filter(item => item.name === 'after_sales_session')
+    const remaining = cookie.expires * 1000 - Date.now()
+    assert.ok(remaining > 0 && remaining <= 5000)
+    await new Promise(resolve => setTimeout(resolve, remaining + 500))
+    await button('刷新').click()
+    await page.getByRole('heading', { name: '登录售后工作台' }).waitFor()
+    await login('client-b')
+    await page.getByText('订单 OD20261201002', { exact: true }).waitFor()
+    return { ttl_seconds: 4, reauthenticated: true }
+  }
+  if (phase === 'roles') {
+    await login('admin')
+    await page.getByRole('heading', { name: '售后管理后台' }).waitFor()
+    await page.getByRole('listitem').filter({ hasText: '测试客户乙' }).getByRole('button', { name: '查看对话' }).click()
+    await button('查阅').click()
+    await page.getByRole('region', { name: '会话消息' }).getByText('请查订单状态', { exact: true }).waitFor()
+    await page.locator('.portal-create-form select').first().selectOption('AGENT')
+    await page.getByLabel('账号', { exact: true }).fill('browser-agent')
+    await page.getByLabel('显示名称', { exact: true }).fill('浏览器创建坐席')
+    await page.getByLabel('初始口令', { exact: true }).fill(randomBytes(16).toString('hex'))
+    await button('创建账号').click()
+    const row = page.getByRole('listitem').filter({ hasText: '浏览器创建坐席' })
+    await row.getByRole('button', { name: '停用' }).click()
+    await row.getByRole('button', { name: '启用' }).waitFor()
+    await button('FAQ 维护').click()
+    await button('新增演示 FAQ').first().click()
+    await page.locator('[name=faq_title]').fill('登录模式演示政策')
+    await page.locator('[name=faq_answer]').fill('本条合成政策用于验收管理流程。')
+    await page.locator('[name=faq_confirmed]').check()
+    await button('保存演示 FAQ').click()
+    await button('删除此 FAQ').click()
+    await button('确认删除').click()
+    await page.locator('.faq-history-note').waitFor()
+    await button('退出登录').click()
+    await login('empty-client')
+    await page.getByRole('heading', { name: '暂无可查询的订单' }).waitFor()
+    await button('退出登录').click()
+    await login('client-b')
+    await page.getByText('订单 OD20261201002', { exact: true }).waitFor()
+    await page.reload()
+    await page.getByText('订单 OD20261201002', { exact: true }).waitFor()
+    return { admin_history: true, account_maintenance: true, faq_create_delete: true, no_order: true, customer_refresh: true }
+  }
+
+  await login('client-a')
+  await page.getByText('订单 OD20261015001', { exact: true }).waitFor()
+  const draft = page.locator('.approval-card')
+  if (phase === 'preview' || phase === 'cancel') {
+    const session = await responseTo('/api/agent/sessions', () => button('新会话').click())
+    const { thread_id } = await session.json()
+    if (phase === 'cancel') {
+      await page.locator('.composer textarea').fill('快递没收到，帮我申请退款')
+      await button('发送').click()
+    } else {
+      await button('快递没收到，帮我退款并投诉').click()
+    }
+    const amount = draft.getByLabel(/退款金额/)
+    await amount.waitFor()
+    assert.equal(await amount.inputValue(), '¥199.00')
+    assert.equal(await amount.evaluate(field => field.readOnly), true)
+    await page.reload()
+    await draft.waitFor()
+    if (phase === 'cancel') {
+      const result = await actOnDraft('取消申请')
+      assert.equal(result.at(-1).thread_id, thread_id)
+    }
+    return { thread_id }
+  }
+
+  assert.equal(phase, 'finish')
+  await page.locator('.session-row').filter({ hasText: '快递没收到，帮我退款并投诉' }).first().click()
+  await draft.waitFor()
+  const events = await actOnDraft('确认并提交模拟申请')
+  const receipt = tool => events.find(event => event.type === 'tool_result' && event.tool === tool && event.ok).result
+  const refund = receipt('submit_refund')
+  const ticket = receipt('create_ticket')
+  assert.equal(refund.result_kind, 'created')
+  assert.equal(ticket.result_kind, 'created')
+  await page.reload()
+  for (const id of [refund.refund_id, ticket.ticket_id]) {
+    await page.locator('#execution-timeline .timeline-item').filter({ hasText: id }).first().waitFor()
+  }
+  await button('退出登录').click()
+  await login('operator')
+  const row = page.locator('.ticket-row').filter({ hasText: ticket.ticket_id })
+  await row.click()
+  await button('开始处理').click()
+  await button('标记已处理').click()
+  await row.filter({ hasText: '已处理' }).waitFor()
+  return { thread_id: events.at(-1).thread_id, refund_id: refund.refund_id, ticket_id: ticket.ticket_id }
+}
+
+async function main() {
+  const browser = await chromium.launch({ executablePath: process.env.S6_CHROMIUM_EXECUTABLE, headless: true })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(12000)
+    const errors = []
+    page.on('pageerror', error => errors.push(error.name))
+    const result = await verify(page, process.argv[2])
+    assert.deepEqual(errors, [])
+    console.log(JSON.stringify(result))
+  } finally {
+    await browser.close()
+  }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1 })

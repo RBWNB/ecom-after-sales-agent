@@ -135,6 +135,18 @@ Java业务默认保留无数据库的内存演示；启用`business-mysql`后，
 
 登录模式执行独立的 Flyway V8，默认演示模式继续用原数据库和 `demo` 配置。切换运行模式时使用对应的数据库及 Agent 状态目录。实现及验证见 [后台交付记录](docs/RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)。
 
+### 复跑登录模式完整验收
+
+启用项目锁定的 Node 和 JDK，在本机准备 Chrome 或 Chromium、可由 Node 加载的 Playwright 模块、MySQL 8.4.13 容器镜像及项目依赖缓存。设置下面两个变量为本机绝对路径，保证 5173、8080、8000 三个回环端口空闲，然后在项目根目录执行。
+
+```bash
+export S6_CHROMIUM_EXECUTABLE="/absolute/path/to/chrome"
+export S6_PLAYWRIGHT_MODULE="/absolute/path/to/node_modules/playwright"
+agent/.venv/bin/python scripts/verify_portal.py
+```
+
+脚本创建独立库、随机测试口令和 Agent 数据目录，使用 Mock 执行角色、退款、工单、对话审计与登录过期检查。结束后停止本轮服务和容器，汇总保存在本机 `work/s6-eval/<运行号>/portal-result.json`。详细结果见[登录模式完整验收](docs/RBAC_SELECTION_PROPOSAL.md#15-登录模式完整验收)。
+
 ## S5 无付费答辩演示
 
 先激活锁定 Node 24.19.0 和 JDK 21，准备 Python 虚拟环境、前端依赖、本地 Maven 缓存和 MySQL 8.4.13 镜像。终端在项目根目录运行：
