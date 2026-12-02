@@ -6,8 +6,9 @@ export default defineConfig({
   envDir: process.env.S5_VITE_DISABLE_DOTENV === '1' ? false : undefined,
   server: {
     proxy: {
+      '/api/handoffs/ws': { target: process.env.VITE_JAVA_PROXY || 'http://127.0.0.1:8080', ws: true, changeOrigin: false },
       '/api': {
-        target: 'http://127.0.0.1:8080',
+        target: process.env.VITE_JAVA_PROXY || 'http://127.0.0.1:8080',
         changeOrigin: true,
       },
     },

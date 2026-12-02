@@ -26,11 +26,15 @@ def main():
     run = WORK / str(uuid4())
     run.mkdir(mode=0o700)
     print(json.dumps({"portal_validation": run.name}), flush=True)
-    env, node = child_environment()
+    java_port = int(os.getenv("PORTAL_JAVA_PORT", "8080"))
+    agent_port = int(os.getenv("PORTAL_AGENT_PORT", "8000"))
+    vue_port = int(os.getenv("PORTAL_VUE_PORT", "5173"))
+    env, node = child_environment((java_port, agent_port, vue_port))
     guard = {"AFTER_SALES_AUTH_MODE": "sa-token", "AFTER_SALES_INTERNAL_TOKEN": secrets.token_hex(24)}
     admin_password, operator_password, customer_a_password, customer_b_password = [secrets.token_hex(15) for _ in range(4)]
     json_headers = {"X-After-Sales-Request": "1"}
-    java_url, agent_url = "http://127.0.0.1:8080", "http://127.0.0.1:8000"
+    java_url, agent_url = f"http://127.0.0.1:{java_port}", f"http://127.0.0.1:{agent_port}"
+    vue_url = f"http://127.0.0.1:{vue_port}"
     try:
         target = provision_mysql(run)
         with ExitStack() as stack:
@@ -38,7 +42,7 @@ def main():
                         "MAVEN_USER_HOME": str(ROOT / "work/cache/maven-home"), "SPRING_PROFILES_ACTIVE": "business-mysql",
                         "MYSQL_USER": target["user"], "MYSQL_PASSWORD": target["password"],
                         "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{target['port']}/{target['database']}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
-                        "PYTHON_AGENT_URL": agent_url, "SERVER_ADDRESS": "127.0.0.1", "FAQ_INDEX_SYNC_ENABLED": "false"}
+                        "PYTHON_AGENT_URL": agent_url, "SERVER_PORT": str(java_port), "SERVER_ADDRESS": "127.0.0.1", "FAQ_INDEX_SYNC_ENABLED": "false"}
             java_stack = stack.enter_context(ExitStack())
             agent_stack = stack.enter_context(ExitStack())
 
@@ -49,7 +53,7 @@ def main():
 
             def start_agent(log):
                 command = [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn", "after_sales_agent.api:app",
-                           "--host", "127.0.0.1", "--port", "8000", "--no-access-log"]
+                           "--host", "127.0.0.1", "--port", str(agent_port), "--no-access-log"]
                 settings = {**env, **guard, "PYTHONPATH": str(ROOT / "agent/src"), "AGENT_MODEL_PROVIDER": "mock",
                             "JAVA_BUSINESS_API": java_url, "AGENT_CHECKPOINT_DB": str(run / "portal.sqlite"),
                             "ANONYMIZED_TELEMETRY": "False", "FAQ_CHROMA_PATH": str(run / "chroma"),
@@ -59,8 +63,8 @@ def main():
             java = start_java("java.log", java_env)
             agent = start_agent("agent.log")
             vue = stack.enter_context(launch(run / "vue.log",
-                [node, "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "5173", "--strictPort"],
-                {**env, "S5_VITE_DISABLE_DOTENV": "1"}, ROOT / "web"))
+                [node, "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", str(vue_port), "--strictPort"],
+                {**env, "S5_VITE_DISABLE_DOTENV": "1", "VITE_JAVA_PROXY": java_url}, ROOT / "web"))
 
             def ready(url, process, label):
                 def healthy():
@@ -71,7 +75,7 @@ def main():
 
             ready(agent_url + "/health", agent, "portal agent")
             ready(java_url + "/api/auth/mode", java, "portal Java")
-            ready("http://127.0.0.1:5173/", vue, "portal Vite")
+            ready(vue_url + "/", vue, "portal Vite")
 
             def client():
                 return stack.enter_context(httpx.Client(base_url=java_url, trust_env=False, timeout=25, headers=json_headers))
@@ -155,7 +159,10 @@ def main():
             assert queue and queue[0]["ticket_id"] in outcome, "Shared queue missing second customer's ticket"
             ticket_path = "/api/tickets/" + queue[0]["ticket_id"] + "/status"
             assert a.patch(ticket_path, json={"status": "PROCESSING"}).status_code == 403
-            assert seat.patch(ticket_path, json={"status": "PROCESSING"}).status_code == 200
+            handoff = next(row["id"] for row in seat.get("/api/handoffs/queue").raise_for_status().json()
+                           if row["ticket_id"] == queue[0]["ticket_id"])
+            seat.post(f"/api/handoffs/{handoff}/claim").raise_for_status()
+            seat.post(f"/api/handoffs/{handoff}/end").raise_for_status()
             assert seat.patch(ticket_path, json={"status": "RESOLVED"}).status_code == 200
             assert sql(f"""SELECT COUNT(*) FROM ticket_status_history
                  WHERE actor_type='AGENT' AND remark LIKE '%{operator["id"]}%';""") == "2"
@@ -175,7 +182,7 @@ def main():
 
             def browser(phase):
                 result = subprocess.run([node, str(ROOT / "scripts/verify_portal_browser.cjs"), phase],
-                    env={**env, **browser_env, "PORTAL_ADMIN_PASSWORD": admin_password,
+                    env={**env, **browser_env, "PORTAL_BASE_URL": vue_url, "PORTAL_ADMIN_PASSWORD": admin_password,
                          "PORTAL_OPERATOR_PASSWORD": operator_password, "PORTAL_EMPTY_PASSWORD": empty_password,
                          "PORTAL_A_PASSWORD": customer_a_password, "PORTAL_B_PASSWORD": customer_b_password},
                     cwd=ROOT, text=True, capture_output=True, timeout=120)
@@ -238,7 +245,7 @@ def main():
             assert len(first["items"]) == 20 and last["next_cursor"] is None and len(set(threads)) == len(threads)
             assert len(threads) == 21 and thread_b in threads
             assert int(sql(audit_sql)) == before + 2
-            sequence, message_ids, pages = 0, [], 0
+            sequence, message_ids, pages, system_messages = 0, [], 0, 0
             # Generate sufficient observable events through the normal chat entry point.
             for _ in range(12):
                 b.post("/api/agent/chat", json={"thread_id": thread_b, "message": "请查订单状态"}).raise_for_status()
@@ -246,15 +253,22 @@ def main():
                 detail = admin.get(path + "/" + thread_b, params={"after_sequence": sequence}).raise_for_status().json()
                 assert set(detail) == {"session", "messages", "next_sequence", "has_more"}
                 for message in detail["messages"]:
-                    assert message["role"] in {"user", "assistant"}
-                    assert set(message) == {"id", "role", "text", "citations", "turn_id", "sequence", "faq_status"}
+                    fields = {"id", "role", "text", "citations", "turn_id", "sequence", "faq_status"}
+                    if message["id"].startswith("handoff:"):
+                        assert message["role"] == "system" and message["sender_name"]
+                        fields.add("sender_name")
+                        system_messages += 1
+                    else:
+                        assert message["role"] in {"user", "assistant"}
+                    assert set(message) == fields
                     message_ids.append(message["id"])
                 pages += 1
                 if not detail["has_more"]:
                     break
                 assert detail["next_sequence"] > sequence
                 sequence = detail["next_sequence"]
-            assert pages >= 2 and len(message_ids) == len(set(message_ids)) == 28
+            assert pages >= 2 and len(message_ids) == len(set(message_ids)) == 28 + system_messages
+            assert system_messages == 3
             assert int(sql(audit_sql)) == before + 2 + pages
             java_stack.close()
             java = start_java("java-expiry.log", {**java_env, "SA_TOKEN_TIMEOUT": "4"})

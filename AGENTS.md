@@ -73,7 +73,7 @@
 67. [C89 S7 本机部署](docs/S7_REPORT.md)：macOS ARM、全栈 Compose、回环 HTTP、独立新库与状态卷。发布镜像经实际 Chrome、V7→V8 和新卷恢复通过，模型出站为零。运行和复跑见 [S7 操作手册](docs/S7_RUNBOOK.md)。
 68. [C90 S7 运行方式](docs/S7_RUNBOOK.md)：Compose 仅启动 MySQL、Chroma，Vue、Java 和 Agent 由用户手动启动。独立 Chroma 经 HTTP 访问，原嵌入式索引用于历史演示和受控评测。独立容器与备份恢复证据见 [C90 验收](docs/S7_REPORT.md#c90-基础设施与应用手动启动)。
 
-69. [C91 实时人工坐席实施计划](docs/LIVE_HANDOFF_PLAN.md)：明确投诉也排队，方案待用户确认后实施。
+69. [C91 实时人工坐席实施计划](docs/LIVE_HANDOFF_PLAN.md)：明确投诉也排队，C92 已按计划实施，验证结果与边界见[实时接待报告](docs/LIVE_HANDOFF_REPORT.md)。
 
 详细来源按需读取，避免每次加载整个历史：
 

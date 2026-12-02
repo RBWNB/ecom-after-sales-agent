@@ -232,7 +232,8 @@ export function publicEvent(event) {
 export function publicMessage(message) {
   return {
     id: message.id || message.message_id,
-    role: message.role === 'user' ? 'user' : 'assistant',
+    role: ['user', 'operator', 'system'].includes(message.role) ? message.role : 'assistant',
+    ...(message.sender_name ? { sender_name: String(message.sender_name) } : {}),
     text: String(message.text ?? message.content ?? ''),
     faqStatus: message.faq_status || message.faqStatus,
     citations: Array.isArray(message.citations) ? message.citations.map(publicCitation) : [],

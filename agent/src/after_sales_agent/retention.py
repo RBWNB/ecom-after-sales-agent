@@ -17,12 +17,13 @@ class RetentionWorker:
 
     A DELETING marker commits before saver cleanup. If either subsequent step
     fails or is cancelled, a later sweep can repeat saver cleanup safely. This
-    class never loads a graph, invokes a model, or touches business storage.
+    worker checks Java retention protection before deleting portal history.
     """
 
-    def __init__(self, store: SessionStore, saver: Any, retention_days: int = 30, *, batch_size: int = 100) -> None:
+    def __init__(self, store: SessionStore, saver: Any, retention_days: int = 30, *, batch_size: int = 100, handoffs=None) -> None:
         if retention_days < 1 or batch_size < 1:
             raise ValueError("invalid_retention_configuration")
+        self.handoffs = handoffs
         self.store = store
         self.saver = saver
         self.retention_days = retention_days
@@ -40,6 +41,9 @@ class RetentionWorker:
                 phase = "retention_reservation_failed"
                 try:
                     async with self.store.thread_lock(thread_id):
+                        if self.handoffs and await self.handoffs.request("GET", "protected", session["owner_id"], thread_id):
+                            result["skipped"] += 1
+                            continue
                         reserved = await self.store.mark_deleting(thread_id, retention_days=self.retention_days, expected_version=session["version"])
                         if not reserved:
                             result["skipped"] += 1
@@ -48,6 +52,8 @@ class RetentionWorker:
                         phase = "checkpoint_delete_failed"
                         await self.saver.adelete_thread(thread_id)
                         phase = "session_finalize_failed"
+                        if self.handoffs:
+                            await self.handoffs.request("DELETE", "history", session["owner_id"], thread_id)
                         await self.store.finalize_delete(thread_id)
                         result["deleted"] += 1
                 except (SessionNotFound, VersionConflict):

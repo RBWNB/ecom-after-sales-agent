@@ -53,7 +53,7 @@ _REFUND_ELIGIBILITY_QUESTIONS = (
     "退款条件", "可申请退款吗", "可以申请退款吗", "是否可以申请退款", "能申请退款吗", "能否申请退款",
 )
 _HUMAN_ACTIONS = (
-    "转人工", "转接人工", "请转人工", "人工客服", "找人工", "我要人工", "需要人工",
+    "人工协助", "请求人工协助", "转人工", "转接人工", "请转人工", "人工客服", "找人工", "我要人工", "需要人工",
     "请人工联系", "联系人工", "让人工处理", "我要人工处理", "人工跟进", "创建工单",
     "提交工单", "转给客服", "转交客服", "找客服", "客服介入",
     "创建投诉工单", "提交投诉工单", "创建售后工单", "提交售后工单",
@@ -183,6 +183,8 @@ def requested_ticket_kind(query: str) -> str | None:
     Quoted examples, third-party suggestions and ordinary complaints never grant
     permission; complex or implicit phrasing can be clarified by the planner.
     """
+    if re.fullmatch(r"(?:请帮我登记投诉|帮我登记投诉|登记投诉|我要投诉|帮我投诉|我想投诉)[，,。 ]*(?:但|但是|不过)?(?:不要|不用|无需|不需要)转人工[。！!]?", query.strip()):
+        return "投诉"
     unquoted = _QUOTED_TEXT.sub("", query.lower())
     text = re.sub(r"[^\S\n]+", "", unquoted)
     authorized = None

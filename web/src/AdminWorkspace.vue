@@ -174,7 +174,7 @@ onMounted(() => perform(() => Promise.all([loadAccounts(), loadUnbound()])))
             <section v-if="selectedThread" class="portal-messages" aria-label="会话消息">
               <p v-if="!messages.length && !busy">当前页没有消息。</p>
               <article v-for="message in messages" :key="message.id">
-                <strong>{{ message.role === 'user' ? '客户' : '客服助手' }}</strong>
+                <strong>{{ message.sender_name || ({user:'客户', operator:'人工坐席', system:'系统', assistant:'客服助手'}[message.role]) }}</strong>
                 <p>{{ message.text }}</p>
               </article>
               <button v-if="hasMoreMessages" class="quiet-button" :disabled="busy"

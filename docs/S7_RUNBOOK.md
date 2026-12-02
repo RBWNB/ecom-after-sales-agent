@@ -36,7 +36,7 @@ MAVEN_USER_HOME=../work/cache/maven-home \
   ./mvnw -Dmaven.repo.local=../work/cache/m2 spring-boot:run
 ```
 
-Java 监听 `127.0.0.1:8080`，在 `after_sales_s7` 执行 Flyway V1–V8。Java 与 Agent 的内部认证使用生成的同一服务凭据。新建库首次 Java 启动会使用 `secrets/admin_password` 初始化 `admin`，已有账号的实例沿用原口令。下次运行 `up` 会从生成的 Java 环境文件移除一次性管理员口令值。继续把这些配置和凭据文件保留在私有目录。
+Java 监听 `127.0.0.1:8080`，在 `after_sales_s7` 执行 Flyway V1–V9。Java 与 Agent 的内部认证使用生成的同一服务凭据。新建库首次 Java 启动会使用 `secrets/admin_password` 初始化 `admin`，已有账号的实例沿用原口令。下次运行 `up` 会从生成的 Java 环境文件移除一次性管理员口令值。继续把这些配置和凭据文件保留在私有目录。
 
 Java 控制台默认以 INFO 记录 HTTP 方法、路径、状态码和耗时，查询参数、请求头及正文均省略。聊天和审批的 SSE 请求在流结束时记录。需要关闭时，可添加应用参数 `--logging.level.reactor.netty.http.server.AccessLog=OFF`。
 
@@ -48,6 +48,16 @@ S5_VITE_DISABLE_DOTENV=1 npm run dev -- --host 127.0.0.1 --port 5173 --strictPor
 ```
 
 打开 `http://127.0.0.1:5173/`。Vite 将 `/api` 同源代理至 Java，Java 代理 Agent SSE。现有 `demo` 实例的管理员、客户 `demo-customer` 和坐席 `demo-operator` 沿用原口令。新实例可用管理员创建客户和坐席，客户绑定合成订单所属的 `demo-user`。客户创建组合预检，确认后检查退款与工单双回执，再用坐席推进工单及管理员核对查阅审计。Java 重启后重新登录，原会话和业务数据从各自存储恢复。
+
+## 体验实时人工接待
+
+选定升级的登录模式实例后，按上节用新版源码启动三个应用。新版 Java 首次启动会在该实例执行 V9。既有工单继续按原状态展示。可按下节备份流程为日常实例保留升级前快照。
+
+1. 用两个独立浏览器配置或一个普通窗口和一个无痕窗口分别登录客户与坐席账号。普通标签页共享登录 Cookie。
+2. 客户在原会话输入「转人工」或点击同名按钮，看到工单号和等待提示。等待期间可补充文字或取消。明确投诉同样进入队列。
+3. 坐席在「人工接待」点击「接入」，客户能看到坐席名称，双方在原窗口收发文字。坐席「结束接待」后，客户可以继续向 AI 咨询。坐席还可单独推进或解决工单。
+
+本机启动方式、独立验收结果及复验入口见[实时接待报告](LIVE_HANDOFF_REPORT.md)。
 
 ## FAQ 与数据保护
 

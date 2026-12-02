@@ -126,7 +126,7 @@ def exercise_workflows(stack, node, browser_env):
     credentials = {"PORTAL_ADMIN_PASSWORD": admin_password, "PORTAL_OPERATOR_PASSWORD": operator,
         "PORTAL_A_PASSWORD": customer_a, "PORTAL_B_PASSWORD": customer_b, "PORTAL_EMPTY_PASSWORD": empty}
     first_migrations = stack.sql(MIGRATIONS)
-    assert [row.split()[0] for row in first_migrations.splitlines()] == list("12345678")
+    assert [row.split()[0] for row in first_migrations.splitlines()] == list("123456789")
     seeded = json.loads(stack.seed(capture=True))
     assert seeded == json.loads(stack.seed(capture=True)) and len(seeded["items"]) == 6
     with ExitStack() as clients:
@@ -270,7 +270,7 @@ def verify_upgrade(upgraded, port, tag):
         docker("stop", f"{upgraded.project}-v7")
     upgraded.up()
     final = upgraded.sql(MIGRATIONS).splitlines()
-    assert final[:-1] == initial.splitlines() and final[-1].split()[0] == "8"
+    assert final[:-2] == initial.splitlines() and [row.split()[0] for row in final[-2:]] == ["8", "9"]
     assert upgraded.sql("SELECT COUNT(*) FROM sales_order WHERE order_id='OD20261015001'") == "1"
     assert upgraded.sql("SELECT COUNT(*) FROM portal_account WHERE role='ADMIN'") == "1"
 
@@ -300,10 +300,10 @@ def main():
         evidence["backup"] = verify_restore(source, restored, args.port + 1, evidence, credentials)
         print("S7 restore into new volumes passed", flush=True)
         verify_upgrade(upgraded, args.port + 2, args.tag)
-        evidence.update(status="passed", zero_supplier_calls=True, upgrade_v7_v8=True,
+        evidence.update(status="passed", zero_supplier_calls=True, upgrade_v7_v9=True,
                         verified_utc=datetime.now(timezone.utc).isoformat())
         (source.directory / "result.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n")
-        print("S7 isolated V7 to V8 upgrade passed", flush=True)
+        print("S7 isolated V7 to V9 upgrade passed", flush=True)
     finally:
         for stack in (upgraded, restored, source):
             if (stack.directory / "settings.json").exists():

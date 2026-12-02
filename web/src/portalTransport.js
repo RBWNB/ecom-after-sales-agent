@@ -30,7 +30,10 @@ export async function portalRequest(path, options = {}) {
       404: '未找到对应记录。',
       409: '账号名或客户绑定已存在。',
     }[response.status]
-    throw new Error(message || '暂时无法完成请求，请稍后重试。')
+    const failure = new Error(response.status === 409 && path.startsWith('/api/handoffs')
+      ? '接待状态已变化，请查看最新状态。' : message || '暂时无法完成请求，请稍后重试。')
+    failure.status = response.status
+    throw failure
   }
   return response.status === 204 ? null : response.json()
 }

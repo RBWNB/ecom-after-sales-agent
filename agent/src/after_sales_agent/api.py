@@ -6,7 +6,9 @@ import json
 import os
 from pathlib import Path
 
-from fastapi import FastAPI, Query, Request
+from uuid import UUID
+
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 import httpx
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
@@ -20,6 +22,7 @@ from after_sales_agent.rag import create_faq_retriever
 from after_sales_agent.faq_contracts import FAQContractError, FaqSyncRequest
 from after_sales_agent.faq_sync import FaqIndexSynchronizer
 from after_sales_agent.retention import RetentionWorker
+from after_sales_agent.handoffs import HandoffClient
 from after_sales_agent.service_auth import ServiceAuthMiddleware, internal_token, java_client
 from after_sales_agent.session_store import SessionStore
 from after_sales_agent.state_contracts import InvalidCursor, OwnershipDenied, SessionNotFound, StoreError
@@ -88,8 +91,9 @@ async def lifespan(app: FastAPI):
                             response = await client.post("/internal/tools/refunds/preview-status", json=payload)
                             response.raise_for_status()
                             return response.json()
-                    conversations = Conversations(store, graph, preview_status=preview_status)
-                    retention = RetentionWorker(store, saver, retention_days=30)
+                    handoffs = HandoffClient(java_api) if internal_token() else None
+                    conversations = Conversations(store, graph, preview_status=preview_status, handoffs=handoffs)
+                    retention = RetentionWorker(store, saver, retention_days=30, handoffs=handoffs)
                     await conversations.initialize(saver)
                     await retention.sweep()
                     sweep_task = asyncio.create_task(retention.run_forever())
@@ -147,6 +151,35 @@ async def sync_faq_index(request: FaqSyncRequest):
     except Exception:
         return JSONResponse(status_code=503, content={"ok": False, "code": "FAQ_INDEX_SYNC_FAILED",
                                                      "message": "FAQ索引同步未完成，请按原目标核对或重试"})
+
+
+class HandoffRequest(SessionRequest):
+    """按钮申请仅接受 Java 传来的可信归属和客户端稳定编号。"""
+    thread_id: str = Field(min_length=1, max_length=80, pattern=THREAD_PATTERN)
+    request_id: UUID
+
+
+@app.get("/internal/portal/ticket-messages")
+async def ticket_messages(thread: str, customer: str, ticket: str):
+    if not app.state.conversations.handoffs:
+        raise HTTPException(404)
+    return await app.state.session_store.ticket_messages(thread, customer, ticket)
+
+
+@app.post("/agent/handoffs")
+async def request_handoff(request: HandoffRequest):
+    conversations = app.state.conversations
+    if not conversations.handoffs:
+        raise HTTPException(404)
+    async with conversations.store.thread_lock(request.thread_id):
+        session = await conversations._start(request.thread_id, request.user_id, request.order_id, None)
+        if session["status"] in ("DELETING", "QUARANTINED", "UNKNOWN"):
+            raise HTTPException(409)
+        try:
+            return await conversations.handoffs.request("POST", "button", request.user_id, request.thread_id,
+                                                       requestId=request.request_id, orderId=request.order_id)
+        except httpx.HTTPStatusError as error:
+            raise HTTPException(error.response.status_code, "人工接待申请未完成") from None
 
 
 @app.post("/agent/sessions")

@@ -12,6 +12,7 @@
 | [项目范围](docs/PROJECT_BRIEF.md) | 已确认需求、MVP 与当前完成状态 |
 | [架构基线](docs/ARCHITECTURE.md) | 实际技术版本、图/API/数据库/线程设计 |
 | [决策与开放问题](docs/DECISIONS.md) | 确认、实现、历史替换、建议与待定的区分 |
+| [实时人工接待](docs/LIVE_HANDOFF_REPORT.md) | 登录模式下体验排队、坐席接入与双向聊天，含独立验证入口 |
 | [实施计划](PLANS.md) | 分阶段目标、依赖和验收标准 |
 | [文件清单](docs/FILE_INVENTORY.md) | 实际文件路径、用途、验证性质和本地生成物 |
 | [S1验收](docs/S1_REPORT.md) | 新根迁入、环境重建、本轮验证证据及后续确认边界 |

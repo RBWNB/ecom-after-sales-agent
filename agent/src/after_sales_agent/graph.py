@@ -333,7 +333,10 @@ def build_graph(
         local_route = mixed_read or followup_policy_scope(query) or (
             is_direct_fact_lookup(query) and not route.faq_query_required and route.business_check_required
         )
-        if answer or ticket_question or current and local_route and not uncertain:
+        explicit_handoff = (os.getenv("AFTER_SALES_AUTH_MODE") == "sa-token" and route.user_requested_human and query.strip().rstrip("。！!") in {
+            "人工协助", "请求人工协助", "转人工", "请转人工", "我要投诉", "帮我投诉", "我要投诉并转人工",
+        })
+        if answer or ticket_question or current and (local_route or explicit_handoff) and not uncertain:
             if answer or ticket_question:
                 plan = TaskPlan(goal=query[:500], intent="clarify" if ticket_question else "general",
                                 question=ticket_question or None)
@@ -348,7 +351,7 @@ def build_graph(
             plan_events = [
                 _event("plan_created", goal=plan.goal, intent=plan.intent,
                        steps=[{"tool": step.tool} for step in plan.steps], provider="local",
-                       summary="按已识别的只读诉求生成受控计划"),
+                       summary="按明确的人工请求生成受控计划" if explicit_handoff else "按已识别的只读诉求生成受控计划"),
                 _event("plan_validated", corrections=corrections, summary="代码守卫已核验授权、白名单与依赖"),
             ]
         else:

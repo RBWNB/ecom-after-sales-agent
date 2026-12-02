@@ -1,5 +1,6 @@
 package edu.demo.aftersales.service.portal;
 
+import edu.demo.aftersales.service.business.LiveHandoffs;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
@@ -36,7 +37,10 @@ public class PortalAccounts {
     private final JdbcTemplate jdbc;
     private final String dummyHash = PortalPasswords.encode(UUID.randomUUID().toString());
 
-    public PortalAccounts(JdbcTemplate jdbc) {
+    private final LiveHandoffs handoffs;
+
+    public PortalAccounts(JdbcTemplate jdbc, LiveHandoffs handoffs) {
+        this.handoffs = handoffs;
         this.jdbc = jdbc;
     }
 
@@ -109,11 +113,13 @@ public class PortalAccounts {
         return insert(username, name, password, role, customerId);
     }
 
+    @Transactional
     public void setEnabled(String id, boolean enabled) {
         // A fresh generation prevents an old token waking up after re-enablement.
         int changed = jdbc.update("UPDATE portal_account SET enabled = ?, session_generation = ? "
                         + "WHERE account_id = ? AND role IN (?, ?) AND enabled <> ?",
                 enabled, UUID.randomUUID().toString(), id, CUSTOMER, AGENT, enabled);
+        if (changed > 0 && !enabled) handoffs.requeueDisabled(id);
         if (changed == 0 && jdbc.queryForList(
                 "SELECT account_id FROM portal_account WHERE account_id = ? AND role IN (?, ?)",
                 String.class, id, CUSTOMER, AGENT).isEmpty()) {

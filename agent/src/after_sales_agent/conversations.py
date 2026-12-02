@@ -12,6 +12,7 @@ from langgraph.types import Command, Overwrite
 
 from after_sales_agent.call_logging import call_context
 from after_sales_agent.execution import execution_window
+from after_sales_agent.business_routing import requested_ticket_kind
 from after_sales_agent.graph import approval_has_pending_complaint, has_pending_interrupt, stream_graph
 from after_sales_agent.history_projection import project_approval, project_operation
 from after_sales_agent.ticket_matters import matter_choice
@@ -28,7 +29,8 @@ def public_session(value: dict[str, Any]) -> dict[str, Any]:
 
 
 class Conversations:
-    def __init__(self, store, graph, *, preview_status=None):
+    def __init__(self, store, graph, *, preview_status=None, handoffs=None):
+        self.handoffs = handoffs
         self.store, self.graph = store, graph
         self.preview_status = preview_status
         self.jobs: dict[str, asyncio.Task] = {}
@@ -193,6 +195,8 @@ class Conversations:
 
     async def detail(self, thread_id, owner, order, *, after_sequence=0, limit=100):
         session = await self.get(thread_id, owner, order)
+        if self.handoffs and thread_id not in self.jobs:
+            await self.handoffs.project(self.store, owner, thread_id)
         page = await self.store.list_events(thread_id, owner_id=owner, after_sequence=after_sequence, limit=limit)
         values = (await self.graph.aget_state(self.config(thread_id))).values or {}
         approval = await self.approval_view(session, values)
@@ -208,6 +212,8 @@ class Conversations:
     async def admin_messages(self, thread_id, owner, *, after_sequence=0, limit=100):
         """Project only public messages of the customer selected by the authorized Java portal."""
         session = await self.store.get_session(thread_id, owner)
+        if self.handoffs:
+            await self.handoffs.project(self.store, owner, thread_id)
         page = await self.store.list_events(thread_id, owner_id=owner, after_sequence=after_sequence, limit=limit)
         return {"session": public_session(session), "messages": self._messages(page),
                 "next_sequence": page["next_sequence"], "has_more": page["has_more"]}
@@ -215,10 +221,12 @@ class Conversations:
     @staticmethod
     def _messages(page):
         return [{"id": item.get("message_id") or item["event_id"],
-                 "role": "user" if item["type"] == "user_message" else "assistant",
+                 "role": ({"CUSTOMER": "user", "AGENT": "operator", "SYSTEM": "system"}[item["sender_role"]]
+                          if item["type"] == "handoff_message" else "user" if item["type"] == "user_message" else "assistant"),
+                 **({"sender_name": item["sender_name"]} if item["type"] == "handoff_message" else {}),
                  "text": item.get("content", ""), "citations": item.get("citations", []),
                  "turn_id": item.get("turn_id"), "sequence": item["sequence"], "faq_status": item.get("faq_status")}
-                for item in page["items"] if item["type"] in ("user_message", "assistant_message")]
+                for item in page["items"] if item["type"] in ("user_message", "assistant_message", "handoff_message")]
 
     async def _start(self, thread_id, owner, order, version):
         session = await self.get(thread_id, owner, order)
@@ -235,6 +243,10 @@ class Conversations:
         async with self.store.thread_lock(thread_id):
             session = await self._start(thread_id, owner, order, version)
             snapshot = await self.graph.aget_state(self.config(thread_id))
+            if self.handoffs:
+                if await self.handoffs.request("GET", "current", owner, thread_id):
+                    raise SessionBusy("当前会话正在人工接待")
+                await self.handoffs.project(self.store, owner, thread_id)
             if has_pending_interrupt(snapshot):
                 raise SessionBusy("请先确认或取消当前退款表单")
             values = snapshot.values or {}
@@ -245,6 +257,8 @@ class Conversations:
             turn_id = str(uuid.uuid4())
             task_id = values.get("task_id") if continuing else str(uuid.uuid4())
             query = f"原诉求：{question.get('goal', '')}。用户补充：{message}" if continuing else message
+            if continuing and question.get("kind") == "clarification" and requested_ticket_kind(message):
+                query = message
             if continuing and question.get("kind") == "ticket_matter":
                 # The saved clarification authorizes only the outstanding ticket step.
                 intent = "我要投诉" if question.get("ticket_kind") == "投诉" else "请转人工"

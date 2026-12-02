@@ -128,6 +128,17 @@ public class MysqlTicketService {
                 supplements.getOrDefault(ticket.ticketId, List.of()))).toList();
     }
 
+    /** 只读取本次接待关联的工单及补充记录。 */
+    List<Map<String, Object>> linkedTickets(List<String> ids) {
+        if (ids.isEmpty()) return List.of();
+        var supplements = supplementMapper.selectList(new QueryWrapper<TicketSupplement>()
+                .in("ticket_id", ids).orderByAsc("created_at", "supplement_id"))
+                .stream().collect(Collectors.groupingBy(item -> item.ticketId));
+        return ticketMapper.selectList(new QueryWrapper<ServiceTicket>().in("ticket_id", ids)
+                .orderByAsc("created_at", "ticket_id")).stream()
+                .map(ticket -> payloads.view(ticket, supplements.getOrDefault(ticket.ticketId, List.of()))).toList();
+    }
+
     public Map<String, Object> updateTicketStatus(String ticketId, String nextStatus) {
         return updateTicketStatus(ticketId, nextStatus, null);
     }

@@ -211,8 +211,8 @@ def claim(run: Path, manifest: dict, *, parent: dict | None = None) -> None:
         os.close(directory)
 
 
-def child_environment() -> tuple[dict[str, str], str]:
-    for port in PORTS:
+def child_environment(ports=PORTS) -> tuple[dict[str, str], str]:
+    for port in ports:
         with socket.socket() as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             probe.bind(("127.0.0.1", port))

@@ -1,5 +1,6 @@
 package edu.demo.aftersales.service.business;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
@@ -33,6 +34,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Profile("business-mysql")
 public class MysqlTicketTransaction {
+    @Autowired(required=false)
+    private LiveHandoffs handoffs;
     private final ServiceTicketMapper ticketMapper;
     private final TicketStatusHistoryMapper historyMapper;
     private final SalesOrderMapper orderMapper;
@@ -103,6 +106,7 @@ public class MysqlTicketTransaction {
         supplementMapper.insert(supplement);
         Map<String, Object> result = TicketPayloads.receipt(current, "reused", supplement);
         receipts.save(draft.customerId(), TicketPayloads.OPERATION, draft.idempotencyKey(), draft.requestHash(), result);
+        if (handoffs != null) handoffs.link(draft, current.ticketId);
         insertAudit(current, "REUSE_TICKET", draft.idempotencyKey(), now);
         return result;
     }
@@ -119,6 +123,7 @@ public class MysqlTicketTransaction {
                 followUp ? "创建待处理后续工单" : "创建待处理工单", now);
         Map<String, Object> result = TicketPayloads.receipt(ticket, followUp ? "follow_up" : "created", null);
         receipts.save(draft.customerId(), TicketPayloads.OPERATION, draft.idempotencyKey(), draft.requestHash(), result);
+        if (handoffs != null) handoffs.link(draft, ticket.ticketId);
         insertAudit(ticket, followUp ? "CREATE_FOLLOW_UP_TICKET" : "CREATE_TICKET", draft.idempotencyKey(), now);
         return result;
     }
@@ -133,6 +138,9 @@ public class MysqlTicketTransaction {
         requireVisible(ticket, operatorId);
         if (ticket.status.equals(nextStatus)) return ticket;
         TicketPayloads.requireTransition(ticket.status, nextStatus);
+        if ("RESOLVED".equals(nextStatus) && handoffs != null && handoffs.openTicket(ticketId)) {
+            throw new IllegalStateException("请先结束人工接待");
+        }
 
         LocalDateTime now = now();
         String previous = ticket.status;

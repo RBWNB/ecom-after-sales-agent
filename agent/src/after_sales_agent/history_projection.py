@@ -18,6 +18,7 @@ _RESULT_KEYS = frozenset({
 _CITATION_KEYS = frozenset({"doc_id", "title", "version", "source", "quote", "distance",
                             "content_version", "content_hash", "index_fingerprint", "synthetic"})
 _EVENT_KEYS: dict[str, frozenset[str]] = {
+    "handoff_message": frozenset({"content", "sender_role", "sender_name"}),
     "user_message": frozenset({"content", "message_id"}),
     "assistant_message": frozenset({"content", "message_id", "faq_status", "citations"}),
     "agent_started": frozenset(),

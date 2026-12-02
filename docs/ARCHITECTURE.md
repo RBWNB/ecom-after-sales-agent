@@ -36,7 +36,7 @@
 | Node | 24.19.0；engines 为 >=24.19.0 <25 | .nvmrc 固定开发版本；已有本机构建记录 |
 | 本地开发 | 本机脚本 + MySQL Docker Compose | 历史演示与评测沿用既有脚本和环境隔离 |
 | S7 本机部署 | Compose 启动 MySQL 与 Chroma；Vue、Java 与单 worker Agent 在宿主机手动启动 | C89 确认 macOS ARM 回环和独立数据，C90 确认应用手动启动，默认 Mock。见 [S7 操作手册](S7_RUNBOOK.md) |
-| Redis / WebSocket | 当前不引入 | Redis 首版暂缓；实时坐席聊天未进入 MVP，现有流式事件采用 SSE |
+| 实时人工接待 | Java WebFlux WebSocket + MySQL | 登录模式由 Java 接入同源连接、核验角色并提交消息。MySQL 保存队列和补读序号。单实例运行，无 MQ 和 Redis 依赖。 |
 
 精确依赖来源：[pom.xml](../java-business-api/pom.xml)、[pyproject.toml](../agent/pyproject.toml)、[requirements.lock](../agent/requirements.lock)、[uv.lock](../agent/uv.lock)、[package.json](../web/package.json)、[package-lock.json](../web/package-lock.json)。以上是本项目版本快照，不宣称这些是当前最新发行版。
 
@@ -74,7 +74,7 @@ flowchart LR
 
 ### 毕业后台登录模式
 
-`AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。默认演示入口仍使用独立的固定身份与 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
+`AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8 和 V9。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。默认演示入口仍使用独立的固定身份与 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
 
 ## 3. 当前 Agent 流程及目标差距
 
@@ -157,7 +157,7 @@ Qwen适配器通过结构化输出生成TaskPlan；Mock仍按确定性规则生�
 | Python→Java | POST /internal/faqs/validate | 批量核对版本/hash/目标指纹及有效状态，返回权威来源快照 |
 | Java→Python | POST /internal/faq-index/sync | 带固定操作标识的UPSERT/DELETE，完整匹配回执后确认同步 |
 
-Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生 EventSource GET。用户命令与恢复是 HTTP，事件/最终答复通过同一响应流返回。现在传输节点事件和最终文本，未接入模型 token 增量。未来实时坐席聊天若纳入范围，可再设计 WebSocket；当前没有该通道。
+Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生 EventSource GET。用户命令与恢复是 HTTP，事件/最终答复通过同一响应流返回。现在传输节点事件和最终文本，未接入模型 token 增量。人工聊天使用同源 /api/handoffs/ws，客户与领取坐席的文字直接通过 Java 落库并推送。Agent 在交接点复核接待状态，管理员与客户历史按公开事件编号合并。[实时人工接待](LIVE_HANDOFF_REPORT.md)
 
 关键事件：agent_started、plan_created/adjusted/validated、clarification_required、tool_retry、route_plan、business_check_planned、business_check_tool_scheduled、search_faq_started/result、evidence_check_result、tool_start/result、rule_result、business_check_completed/failed、approval_required/decision、refund_cancelled、model_step、assistant_message、done/error。完整 UI 字段见 [事件映射](../outputs/聊天界面原型与执行事件映射-v1.md)。
 
@@ -175,7 +175,7 @@ Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生
 
 原演示库仍为Flyway V1—V4九表。S3独立库追加V5后为十表，S4代码追加V6和V7后为十三表。V1部分表由business-mysql复用，V1—V5脚本保留原样。
 
-S7 登录模式使用独立 MySQL `after_sales_s7`。V8 增加认证账号及审计操作者列。MySQL 与 Chroma 使用各自的 Compose 命名卷。SQLite 会话由宿主机 Agent 写入 `work/s7/<实例>/data/checkpoints.sqlite`。
+S7 登录模式使用独立 MySQL `after_sales_s7`。V8 增加认证账号及审计操作者列，V9 增加接待、关联工单、排队申请与聊天事件。MySQL 与 Chroma 使用各自的 Compose 命名卷。SQLite 会话由宿主机 Agent 写入 `work/s7/<实例>/data/checkpoints.sqlite`。
 
 | 表 | 用途与核心关系 |
 |---|---|

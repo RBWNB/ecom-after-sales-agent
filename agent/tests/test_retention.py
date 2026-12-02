@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from after_sales_agent.retention import RetentionWorker
 from after_sales_agent.session_store import SessionStore
@@ -67,6 +67,20 @@ class RetentionWorkerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.saver.calls, ["idle"])
         for thread in ("running", "hitl", "inflight", "unknown", "lease"):
             await self.store.get_session(thread)
+
+    async def test_human_activity_protects_history_and_unavailable_java_defers_cleanup(self):
+        await self.session()
+        self.now += timedelta(days=31)
+        handoffs = AsyncMock()
+        worker = RetentionWorker(self.store, self.saver, handoffs=handoffs)
+        handoffs.request.return_value = True
+        self.assertEqual((await worker.sweep())["skipped"], 1)
+        handoffs.request.side_effect = ConnectionError()
+        self.assertEqual((await worker.sweep())["failed"], 1)
+        self.assertEqual(self.saver.calls, [])
+        handoffs.request.side_effect = [False, None]
+        self.assertEqual((await worker.sweep())["deleted"], 1)
+        handoffs.request.assert_awaited_with("DELETE", "history", "customer", "idle")
 
     async def test_saver_failure_after_reservation_survives_restart(self):
         await self.session()

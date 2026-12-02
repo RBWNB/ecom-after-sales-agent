@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { approvalPreviewStatus, businessReceipt, canConfirmApproval, eventTimeLabel, previewStatusTitle } from './conversationTransport.js'
 import { SESSION_REFERENCE_KEY, useConversations } from './useConversations.js'
 import FaqMaintenance from './FaqMaintenance.vue'
+import { useHandoff } from './useHandoff.js'
 import { portalFetch } from './portalTransport.js'
 
 const props = defineProps({ profile: { type: Object, default: null } })
@@ -32,7 +33,37 @@ const ticketsError = ref('')
 const selectedTicketId = ref('')
 let expirationTimer
 
-const canSend = computed(() => draft.value.trim().length > 0 && canChat.value)
+const handoff = useHandoff(props.profile, threadId, message => ElMessage.error(message),
+  () => conversations.refreshCurrent({ quiet: true }))
+const { active: reception, live: inReception, connected: roomConnected, queue: queueRows,
+  events: humanEvents, pending: sendingHuman, context: handoffContext } = handoff
+const waitingRooms = computed(() => {
+  const rooms = new Map()
+  for (const row of queueRows.value) {
+    if (!rooms.has(row.id)) rooms.set(row.id, { ...row, goals: [] })
+    rooms.get(row.id).goals.push(row.customer_goal)
+  }
+  return [...rooms.values()]
+})
+const operatorDraft = ref('')
+const visibleMessages = computed(() => {
+  const saved = new Set(messages.value.map(message => message.id))
+  const local = humanEvents.value.filter(event => !saved.has('handoff:' + event.event_id)).map(event => ({
+    id: 'handoff:' + event.event_id, role: { CUSTOMER: 'user', AGENT: 'operator', SYSTEM: 'system' }[event.sender_role],
+    text: event.content, sender_name: event.sender_name,
+  }))
+  return [...messages.value, ...local]
+})
+const roleLabel = message => message.sender_name || ({ assistant: '售后 Agent', user: '你', operator: '人工坐席', system: '系统' }[message.role])
+const canSend = computed(() => draft.value.trim().length > 0 && (inReception.value
+  ? roomConnected.value && !sendingHuman.value : canChat.value))
+async function receptionAction(id, action) {
+  try {
+    if (action === 'request') await handoff.request()
+    else await handoff.action(id, action)
+    if (props.profile?.role === 'AGENT') await refreshTickets()
+  } catch (error) { ElMessage.error(error.message) }
+}
 const approval = computed(() => approvalState.value?.refund_draft || null)
 const previewStatus = computed(() => {
   const status = approvalPreviewStatus(approvalState.value, clock.value)
@@ -134,9 +165,14 @@ watch([() => messages.value.length, () => rawEvents.value.length], () => nextTic
 
 async function sendMessage(text = draft.value) {
   const content = String(text || '').trim()
+  if (inReception.value) {
+    if (handoff.send(content)) draft.value = ''
+    return
+  }
   if (!canChat.value || !content) return
   draft.value = ''
   await conversations.sendMessage(content)
+  await handoff.sync().catch(error => ElMessage.error(error.message))
 }
 
 async function resume(action) {
@@ -274,7 +310,7 @@ async function advanceTicket() {
             <h1>{{ session?.title || '售后服务' }}</h1>
             <p>{{ threadId ? '当前会话的消息、执行过程和待确认状态由服务端保存。' : '新建会话，或从历史列表选择一项咨询。' }}</p>
           </div>
-          <div class="chat-heading-actions"><span class="online-indicator"><i></i>{{ streaming ? '处理中' : threadId ? sessionStatusLabel(session?.status) : '演示会话' }}</span><button v-if="threadId" class="quiet-button" :disabled="currentLoading || streaming" @click="conversations.refreshCurrent()">同步状态</button></div>
+          <div class="chat-heading-actions"><span class="online-indicator"><i></i>{{ inReception ? (reception.status === 'WAITING' ? '等待坐席' : '人工接待中') : streaming ? '处理中' : threadId ? sessionStatusLabel(session?.status) : '演示会话' }}</span><button v-if="threadId" class="quiet-button" :disabled="currentLoading || streaming" @click="conversations.refreshCurrent()">同步状态</button></div>
         </div>
 
         <div ref="transcript" class="transcript">
@@ -282,14 +318,14 @@ async function advanceTicket() {
           <p v-if="syncError" class="conversation-notice error-notice" role="alert">{{ syncError }}。请点击“同步状态”后继续。</p>
           <p v-if="readOnly" class="conversation-notice" role="status">此会话目前仅可查看历史。</p>
           <p v-if="unresolvedOperation" class="conversation-notice warning-notice" role="status">有一项业务请求的结果尚未确认，需要核查。系统会保留原操作信息，不会自动重复提交。</p>
-          <p v-if="question?.prompt" class="conversation-notice question-notice" role="status"><strong>请补充信息</strong>{{ question.prompt }}</p>
+          <p v-if="!inReception && question?.prompt" class="conversation-notice question-notice" role="status"><strong>请补充信息</strong>{{ question.prompt }}</p>
           <div v-if="!threadId && !currentLoading" class="conversation-empty"><h2>开始一次售后咨询</h2><p>可查询演示订单、物流，预检并确认模拟退款，或主动请求人工协助。</p><button class="primary-button" :disabled="creating" @click="newConversation">新建会话</button></div>
           <p v-if="currentLoading" class="history-state" role="status">正在读取会话状态…</p>
           <p v-else-if="threadId && !messages.length && !notice" class="conversation-welcome">你好，请描述你的售后问题。演示订单已绑定当前会话。</p>
-          <div v-for="(message, index) in messages" :key="message.id || index" class="message-row" :class="message.role">
-            <div class="avatar" :class="message.role">{{ message.role === 'assistant' ? '智' : '我' }}</div>
+          <div v-for="(message, index) in visibleMessages" :key="message.id || index" class="message-row" :class="message.role">
+            <div class="avatar" :class="message.role">{{ { assistant: '智', user: '我', operator: '人', system: '·' }[message.role] }}</div>
             <div class="message-content">
-              <div class="message-label">{{ message.role === 'assistant' ? '售后 Agent' : '你' }}</div>
+              <div class="message-label">{{ roleLabel(message) }}</div>
               <div class="bubble">{{ message.text }}</div>
               <span v-if="message.faqStatus && message.faqStatus !== 'not_checked'" class="message-status" :class="message.faqStatus">政策来源：{{ faqStatusLabel(message.faqStatus) }}</span>
               <div v-if="message.citations?.length" class="citation-list">
@@ -323,12 +359,20 @@ async function advanceTicket() {
         </div>
 
         <div class="composer-area">
-          <div class="suggestion-row">
+          <div v-if="profile && threadId" class="handoff-controls">
+            <template v-if="inReception">
+              <strong>{{ reception.status === 'WAITING' ? '等待坐席接入' : '人工接待中' }}</strong>
+              <span v-if="!roomConnected">连接中…</span><span v-if="sendingHuman">发送中…</span>
+              <button v-if="reception.status === 'WAITING'" class="quiet-button" @click="receptionAction(reception.id, 'cancel')">取消等待</button>
+            </template>
+            <button v-else class="quiet-button" :disabled="busy || readOnly || !!unresolvedOperation" @click="receptionAction(null, 'request')">转人工</button>
+          </div>
+          <div v-if="!inReception" class="suggestion-row">
             <button class="suggestion-chip" :disabled="!canChat" @click="sendMessage(demoScenario)">{{ demoScenario }}</button>
             <span>示例订单已预置，不会触发真实退款</span>
           </div>
           <div class="composer">
-            <el-input v-model="draft" :disabled="!canChat" type="textarea" :rows="2" resize="none" :placeholder="question ? '补充所需信息…' : '描述你的售后问题…（Enter 发送，Shift + Enter 换行）'" @keydown.enter="submitOnEnter" />
+            <el-input v-model="draft" :maxlength="inReception ? 2000 : undefined" :disabled="inReception ? !roomConnected : !canChat" type="textarea" :rows="2" resize="none" :placeholder="inReception ? '发送给人工坐席…' : question ? '补充所需信息…' : '描述你的售后问题…（Enter 发送，Shift + Enter 换行）'" @keydown.enter="submitOnEnter" />
             <el-button type="primary" :disabled="!canSend" :loading="busy" @click="sendMessage()">发送</el-button>
           </div>
         </div>
@@ -369,6 +413,17 @@ async function advanceTicket() {
 
   <section v-else-if="activeView === 'tickets'" class="tickets-layout">
     <aside class="panel ticket-queue">
+      <section v-if="profile" class="handoff-queue">
+        <h2>人工接待</h2>
+        <p v-if="waitingRooms.length">{{ waitingRooms.filter(room => room.status === 'WAITING').length }} 位客户等待接入</p>
+        <p v-if="!waitingRooms.length">暂无等待接入的客户</p>
+        <article v-for="item in waitingRooms" :key="item.id">
+          <strong>{{ item.goals.join(' · ') }}</strong>
+          <time>{{ formatDate(item.created_at) }}</time>
+          <p v-if="item.latest_note">{{ item.latest_note }}</p>
+          <button class="quiet-button" @click="receptionAction(item.id, 'claim')">{{ item.status === 'ACTIVE' ? '打开聊天' : '接入' }}</button>
+        </article>
+      </section>
       <div class="panel-heading ticket-queue-heading">
         <div><h1>坐席待办</h1><p>{{ openTicketCount }} 项待处理或处理中</p></div>
         <button class="quiet-button" :disabled="ticketsLoading" @click="refreshTickets">刷新</button>
@@ -390,6 +445,19 @@ async function advanceTicket() {
     </aside>
 
     <section class="panel ticket-detail">
+      <section v-if="profile && reception && inReception" class="operator-chat">
+        <header><h2>与客户对话</h2><button class="quiet-button" @click="receptionAction(reception.id,'end')">结束接待</button></header>
+        <details><summary>本次接待上下文</summary>
+          <article v-for="ticket in handoffContext" :key="ticket.ticket_id"><strong>{{ ticket.customer_goal }}</strong>
+            <p>{{ ticket.facts }}</p><p>{{ ticket.completed_actions }}</p>
+            <p v-for="(line, index) in ticket.conversation" :key="index">{{ line.role }} · {{ line.content }}</p></article>
+        </details>
+        <ul aria-live="polite"><li v-for="event in humanEvents" :key="event.seq"><strong>{{ event.sender_name }}</strong> {{ event.content }}</li></ul>
+        <form @submit.prevent="handoff.send(operatorDraft) && (operatorDraft = '')">
+          <input v-model="operatorDraft" aria-label="回复客户" maxlength="2000" placeholder="回复客户…" />
+          <button class="primary-button" :disabled="!roomConnected || sendingHuman || !operatorDraft.trim()">发送回复</button>
+        </form>
+      </section>
       <template v-if="selectedTicket">
           <div class="panel-heading ticket-detail-heading">
           <div><div class="ticket-kicker">{{ selectedTicket.ticket_id }} · {{ selectedTicket.type }}</div><h1>{{ selectedTicket.customer_goal }}</h1><p>用户 {{ selectedTicket.user_id }}<template v-if="selectedTicket.order_id"> · 订单 {{ selectedTicket.order_id }}</template> · 创建于 {{ formatDate(selectedTicket.created_at) }}<template v-if="selectedTicket.previous_ticket_id"> · 关联前单 {{ selectedTicket.previous_ticket_id }}</template></p></div>
@@ -437,3 +505,15 @@ async function advanceTicket() {
     <footer class="page-footer"><span>毕业设计最小验证原型</span><span>前端 → Java 业务 API → Python LangGraph → Java 业务工具</span></footer>
   </main>
 </template>
+
+<style scoped>
+.handoff-controls,.operator-chat header,.operator-chat form {display:flex;align-items:center;gap:12px}
+.handoff-controls {margin-bottom:8px}
+.handoff-queue,.operator-chat {padding:16px;border-bottom:1px solid #dde6ef}
+.handoff-queue article {padding:8px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.operator-chat ul {max-height:240px;overflow:auto;list-style:none;padding:0}
+.operator-chat li {padding:6px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.operator-chat input {flex:1;min-width:0;padding:9px;border:1px solid #ccd6e0;border-radius:6px}
+.message-row.system .bubble {background:#f3f6fa;color:#465770}
+.message-row.operator .bubble {background:#e7f6ef}
+</style>

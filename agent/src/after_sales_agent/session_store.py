@@ -338,6 +338,27 @@ class SessionStore:
             await self._connection().execute("UPDATE app_sessions SET last_event_sequence=?,projection_cursor=COALESCE(?,projection_cursor) WHERE thread_id=?", (sequence, projection_cursor, thread_id))
         return saved
 
+    async def ticket_messages(self, thread_id: str, owner: str, ticket_id: str) -> list[dict]:
+        """仅投影创建或续接指定工单的轮次，不向坐席展开整段客户历史。"""
+        async with self._db_lock:
+            await self._session(thread_id, owner)
+            rows = await self._all("""
+                SELECT json_extract(event_json,'$.type') AS kind,json_extract(event_json,'$.content') AS content
+                FROM app_public_events WHERE thread_id=? AND json_extract(event_json,'$.type') IN ('user_message','assistant_message')
+                AND json_extract(event_json,'$.turn_id') IN (
+                    SELECT json_extract(event_json,'$.turn_id') FROM app_public_events WHERE thread_id=?
+                    AND json_extract(event_json,'$.type')='tool_result' AND json_extract(event_json,'$.tool')='create_ticket'
+                    AND json_extract(event_json,'$.result.ticket_id')=?)
+                ORDER BY sequence DESC LIMIT 12""", (thread_id, thread_id, ticket_id))
+        return [{"role": "客户" if row["kind"] == "user_message" else "售后助手", "content": row["content"]}
+                for row in reversed(rows)]
+
+    async def handoff_cursor(self, thread_id: str) -> int:
+        async with self._db_lock:
+            row = await self._one("SELECT event_id FROM app_public_events WHERE thread_id=? AND event_id LIKE 'handoff:%' "
+                                  "ORDER BY sequence DESC LIMIT 1", (thread_id,))
+        return int(row["event_id"].split(":")[1]) if row else 0
+
     async def list_events(self, thread_id: str, *, owner_id: str | None = None, after_sequence: int = 0, limit: int = 100) -> dict[str, Any]:
         if after_sequence < 0:
             raise InvalidCursor()

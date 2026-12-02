@@ -25,6 +25,12 @@ class HumanAuthorizationTest(unittest.TestCase):
         ):
             self.assert_authorized(text, True)
 
+    def test_handoff_menu_and_complaint_without_queue(self):
+        for text in ("人工协助", "请求人工协助", "我要投诉并转人工", "我要投诉，但不用转人工", "登记投诉，但不要转人工"):
+            self.assert_authorized(text, True)
+        for text in ("怎么请求人工协助", "不要人工协助", "客服说“请求人工协助”"):
+            self.assert_authorized(text, False)
+
     def test_negated_human_requests_never_create_ticket(self):
         for text in (
             "不要转人工", "不用转人工", "别转人工", "不需要转人工", "暂不转人工",

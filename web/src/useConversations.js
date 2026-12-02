@@ -104,7 +104,7 @@ export function useConversations({
     updateDirectory(session.value)
     const pageEvents = (Array.isArray(data.events) ? data.events : []).map(publicEvent)
     const pageMessages = (Array.isArray(data.messages) ? data.messages : [])
-      .filter(item => ['user', 'assistant'].includes(item.role)).map(publicMessage)
+      .filter(item => ['user', 'assistant', 'operator', 'system'].includes(item.role)).map(publicMessage)
       .map(message => {
         const source = pageEvents.find(event => (event.id || event.event_id) === message.id)
         return source && Number.isInteger(source.sequence) ? { ...message, sequence: source.sequence } : message

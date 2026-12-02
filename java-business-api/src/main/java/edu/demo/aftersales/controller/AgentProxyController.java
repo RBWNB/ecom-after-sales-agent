@@ -1,5 +1,11 @@
 package edu.demo.aftersales.controller;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import edu.demo.aftersales.service.business.LiveHandoffs;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.publisher.Mono;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -26,6 +32,15 @@ import reactor.core.publisher.Flux;
 public class AgentProxyController {
     private final WebClient agentClient;
 
+    private LiveHandoffs handoffs;
+    private Scheduler jdbcBlockingScheduler;
+
+    @Autowired(required = false)
+    void enableHandoffs(LiveHandoffs handoffs, Scheduler jdbcBlockingScheduler) {
+        this.handoffs = handoffs;
+        this.jdbcBlockingScheduler = jdbcBlockingScheduler;
+    }
+
     public AgentProxyController(WebClient agentWebClient) {
         this.agentClient = agentWebClient;
     }
@@ -42,6 +57,14 @@ public class AgentProxyController {
             payload.put("thread_id", threadId);
         }
         copyFields(request, payload, "question_id", "state_version");
+        if (handoffs != null && payload.get("thread_id") instanceof String thread) {
+            return Mono.fromCallable(() -> handoffs.current(customer.userId(), thread))
+                    .subscribeOn(jdbcBlockingScheduler).flatMapMany(active -> {
+                        if (!active.isEmpty()) throw new ResponseStatusException(
+                                HttpStatus.CONFLICT, "当前会话正在人工接待");
+                        return stream("/agent/chat/stream", payload, exchange.getResponse());
+                    });
+        }
         return stream("/agent/chat/stream", payload, exchange.getResponse());
     }
 
