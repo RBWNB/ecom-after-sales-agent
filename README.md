@@ -18,6 +18,15 @@ docker compose ps
 
 根目录 `.env` 只填写项目名及端口。初始化在 `data/secrets/` 生成 MySQL 根口令、应用口令、Java/Agent 内部凭据及初始管理员口令，重复执行会保留已有凭据。若默认端口已占用，先用 `docker ps` 和 `lsof -nP -iTCP -sTCP:LISTEN` 识别实例，再修改本检出的 `.env`。并行检出需使用不同的 Compose 项目名和空闲端口。
 
+也可以从 Java 后端根目录启动同一套服务。初始化仍在仓库根目录执行一次，Compose 从同一份根配置载入 MySQL 和 Chroma，两个入口使用同一组数据与凭据。已有根目录 `.env` 时，从后端入口也显式传入它，使项目名和端口一致。
+
+```bash
+cd java-business-api
+docker compose --env-file ../.env up -d
+```
+
+如果使用全部默认值且未创建根目录 `.env`，可在后端目录直接运行 `docker compose up -d`。Compose 使用已固定的 MySQL 和 Chroma 镜像，本机已有对应镜像时直接复用。首次缺少镜像时由 Compose 拉取。Java、Agent 和 Vue 仍由下面的宿主机命令启动。
+
 看到两个基础设施服务均为 healthy 后，在三个终端从同一个根目录依次手动运行以下命令。先等 Agent 启动，再等 Java 完成 Flyway 和管理员初始化，最后启动 Vue。
 
 ```bash
