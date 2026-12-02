@@ -1,0 +1,71 @@
+name: after-sales-v10
+
+x-runtime: &runtime
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 30s
+  logging:
+    driver: local
+  networks: [after-sales]
+
+services:
+  mysql:
+    <<: *runtime
+    image: registry-1.docker.io/library/mysql:8.4.13@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
+    environment:
+      MYSQL_DATABASE: after_sales_v10
+      MYSQL_USER: release_app
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_password
+      TZ: UTC
+    secrets: [mysql_root_password, mysql_password]
+    ports:
+      - '127.0.0.1:${RELEASE_MYSQL_PORT:-3309}:3306'
+    volumes:
+      - ./data/mysql:/var/lib/mysql
+      - ./deploy/s7/mysql-client.sh:/opt/mysql-client.sh:ro
+    healthcheck:
+      test: [CMD, sh, /opt/mysql-client.sh, mysql, --batch, --skip-column-names, -e, 'SELECT 1']
+      interval: 5s
+      timeout: 3s
+      start_period: 40s
+      retries: 12
+
+  chroma:
+    <<: *runtime
+    image: registry-1.docker.io/chromadb/chroma:1.5.9-arm64@sha256:bd21353aee6ccdf4a57bd91e6001626826700f3838e1f230d4aae75bfd4889a1
+    environment:
+      ANONYMIZED_TELEMETRY: 'False'
+    ports:
+      - '127.0.0.1:${RELEASE_CHROMA_PORT:-8001}:8000'
+    volumes:
+      - ./data/chroma:/data
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8000
+          printf 'GET /api/v2/heartbeat HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+          IFS= read -r status <&3
+          [[ "$$status" == HTTP/*\ 200\ * ]]
+          while IFS= read -r header <&3; do
+            [[ "$$header" != $$'\r' ]] || break
+          done
+          IFS= read -r -d '' body <&3 || true
+          [[ "$$body" == *'"nanosecond heartbeat":'* ]]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 12
+
+networks:
+  after-sales:
+    driver: bridge
+
+secrets:
+  mysql_root_password:
+    file: ./data/secrets/mysql_root_password
+  mysql_password:
+    file: ./data/secrets/mysql_password

@@ -175,7 +175,7 @@ Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生
 
 原演示库仍为Flyway V1—V4九表。S3独立库追加V5后为十表，S4代码追加V6和V7后为十三表。V1部分表由business-mysql复用，V1—V5脚本保留原样。
 
-S7 登录模式使用独立 MySQL `after_sales_s7`。V8 增加认证账号及审计操作者列，V9 增加接待、关联工单、排队申请与聊天事件。MySQL 与 Chroma 使用各自的 Compose 命名卷。SQLite 会话由宿主机 Agent 写入 `work/s7/<实例>/data/checkpoints.sqlite`。
+历史 S7 命名卷登录模式使用独立 MySQL `after_sales_s7`。V8 增加认证账号及审计操作者列，V9 增加接待、关联工单、排队申请与聊天事件。MySQL 与 Chroma 使用各自的 Compose 命名卷。SQLite 会话由宿主机 Agent 写入 `work/s7/<实例>/data/checkpoints.sqlite`。v1.0 仍使用 V1–V9，根目录 Compose 使用 `data/mysql/` 与 `data/chroma/` 绑定目录，Agent 写入 `data/agent/checkpoints.sqlite`。启动及新实例恢复见 [v1.0 发布说明](RELEASE_V1.0.md)。
 
 | 表 | 用途与核心关系 |
 |---|---|

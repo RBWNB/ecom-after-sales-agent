@@ -1,5 +1,7 @@
 # S7 基础设施与应用手动启动
 
+本文用于历史 S7 命名卷实例及其备份。v1.0 新装及绑定目录备份见 [发布启动手册](../README.md#v10-首次配置与启动)。
+
 Compose 管理本机 MySQL 8.4.13 和 Chroma 1.5.9。Vue、Java、Agent 分别在宿主机手动启动。SQLite 会话和 LangGraph checkpoint 仍由 Agent 写入本地文件。所有端口只绑定回环，演示使用 Mock，FAQ 同步关闭。[S7 环境确认](S7_PLAN.md)
 
 ## 一键启动基础设施

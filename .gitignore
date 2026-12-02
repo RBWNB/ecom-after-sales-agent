@@ -20,3 +20,11 @@ agent/data/
 java-business-api/target/
 web/node_modules/
 web/dist/
+
+# Local release storage, database exports and host dependencies.
+/data/
+/backups/
+**/.venv/
+**/.pytest_cache/
+**/.ruff_cache/
+**/node_modules/

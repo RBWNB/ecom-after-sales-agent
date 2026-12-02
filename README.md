@@ -1,8 +1,89 @@
-# 基于大语言模型的智能电商客服系统：项目说明与原型运行
+# 基于大语言模型的智能电商客服系统
 
-当前项目已有可运行的纵向原型：Vue 聊天与事件时间线 → Java 业务 API → Python FastAPI / LangGraph → Java 业务工具，以及 FAQ 证据核验、坐席流转和可选 MySQL 持久化。演示只使用模拟用户、订单、物流、退款和投诉工单数据，不连接真实支付、物流或生产业务。
+v1.0 面向本机单实例演示与阶段交付。使用合成订单演示查询、物流、模拟退款审批、投诉工单、人工排队与双向聊天，以及 FAQ 权威来源维护。Vue 通过 Java WebFlux 访问业务及管理接口，Java 经 SSE 对接 FastAPI / LangGraph Agent。人工消息经同源 WebSocket 由 Java 持久化。版本验收与 S6 历史指标见 [v1.0 版本说明](docs/RELEASE_V1.0.md)。
 
-正式开发根目录为 `/Users/flnyxx/projects/hybird/ecom-after-sales-agent`。原型与讨论来源保留在 `/Users/flnyxx/Documents/Codex/2026-10-15/java-python-langgraph-agent`；后续源码、文档与运行记录在正式根目录增量维护。迁入不删除旧目录、SQLite、Chroma、MySQL 数据卷或历史实验结果；依赖环境和构建产物按锁文件重建。
+## v1.0 首次配置与启动
+
+锁定运行时为 JDK 21、Python 3.13.16、Node 24.19.0、Maven Wrapper 3.9.16。版本环境和依赖细目见下文。v1.0 的 Chroma 镜像使用 ARM64，目标环境为 macOS ARM64 和 Docker Desktop。首次安装还需 uv、npm、openssl 和下载依赖及镜像的网络。请从 release/v1.0 的独立检出目录开始。
+
+```bash
+uv sync --project agent --frozen
+npm --prefix web ci
+test -e .env || cp deploy/release.env.example .env
+./scripts/release-v1.sh init
+docker compose up -d
+docker compose up -d --wait --wait-timeout 120
+docker compose ps
+```
+
+根目录 `.env` 只填写项目名及端口。初始化在 `data/secrets/` 生成 MySQL 根口令、应用口令、Java/Agent 内部凭据及初始管理员口令，重复执行会保留已有凭据。若默认端口已占用，先用 `docker ps` 和 `lsof -nP -iTCP -sTCP:LISTEN` 识别实例，再修改本检出的 `.env`。并行检出需使用不同的 Compose 项目名和空闲端口。
+
+看到两个基础设施服务均为 healthy 后，在三个终端从同一个根目录依次手动运行以下命令。先等 Agent 启动，再等 Java 完成 Flyway 和管理员初始化，最后启动 Vue。
+
+```bash
+./scripts/release-v1.sh agent
+./scripts/release-v1.sh java
+./scripts/release-v1.sh web
+```
+
+| 服务 | 默认回环地址 |
+| --- | --- |
+| Vue | http://127.0.0.1:5173/ |
+| Java | http://127.0.0.1:8080/api/auth/mode |
+| Agent | http://127.0.0.1:8000/health |
+| MySQL | 127.0.0.1:3309，库名 `after_sales_v10` |
+| Chroma | http://127.0.0.1:8001/api/v2/heartbeat |
+
+Compose 只管理两项基础设施，宿主机应用的启动顺序由操作者负责。Agent 使用 Mock，应用入口不读 `agent/.env`，清除继承的供应商 Key，关闭 FAQ 自动同步。起步时 Chroma 尚无演示向量，无 Key 的 Embedding 核验会显示不可用。可通过管理员页面演示 FAQ 源记录维护。真实模型、建索引和公网开放各自另行授权。
+
+## v1.0 账号与演示
+
+- 用 `admin` 及 `data/secrets/admin_password` 中的初始口令登录。管理员在后台创建客户和坐席账号，将一位客户绑定已有的 `demo-user` 以使用合成订单。管理员可分页查阅客户公开对话，每次成功查阅记审计，也可维护 FAQ。
+- 用两个互相隔离的浏览器配置分别登录客户与坐席。客户选择「快递没收到，帮我退款并投诉」，在只读金额的草稿明确确认后，查看模拟退款和工单双回执，刷新核对。
+- 客户在原会话申请人工，坐席在「人工接待」领取，双方可发文字。明确投诉通常也排队，客户明确只登记投诉时只建单。结束接待后客户可继续 AI 咨询；坐席在共享队列单独推进工单至已处理。本版坐席能力包括聊天、查阅授权上下文和工单状态管理，模拟退款提交仍由客户显式确认。
+- Java 重启或登录过期后重新登录。对话、退款和工单仍可从持久存储恢复。角色越权返回 403，客户访问其他客户的对话按会话归属拒绝。新建无订单客户会看到无订单提示。[登录模式完整验收](docs/RBAC_SELECTION_PROPOSAL.md#15-登录模式完整验收) · [实时人工接待](docs/LIVE_HANDOFF_REPORT.md)
+
+## v1.0 数据与恢复
+
+Java 登录模式从空库执行 Flyway V1–V9，V8 引入门户账号，V9 增加接待、关联工单、排队申请与聊天事件。MySQL 使用 `data/mysql/`，Chroma 使用 `data/chroma/`，Agent 写入 `data/agent/checkpoints.sqlite` 及 SQLite 附属文件。`data/`、`backups/` 和根目录 `.env` 均为私有本地资产。
+
+查看状态用 `docker compose ps`。手动停止三个宿主应用后，可用 `docker compose stop` 停基础设施，需要重启时执行 `docker compose up -d --wait --wait-timeout 120`，按上文再启动应用。C90 命名卷与 C89 全栈仍有各自的历史入口。[S7 操作手册](docs/S7_RUNBOOK.md)
+
+备份使用同版本冷快照。退出 Vue、Java 和 Agent，执行 `docker compose stop` 并确认两容器已停止，然后在源检出目录执行以下命令。快照包含数据库、会话、派生索引及配套凭据，应私有保存。
+
+```bash
+umask 077
+mkdir -p backups
+snapshot="backups/v1-$(date +%Y%m%d-%H%M%S).tar.gz"
+test ! -e "$snapshot" && tar -czf "$snapshot" data &&
+  shasum -a 256 "$snapshot" > "$snapshot.sha256"
+```
+
+恢复时先在原路径执行 `shasum -a 256 -c <快照路径>.sha256` 验证可信快照。另取同版本的新检出，确认尚无 `data/`，复制端口模板为 `.env`，设置不同的项目名和空闲端口，再在新根执行 `test ! -e data && tar -xzf /absolute/path/to/snapshot.tar.gz`。随后用同版本镜像启动，并重新登录核对回执和接待历史。继续使用快照内配套的私有凭据。历史 S7 逻辑备份用原 S7 脚本恢复。
+
+## v1.0 验收与现有限制
+
+部署复核按上面的启动、账号演示与冷恢复步骤执行。代码回归使用项目锁定依赖。
+
+```bash
+PYTHONPATH=agent/src agent/.venv/bin/python -m unittest discover -s agent/tests
+(cd java-business-api && ./mvnw package)
+node --test web/tests/*.test.mjs
+npm --prefix web run build
+```
+
+普通 Maven 会跳过依赖专用数据库配置的测试。独立角色与实时接待的 Chrome 脚本及实际通过、跳过计数见 [v1.0 版本说明](docs/RELEASE_V1.0.md)。本机单实例采用 HTTP 回环与内存登录态，公网 HTTPS、多实例会话与接待广播均待独立验证。所有业务处置使用合成数据，退款不涉及真实资金流。S6 的历史正式覆盖未达标，任务与完整主时延仍有未验收项。[S6 历史记录](docs/S6_S06_FOLLOWUP.md#c86-实测与预算停测)
+
+## 项目目录
+
+| 路径 | 用途 |
+| --- | --- |
+| `docker-compose.yml`、`deploy/release.env.example`、`scripts/release-v1.sh` | 版本基础设施、端口模板及宿主应用入口 |
+| `web/` | Vue 客户聊天、坐席工作台和管理员后台，含前端测试 |
+| `java-business-api/` | Java 业务、权限、事务和 WebSocket，含 Flyway 迁移及测试 |
+| `agent/` | FastAPI、LangGraph、SQLite checkpoint、模型与 FAQ 适配及测试 |
+| `scripts/`、`deploy/s7/` | 验收、历史部署、备份恢复和受控评测入口 |
+| `docs/`、`outputs/` | 决策、报告、讨论、政策样例与可追溯评测材料 |
 
 ## 开发交接入口（2026-10-30）
 
@@ -80,6 +161,8 @@ Java业务默认保留无数据库的内存演示；启用`business-mysql`后，
 
 ## 本地启动
 
+以下是保留的固定身份演示入口。v1.0 登录模式请使用本文顶部的发布启动流程。
+
 前置环境：JDK 21、uv、Python 3.13.16、Node.js 24.19.0、npm、curl；MySQL 模式另需 Docker 与 Compose。Maven 由 Wrapper 自动下载。首次安装需要网络访问 Python 发行源、PyPI、npm 和 Maven Central。
 
 先通过本机版本管理器激活 `.nvmrc` 与 `.python-version` 对应的运行时（例如已有 nvm 时在根目录执行 `nvm use`），并设置 JDK 21 的 `JAVA_HOME/PATH`。启动脚本核验 Java 主版本 21、Python 精确版本 3.13.16、Node `>=24.19.0 <25`；系统默认 Node 26 不满足本项目约束。
@@ -130,13 +213,13 @@ Java业务默认保留无数据库的内存演示；启用`business-mysql`后，
 
 ## 毕业后台 Sa-Token 模式
 
-S7 按 C90 使用 `python3 scripts/s7.py up` 一键启动本机 MySQL 和 Chroma。Agent、Java 和 Vue 分别手动启动，浏览器使用 `http://127.0.0.1:5173/`。独立账号库及会话目录、Mock 与无供应商 Key 的配置见 [S7 操作手册](docs/S7_RUNBOOK.md)。下列命令保留给本机开发及 C88 验收复跑。
+历史 S7 命名卷入口按 C90 使用 `python3 scripts/s7.py up` 一键启动本机 MySQL 和 Chroma。Agent、Java 和 Vue 分别手动启动，浏览器使用 `http://127.0.0.1:5173/`。独立账号库及会话目录、Mock 与无供应商 Key 的配置见 [S7 操作手册](docs/S7_RUNBOOK.md)。下列命令保留给本机开发及 C88 验收复跑。
 
 准备独立 MySQL 数据库和独立 Agent 数据目录。在 Java 及 Python 两个进程设置相同的 `AFTER_SALES_AUTH_MODE=sa-token`、`AFTER_SALES_INTERNAL_TOKEN`，服务凭据可用 `openssl rand -hex 32` 生成并由环境传入。Java 另设 `SPRING_PROFILES_ACTIVE=business-mysql` 和该独立库的 `MYSQL_JDBC_URL`、`MYSQL_USER`、`MYSQL_PASSWORD`，首次启动设置 `AFTER_SALES_ADMIN_PASSWORD`（至少 12 字符）；管理员名默认 `admin`，可在首次初始化前通过 `AFTER_SALES_ADMIN_USERNAME` 指定。Python 设置独立的 `AGENT_CHECKPOINT_DB`、`FAQ_CHROMA_PATH`，无付费演练使用 `AGENT_MODEL_PROVIDER=mock` 和关闭 FAQ 同步。然后按上面的三个命令分别启动。
 
 打开 `http://127.0.0.1:5173`，用管理员账号创建客户与坐席。将一个客户账号绑定已有的 `demo-user` 业务档案，即可复用种子订单。新建业务档案需要该客户已有订单才会开放聊天工作台。坐席登录后进入共享工单队列；管理员可从账号列表分页查阅客户对话，成功读取会写入 Java 审计。Web、Java 和 Python 本地运行，正式 HTTPS 环境应启用 `AFTER_SALES_SECURE_COOKIE=true`。
 
-登录模式执行独立的 Flyway V8，默认演示模式继续用原数据库和 `demo` 配置。切换运行模式时使用对应的数据库及 Agent 状态目录。实现及验证见 [后台交付记录](docs/RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)。
+登录模式执行独立的 Flyway V1–V9，默认演示模式继续用原数据库和 `demo` 配置。切换运行模式时使用对应的数据库及 Agent 状态目录。实现及验证见 [后台交付记录](docs/RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)。
 
 ### 复跑登录模式完整验收
 
@@ -300,7 +383,7 @@ npm --prefix web run build
 
 ## 版本管理与当前验证
 
-私有单仓库：[RBWNB/ecom-after-sales-agent](https://github.com/RBWNB/ecom-after-sales-agent)。Java/Python/Vue及文档一起维护；每个逻辑更新检查差异、运行相关验证，再提交Conventional Commits并推送main。不要提交本地.env、SQLite、work、原始SSE、依赖或构建结果。当前没有CI，提交不等于自动验收。
+私有单仓库：[RBWNB/ecom-after-sales-agent](https://github.com/RBWNB/ecom-after-sales-agent)。Java/Python/Vue及文档一起维护；每个逻辑更新检查差异、运行相关验证，再按目标分支提交 Conventional Commits。v1.0 发布在独立 release/v1.0 分支。不要提交本地.env、SQLite、work、原始SSE、依赖或构建结果。当前没有CI，提交不等于自动验收。
 
 S2实际通过Python64项、Java单元12项及MySQL集成5项、前端19项与构建；Mock内存/MySQL各8项、同状态重启与Safari历史/HITL交互通过。详细命令、证据及边界见[S2_REPORT](docs/S2_REPORT.md)。本机S2独立库为after_sales_s2_verify，配置.env.mysql.s2；需要复现时将MYSQL_ENV_FILE显式指向该配置，默认.env.mysql仍是需保留的原库。
 
