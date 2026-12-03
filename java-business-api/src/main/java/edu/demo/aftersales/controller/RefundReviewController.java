@@ -5,6 +5,7 @@ import edu.demo.aftersales.config.PortalAccessFilter;
 import edu.demo.aftersales.entity.PortalAccount;
 import edu.demo.aftersales.service.business.RefundReviews;
 import edu.demo.aftersales.service.business.StaffRefundForms;
+import edu.demo.aftersales.service.telemetry.AgentRunLogs;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,13 +41,15 @@ public class RefundReviewController {
     private final StaffRefundForms forms;
     private final WebClient agent;
     private final Scheduler scheduler;
+    private final AgentRunLogs runs;
 
     public RefundReviewController(RefundReviews reviews, StaffRefundForms forms, WebClient agentWebClient,
-                                  Scheduler jdbcBlockingScheduler) {
+                                  Scheduler jdbcBlockingScheduler, AgentRunLogs runs) {
         this.reviews = reviews;
         this.forms = forms;
         this.agent = agentWebClient;
         this.scheduler = jdbcBlockingScheduler;
+        this.runs = runs;
     }
 
     @PostMapping("/api/staff/refund-forms/handoffs/{id}")
@@ -98,10 +101,12 @@ public class RefundReviewController {
         payload.put("version", request.version());
         payload.put("reason", request.reason());
         payload.put("notes", request.notes());
-        return agent.post().uri("/agent/refund-forms/prepare").bodyValue(payload).retrieve()
+        return runs.track(exchange, payload, "FORM_PREPARE", () -> agent.post().uri("/agent/refund-forms/prepare").bodyValue(payload).retrieve()
                 .onStatus(status -> status.isError(),
                         response -> Mono.just(new ResponseStatusException(response.statusCode(), "暂时无法准备退款确认，请刷新核对")))
-                .bodyToMono(JsonNode.class);
+                .bodyToMono(JsonNode.class)
+                .flatMap(result -> runs.markFormWithoutRun(payload.get("run_id"), result.path("status").asText())
+                        .thenReturn(result)).flux()).singleOrEmpty();
     }
 
     @PostMapping("/internal/handoffs/refund-prepare")

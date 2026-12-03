@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager, nullcontext, suppress
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,7 @@ from after_sales_agent.rag import create_faq_retriever
 from after_sales_agent.faq_contracts import FAQContractError, FaqSyncRequest
 from after_sales_agent.faq_sync import FaqIndexSynchronizer
 from after_sales_agent.retention import RetentionWorker
+from after_sales_agent.run_logging import report_run
 from after_sales_agent.handoffs import HandoffClient
 from after_sales_agent.service_auth import ServiceAuthMiddleware, internal_token, java_client
 from after_sales_agent.session_store import SessionStore
@@ -36,6 +38,7 @@ class SessionRequest(BaseModel):
 
 
 class ChatRequest(SessionRequest):
+    run_id: UUID | None = None
     message: str = Field(min_length=1, max_length=2000)
     thread_id: str | None = Field(default=None, min_length=1, max_length=80, pattern=THREAD_PATTERN)
     state_version: int | None = Field(default=None, ge=1)
@@ -43,6 +46,7 @@ class ChatRequest(SessionRequest):
 
 
 class ResumeRequest(SessionRequest):
+    run_id: UUID | None = None
     thread_id: str = Field(min_length=1, max_length=80, pattern=THREAD_PATTERN)
     action: str = Field(pattern="^(confirm|cancel)$")
     reason: str | None = Field(default=None, max_length=60)
@@ -92,7 +96,8 @@ async def lifespan(app: FastAPI):
                             response.raise_for_status()
                             return response.json()
                     handoffs = HandoffClient(java_api) if internal_token() else None
-                    conversations = Conversations(store, graph, preview_status=preview_status, handoffs=handoffs)
+                    conversations = Conversations(store, graph, preview_status=preview_status, handoffs=handoffs,
+                        run_reporter=partial(report_run, java_api) if handoffs else None, provider=adapter.provider)
                     retention = RetentionWorker(store, saver, retention_days=30, handoffs=handoffs)
                     await conversations.initialize(saver)
                     await retention.sweep()
@@ -162,6 +167,7 @@ class HandoffRequest(SessionRequest):
 class StaffRefundPrepare(SessionRequest):
     """仅接受 Java 转发的顾客归属和退款表单版本。"""
     thread_id: str = Field(min_length=1, max_length=80, pattern=THREAD_PATTERN)
+    run_id: UUID | None = None
     resource_id: UUID
     revision: bool
     version: int = Field(ge=1)
@@ -185,7 +191,7 @@ async def prepare_staff_refund(request: StaffRefundPrepare):
     try:
         return await conversations.prepare_staff_refund(thread_id=request.thread_id, owner=request.user_id,
             order=request.order_id, resource_id=request.resource_id, revision=request.revision,
-            version=request.version, reason=request.reason, notes=request.notes)
+            version=request.version, reason=request.reason, notes=request.notes, run_id=request.run_id)
     except httpx.HTTPStatusError as error:
         raise HTTPException(error.response.status_code, "退款预检未完成") from None
 
@@ -261,6 +267,16 @@ async def admin_messages(thread_id: str, user_id: str = Query(min_length=1, max_
     return await app.state.conversations.admin_messages(thread_id, user_id, after_sequence=after_sequence, limit=limit)
 
 
+@app.get("/internal/admin/sessions/{thread_id}/run-events")
+async def admin_run_events(thread_id: str, turn_id: UUID, user_id: str = Query(min_length=1, max_length=64),
+                           after_sequence: int = Query(default=0, ge=0)):
+    page = await app.state.session_store.list_events(thread_id, owner_id=user_id,
+                                                     turn_id=str(turn_id), after_sequence=after_sequence)
+    fields = ("sequence", "timestamp", "type", "node", "tool", "status", "error_code")
+    return {"items": [{key: event[key] for key in fields if key in event} for event in page["items"]],
+            "next_sequence": page["next_sequence"], "has_more": page["has_more"]}
+
+
 def stream(events):
     async def generate():
         async for event in events:
@@ -273,7 +289,7 @@ async def chat_stream(request: ChatRequest):
     runtime = getattr(app.state, "acceptance_runtime", None)
     with (runtime.admit(operation="chat", request=request) if runtime else nullcontext()):
         return stream(await app.state.conversations.chat(message=request.message, thread_id=request.thread_id,
-            owner=request.user_id, order=request.order_id, version=request.state_version, question_id=request.question_id))
+            owner=request.user_id, order=request.order_id, version=request.state_version, question_id=request.question_id, run_id=request.run_id))
 
 
 @app.post("/agent/resume")
@@ -283,4 +299,4 @@ async def resume(request: ResumeRequest):
           if runtime else nullcontext()):
         return stream(await app.state.conversations.resume(thread_id=request.thread_id,
             owner=request.user_id, order=request.order_id, action=request.action,
-            reason=request.reason, notes=request.notes, version=request.state_version, approval_id=request.approval_id))
+            reason=request.reason, notes=request.notes, version=request.state_version, approval_id=request.approval_id, run_id=request.run_id))

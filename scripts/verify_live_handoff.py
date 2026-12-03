@@ -73,10 +73,13 @@ def main():
                     'legacy-fixture','OD-LEGACY','历史原因','',20,'PENDING','legacy-upgrade-fixture',
                     repeat('0',64),UTC_TIMESTAMP(),UTC_TIMESTAMP());
                 """)
+        with ExitStack() as v10:
+            start(v10, "v10", {**settings, "SPRING_FLYWAY_TARGET": "10"})
+            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "10"
         with ExitStack() as stack:
             servers = stack.enter_context(ExitStack())
             start(servers, "java", settings)
-            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "10"
+            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "11"
             assert sql("SELECT concat(source,':',status) FROM refund_review") == "LEGACY:NEEDS_INFO"
             proc = stack.enter_context(launch(run/"agent.log", [str(ROOT/"agent/.venv/bin/python"), "-m", "uvicorn",
                 "after_sales_agent.api:app", "--port", str(ports[1]), "--no-access-log"], {**base, **guard,
@@ -208,7 +211,7 @@ def main():
             assert sql("SELECT COUNT(*) FROM live_handoff_event WHERE content='重试同一条消息'") == "1"
             assert sql("SELECT COUNT(*) FROM live_handoff WHERE status='ACTIVE'") == "0"
             assert sql("SELECT COUNT(*) FROM ai_llm_call_log") == "0"
-            summary = {"migration":"V9->V10","browser":"passed","messages":int(sql("SELECT COUNT(*) FROM live_handoff_event")),
+            summary = {"migration":"V9->V10->V11","browser":"passed","messages":int(sql("SELECT COUNT(*) FROM live_handoff_event")),
                        "review_states":sql("SELECT source,status,count(*) FROM refund_review GROUP BY source,status"),
                        "handoffs":int(sql("SELECT COUNT(*) FROM live_handoff")),"provider":"mock","run":run.name}
             (run/"handoff-result.json").write_text(json.dumps(summary,ensure_ascii=False)+"\n")

@@ -36,7 +36,7 @@ MAVEN_USER_HOME=../work/cache/maven-home \
   ./mvnw -Dmaven.repo.local=../work/cache/m2 spring-boot:run
 ```
 
-Java 监听 `127.0.0.1:8080`，在 `after_sales_s7` 执行 Flyway V1–V10。Java 与 Agent 的内部认证使用生成的同一服务凭据。新建库首次 Java 启动会使用 `secrets/admin_password` 初始化 `admin`，已有账号的实例沿用原口令。下次运行 `up` 会从生成的 Java 环境文件移除一次性管理员口令值。继续把这些配置和凭据文件保留在私有目录。
+Java 监听 `127.0.0.1:8080`，在 `after_sales_s7` 执行 Flyway V1–V11。Java 与 Agent 的内部认证使用生成的同一服务凭据。新建库首次 Java 启动会使用 `secrets/admin_password` 初始化 `admin`，已有账号的实例沿用原口令。下次运行 `up` 会从生成的 Java 环境文件移除一次性管理员口令值。继续把这些配置和凭据文件保留在私有目录。
 
 Java 控制台默认以 INFO 记录 HTTP 方法、路径、状态码和耗时，查询参数、请求头及正文均省略。聊天和审批的 SSE 请求在流结束时记录。需要关闭时，可添加应用参数 `--logging.level.reactor.netty.http.server.AccessLog=OFF`。
 
@@ -51,7 +51,7 @@ S5_VITE_DISABLE_DOTENV=1 npm run dev -- --host 127.0.0.1 --port 5173 --strictPor
 
 ## 体验实时人工接待
 
-选定升级的登录模式实例后，按上节用新版源码启动三个应用。新版 Java 首次启动会在该实例追加适用的 V9–V10。既有工单继续按原状态展示。可按下节备份流程为日常实例保留升级前快照。
+选定升级的登录模式实例后，按上节用新版源码启动三个应用。新版 Java 首次启动会在该实例追加适用的 V9–V11。既有工单继续按原状态展示。可按下节备份流程为日常实例保留升级前快照。
 
 1. 用两个独立浏览器配置或一个普通窗口和一个无痕窗口分别登录客户与坐席账号。普通标签页共享登录 Cookie。
 2. 客户在原会话输入「转人工」或点击同名按钮，看到工单号和等待提示。等待期间可补充文字或取消。明确投诉同样进入队列。
@@ -95,3 +95,5 @@ python3 scripts/s7.py stop
 ```bash
 PYTHONPATH=agent/src:agent/tests agent/.venv/bin/python scripts/verify_s7_infrastructure.py
 ```
+
+参照[日志中心交付说明](ADMIN_LOG_CENTER_REPORT.md)查看管理员日志。已有真实模型配置时，设置 `AI_CALL_LOG_ENABLED=true` 可采集供应商返回的用量。Mock 演练仍可查运行时间与结果。

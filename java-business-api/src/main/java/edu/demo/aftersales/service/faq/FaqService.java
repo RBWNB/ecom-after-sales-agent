@@ -48,10 +48,14 @@ public class FaqService {
     }
 
     public Map<String, Object> create(Map<String, Object> request, boolean seed) {
+        return create(request, seed, null);
+    }
+
+    public Map<String, Object> create(Map<String, Object> request, boolean seed, String actorId) {
         try {
             Draft draft = content.draft(request, seed);
             for (int attempt = 0; attempt < 4; attempt++) {
-                try { return project(transaction.create(draft, seed)); }
+                try { return project(actorId == null ? transaction.create(draft, seed) : transaction.create(draft, seed, actorId)); }
                 catch (DuplicateKeyException | PessimisticLockingFailureException race) {
                     FaqDocument previous = mapper.selectOne(new QueryWrapper<FaqDocument>()
                             .eq("maintainer_id", FaqTransaction.ACTOR).eq("create_request_id", draft.requestId()));
@@ -64,7 +68,7 @@ public class FaqService {
                 }
             }
             throw new IllegalStateException("FAQ创建未完成");
-        } catch (RuntimeException failure) { recordFailure("CREATE_FAQ", null, failure); throw failure; }
+        } catch (RuntimeException failure) { recordFailure(actorId, "CREATE_FAQ", null, failure); throw failure; }
     }
 
     public Map<String, Object> list(int offset, int limit, boolean includeDeleted) {
@@ -86,11 +90,20 @@ public class FaqService {
     public Map<String, Object> get(String id) { return project(required(id)); }
 
     public Map<String, Object> delete(String id) {
-        try { return project(transaction.delete(validId(id))); }
-        catch (RuntimeException failure) { recordFailure("DELETE_FAQ", id, failure); throw failure; }
+        return delete(id, null);
+    }
+
+    public Map<String, Object> delete(String id, String actorId) {
+        try { return project(actorId == null ? transaction.delete(validId(id)) : transaction.delete(validId(id), actorId)); }
+        catch (RuntimeException failure) { recordFailure(actorId, "DELETE_FAQ", id, failure); throw failure; }
     }
 
     public Map<String, Object> retry(String id) { return project(transaction.retry(validId(id))); }
+
+    public Map<String, Object> retry(String id, String actorId) {
+        try { return project(transaction.retry(validId(id), actorId)); }
+        catch (RuntimeException failure) { recordFailure(actorId, "RETRY_FAQ_SYNC", id, failure); throw failure; }
+    }
 
     public Map<String, Object> validate(Map<String, Object> request) {
         if (request == null || !request.keySet().equals(Set.of("candidates"))
@@ -166,8 +179,10 @@ public class FaqService {
 
     private static String utc(java.time.LocalDateTime value) { return value == null ? null : value.atOffset(ZoneOffset.UTC).toString(); }
 
-    private void recordFailure(String operation, String id, RuntimeException failure) {
-        try { failedAudit.recordForActor(FaqTransaction.ACTOR, operation, "FAQ_DOCUMENT", id, null, failure); }
-        catch (RuntimeException auditFailure) { LOG.warn("FAQ失败审计未写入：{}", auditFailure.getClass().getSimpleName()); }
+    private void recordFailure(String actorId, String operation, String id, RuntimeException failure) {
+        try {
+            if (actorId == null) failedAudit.recordForActor(FaqTransaction.ACTOR, operation, "FAQ_DOCUMENT", id, null, failure);
+            else failedAudit.recordForPortalAccount(actorId, null, operation, "FAQ_DOCUMENT", id, null, failure);
+        } catch (RuntimeException auditFailure) { LOG.warn("FAQ失败审计未写入：{}", auditFailure.getClass().getSimpleName()); }
     }
 }

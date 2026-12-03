@@ -4,6 +4,7 @@ import static org.springframework.http.HttpStatus.*;
 
 import edu.demo.aftersales.entity.PortalAccount;
 import edu.demo.aftersales.service.BusinessService;
+import edu.demo.aftersales.service.portal.PortalAudit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -83,6 +84,8 @@ public class LiveHandoffs {
         }
         jdbc.update("insert into live_handoff_request values(?,?,?,?)", customer, request.toString(), thread,
                 active.get("id"));
+        PortalAudit.operation(jdbc, null, customer, "REQUEST_HANDOFF", "HANDOFF",
+                active.get("id").toString(), thread, null);
         return active;
     }
 
@@ -183,6 +186,13 @@ public class LiveHandoffs {
             default -> throw new ResponseStatusException(NOT_FOUND);
         }
         jdbc.update("update live_handoff set status=? where id=?", next, id);
+        String operation = switch (action) {
+            case "claim" -> "CLAIM_HANDOFF";
+            case "cancel" -> "CANCEL_HANDOFF";
+            default -> "END_HANDOFF";
+        };
+        PortalAudit.operation(jdbc, actor.id(), h.get("customer_id").toString(), operation,
+                "HANDOFF", id, h.get("thread_id").toString(), null);
         system(id, text);
         return row(id, false);
     }

@@ -161,7 +161,7 @@ public class MysqlTicketTransaction {
         } else {
             insertHistory(ticket.ticketId, previous, nextStatus, "AGENT", "坐席 " + operatorId + " 推进工单", now);
         }
-        insertAudit(ticket, "UPDATE_TICKET_STATUS", ticket.ticketId + ":" + nextStatus, now);
+        insertAudit(ticket, "UPDATE_TICKET_STATUS", ticket.ticketId + ":" + nextStatus, now, operatorId);
         return ticket;
     }
 
@@ -185,6 +185,11 @@ public class MysqlTicketTransaction {
     }
 
     private void insertAudit(ServiceTicket ticket, String operationType, String requestId, LocalDateTime now) {
+        insertAudit(ticket, operationType, requestId, now, null);
+    }
+
+    private void insertAudit(ServiceTicket ticket, String operationType, String requestId, LocalDateTime now,
+                             String operatorId) {
         SysOperationLog audit = new SysOperationLog();
         audit.id = UUID.randomUUID().toString();
         audit.customerId = ticket.customerId;
@@ -196,6 +201,7 @@ public class MysqlTicketTransaction {
         audit.agentThreadId = ticket.agentThreadId;
         audit.createdAt = now;
         auditMapper.insert(audit);
+        if (operatorId != null) auditMapper.assignPortalActor(audit.id, operatorId);
     }
 
     private static LocalDateTime now() {

@@ -359,13 +359,16 @@ class SessionStore:
                                   "ORDER BY sequence DESC LIMIT 1", (thread_id, namespace + ":%"))
         return int(row["event_id"].split(":")[1]) if row else 0
 
-    async def list_events(self, thread_id: str, *, owner_id: str | None = None, after_sequence: int = 0, limit: int = 100) -> dict[str, Any]:
+    async def list_events(self, thread_id: str, *, owner_id: str | None = None, after_sequence: int = 0, limit: int = 100, turn_id: str | None = None) -> dict[str, Any]:
         if after_sequence < 0:
             raise InvalidCursor()
         limit = max(1, min(limit, 200))
         async with self._db_lock:
             await self._session(thread_id, owner_id)
-            rows = await self._all("SELECT event_json FROM app_public_events WHERE thread_id=? AND sequence>? ORDER BY sequence LIMIT ?", (thread_id, after_sequence, limit + 1))
+            turn_filter = " AND json_extract(event_json,'$.turn_id')=?" if turn_id is not None else ""
+            params = (thread_id, after_sequence) if turn_id is None else (thread_id, after_sequence, turn_id)
+            rows = await self._all("SELECT event_json FROM app_public_events WHERE thread_id=? AND sequence>?"
+                                   + turn_filter + " ORDER BY sequence LIMIT ?", (*params, limit + 1))
         items = [json.loads(row["event_json"]) for row in rows[:limit]]
         next_sequence = items[-1]["sequence"] if items else after_sequence
         has_more = len(rows) > limit

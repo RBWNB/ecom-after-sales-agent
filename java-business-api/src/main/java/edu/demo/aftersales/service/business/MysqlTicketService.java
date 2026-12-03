@@ -177,6 +177,8 @@ public class MysqlTicketService {
         try {
             if (actorId == null) {
                 failedAudit.record(operation, type, id, thread, failure);
+            } else if (reviews != null && "UPDATE_TICKET_STATUS".equals(operation)) {
+                failedAudit.recordForPortalAccount(actorId, null, operation, type, id, thread, failure);
             } else {
                 failedAudit.recordForActor(actorId, operation, type, id, thread, failure);
             }

@@ -2,6 +2,8 @@ package edu.demo.aftersales.controller;
 
 import java.util.Map;
 
+import edu.demo.aftersales.config.PortalAccessFilter;
+import edu.demo.aftersales.entity.PortalAccount;
 import edu.demo.aftersales.service.faq.FaqService;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
@@ -10,6 +12,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -35,8 +38,9 @@ public class FaqController {
     }
 
     @PostMapping
-    public Mono<ResponseEntity<Map<String, Object>>> create(@RequestBody Map<String, Object> request) {
-        return Mono.fromCallable(() -> ResponseEntity.accepted().body(service.create(request, false))).subscribeOn(scheduler);
+    public Mono<ResponseEntity<Map<String, Object>>> create(@RequestBody Map<String, Object> request,
+            @RequestAttribute(name = PortalAccessFilter.ACTOR, required = false) PortalAccount actor) {
+        return Mono.fromCallable(() -> ResponseEntity.accepted().body(actor == null ? service.create(request, false) : service.create(request, false, actor.id()))).subscribeOn(scheduler);
     }
 
     @GetMapping
@@ -52,12 +56,14 @@ public class FaqController {
     }
 
     @DeleteMapping("/{id}")
-    public Mono<Map<String, Object>> delete(@PathVariable String id) {
-        return Mono.fromCallable(() -> service.delete(id)).subscribeOn(scheduler);
+    public Mono<Map<String, Object>> delete(@PathVariable String id,
+            @RequestAttribute(name = PortalAccessFilter.ACTOR, required = false) PortalAccount actor) {
+        return Mono.fromCallable(() -> actor == null ? service.delete(id) : service.delete(id, actor.id())).subscribeOn(scheduler);
     }
 
     @PostMapping("/{id}/sync-retry")
-    public Mono<ResponseEntity<Map<String, Object>>> retry(@PathVariable String id) {
-        return Mono.fromCallable(() -> ResponseEntity.accepted().body(service.retry(id))).subscribeOn(scheduler);
+    public Mono<ResponseEntity<Map<String, Object>>> retry(@PathVariable String id,
+            @RequestAttribute(name = PortalAccessFilter.ACTOR, required = false) PortalAccount actor) {
+        return Mono.fromCallable(() -> ResponseEntity.accepted().body(actor == null ? service.retry(id) : service.retry(id, actor.id()))).subscribeOn(scheduler);
     }
 }

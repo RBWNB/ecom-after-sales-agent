@@ -73,6 +73,18 @@ async function verify(page, phase) {
     await button('删除此 FAQ').click()
     await button('确认删除').click()
     await page.locator('.faq-history-note').waitFor()
+    await button('日志中心').click()
+    const logs = page.getByRole('region', { name: '日志中心' })
+    await logs.getByRole('table').getByRole('row').filter({ hasText: 'admin' }).first().waitFor()
+    await button('操作日志').click()
+    await logs.getByRole('table').getByRole('row').filter({ hasText: '删除 FAQ' }).waitFor()
+    await button('智能体运行日志').click()
+    const run = logs.getByRole('table').getByRole('row').filter({ hasText: 'client-b' }).first()
+    await run.getByRole('button', { name: '查看', exact: true }).click()
+    await page.getByRole('heading', { name: '执行时间线' }).waitFor()
+    await button('查阅公开消息').click()
+    await page.locator('.el-drawer .portal-messages article').first().waitFor()
+    await page.keyboard.press('Escape')
     await button('退出登录').click()
     await login('empty-client')
     await page.getByRole('heading', { name: '暂无可查询的订单' }).waitFor()
@@ -81,7 +93,7 @@ async function verify(page, phase) {
     await page.getByText('订单 OD20261201002', { exact: true }).waitFor()
     await page.reload()
     await page.getByText('订单 OD20261201002', { exact: true }).waitFor()
-    return { admin_history: true, account_maintenance: true, faq_create_delete: true, no_order: true, customer_refresh: true }
+    return { admin_history: true, log_center: true, account_maintenance: true, faq_create_delete: true, no_order: true, customer_refresh: true }
   }
 
   await login('client-a')
