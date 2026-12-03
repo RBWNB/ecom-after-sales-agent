@@ -136,7 +136,7 @@ S7 按 C90 使用 `python3 scripts/s7.py up` 一键启动本机 MySQL 和 Chroma
 
 打开 `http://127.0.0.1:5173`，用管理员账号创建客户与坐席。将一个客户账号绑定已有的 `demo-user` 业务档案，即可复用种子订单。新建业务档案需要该客户已有订单才会开放聊天工作台。坐席登录后进入共享工单队列；管理员可从账号列表分页查阅客户对话，成功读取会写入 Java 审计。Web、Java 和 Python 本地运行，正式 HTTPS 环境应启用 `AFTER_SALES_SECURE_COOKIE=true`。
 
-登录模式执行独立的 Flyway V8，默认演示模式继续用原数据库和 `demo` 配置。切换运行模式时使用对应的数据库及 Agent 状态目录。实现及验证见 [后台交付记录](docs/RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)。
+登录模式执行独立的 Flyway V8–V10，默认演示模式继续用原数据库和 `demo` 配置。切换运行模式时使用对应的数据库及 Agent 状态目录。实现及验证见 [后台交付记录](docs/RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)。
 
 ### 复跑登录模式完整验收
 

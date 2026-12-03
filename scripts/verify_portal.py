@@ -163,7 +163,7 @@ def main():
                            if row["ticket_id"] == queue[0]["ticket_id"])
             seat.post(f"/api/handoffs/{handoff}/claim").raise_for_status()
             seat.post(f"/api/handoffs/{handoff}/end").raise_for_status()
-            assert seat.patch(ticket_path, json={"status": "RESOLVED"}).status_code == 200
+            assert seat.patch(ticket_path, json={"status": "RESOLVED", "conclusion": "已核对配送通知"}).status_code == 200
             assert sql(f"""SELECT COUNT(*) FROM ticket_status_history
                  WHERE actor_type='AGENT' AND remark LIKE '%{operator["id"]}%';""") == "2"
             print(json.dumps({"java_sessions": "passed", "order_owner": "passed", "server_role_checks": "passed",

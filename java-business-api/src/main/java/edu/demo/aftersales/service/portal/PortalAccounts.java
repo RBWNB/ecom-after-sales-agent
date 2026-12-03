@@ -38,8 +38,11 @@ public class PortalAccounts {
     private final String dummyHash = PortalPasswords.encode(UUID.randomUUID().toString());
 
     private final LiveHandoffs handoffs;
+    private final edu.demo.aftersales.service.business.RefundReviews reviews;
 
-    public PortalAccounts(JdbcTemplate jdbc, LiveHandoffs handoffs) {
+    public PortalAccounts(JdbcTemplate jdbc, LiveHandoffs handoffs,
+                          edu.demo.aftersales.service.business.RefundReviews reviews) {
+        this.reviews = reviews;
         this.handoffs = handoffs;
         this.jdbc = jdbc;
     }
@@ -119,7 +122,10 @@ public class PortalAccounts {
         int changed = jdbc.update("UPDATE portal_account SET enabled = ?, session_generation = ? "
                         + "WHERE account_id = ? AND role IN (?, ?) AND enabled <> ?",
                 enabled, UUID.randomUUID().toString(), id, CUSTOMER, AGENT, enabled);
-        if (changed > 0 && !enabled) handoffs.requeueDisabled(id);
+        if (changed > 0 && !enabled) {
+            handoffs.requeueDisabled(id);
+            reviews.releaseDisabled(id);
+        }
         if (changed == 0 && jdbc.queryForList(
                 "SELECT account_id FROM portal_account WHERE account_id = ? AND role IN (?, ?)",
                 String.class, id, CUSTOMER, AGENT).isEmpty()) {

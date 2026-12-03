@@ -30,4 +30,8 @@ public interface BusinessService {
     default Map<String, Object> updateSharedTicket(String ticketId, String nextStatus, String operatorId) {
         return updateTicketStatus(ticketId, nextStatus);
     }
+    default Map<String, Object> updateSharedTicket(String ticketId, String nextStatus, String operatorId,
+                                                   String conclusion, String note) {
+        return updateSharedTicket(ticketId, nextStatus, operatorId);
+    }
 }

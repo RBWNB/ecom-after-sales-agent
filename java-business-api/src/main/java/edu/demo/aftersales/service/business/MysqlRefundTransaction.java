@@ -48,6 +48,8 @@ public class MysqlRefundTransaction {
     private final OperationReceipts receipts;
     private final ObjectMapper json;
     private final Clock clock;
+    @Autowired(required = false)
+    private RefundReviews reviews;
 
     @Autowired
     public MysqlRefundTransaction(RefundPreviewMapper previewMapper, RefundApplicationMapper applicationMapper,
@@ -74,6 +76,12 @@ public class MysqlRefundTransaction {
     @Transactional
     public Map<String, Object> preview(String customer, String orderId, String reason, String notes,
                                        String threadId, String operationId) {
+        return previewForReview(customer, orderId, reason, notes, threadId, operationId, null);
+    }
+
+    @Transactional
+    public Map<String, Object> previewForReview(String customer, String orderId, String reason, String notes,
+                                               String threadId, String operationId, String revisionRefundId) {
         SalesOrder order = lockOrder(customer, orderId);
         OrderLogistics logistics = logisticsMapper.selectByOrderIdForUpdate(orderId);
         LocalDateTime now = now();
@@ -83,7 +91,8 @@ public class MysqlRefundTransaction {
         }
         RefundApplication existing = decision == Decision.ELIGIBLE
                 ? applicationMapper.selectPendingOrderForUpdate(orderId) : null;
-        if (existing != null) decision = Decision.ALREADY_HAS_PENDING;
+        if (existing != null && !existing.refundId.equals(revisionRefundId)) decision = Decision.ALREADY_HAS_PENDING;
+        else existing = null;
 
         RefundPreview preview = new RefundPreview();
         preview.previewId = UUID.randomUUID().toString();
@@ -124,6 +133,7 @@ public class MysqlRefundTransaction {
                     || !command.orderId().equals(application.orderId)) {
                 throw new IllegalStateException("退款回执关联不可核验");
             }
+            if ("supplemented".equals(prior.get("result_kind"))) return prior;
             return RefundPolicy.refundResult(application, (String) prior.get("result_kind"));
         }
         RefundApplication legacy = applicationMapper.selectByIdempotencyKey(command.key());
@@ -162,6 +172,27 @@ public class MysqlRefundTransaction {
         }
 
         RefundApplication pending = applicationMapper.selectPendingOrderForUpdate(preview.orderId);
+        Map<String, Object> binding;
+        try {
+            binding = reviews == null ? Map.of() : reviews.binding(preview);
+        } catch (org.springframework.web.server.ResponseStatusException failure) {
+            if (failure.getStatusCode().value() != 409) throw failure;
+            terminate(preview, "INVALIDATED", "FORM_CHANGED", INVALIDATE, preview.previewId, now, confirmation);
+            return RefundPolicy.rejected("INVALIDATED", "FORM_CHANGED", "退款表单已更新或撤销，请刷新");
+        }
+        if (binding.containsKey("revision")) {
+            if (pending == null || !pending.refundId.equals(binding.get("refund_id"))) {
+                throw RefundReviews.conflict("待补充申请已变化");
+            }
+            reviews.supplemented(binding, preview, command);
+            consume(preview, now, confirmation);
+            var result = new java.util.LinkedHashMap<>(RefundPolicy.refundResult(pending, "supplemented"));
+            result.put("amount", preview.amountSnapshot);
+            result.put("reason", command.reason());
+            result.put("notes", command.notes());
+            receipts.save(customer, SUBMIT, command.key(), command.receiptHash(), result);
+            return result;
+        }
         if (pending != null) {
             // 已有申请分支保留本次复验事实，预检仍未消费。事实不写入公开回执。
             receipts.save(customer, SUBMIT, command.key(), command.receiptHash(),
@@ -170,6 +201,11 @@ public class MysqlRefundTransaction {
             audit(preview, "REFUND_ALREADY_EXISTS", "REFUND_APPLICATION", pending.refundId,
                     command.key(), "SUCCESS", "ALREADY_HAS_PENDING", now);
             return RefundPolicy.refundResult(pending, "already_exists");
+        }
+        if (reviews != null && reviews.rejectedAfter(preview)) {
+            terminate(preview, "INVALIDATED", "REVIEW_REJECTED_SINCE_PREVIEW", INVALIDATE,
+                    preview.previewId, now, confirmation);
+            return RefundPolicy.rejected("INVALIDATED", "REVIEW_REJECTED_SINCE_PREVIEW", "请重新预检和确认");
         }
 
         RefundApplication application = new RefundApplication();
@@ -187,12 +223,20 @@ public class MysqlRefundTransaction {
         application.createdAt = now;
         application.updatedAt = now;
         applicationMapper.insert(application);
-        if (previewMapper.consumeCheckedPreview(preview.previewId, now, confirmation) != 1) {
-            throw new IllegalStateException("退款预检已被其他请求处理");
+        consume(preview, now, confirmation);
+        if (reviews != null) {
+            reviews.created(application, binding.isEmpty() ? "AI" : "STAFF", reviews.customerAccount(customer));
+            reviews.attachForm(application);
         }
         saveSubmitReceipt(customer, command, application, "created");
         audit(preview, SUBMIT, "REFUND_APPLICATION", application.refundId, command.key(), "SUCCESS", null, now);
         return RefundPolicy.refundResult(application, "created");
+    }
+
+    private void consume(RefundPreview preview, LocalDateTime now, String confirmation) {
+        if (previewMapper.consumeCheckedPreview(preview.previewId, now, confirmation) != 1) {
+            throw new IllegalStateException("退款预检已被其他请求处理");
+        }
     }
 
     @Transactional

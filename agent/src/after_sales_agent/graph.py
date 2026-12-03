@@ -72,6 +72,7 @@ class AgentState(TypedDict, total=False):
     user_requested_human: bool
     pending_approval: bool
     refund_draft: dict[str, Any]
+    staff_refund_confirmation: bool
     approval_decision: dict[str, Any]
     final_answer: str
     turn_count: int
@@ -935,6 +936,10 @@ def build_graph(
                                            _event("assistant_message", content=prompt, citations=[])]}
                     args.update(selection)
                     args.update(_ticket_summary(state, args.get("order_id")))
+                    refund = _current_turn_tool_results(state.get("messages", [])).get("submit_refund", {})
+                    if (refund.get("ok") is True and refund.get("refund_id") and refund.get("order_id") == args.get("order_id")
+                            and not names_new_matter(args.get("customer_goal", ""))):
+                        args["refund_id"] = refund["refund_id"]
                     args["issue_type"] = ticket_kind
                     args["turn_id"] = state.get("turn_id")
                     args["idempotency_key"] = _operation_key(state, "ticket")
@@ -1111,7 +1116,8 @@ def build_graph(
     graph.add_node("approval", scoped_node("approval", approval_node))
     graph.add_node("submit_refund", scoped_node("submit_refund", submit_refund_node))
     graph.add_node("cancel_refund", scoped_node("cancel_refund", cancel_refund_node))
-    graph.add_edge(START, "memory")
+    graph.add_conditional_edges(START, lambda state: "approval" if state.get("staff_refund_confirmation") else "memory",
+                                {"approval": "approval", "memory": "memory"})
     graph.add_edge("memory", "route_plan")
     graph.add_conditional_edges(
         "route_plan",
@@ -1169,8 +1175,10 @@ def build_graph(
         lambda state: "submit_refund" if state.get("approval_decision", {}).get("action") == "confirm" else "cancel_refund",
         {"submit_refund": "submit_refund", "cancel_refund": "cancel_refund"},
     )
-    graph.add_edge("submit_refund", "business_guard")
-    graph.add_edge("cancel_refund", "business_guard")
+    for refund_node in ("submit_refund", "cancel_refund"):
+        graph.add_conditional_edges(refund_node,
+            lambda state: END if state.get("staff_refund_confirmation") else "business_guard",
+            {END: END, "business_guard": "business_guard"})
     return graph.compile(checkpointer=checkpointer)
 
 
@@ -1229,7 +1237,7 @@ def _result_summary(name: str, result: dict[str, Any]) -> str:
             return f"该订单已有模拟退款申请 {existing.get('refund_id')}，状态 {existing.get('status')}。"
         return result.get("reason", "退款规则预检完成")
     if name == "submit_refund":
-        verb = "已存在" if result.get("result_kind") == "already_exists" else "已创建"
+        verb = {"already_exists": "已存在", "supplemented": "已补充资料"}.get(result.get("result_kind"), "已创建")
         amount = result.get("amount")
         amount_summary = "金额待核对" if amount is None else f"金额 ¥{Decimal(str(amount)):.2f}"
         return f"模拟退款申请 {result.get('refund_id')} {verb}，{amount_summary}，状态 {result.get('status', '待处理')}。"

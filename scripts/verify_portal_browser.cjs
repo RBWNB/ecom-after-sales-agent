@@ -128,6 +128,12 @@ async function verify(page, phase) {
   await row.click()
   await button('接入').first().click()
   await button('结束接待').click()
+  const refundRow = page.locator('.refund-queue li').filter({ hasText: refund.refund_id })
+  await refundRow.getByRole('button', { name: '领取审核' }).click()
+  await page.getByLabel('顾客可见的审核意见').fill('已复核物流停滞及退款资料')
+  await button('通过模拟申请').click()
+  await page.locator('.refund-review-detail h3').filter({ hasText: '模拟退款申请审核通过' }).waitFor()
+  await page.getByLabel('工单处理结论').fill('模拟退款申请已完成审核')
   await button('标记已处理').click()
   await row.filter({ hasText: '已处理' }).waitFor()
   return { thread_id: events.at(-1).thread_id, refund_id: refund.refund_id, ticket_id: ticket.ticket_id }

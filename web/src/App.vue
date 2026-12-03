@@ -4,6 +4,9 @@ import { ElMessage } from 'element-plus'
 import { approvalPreviewStatus, businessReceipt, canConfirmApproval, eventTimeLabel, previewStatusTitle } from './conversationTransport.js'
 import { SESSION_REFERENCE_KEY, useConversations } from './useConversations.js'
 import FaqMaintenance from './FaqMaintenance.vue'
+import CustomerRefundForms from './CustomerRefundForms.vue'
+import RefundReviewDesk from './RefundReviewDesk.vue'
+import { refundRequest } from './refundReviewTransport.js'
 import { useHandoff } from './useHandoff.js'
 import { portalFetch } from './portalTransport.js'
 
@@ -31,6 +34,13 @@ const tickets = ref([])
 const ticketsLoading = ref(false)
 const ticketsError = ref('')
 const selectedTicketId = ref('')
+const ticketConclusion = ref('')
+const ticketInternalNote = ref('')
+const sendingRefundForm = ref(false)
+const openRefundForms = ref([])
+const receptionFacts = ref(null)
+let formOperation
+let withdrawal
 let expirationTimer
 
 const handoff = useHandoff(props.profile, threadId, message => ElMessage.error(message),
@@ -62,6 +72,61 @@ async function receptionAction(id, action) {
     if (action === 'request') await handoff.request()
     else await handoff.action(id, action)
     if (props.profile?.role === 'AGENT') await refreshTickets()
+  } catch (error) { ElMessage.error(error.message) }
+}
+
+async function sendRefundForm() {
+  if (sendingRefundForm.value || reception.value?.status !== 'ACTIVE') return
+  const id = reception.value.id
+  if (formOperation?.id !== id) formOperation = { id, key: crypto.randomUUID() }
+  sendingRefundForm.value = true
+  try {
+    await refundRequest('/api/staff/refund-forms/handoffs/' + id, { request_id: formOperation.key })
+    formOperation = null
+    await refreshOpenRefundForms()
+    ElMessage.success('已发送退款表单')
+  } catch (error) { ElMessage.error(error.message) }
+  finally { sendingRefundForm.value = false }
+}
+
+async function refreshOpenRefundForms() {
+  const current = reception.value
+  if (props.profile?.role !== 'AGENT' || current?.status !== 'ACTIVE') {
+    openRefundForms.value = []
+    return
+  }
+  try {
+    const forms = await refundRequest('/api/staff/refund-forms/handoffs/' + current.id)
+    if (reception.value?.id === current.id && reception.value.status === 'ACTIVE') openRefundForms.value = forms
+  } catch {
+    if (reception.value?.id === current.id) openRefundForms.value = []
+  }
+}
+
+async function withdrawRefundForm(form) {
+  if (sendingRefundForm.value || reception.value?.status !== 'ACTIVE') return
+  if (withdrawal?.id !== form.form_id) withdrawal = { id: form.form_id, key: crypto.randomUUID() }
+  sendingRefundForm.value = true
+  try {
+    await refundRequest('/api/staff/refund-forms/handoffs/' + reception.value.id + '/' + form.form_id + '/withdraw',
+      { version: form.version, request_id: withdrawal.key })
+    withdrawal = null
+    await refreshOpenRefundForms()
+  } catch (error) {
+    ElMessage.error(error.message)
+    await refreshOpenRefundForms()
+  } finally {
+    sendingRefundForm.value = false
+  }
+}
+watch(() => [reception.value?.id, reception.value?.status, humanEvents.value.at(-1)?.seq], refreshOpenRefundForms)
+watch(() => reception.value?.id, () => { receptionFacts.value = null })
+
+async function loadReceptionFacts() {
+  const id = reception.value?.id
+  try {
+    const facts = await refundRequest('/api/staff/refund-forms/handoffs/' + id + '/facts')
+    if (reception.value?.id === id && reception.value.status === 'ACTIVE') receptionFacts.value = facts
   } catch (error) { ElMessage.error(error.message) }
 }
 const approval = computed(() => approvalState.value?.refund_draft || null)
@@ -241,7 +306,8 @@ async function advanceTicket() {
     const response = await portalFetch(`/api/tickets/${encodeURIComponent(selectedTicket.value.ticket_id)}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: nextTicketStatus.value }),
+      body: JSON.stringify({ status: nextTicketStatus.value,
+        conclusion: ticketConclusion.value, internal_note: ticketInternalNote.value }),
     })
     const result = await response.json()
     if (!response.ok) throw new Error(result.message || `状态更新失败 (${response.status})`)
@@ -251,6 +317,10 @@ async function advanceTicket() {
     ElMessage.error(error.message || '工单状态更新失败')
   }
 }
+watch(selectedTicketId, () => {
+  ticketConclusion.value = ''
+  ticketInternalNote.value = ''
+})
 </script>
 
 <template>
@@ -339,9 +409,15 @@ async function advanceTicket() {
           </div>
           <button v-if="hasMoreHistory" class="history-more quiet-button" :disabled="currentLoading || streaming" @click="conversations.refreshCurrent({ append: true })">{{ currentLoading ? '正在读取…' : '继续载入本会话历史' }}</button>
 
+          <CustomerRefundForms v-if="profile?.role === 'CUSTOMER' && threadId" :thread="threadId"
+            :latest-event="humanEvents.at(-1)?.seq" :pending="Boolean(approval)" :busy="busy || readOnly"
+            @prepared="conversations.refreshCurrent({ quiet: true })"
+            @review-changed="conversations.refreshCurrent({ quiet: true })" />
+
           <div v-if="approval" class="approval-card">
             <div class="approval-topline"><span class="approval-icon" aria-hidden="true">{{ previewStatus === 'ELIGIBLE' ? '✓' : '·' }}</span><div><strong>{{ approvalTitle }}</strong><small v-if="previewStatus === 'ELIGIBLE'">确认时核对退款资格与申请状态</small></div></div>
             <p class="approval-validity" :class="{ unavailable: !canConfirm }" role="status">{{ approvalNotice }}</p>
+            <p v-if="approval.rule" class="approval-validity">{{ approval.rule }}</p>
             <p v-if="approvalState?.complaint_pending" class="approval-validity">投诉待办理。退款预检取得确定结果后继续处理你已授权的投诉。</p>
             <div class="form-grid">
               <label>订单号<input :value="approval.order_id" readonly /></label>
@@ -445,8 +521,17 @@ async function advanceTicket() {
     </aside>
 
     <section class="panel ticket-detail">
+      <RefundReviewDesk v-if="profile?.role === 'AGENT'" />
       <section v-if="profile && reception && inReception" class="operator-chat">
-        <header><h2>与客户对话</h2><button class="quiet-button" @click="receptionAction(reception.id,'end')">结束接待</button></header>
+        <header><h2>与客户对话</h2>
+          <button class="quiet-button" type="button" @click="loadReceptionFacts">核对订单与物流</button>
+          <button class="quiet-button" :disabled="sendingRefundForm || reception.status !== 'ACTIVE'" @click="sendRefundForm">发送退款表单</button>
+          <button class="quiet-button" @click="receptionAction(reception.id,'end')">结束接待</button>
+        </header>
+        <p v-if="receptionFacts">{{ receptionFacts.order_id }} · {{ receptionFacts.item }} ·
+          ¥{{ receptionFacts.paid_amount }} · {{ receptionFacts.decision_message }}</p>
+        <button v-for="form in openRefundForms" :key="form.form_id" class="quiet-button" type="button"
+          :disabled="sendingRefundForm" @click="withdrawRefundForm(form)">撤回退款表单 · {{ form.order_id }}</button>
         <details><summary>本次接待上下文</summary>
           <article v-for="ticket in handoffContext" :key="ticket.ticket_id"><strong>{{ ticket.customer_goal }}</strong>
             <p>{{ ticket.facts }}</p><p>{{ ticket.completed_actions }}</p>
@@ -461,10 +546,20 @@ async function advanceTicket() {
       <template v-if="selectedTicket">
           <div class="panel-heading ticket-detail-heading">
           <div><div class="ticket-kicker">{{ selectedTicket.ticket_id }} · {{ selectedTicket.type }}</div><h1>{{ selectedTicket.customer_goal }}</h1><p>用户 {{ selectedTicket.user_id }}<template v-if="selectedTicket.order_id"> · 订单 {{ selectedTicket.order_id }}</template> · 创建于 {{ formatDate(selectedTicket.created_at) }}<template v-if="selectedTicket.previous_ticket_id"> · 关联前单 {{ selectedTicket.previous_ticket_id }}</template></p></div>
-          <button v-if="nextTicketStatus" class="primary-button" @click="advanceTicket">{{ nextTicketStatus === '处理中' ? '开始处理' : '标记已处理' }}</button>
+          <button v-if="nextTicketStatus" class="primary-button"
+            :disabled="Boolean(profile && nextTicketStatus === '已处理' && !ticketConclusion.trim())"
+            @click="advanceTicket">{{ nextTicketStatus === '处理中' ? '开始处理' : '标记已处理' }}</button>
           <span v-else class="ticket-status done">已处理</span>
         </div>
         <div class="ticket-detail-content">
+          <div v-if="selectedTicket.resolution?.conclusion" class="summary-card">
+            <strong>工单处理结论</strong><p>{{ selectedTicket.resolution.conclusion }}</p>
+            <p v-if="selectedTicket.resolution.internal_note">内部备注 · {{ selectedTicket.resolution.internal_note }}</p>
+          </div>
+          <div v-if="profile && nextTicketStatus === '已处理'" class="refund-workspace">
+            <label>工单处理结论<textarea v-model="ticketConclusion" maxlength="500" rows="2" /></label>
+            <label>内部备注<textarea v-model="ticketInternalNote" maxlength="500" rows="2" /></label>
+          </div>
           <div class="ticket-summary-grid">
             <article class="summary-card"><span>建单时业务事实</span><p>{{ selectedTicket.facts || '暂无已查询事实' }}</p></article>
             <article class="summary-card"><span>建单时 Agent 已完成</span><p>{{ selectedTicket.completed_actions || '已记录用户售后诉求' }}</p></article>

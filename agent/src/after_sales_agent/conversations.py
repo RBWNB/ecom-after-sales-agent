@@ -281,7 +281,8 @@ class Conversations:
                 "unsupported_aspects": [], "business_check_required": False, "required_business_tools": [],
                 "business_check_reason_codes": [], "business_check_status": "not_required", "business_facts": {},
                 "user_requested_human": False, "pending_approval": False, "refund_draft": {},
-                "approval_decision": {}, "final_answer": "", "turn_count": 0, "task_status": "RUNNING"}
+                "approval_decision": {}, "final_answer": "", "turn_count": 0, "task_status": "RUNNING",
+                "staff_refund_confirmation": False}
             await self.store.append_events(thread_id, [{"type": "user_message", "content": message,
                 "event_id": turn_id + ":user", "message_id": turn_id + ":user", "turn_id": turn_id,
                 "timestamp": datetime.now(timezone.utc).isoformat()}])
@@ -289,6 +290,38 @@ class Conversations:
                 title=message[:60] if session["title"] == "新会话" else None,
                 lease_until=datetime.now(timezone.utc) + timedelta(seconds=120))
             return self._launch(thread_id, owner, graph_input, turn_id)
+
+    async def prepare_staff_refund(self, *, thread_id, owner, order, resource_id, revision, version, reason, notes):
+        """在会话锁中核验并启动原 LangGraph 确认节点，跳过聊天规划。"""
+        async with self.store.thread_lock(thread_id):
+            session = await self._start(thread_id, owner, order, None)
+            if session["status"] in ("DELETING", "QUARANTINED", "UNKNOWN") or await self.store.get_unresolved(thread_id):
+                raise SessionBusy("请先核查原操作结果")
+            snapshot = await self.graph.aget_state(self.config(thread_id))
+            if has_pending_interrupt(snapshot):
+                return {"status": "existing_confirmation"}
+            preview = await self.handoffs.request("POST", "refund-prepare", owner, thread_id,
+                orderId=order, id=resource_id, revision=str(revision).lower(), version=version,
+                body={"reason": reason, "notes": notes})
+            if not preview.get("eligible"):
+                return {"status": "unavailable", "message": preview.get("reason") or preview.get("message")}
+            turn_id = str(uuid.uuid4())
+            values = snapshot.values or {}
+            inputs = {"schema_version": 2, "events": Overwrite([]),
+                "messages": Overwrite(mark_policy_history(values.get("messages", []), values.get("events", []),
+                    legacy=True, has_evidence=bool(values.get("faq_evidence")))),
+                "thread_id": thread_id, "user_id": owner, "order_id": order, "turn_id": turn_id,
+                "task_id": turn_id, "task_goal": "确认模拟退款表单", "staff_refund_confirmation": True,
+                "approval_id": "", "refund_draft": preview["draft"], "pending_approval": True,
+                "pending_question": None, "task_plan": {}, "approval_decision": {}, "business_facts": {},
+                "execution_budget": {}, "final_answer": "", "task_status": "RUNNING"}
+            await self.store.update_session(thread_id, status="RUNNING", touch=True,
+                lease_until=datetime.now(timezone.utc) + timedelta(seconds=120))
+            events = self._launch(thread_id, owner, inputs, turn_id)
+        async for event in events:
+            if event.get("type") == "done":
+                return {"status": "ready" if event["interrupted"] else "interrupted"}
+        return {"status": "interrupted"}
 
     async def resume(self, *, thread_id, owner, order, action, reason=None, notes=None,
                      version=None, approval_id=None):

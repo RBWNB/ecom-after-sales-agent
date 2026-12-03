@@ -159,6 +159,54 @@ class HandoffRequest(SessionRequest):
     request_id: UUID
 
 
+class StaffRefundPrepare(SessionRequest):
+    """仅接受 Java 转发的顾客归属和退款表单版本。"""
+    thread_id: str = Field(min_length=1, max_length=80, pattern=THREAD_PATTERN)
+    resource_id: UUID
+    revision: bool
+    version: int = Field(ge=1)
+    reason: str = Field(min_length=1, max_length=60)
+    notes: str = Field(default="", max_length=200)
+
+
+class ReviewAssistanceRequest(BaseModel):
+    """仅接收 Java 检查包，无聊天上下文或写入凭据。"""
+    refund_id: UUID
+    version: int
+    revision: int
+    checks: dict
+
+
+@app.post("/agent/refund-forms/prepare")
+async def prepare_staff_refund(request: StaffRefundPrepare):
+    conversations = app.state.conversations
+    if not conversations.handoffs:
+        raise HTTPException(404)
+    try:
+        return await conversations.prepare_staff_refund(thread_id=request.thread_id, owner=request.user_id,
+            order=request.order_id, resource_id=request.resource_id, revision=request.revision,
+            version=request.version, reason=request.reason, notes=request.notes)
+    except httpx.HTTPStatusError as error:
+        raise HTTPException(error.response.status_code, "退款预检未完成") from None
+
+
+@app.post("/internal/refund-review/assistance")
+async def refund_review_assistance(request: ReviewAssistanceRequest):
+    if not internal_token():
+        raise HTTPException(404)
+    checks = request.checks
+    gaps = [label for key, label in (
+        ("customer_confirmed", "缺少顾客确认依据"), ("amount_matches", "需核对或重新确认金额"),
+        ("rule_matches", "需按当前规则重新确认"),
+    ) if checks.get(key) is not True]
+    if checks.get("decision_code") != "ELIGIBLE":
+        gaps.append(checks.get("decision_message") or "当前订单或物流条件未通过")
+    return {"provider": "mock", "version": request.version, "revision": request.revision,
+            "fingerprint": checks.get("fingerprint"), "gaps": gaps,
+            "summary": "请核对本次确认和当前业务事实。" if not gaps else "请先核查资料缺口。",
+            "basis": {"rule_version": checks.get("rule_version"), "quote": checks.get("rule")}}
+
+
 @app.get("/internal/portal/ticket-messages")
 async def ticket_messages(thread: str, customer: str, ticket: str):
     if not app.state.conversations.handoffs:

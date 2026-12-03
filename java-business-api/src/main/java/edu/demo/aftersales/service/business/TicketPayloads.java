@@ -45,7 +45,7 @@ public final class TicketPayloads {
     public record Draft(String customerId, String orderId, String issueType, String priority,
                         String customerGoal, String contextSnapshot, String idempotencyKey,
                         String requestHash, String agentThreadId, String matterId,
-                        String matterAction, String turnId) {}
+                        String matterAction, String turnId, String refundId) {}
 
     public Draft draft(Map<String, Object> request) {
         requireCustomer(request);
@@ -69,7 +69,7 @@ public final class TicketPayloads {
             String snapshot = encode(legacySnapshot(request));
             return new Draft(customerId, orderId, type, priority, goal, snapshot, key,
                     digest(customerId, orderId, type, priority, goal, snapshot, threadId),
-                    threadId, null, null, null);
+                    threadId, null, null, null, null);
         }
         threadId = required(threadId, 80, "会话 ID");
         String matterId = matterId(request.get("matter_id"));
@@ -79,9 +79,12 @@ public final class TicketPayloads {
         }
         String turnId = required(request.get("turn_id"), 80, "轮次 ID");
         String snapshot = encode(structuredSnapshot(request.get("context_snapshot")));
+        String refundId = optional(request.get("refund_id"), 36, "退款申请号");
+        String requestHash = refundId == null
+                ? digest(customerId, orderId, type, priority, goal, snapshot, threadId, matterId, action, turnId)
+                : digest(customerId, orderId, type, priority, goal, snapshot, threadId, matterId, action, turnId, refundId);
         return new Draft(customerId, orderId, type, priority, goal, snapshot, key,
-                digest(customerId, orderId, type, priority, goal, snapshot, threadId, matterId, action, turnId),
-                threadId, matterId, action, turnId);
+                requestHash, threadId, matterId, action, turnId, refundId);
     }
 
     public static String contextThread(Map<String, Object> request) {

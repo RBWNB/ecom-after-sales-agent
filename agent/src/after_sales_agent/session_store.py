@@ -353,10 +353,10 @@ class SessionStore:
         return [{"role": "客户" if row["kind"] == "user_message" else "售后助手", "content": row["content"]}
                 for row in reversed(rows)]
 
-    async def handoff_cursor(self, thread_id: str) -> int:
+    async def handoff_cursor(self, thread_id: str, namespace: str = "handoff") -> int:
         async with self._db_lock:
-            row = await self._one("SELECT event_id FROM app_public_events WHERE thread_id=? AND event_id LIKE 'handoff:%' "
-                                  "ORDER BY sequence DESC LIMIT 1", (thread_id,))
+            row = await self._one("SELECT event_id FROM app_public_events WHERE thread_id=? AND event_id LIKE ? "
+                                  "ORDER BY sequence DESC LIMIT 1", (thread_id, namespace + ":%"))
         return int(row["event_id"].split(":")[1]) if row else 0
 
     async def list_events(self, thread_id: str, *, owner_id: str | None = None, after_sequence: int = 0, limit: int = 100) -> dict[str, Any]:
