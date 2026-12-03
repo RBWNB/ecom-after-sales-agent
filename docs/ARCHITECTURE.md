@@ -74,7 +74,7 @@ flowchart LR
 
 ### 毕业后台登录模式
 
-`AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8 和 V9。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。默认演示入口仍使用独立的固定身份与 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
+`AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8–V11。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。默认演示入口仍使用独立的固定身份与 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
 
 ## 3. 当前 Agent 流程及目标差距
 
@@ -175,7 +175,7 @@ Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生
 
 原演示库仍为Flyway V1—V4九表。S3独立库追加V5后为十表，S4代码追加V6和V7后为十三表。V1部分表由business-mysql复用，V1—V5脚本保留原样。
 
-历史 S7 命名卷登录模式使用独立 MySQL `after_sales_s7`。V8 增加认证账号及审计操作者列，V9 增加接待、关联工单、排队申请与聊天事件。MySQL 与 Chroma 使用各自的 Compose 命名卷。SQLite 会话由宿主机 Agent 写入 `work/s7/<实例>/data/checkpoints.sqlite`。v1.0 仍使用 V1–V9，根目录 Compose 使用 `data/mysql/` 与 `data/chroma/` 绑定目录，Agent 写入 `data/agent/checkpoints.sqlite`。启动及新实例恢复见 [v1.0 发布说明](RELEASE_V1.0.md)。
+S7 登录模式使用独立 MySQL `after_sales_s7`。V8 增加认证账号及审计操作者列，V9 增加接待、关联工单、排队申请与聊天事件。V10 增加客服退款表单、审核与资料版本、关联工单及办结记录。[审核契约与验收](STAFF_REFUND_REVIEW_REPORT.md)MySQL 与 Chroma 使用各自的 Compose 命名卷。SQLite 会话由宿主机 Agent 写入 `work/s7/<实例>/data/checkpoints.sqlite`。
 
 | 表 | 用途与核心关系 |
 |---|---|
@@ -246,6 +246,9 @@ FAQ 状态与 Java 必检字段相互独立。当前没有固定距离放行阈�
 上述工程实现已通过单元/故障注入及Fake跨服务检查；真实Qwen/Embedding全链路和日志完整对账仍未验收。实际证据、浏览器与重启进度见[S3报告](S3_REPORT.md)，具体契约及切片见[S3计划](S3_PLAN.md)。
 
 ## 8. AI 调用观测与评测
+
+C96 新增管理员日志查询。登录模式 V11 保存登录结果和 Agent 运行摘要。运行身份由 Java 从登录态登记，Python 经内部接口上报执行关联与终态，Java 代理耗时单独记录。模型调用按会话和轮次关联，详情按权限读取公开事件。[接口和口径](ADMIN_LOG_CENTER_REPORT.md)
+
 
 Python CallTimer 记录 AGENT_CHAT、EVIDENCE_CHECK、QUERY_EMBEDDING、INDEX_EMBEDDING；默认 Mock 和确定性路由不伪造模型记录。当前一行对应一次**适配器调用**，耗时包含 SDK 内部重试，不保证一行对应一条实际 HTTP 尝试。
 

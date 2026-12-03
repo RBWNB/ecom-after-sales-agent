@@ -52,7 +52,9 @@ public class TicketController {
     ) {
         String status = String.valueOf(request.getOrDefault("status", ""));
         return Mono.fromCallable(() -> actor == null ? businessService.updateTicketStatus(ticketId, status)
-                : businessService.updateSharedTicket(ticketId, status, actor.id()))
+                : businessService.updateSharedTicket(ticketId, status, actor.id(),
+                    request.get("conclusion") instanceof String conclusion ? conclusion : null,
+                    request.get("internal_note") instanceof String note ? note : null))
                 .subscribeOn(jdbcBlockingScheduler);
     }
 

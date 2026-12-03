@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
+import AdminLogCenter from './AdminLogCenter.vue'
 import FaqMaintenance from './FaqMaintenance.vue'
 import { portalRequest } from './portalTransport.js'
 
@@ -115,6 +116,7 @@ onMounted(() => perform(() => Promise.all([loadAccounts(), loadUnbound()])))
       </div>
       <nav class="surface-nav" aria-label="管理入口">
         <button :class="{ active: view === 'accounts' }" @click="view = 'accounts'">账号与对话</button>
+        <button :class="{ active: view === 'logs' }" @click="view = 'logs'">日志中心</button>
         <button :class="{ active: view === 'faqs' }" @click="view = 'faqs'">FAQ 维护</button>
       </nav>
       <div class="topbar-meta">{{ profile.display_name }}
@@ -122,6 +124,7 @@ onMounted(() => perform(() => Promise.all([loadAccounts(), loadUnbound()])))
       </div>
     </header>
     <FaqMaintenance v-if="view === 'faqs'" />
+    <AdminLogCenter v-else-if="view === 'logs'" />
     <template v-else>
       <p v-if="error" role="alert" class="portal-error">{{ error }}</p>
       <p v-if="notice" role="status">{{ notice }}</p>
@@ -175,6 +178,7 @@ onMounted(() => perform(() => Promise.all([loadAccounts(), loadUnbound()])))
               <p v-if="!messages.length && !busy">当前页没有消息。</p>
               <article v-for="message in messages" :key="message.id">
                 <strong>{{ message.sender_name || ({user:'客户', operator:'人工坐席', system:'系统', assistant:'客服助手'}[message.role]) }}</strong>
+                <time v-if="message.timestamp">{{ new Date(message.timestamp).toLocaleString() }}</time>
                 <p>{{ message.text }}</p>
               </article>
               <button v-if="hasMoreMessages" class="quiet-button" :disabled="busy"

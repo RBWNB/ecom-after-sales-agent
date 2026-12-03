@@ -1,4 +1,5 @@
 """Run the local Sa-Token acceptance against fresh MySQL and Agent state."""
+from datetime import datetime, timezone
 from contextlib import ExitStack, suppress
 import json
 import os
@@ -117,7 +118,7 @@ def main():
                 assert response.status_code == 409
             assert sql("SELECT COUNT(*) FROM customer_account") == "3"
             customer_b = account_b["customer_id"]
-            assert sql("SELECT version FROM flyway_schema_history WHERE success AND version='8';") == "8"
+            assert sql("SELECT max(version+0) FROM flyway_schema_history WHERE success") == "11"
             sql(f"""INSERT INTO sales_order
                 (order_id, customer_id, item_name, paid_amount, order_status, paid_at, created_at, updated_at)
                 VALUES ('OD20261201002','{customer_b}','验证订单乙',29.90,'WAITING_FOR_DELIVERY',
@@ -153,6 +154,49 @@ def main():
             assert sql(f"""SELECT COUNT(*) FROM sys_operation_log
                 WHERE operation_type='QUERY_ORDER' AND customer_id='{customer_b}' AND biz_id='OD20261201002';""") == "1"
 
+            log_path = "/api/admin/logs/"
+            for kind in ("logins", "operations", "agent-runs", "model-calls"):
+                for suffix in ("", "/summary", "/" + admin_actor["id"]):
+                    for visitor, expected in ((anonymous, 401), (a, 403), (seat, 403)):
+                        assert visitor.get(log_path + kind + suffix).status_code == expected
+            for status in ("SUCCESS", "FAILED"):
+                login_rows = admin.get(log_path + "logins", params={"username": "admin", "result": status}).raise_for_status().json()
+                assert login_rows["items"] and all(row["result"] == status for row in login_rows["items"])
+                assert all("password" not in row for row in login_rows["items"])
+            assert anonymous.post("/api/auth/login", json={"username": "missing-account", "password": secrets.token_hex(16)}).status_code == 401
+            missing = admin.get(log_path + "logins", params={"username": "missing-account"}).raise_for_status().json()["items"]
+            assert len(missing) == 1 and missing[0]["account_id"] is None
+            assert admin.get(log_path + "logins", params={"limit": 101}).status_code == 400
+            assert admin.get(log_path + "operations", params={"sort": "invalid"}).status_code == 400
+
+            def completed_run():
+                nonlocal run_entry
+                run_rows = admin.get(log_path + "agent-runs", params={"thread_id": thread_b}).raise_for_status().json()["items"]
+                if run_rows and run_rows[0]["log_state"] == "NO_CALLS":
+                    run_entry = run_rows[0]
+                    return True
+                return False
+
+            run_entry = None
+            wait_until(completed_run, "Mock Agent run metadata", 10, [java, agent])
+            assert run_entry["username"] == "client-b" and run_entry["customer_id"] == customer_b
+            assert run_entry["call_count"] == 0 and run_entry["input_tokens"] is None
+            assert run_entry["duration_ms"] >= 0 and run_entry["proxy_ms"] >= 0
+            run_path = log_path + "agent-runs/" + run_entry["id"]
+            assert admin.get(run_path).raise_for_status().json()["turn_id"] == run_entry["turn_id"]
+            run_events = admin.get(run_path + "/events").raise_for_status().json()["items"]
+            assert run_events[-1]["type"] == "done" and all("content" not in row for row in run_events)
+            assert admin.get(run_path + "/calls").raise_for_status().json()["items"] == []
+            assert anonymous.post("/internal/telemetry/agent-runs/" + run_entry["id"], json={}).status_code == 403
+            sql("RENAME TABLE sys_login_log TO sys_login_log_fault_fixture")
+            try:
+                denied = client()
+                assert denied.post("/api/auth/login", json={"username": "admin", "password": admin_password}).status_code == 503
+                assert not denied.cookies and denied.get("/api/auth/me").status_code == 401
+                assert denied.post("/api/auth/login", json={"username": "admin", "password": "invalid"}).status_code == 401
+            finally:
+                sql("RENAME TABLE sys_login_log_fault_fixture TO sys_login_log")
+
             assert a.get("/api/tickets").status_code == 403
             outcome = b.post("/api/agent/chat", json={"thread_id": thread_b, "message": "我要投诉配送通知显示过早，请建一张投诉工单。"}).raise_for_status().text
             queue = seat.get("/api/tickets").raise_for_status().json()
@@ -163,7 +207,7 @@ def main():
                            if row["ticket_id"] == queue[0]["ticket_id"])
             seat.post(f"/api/handoffs/{handoff}/claim").raise_for_status()
             seat.post(f"/api/handoffs/{handoff}/end").raise_for_status()
-            assert seat.patch(ticket_path, json={"status": "RESOLVED"}).status_code == 200
+            assert seat.patch(ticket_path, json={"status": "RESOLVED", "conclusion": "已核对配送通知"}).status_code == 200
             assert sql(f"""SELECT COUNT(*) FROM ticket_status_history
                  WHERE actor_type='AGENT' AND remark LIKE '%{operator["id"]}%';""") == "2"
             print(json.dumps({"java_sessions": "passed", "order_owner": "passed", "server_role_checks": "passed",
@@ -253,7 +297,7 @@ def main():
                 detail = admin.get(path + "/" + thread_b, params={"after_sequence": sequence}).raise_for_status().json()
                 assert set(detail) == {"session", "messages", "next_sequence", "has_more"}
                 for message in detail["messages"]:
-                    fields = {"id", "role", "text", "citations", "turn_id", "sequence", "faq_status"}
+                    fields = {"id", "role", "text", "citations", "turn_id", "timestamp", "sequence", "faq_status"}
                     if message["id"].startswith("handoff:"):
                         assert message["role"] == "system" and message["sender_name"]
                         fields.add("sender_name")
@@ -270,6 +314,46 @@ def main():
             assert pages >= 2 and len(message_ids) == len(set(message_ids)) == 28 + system_messages
             assert system_messages == 3
             assert int(sql(audit_sql)) == before + 2 + pages
+            # These labeled fixture calls exercise the existing ingestion endpoint without a supplier request.
+            now = datetime.now(timezone.utc).isoformat()
+            fixture_turn = str(uuid4())
+            fixture_thread = "log-fixture-thread"
+            fixture_calls = [
+                {"call_id": str(uuid4()), "turn_id": fixture_turn,
+                 "agent_thread_id": fixture_thread, "provider": "integration_test",
+                 "model_name": "log-center-fixture", "call_type": kind, "input_tokens": count,
+                 "output_tokens": output, "duration_ms": 9, "status": status,
+                 "error_code": "TIMEOUT" if status == "FAILED" else None, "started_at": now, "finished_at": now}
+                for kind, status, count, output in [
+                    ("AGENT_CHAT", "SUCCESS", 12, 5), ("QUERY_EMBEDDING", "SUCCESS", 3, None),
+                    ("AGENT_CHAT", "FAILED", None, None), ("INDEX_EMBEDDING", "SUCCESS", 7, None)]]
+            batch = java_url + "/internal/telemetry/llm-calls/batch"
+            kwargs = {"headers": {"X-After-Sales-Internal": guard["AFTER_SALES_INTERNAL_TOKEN"]}, "trust_env": False}
+            assert httpx.post(batch, json={"calls": fixture_calls}, **kwargs).raise_for_status().json()["accepted"] == 4
+            assert httpx.post(batch, json={"calls": fixture_calls}, **kwargs).raise_for_status().json()["duplicates"] == 4
+            model_filter = {"model_name": "log-center-fixture"}
+            model_summary = admin.get(log_path + "model-calls/summary", params=model_filter).raise_for_status().json()
+            assert model_summary["call_count"] == 4 and model_summary["successful_calls"] == 3
+            assert model_summary["input_tokens"] == 22 and model_summary["output_tokens"] == 5
+            assert model_summary["unknown_usage"] == 1
+            models = admin.get(log_path + "model-calls", params=model_filter).raise_for_status().json()["items"]
+            assert {row["source"] for row in models} == {"UNLINKED", "SYSTEM"}
+            assert all(row["provider"] == "integration_test" for row in models)
+            fixture_run = str(uuid4())
+            sql(f"""INSERT INTO agent_run_log (id, account_id, username, customer_id, kind, status, created_at)
+                VALUES ('{fixture_run}', '{account_b["id"]}', 'client-b', '{customer_b}', 'CHAT', 'PENDING', UTC_TIMESTAMP(6))""")
+            report = {"customer_id": customer_b, "thread_id": fixture_thread, "turn_id": fixture_turn,
+                      "task_id": fixture_turn, "provider": "integration_test", "started_at": now,
+                      "finished_at": now, "duration_ms": 9, "expected_calls": 3, "status": "IDLE"}
+            outcome_url = java_url + "/internal/telemetry/agent-runs/" + fixture_run
+            assert httpx.post(outcome_url, json={**report, "customer_id": "demo-user"}, **kwargs).status_code == 409
+            for _ in range(2):
+                assert httpx.post(outcome_url, json=report, **kwargs).status_code == 204
+            assert httpx.post(outcome_url, json={**report, "expected_calls": 4}, **kwargs).status_code == 409
+            linked = admin.get(log_path + "agent-runs/" + fixture_run).raise_for_status().json()
+            assert linked["log_state"] == "MATCHED" and linked["call_count"] == 3
+            assert linked["input_tokens"] == 15 and linked["output_tokens"] == 5
+            assert linked["unknown_usage"] == 1 and linked["username"] == "client-b"
             java_stack.close()
             java = start_java("java-expiry.log", {**java_env, "SA_TOKEN_TIMEOUT": "4"})
             ready(java_url + "/api/auth/mode", java, "short session Java")
@@ -277,7 +361,9 @@ def main():
             evidence = {"run_id": run.name, "status": "passed", "roles": basic, "expiry": expiry, "cancel": cancelled,
                         "pending_before_restart": pending, "completed_after_login": finished,
                         "history_session_pages": 2, "history_message_pages": pages,
-                        "history_reads_audited": 2 + pages, "refund_applications": 1, "resolved_tickets": 2}
+                        "history_reads_audited": 2 + pages, "refund_applications": 1, "resolved_tickets": 2,
+                        "log_center": {"login_fault": "passed", "fixture_calls": 4, "run_linked_calls": 3,
+                                       "mock_call_count": 0, "supplier_requests": 0}}
             (run / "portal-result.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n")
             print(json.dumps(evidence, ensure_ascii=False), flush=True)
     finally:

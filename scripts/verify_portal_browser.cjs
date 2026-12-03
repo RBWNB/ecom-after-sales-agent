@@ -73,6 +73,18 @@ async function verify(page, phase) {
     await button('删除此 FAQ').click()
     await button('确认删除').click()
     await page.locator('.faq-history-note').waitFor()
+    await button('日志中心').click()
+    const logs = page.getByRole('region', { name: '日志中心' })
+    await logs.getByRole('table').getByRole('row').filter({ hasText: 'admin' }).first().waitFor()
+    await button('操作日志').click()
+    await logs.getByRole('table').getByRole('row').filter({ hasText: '删除 FAQ' }).waitFor()
+    await button('智能体运行日志').click()
+    const run = logs.getByRole('table').getByRole('row').filter({ hasText: 'client-b' }).first()
+    await run.getByRole('button', { name: '查看', exact: true }).click()
+    await page.getByRole('heading', { name: '执行时间线' }).waitFor()
+    await button('查阅公开消息').click()
+    await page.locator('.el-drawer .portal-messages article').first().waitFor()
+    await page.keyboard.press('Escape')
     await button('退出登录').click()
     await login('empty-client')
     await page.getByRole('heading', { name: '暂无可查询的订单' }).waitFor()
@@ -81,7 +93,7 @@ async function verify(page, phase) {
     await page.getByText('订单 OD20261201002', { exact: true }).waitFor()
     await page.reload()
     await page.getByText('订单 OD20261201002', { exact: true }).waitFor()
-    return { admin_history: true, account_maintenance: true, faq_create_delete: true, no_order: true, customer_refresh: true }
+    return { admin_history: true, log_center: true, account_maintenance: true, faq_create_delete: true, no_order: true, customer_refresh: true }
   }
 
   await login('client-a')
@@ -128,6 +140,12 @@ async function verify(page, phase) {
   await row.click()
   await button('接入').first().click()
   await button('结束接待').click()
+  const refundRow = page.locator('.refund-queue li').filter({ hasText: refund.refund_id })
+  await refundRow.getByRole('button', { name: '领取审核' }).click()
+  await page.getByLabel('顾客可见的审核意见').fill('已复核物流停滞及退款资料')
+  await button('通过模拟申请').click()
+  await page.locator('.refund-review-detail h3').filter({ hasText: '模拟退款申请审核通过' }).waitFor()
+  await page.getByLabel('工单处理结论').fill('模拟退款申请已完成审核')
   await button('标记已处理').click()
   await row.filter({ hasText: '已处理' }).waitFor()
   return { thread_id: events.at(-1).thread_id, refund_id: refund.refund_id, ticket_id: ticket.ticket_id }

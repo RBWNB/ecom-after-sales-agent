@@ -229,6 +229,12 @@ public class MysqlBusinessService implements BusinessService {
         return ticketService.updateTicketStatus(ticketId, nextStatus, operatorId);
     }
 
+    @Override
+    public Map<String, Object> updateSharedTicket(String ticketId, String nextStatus, String operatorId,
+                                                   String conclusion, String note) {
+        return ticketService.updateTicketStatus(ticketId, nextStatus, operatorId, conclusion, note);
+    }
+
     private String customer(Map<String, Object> request) {
         String identity = requestField(request, "user_id");
         if (CUSTOMER_ID.equals(identity) || ("sa-token".equals(authMode) && identity != null

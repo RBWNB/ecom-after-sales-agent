@@ -84,7 +84,8 @@ public class PortalAccessFilter implements WebFilter {
             if (!permitted(path, account.role())) {
                 return HttpStatus.FORBIDDEN;
             }
-            if (PortalAccounts.CUSTOMER.equals(account.role()) && (under(path, "/api/agent") || under(path, "/api/handoffs"))) {
+            if (PortalAccounts.CUSTOMER.equals(account.role()) && (under(path, "/api/agent")
+                    || under(path, "/api/handoffs") || under(path, "/api/refund-forms"))) {
                 String order = accounts.firstOrder(account.customerId());
                 if (order == null) {
                     return HttpStatus.NOT_FOUND;
@@ -111,8 +112,11 @@ public class PortalAccessFilter implements WebFilter {
             return true;
         }
         return switch (role) {
-            case PortalAccounts.CUSTOMER -> under(path, "/api/agent") || under(path, "/api/handoffs");
-            case PortalAccounts.AGENT -> under(path, "/api/tickets") || (under(path, "/api/handoffs") && !path.equals("/api/handoffs") && !path.equals("/api/handoffs/current"));
+            case PortalAccounts.CUSTOMER -> under(path, "/api/agent") || under(path, "/api/handoffs")
+                    || under(path, "/api/refund-forms");
+            case PortalAccounts.AGENT -> under(path, "/api/tickets") || under(path, "/api/staff/refund-reviews")
+                    || under(path, "/api/staff/refund-forms")
+                    || (under(path, "/api/handoffs") && !path.equals("/api/handoffs") && !path.equals("/api/handoffs/current"));
             case PortalAccounts.ADMIN -> under(path, "/api/admin") || under(path, "/api/faqs");
             default -> false;
         };

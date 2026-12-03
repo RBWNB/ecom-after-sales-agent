@@ -2,6 +2,7 @@ package edu.demo.aftersales.controller;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import edu.demo.aftersales.service.business.LiveHandoffs;
+import edu.demo.aftersales.service.telemetry.AgentRunLogs;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.publisher.Mono;
 import org.springframework.web.server.ResponseStatusException;
@@ -33,11 +34,13 @@ public class AgentProxyController {
     private final WebClient agentClient;
 
     private LiveHandoffs handoffs;
+    private AgentRunLogs runs;
     private Scheduler jdbcBlockingScheduler;
 
     @Autowired(required = false)
-    void enableHandoffs(LiveHandoffs handoffs, Scheduler jdbcBlockingScheduler) {
+    void enableHandoffs(LiveHandoffs handoffs, Scheduler jdbcBlockingScheduler, AgentRunLogs runs) {
         this.handoffs = handoffs;
+        this.runs = runs;
         this.jdbcBlockingScheduler = jdbcBlockingScheduler;
     }
 
@@ -62,10 +65,10 @@ public class AgentProxyController {
                     .subscribeOn(jdbcBlockingScheduler).flatMapMany(active -> {
                         if (!active.isEmpty()) throw new ResponseStatusException(
                                 HttpStatus.CONFLICT, "当前会话正在人工接待");
-                        return stream("/agent/chat/stream", payload, exchange.getResponse());
+                        return tracked("/agent/chat/stream", payload, exchange, request.get("question_id") == null ? "CHAT" : "FOLLOW_UP");
                     });
         }
-        return stream("/agent/chat/stream", payload, exchange.getResponse());
+        return tracked("/agent/chat/stream", payload, exchange, request.get("question_id") == null ? "CHAT" : "FOLLOW_UP");
     }
 
     @PostMapping(value = "/resume", consumes = MediaType.APPLICATION_JSON_VALUE,
@@ -81,7 +84,13 @@ public class AgentProxyController {
         if (request.get("reason") instanceof String reason) payload.put("reason", reason);
         if (request.get("notes") instanceof String notes) payload.put("notes", notes);
         // The client cannot pass an amount or alter identity/order context.
-        return stream("/agent/resume", payload, exchange.getResponse());
+        return tracked("/agent/resume", payload, exchange,
+                "cancel".equals(request.get("action")) ? "CANCEL" : "CONFIRM");
+    }
+
+    private Flux<DataBuffer> tracked(String path, Map<String, Object> payload, ServerWebExchange exchange, String kind) {
+        if (runs == null) return stream(path, payload, exchange.getResponse());
+        return runs.track(exchange, payload, kind, () -> stream(path, payload, exchange.getResponse()));
     }
 
     private static void copyFields(Map<String, Object> request, Map<String, Object> payload, String... names) {

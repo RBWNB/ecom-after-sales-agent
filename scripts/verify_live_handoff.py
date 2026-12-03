@@ -8,7 +8,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, suppress
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 
@@ -55,12 +55,32 @@ def main():
         def sql(statement):
             return mysql(target["container"], target["database"], statement)
         with ExitStack() as old:
-            start(old, "v8", {**settings, "SPRING_FLYWAY_TARGET": "8"})
-            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "8"
+            start(old, "v9", {**settings, "SPRING_FLYWAY_TARGET": "9"})
+            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "9"
+            sql("""
+                INSERT INTO customer_account VALUES('legacy-fixture','历史夹具','ACTIVE',UTC_TIMESTAMP());
+                INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at)
+                VALUES('OD-LEGACY','legacy-fixture','历史商品',20,'WAITING_FOR_DELIVERY',UTC_TIMESTAMP(),UTC_TIMESTAMP(),UTC_TIMESTAMP());
+                INSERT INTO order_logistics(order_id,logistics_status,last_event_at,updated_at)
+                VALUES('OD-LEGACY','STALLED',UTC_TIMESTAMP()-INTERVAL 5 DAY,UTC_TIMESTAMP());
+                INSERT INTO refund_preview(preview_id,customer_id,order_id,eligible,amount_snapshot,rule_version,
+                    reason,notes,preview_status,created_at,consumed_at)
+                VALUES('00000000-0000-0000-0000-000000000001','legacy-fixture','OD-LEGACY',true,20,
+                    'PERSISTENCE-SMOKE-1','历史原因','','CONSUMED',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+                INSERT INTO refund_application(refund_id,preview_id,customer_id,order_id,reason,notes,amount,
+                    application_status,idempotency_key,request_hash,created_at,updated_at)
+                VALUES('00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000001',
+                    'legacy-fixture','OD-LEGACY','历史原因','',20,'PENDING','legacy-upgrade-fixture',
+                    repeat('0',64),UTC_TIMESTAMP(),UTC_TIMESTAMP());
+                """)
+        with ExitStack() as v10:
+            start(v10, "v10", {**settings, "SPRING_FLYWAY_TARGET": "10"})
+            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "10"
         with ExitStack() as stack:
             servers = stack.enter_context(ExitStack())
             start(servers, "java", settings)
-            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "9"
+            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "11"
+            assert sql("SELECT concat(source,':',status) FROM refund_review") == "LEGACY:NEEDS_INFO"
             proc = stack.enter_context(launch(run/"agent.log", [str(ROOT/"agent/.venv/bin/python"), "-m", "uvicorn",
                 "after_sales_agent.api:app", "--port", str(ports[1]), "--no-access-log"], {**base, **guard,
                 "PYTHONPATH": str(ROOT/"agent/src"), "JAVA_BUSINESS_API": api, "AGENT_MODEL_PROVIDER": "mock",
@@ -74,12 +94,15 @@ def main():
             with httpx.Client(base_url=api, headers={"X-After-Sales-Request":"1"}, trust_env=False) as admin:
                 admin.post("/api/auth/login", json={"username":"admin","password":password}).raise_for_status()
                 for name, role, owner in [("customer","CUSTOMER","demo-user"),("other","CUSTOMER",None),
-                                          ("operator","AGENT",None),("second","AGENT",None)]:
+                                          ("operator","AGENT",None),("second","AGENT",None),("reviewer","AGENT",None),
+                                          ("legacy","CUSTOMER","legacy-fixture")]:
                     admin.post("/api/admin/accounts", json={"username":name,"display_name":name,"role":role,
                                "customer_id":owner,"password":password}).raise_for_status()
             sql("""INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at)
                    SELECT 'OD-LIVE-OTHER',customer_id,'测试商品',10,'WAITING_FOR_DELIVERY',UTC_TIMESTAMP(),UTC_TIMESTAMP(),UTC_TIMESTAMP()
                    FROM portal_account WHERE username='other'""")
+            sql("""INSERT INTO order_logistics(order_id,logistics_status,last_event_at,last_event_summary,updated_at)
+                   VALUES('OD-LIVE-OTHER','STALLED',UTC_TIMESTAMP()-INTERVAL 5 DAY,'合成物流停滞',UTC_TIMESTAMP())""")
             def browser(phase):
                 subprocess.run([node, str(ROOT/"scripts/verify_live_handoff.cjs"), phase], cwd=run, check=True,
                     env={**base,"HANDOFF_URL":vue,"HANDOFF_PASSWORD":password,"S6_CHROMIUM_EXECUTABLE":chrome,
@@ -88,6 +111,11 @@ def main():
             servers.close()
             start(servers, "restarted", settings)
             browser("recover")
+            browser("refund-review")
+            assert sql("SELECT COUNT(*) FROM refund_application WHERE application_status='APPROVED'") == "1"
+            assert sql("SELECT COUNT(*) FROM refund_review_revision WHERE revision=2 AND confirmed=true") == "2"
+            assert sql("SELECT COUNT(*) FROM refund_review_history WHERE action='REJECT'") == "1"
+            assert sql("SELECT COUNT(*) FROM ticket_resolution WHERE conclusion='已告知驳回结果'") == "1"
             with httpx.Client(base_url=api, headers={"X-After-Sales-Request": "1"}, timeout=20) as customer, \
                     httpx.Client(base_url=api, headers={"X-After-Sales-Request": "1"}) as seat:
                 def session():
@@ -96,6 +124,61 @@ def main():
                     return int(sql("SELECT COUNT(*) FROM " + table))
                 customer.post("/api/auth/login", json={"username": "customer", "password": password}).raise_for_status()
                 seat.post("/api/auth/login", json={"username": "second", "password": password}).raise_for_status()
+                # 驳回后新预检。金额变动让旧确认失效，再次按最新金额确认才允许创建新申请。
+                thread = session()
+                assert "approval_required" in customer.post("/api/agent/chat",
+                    json={"thread_id": thread, "message": "帮我退款"}).raise_for_status().text
+                def refund_decision(action="confirm"):
+                    state = customer.get(f"/api/agent/sessions/{thread}").raise_for_status().json()
+                    return customer.post("/api/agent/resume", json={"thread_id": thread, "action": action,
+                        "approval_id": state["approval"]["approval_id"],
+                        "state_version": state["session"]["state_version"]})
+                application_count = count("refund_application")
+                sql("UPDATE sales_order SET paid_amount=paid_amount+1 WHERE order_id='OD20261015001'")
+                assert "AMOUNT_CHANGED" in refund_decision().raise_for_status().text
+                assert count("refund_application") == application_count
+                thread = session()
+                assert "approval_required" in customer.post("/api/agent/chat",
+                    json={"thread_id": thread, "message": "帮我退款"}).raise_for_status().text
+                sql(f"UPDATE refund_preview SET expires_at=UTC_TIMESTAMP(6) WHERE agent_thread_id='{thread}'")
+                assert refund_decision().status_code == 409
+                assert count("refund_application") == application_count
+                assert "cancel_refund" in refund_decision("cancel").raise_for_status().text
+                assert sql(f"SELECT preview_status FROM refund_preview WHERE agent_thread_id='{thread}'") == "EXPIRED"
+
+                thread = session()
+                assert "approval_required" in customer.post("/api/agent/chat",
+                    json={"thread_id": thread, "message": "帮我退款"}).raise_for_status().text
+                counts_before_failure = {table: count(table) for table in
+                    ("refund_application", "refund_review", "refund_review_revision", "business_operation_receipt")}
+                existing = [str(UUID(value)) for value in sql("SELECT refund_id FROM refund_review").splitlines()]
+                allowlist = ",".join(f"'{value}'" for value in existing)
+                sql(f"ALTER TABLE refund_review ADD CONSTRAINT fail_new_review CHECK (refund_id IN ({allowlist}))")
+                try:
+                    receipt = refund_decision().raise_for_status().text
+                    assert "write_outcome_unknown" in receipt
+                    assert all(count(table) == expected for table, expected in counts_before_failure.items())
+                    assert sql(f"SELECT preview_status FROM refund_preview WHERE agent_thread_id='{thread}'") == "ELIGIBLE"
+                finally:
+                    sql("ALTER TABLE refund_review DROP CHECK fail_new_review")
+                thread = session()
+                assert "approval_required" in customer.post("/api/agent/chat",
+                    json={"thread_id": thread, "message": "帮我退款"}).raise_for_status().text
+                assert "submit_refund" in refund_decision().raise_for_status().text
+                assert count("refund_application") == application_count + 1
+                with httpx.Client(base_url=api, headers={"X-After-Sales-Request": "1"}, trust_env=False) as admin:
+                    admin.post("/api/auth/login", json={"username": "admin", "password": password}).raise_for_status()
+                    candidate = next(row for row in seat.get("/api/staff/refund-reviews").raise_for_status().json()
+                                     if row["source"] == "AI" and row["status"] == "PENDING_REVIEW")
+                    review_path = "/api/staff/refund-reviews/" + candidate["refund_id"]
+                    seat.post(review_path + "/claim", json={"version": candidate["version"],
+                        "request_id": str(uuid4())}).raise_for_status()
+                    seat_id = seat.get("/api/auth/me").raise_for_status().json()["id"]
+                    assert admin.patch(f"/api/admin/accounts/{seat_id}", json={"enabled": False}).status_code == 204
+                    assert seat.get(review_path).status_code == 401
+                    assert sql("SELECT COUNT(*) FROM refund_review WHERE source='AI' AND status='PENDING_REVIEW' AND reviewer_id IS NULL") == "1"
+                    assert admin.patch(f"/api/admin/accounts/{seat_id}", json={"enabled": True}).status_code == 204
+                    seat.post("/api/auth/login", json={"username": "second", "password": password}).raise_for_status()
                 tickets = count("service_ticket")
                 before = count("live_handoff")
                 for message in ["怎么投诉", "客服建议我转人工", "不要转人工", "登记投诉，但不要转人工"]:
@@ -128,7 +211,8 @@ def main():
             assert sql("SELECT COUNT(*) FROM live_handoff_event WHERE content='重试同一条消息'") == "1"
             assert sql("SELECT COUNT(*) FROM live_handoff WHERE status='ACTIVE'") == "0"
             assert sql("SELECT COUNT(*) FROM ai_llm_call_log") == "0"
-            summary = {"migration":"V8->V9","browser":"passed","messages":int(sql("SELECT COUNT(*) FROM live_handoff_event")),
+            summary = {"migration":"V9->V10->V11","browser":"passed","messages":int(sql("SELECT COUNT(*) FROM live_handoff_event")),
+                       "review_states":sql("SELECT source,status,count(*) FROM refund_review GROUP BY source,status"),
                        "handoffs":int(sql("SELECT COUNT(*) FROM live_handoff")),"provider":"mock","run":run.name}
             (run/"handoff-result.json").write_text(json.dumps(summary,ensure_ascii=False)+"\n")
             print(summary, flush=True)

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timedelta, timezone
 import uuid
+import time
 from typing import Any
 
 import httpx
@@ -29,11 +30,14 @@ def public_session(value: dict[str, Any]) -> dict[str, Any]:
 
 
 class Conversations:
-    def __init__(self, store, graph, *, preview_status=None, handoffs=None):
+    def __init__(self, store, graph, *, preview_status=None, handoffs=None, run_reporter=None, provider=None):
         self.handoffs = handoffs
+        self.run_reporter = run_reporter
+        self.provider = provider
         self.store, self.graph = store, graph
         self.preview_status = preview_status
         self.jobs: dict[str, asyncio.Task] = {}
+        self.log_jobs: set[asyncio.Task] = set()
 
     @staticmethod
     def config(thread_id):
@@ -225,7 +229,7 @@ class Conversations:
                           if item["type"] == "handoff_message" else "user" if item["type"] == "user_message" else "assistant"),
                  **({"sender_name": item["sender_name"]} if item["type"] == "handoff_message" else {}),
                  "text": item.get("content", ""), "citations": item.get("citations", []),
-                 "turn_id": item.get("turn_id"), "sequence": item["sequence"], "faq_status": item.get("faq_status")}
+                 "turn_id": item.get("turn_id"), "timestamp": item.get("timestamp"), "sequence": item["sequence"], "faq_status": item.get("faq_status")}
                 for item in page["items"] if item["type"] in ("user_message", "assistant_message", "handoff_message")]
 
     async def _start(self, thread_id, owner, order, version):
@@ -236,7 +240,7 @@ class Conversations:
             raise VersionConflict()
         return session
 
-    async def chat(self, *, message, thread_id, owner, order, version=None, question_id=None):
+    async def chat(self, *, message, thread_id, owner, order, version=None, question_id=None, run_id=None):
         if not thread_id:
             session = await self.store.create_session(owner_id=owner, order_id=order, title=message[:60])
             thread_id = session["thread_id"]
@@ -281,17 +285,50 @@ class Conversations:
                 "unsupported_aspects": [], "business_check_required": False, "required_business_tools": [],
                 "business_check_reason_codes": [], "business_check_status": "not_required", "business_facts": {},
                 "user_requested_human": False, "pending_approval": False, "refund_draft": {},
-                "approval_decision": {}, "final_answer": "", "turn_count": 0, "task_status": "RUNNING"}
+                "approval_decision": {}, "final_answer": "", "turn_count": 0, "task_status": "RUNNING",
+                "staff_refund_confirmation": False}
             await self.store.append_events(thread_id, [{"type": "user_message", "content": message,
                 "event_id": turn_id + ":user", "message_id": turn_id + ":user", "turn_id": turn_id,
                 "timestamp": datetime.now(timezone.utc).isoformat()}])
             await self.store.update_session(thread_id, status="RUNNING", touch=True,
                 title=message[:60] if session["title"] == "新会话" else None,
                 lease_until=datetime.now(timezone.utc) + timedelta(seconds=120))
-            return self._launch(thread_id, owner, graph_input, turn_id)
+            return self._launch(thread_id, owner, graph_input, turn_id, run_id, task_id)
+
+    async def prepare_staff_refund(self, *, thread_id, owner, order, resource_id, revision, version, reason, notes, run_id=None):
+        """在会话锁中核验并启动原 LangGraph 确认节点，跳过聊天规划。"""
+        async with self.store.thread_lock(thread_id):
+            session = await self._start(thread_id, owner, order, None)
+            if session["status"] in ("DELETING", "QUARANTINED", "UNKNOWN") or await self.store.get_unresolved(thread_id):
+                raise SessionBusy("请先核查原操作结果")
+            snapshot = await self.graph.aget_state(self.config(thread_id))
+            if has_pending_interrupt(snapshot):
+                return {"status": "existing_confirmation"}
+            preview = await self.handoffs.request("POST", "refund-prepare", owner, thread_id,
+                orderId=order, id=resource_id, revision=str(revision).lower(), version=version,
+                body={"reason": reason, "notes": notes})
+            if not preview.get("eligible"):
+                return {"status": "unavailable", "message": preview.get("reason") or preview.get("message")}
+            turn_id = str(uuid.uuid4())
+            values = snapshot.values or {}
+            inputs = {"schema_version": 2, "events": Overwrite([]),
+                "messages": Overwrite(mark_policy_history(values.get("messages", []), values.get("events", []),
+                    legacy=True, has_evidence=bool(values.get("faq_evidence")))),
+                "thread_id": thread_id, "user_id": owner, "order_id": order, "turn_id": turn_id,
+                "task_id": turn_id, "task_goal": "确认模拟退款表单", "staff_refund_confirmation": True,
+                "approval_id": "", "refund_draft": preview["draft"], "pending_approval": True,
+                "pending_question": None, "task_plan": {}, "approval_decision": {}, "business_facts": {},
+                "execution_budget": {}, "final_answer": "", "task_status": "RUNNING"}
+            await self.store.update_session(thread_id, status="RUNNING", touch=True,
+                lease_until=datetime.now(timezone.utc) + timedelta(seconds=120))
+            events = self._launch(thread_id, owner, inputs, turn_id, run_id, turn_id)
+        async for event in events:
+            if event.get("type") == "done":
+                return {"status": "ready" if event["interrupted"] else "interrupted"}
+        return {"status": "interrupted"}
 
     async def resume(self, *, thread_id, owner, order, action, reason=None, notes=None,
-                     version=None, approval_id=None):
+                     version=None, approval_id=None, run_id=None):
         async with self.store.thread_lock(thread_id):
             session = await self._start(thread_id, owner, order, version)
             snapshot = await self.graph.aget_state(self.config(thread_id))
@@ -314,11 +351,11 @@ class Conversations:
                 decision.update(reason=reason or "物流长时间未更新", notes=notes or "")
             await self.store.update_session(thread_id, status="RUNNING", pending_approval=None,
                 touch=True, lease_until=datetime.now(timezone.utc) + timedelta(seconds=120))
-            return self._launch(thread_id, owner, Command(resume=decision), turn_id)
+            return self._launch(thread_id, owner, Command(resume=decision), turn_id, run_id, (snapshot.values or {}).get("task_id"))
 
-    def _launch(self, thread_id, owner, graph_input, turn_id):
+    def _launch(self, thread_id, owner, graph_input, turn_id, run_id=None, task_id=None):
         queue = asyncio.Queue()
-        job = asyncio.create_task(self._produce(thread_id, owner, graph_input, turn_id, queue))
+        job = asyncio.create_task(self._produce(thread_id, owner, graph_input, turn_id, queue, run_id, task_id))
         self.jobs[thread_id] = job
         def finished(task):
             self.jobs.pop(thread_id, None)
@@ -334,9 +371,21 @@ class Conversations:
                 yield event
         return events()
 
-    async def _produce(self, thread_id, owner, graph_input, turn_id, queue):
+    async def _produce(self, thread_id, owner, graph_input, turn_id, queue, run_id=None, task_id=None):
         failed = False
         async with self.store.thread_lock(thread_id):
+            started = time.monotonic_ns()
+            metadata = {"thread_id": thread_id, "customer_id": owner, "turn_id": turn_id,
+                        "task_id": task_id, "provider": self.provider,
+                        "started_at": datetime.now(timezone.utc).isoformat()}
+            report = self.run_reporter if run_id else None
+            registration = self._report(report(run_id, metadata)) if report else None
+            model_calls = 0
+
+            def observe_call():
+                nonlocal model_calls
+                model_calls += 1
+
             ordinal = 0
             async def publish(event):
                 nonlocal ordinal
@@ -348,7 +397,8 @@ class Conversations:
                 for value in saved:
                     await queue.put(value)
             try:
-                with execution_window(), call_context(agent_thread_id=thread_id, turn_id=turn_id):
+                with execution_window(), call_context(agent_thread_id=thread_id, turn_id=turn_id,
+                                                      observe_call=observe_call if report else None):
                     async for event in stream_graph(self.graph, graph_input, self.config(thread_id)):
                         # done follows the durable directory update below.
                         if event.get("type") != "done":
@@ -377,8 +427,25 @@ class Conversations:
                                     "status": status, "question_id": question.get("question_id"),
                                     "question": question.get("prompt")}, touch=True, lease_until=None)
                     await publish({"type": "done", "interrupted": pending, "status": status})
+                    if report:
+                        finished = {**metadata, "status": status, "expected_calls": model_calls,
+                                    "finished_at": max(metadata["started_at"], datetime.now(timezone.utc).isoformat()),
+                                    "duration_ms": (time.monotonic_ns() - started) // 1_000_000}
                 finally:
                     await queue.put(None)
+
+                if report:
+                    async def complete():
+                        await registration
+                        await report(run_id, finished)
+
+                    self._report(complete())
+
+    def _report(self, coroutine):
+        task = asyncio.create_task(coroutine)
+        self.log_jobs.add(task)
+        task.add_done_callback(self.log_jobs.discard)
+        return task
 
     async def close(self):
         jobs = list(self.jobs.values())
@@ -387,3 +454,5 @@ class Conversations:
             for task in pending:
                 task.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
+        if self.log_jobs:
+            await asyncio.gather(*self.log_jobs, return_exceptions=True)

@@ -4,6 +4,9 @@ import { ElMessage } from 'element-plus'
 import { approvalPreviewStatus, businessReceipt, canConfirmApproval, eventTimeLabel, previewStatusTitle } from './conversationTransport.js'
 import { SESSION_REFERENCE_KEY, useConversations } from './useConversations.js'
 import FaqMaintenance from './FaqMaintenance.vue'
+import CustomerRefundForms from './CustomerRefundForms.vue'
+import RefundReviewDesk from './RefundReviewDesk.vue'
+import { refundRequest } from './refundReviewTransport.js'
 import { useHandoff } from './useHandoff.js'
 import { portalFetch } from './portalTransport.js'
 
@@ -26,11 +29,20 @@ const refundNotes = ref('')
 const activeView = ref(props.profile?.role === 'AGENT' ? 'tickets' : 'chat')
 const historyOpen = ref(true)
 const timelineOpen = ref(true)
+const techOpen = ref(false)
+const staffTab = ref('ticket')
 const clock = ref(Date.now())
 const tickets = ref([])
 const ticketsLoading = ref(false)
 const ticketsError = ref('')
 const selectedTicketId = ref('')
+const ticketConclusion = ref('')
+const ticketInternalNote = ref('')
+const sendingRefundForm = ref(false)
+const openRefundForms = ref([])
+const receptionFacts = ref(null)
+let formOperation
+let withdrawal
 let expirationTimer
 
 const handoff = useHandoff(props.profile, threadId, message => ElMessage.error(message),
@@ -62,6 +74,61 @@ async function receptionAction(id, action) {
     if (action === 'request') await handoff.request()
     else await handoff.action(id, action)
     if (props.profile?.role === 'AGENT') await refreshTickets()
+  } catch (error) { ElMessage.error(error.message) }
+}
+
+async function sendRefundForm() {
+  if (sendingRefundForm.value || reception.value?.status !== 'ACTIVE') return
+  const id = reception.value.id
+  if (formOperation?.id !== id) formOperation = { id, key: crypto.randomUUID() }
+  sendingRefundForm.value = true
+  try {
+    await refundRequest('/api/staff/refund-forms/handoffs/' + id, { request_id: formOperation.key })
+    formOperation = null
+    await refreshOpenRefundForms()
+    ElMessage.success('已发送退款表单')
+  } catch (error) { ElMessage.error(error.message) }
+  finally { sendingRefundForm.value = false }
+}
+
+async function refreshOpenRefundForms() {
+  const current = reception.value
+  if (props.profile?.role !== 'AGENT' || current?.status !== 'ACTIVE') {
+    openRefundForms.value = []
+    return
+  }
+  try {
+    const forms = await refundRequest('/api/staff/refund-forms/handoffs/' + current.id)
+    if (reception.value?.id === current.id && reception.value.status === 'ACTIVE') openRefundForms.value = forms
+  } catch {
+    if (reception.value?.id === current.id) openRefundForms.value = []
+  }
+}
+
+async function withdrawRefundForm(form) {
+  if (sendingRefundForm.value || reception.value?.status !== 'ACTIVE') return
+  if (withdrawal?.id !== form.form_id) withdrawal = { id: form.form_id, key: crypto.randomUUID() }
+  sendingRefundForm.value = true
+  try {
+    await refundRequest('/api/staff/refund-forms/handoffs/' + reception.value.id + '/' + form.form_id + '/withdraw',
+      { version: form.version, request_id: withdrawal.key })
+    withdrawal = null
+    await refreshOpenRefundForms()
+  } catch (error) {
+    ElMessage.error(error.message)
+    await refreshOpenRefundForms()
+  } finally {
+    sendingRefundForm.value = false
+  }
+}
+watch(() => [reception.value?.id, reception.value?.status, humanEvents.value.at(-1)?.seq], refreshOpenRefundForms)
+watch(() => reception.value?.id, () => { receptionFacts.value = null })
+
+async function loadReceptionFacts() {
+  const id = reception.value?.id
+  try {
+    const facts = await refundRequest('/api/staff/refund-forms/handoffs/' + id + '/facts')
+    if (reception.value?.id === id && reception.value.status === 'ACTIVE') receptionFacts.value = facts
   } catch (error) { ElMessage.error(error.message) }
 }
 const approval = computed(() => approvalState.value?.refund_draft || null)
@@ -154,6 +221,32 @@ const events = computed(() => rawEvents.value.map(event => {
   }
 }))
 
+const PHASE_TITLES = ['理解问题', '查询订单与物流', '核对售后政策', '等待你的确认', '提交并回执']
+/** 由可观察事件推导客户可读的阶段进度；原始事件保留在“技术事件”开关后。 */
+const phaseProgress = computed(() => {
+  const evs = rawEvents.value
+  const has = pred => evs.some(pred)
+  const toolIn = (event, names) => ['tool_start', 'tool_result'].includes(event.type) && names.includes(event.tool)
+  const flags = [
+    [has(e => ['agent_started', 'user_message', 'task_started', 'route_plan'].includes(e.type)),
+      has(e => ['route_plan', 'task_plan', 'plan_created', 'plan_proposed', 'plan_validated', 'planning_completed'].includes(e.type))],
+    [has(e => toolIn(e, ['query_order', 'query_logistics']) || ['business_check_planned', 'business_check_completed'].includes(e.type)),
+      has(e => e.type === 'tool_result' && ['query_order', 'query_logistics'].includes(e.tool))],
+    [has(e => ['search_faq_started', 'search_faq_result'].includes(e.type)),
+      has(e => ['evidence_check_result', 'search_faq_result'].includes(e.type))],
+    [has(e => ['approval_required', 'clarification_required', 'question_required'].includes(e.type)),
+      has(e => ['approval_decision', 'question_answered'].includes(e.type))],
+    [has(e => toolIn(e, ['submit_refund', 'create_ticket', 'cancel_refund']) || e.type === 'refund_cancelled'),
+      has(e => ['done', 'task_completed'].includes(e.type))],
+  ]
+  let reached = -1
+  flags.forEach(([started, done], index) => { if (started || done) reached = index })
+  return PHASE_TITLES.map((title, index) => ({
+    title,
+    status: index > reached ? 'pending' : flags[index][1] ? 'done' : 'active',
+  }))
+})
+
 watch(() => approvalState.value?.approval_id || (approval.value ? `${approval.value.order_id}:${approval.value.amount}` : ''), () => {
   refundReason.value = approval.value?.reason || ''
   refundNotes.value = approval.value?.notes || ''
@@ -241,7 +334,8 @@ async function advanceTicket() {
     const response = await portalFetch(`/api/tickets/${encodeURIComponent(selectedTicket.value.ticket_id)}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: nextTicketStatus.value }),
+      body: JSON.stringify({ status: nextTicketStatus.value,
+        conclusion: ticketConclusion.value, internal_note: ticketInternalNote.value }),
     })
     const result = await response.json()
     if (!response.ok) throw new Error(result.message || `状态更新失败 (${response.status})`)
@@ -251,6 +345,10 @@ async function advanceTicket() {
     ElMessage.error(error.message || '工单状态更新失败')
   }
 }
+watch(selectedTicketId, () => {
+  ticketConclusion.value = ''
+  ticketInternalNote.value = ''
+})
 </script>
 
 <template>
@@ -339,9 +437,19 @@ async function advanceTicket() {
           </div>
           <button v-if="hasMoreHistory" class="history-more quiet-button" :disabled="currentLoading || streaming" @click="conversations.refreshCurrent({ append: true })">{{ currentLoading ? '正在读取…' : '继续载入本会话历史' }}</button>
 
-          <div v-if="approval" class="approval-card">
+          <CustomerRefundForms v-if="profile?.role === 'CUSTOMER' && threadId" :thread="threadId"
+            :latest-event="humanEvents.at(-1)?.seq" :pending="Boolean(approval)" :busy="busy || readOnly"
+            @prepared="conversations.refreshCurrent({ quiet: true })"
+            @review-changed="conversations.refreshCurrent({ quiet: true })" />
+
+          <div v-if="streaming || remoteRunning" class="typing-indicator"><span></span><span></span><span></span><small>{{ streaming ? 'Agent 正在执行' : '服务端仍在处理中，正在同步状态' }}</small></div>
+        </div>
+
+        <div v-if="approval" class="action-zone">
+          <div class="approval-card">
             <div class="approval-topline"><span class="approval-icon" aria-hidden="true">{{ previewStatus === 'ELIGIBLE' ? '✓' : '·' }}</span><div><strong>{{ approvalTitle }}</strong><small v-if="previewStatus === 'ELIGIBLE'">确认时核对退款资格与申请状态</small></div></div>
             <p class="approval-validity" :class="{ unavailable: !canConfirm }" role="status">{{ approvalNotice }}</p>
+            <p v-if="approval.rule" class="approval-validity">{{ approval.rule }}</p>
             <p v-if="approvalState?.complaint_pending" class="approval-validity">投诉待办理。退款预检取得确定结果后继续处理你已授权的投诉。</p>
             <div class="form-grid">
               <label>订单号<input :value="approval.order_id" readonly /></label>
@@ -355,7 +463,6 @@ async function advanceTicket() {
               <el-button type="primary" :disabled="!canConfirm" @click="resume('confirm')">确认并提交模拟申请</el-button>
             </div>
           </div>
-          <div v-if="streaming || remoteRunning" class="typing-indicator"><span></span><span></span><span></span><small>{{ streaming ? 'Agent 正在执行' : '服务端仍在处理中，正在同步状态' }}</small></div>
         </div>
 
         <div class="composer-area">
@@ -381,9 +488,20 @@ async function advanceTicket() {
       <aside class="timeline-panel panel" :class="{ collapsed: !timelineOpen }">
         <div class="panel-heading timeline-heading">
           <div><h2>Agent 执行过程</h2><p>可观察业务动作与规则结果</p></div>
-          <div class="timeline-heading-actions"><el-tag size="small" effect="plain">{{ events.length }} 个事件</el-tag><button class="quiet-button" :aria-expanded="timelineOpen" aria-controls="execution-timeline" @click="timelineOpen = !timelineOpen">{{ timelineOpen ? '收起' : '展开' }}</button></div>
+          <div class="timeline-heading-actions">
+            <label class="switch"><input v-model="techOpen" type="checkbox"><span class="track"></span><span>技术事件</span></label>
+            <button class="quiet-button" :aria-expanded="timelineOpen" aria-controls="execution-timeline" @click="timelineOpen = !timelineOpen">{{ timelineOpen ? '收起' : '展开' }}</button>
+          </div>
         </div>
-        <div v-if="timelineOpen" id="execution-timeline" class="timeline-scroll">
+        <div v-if="timelineOpen && !techOpen" class="phase-list">
+          <div v-for="(phase, index) in phaseProgress" :key="phase.title" class="phase-item" :class="phase.status">
+            <span class="phase-rail"><span class="phase-dot">{{ phase.status === 'done' ? '✓' : index + 1 }}</span><span v-if="index < phaseProgress.length - 1" class="phase-line"></span></span>
+            <span class="phase-body"><span class="phase-title">{{ phase.title }}</span><span class="phase-desc">{{ phase.status === 'pending' ? '等待中' : phase.status === 'active' ? '进行中' : '已完成' }}</span></span>
+          </div>
+          <p v-if="!rawEvents.length" class="timeline-empty">发送消息后，这里会按阶段展示处理进度；打开「技术事件」可查看原始事件。</p>
+        </div>
+        <div v-else-if="timelineOpen" id="execution-timeline" class="timeline-scroll"
+          role="region" aria-label="技术事件时间线" tabindex="0">
           <div v-for="(event, index) in events" :key="event.id || event.event_id || event.sequence || index" class="timeline-item" :class="event.type">
             <div class="timeline-rail"><span class="timeline-dot"></span><span v-if="index < events.length - 1" class="timeline-line"></span></div>
             <div class="timeline-body">
@@ -445,8 +563,24 @@ async function advanceTicket() {
     </aside>
 
     <section class="panel ticket-detail">
+      <div v-if="profile?.role === 'AGENT'" class="inner-tabs">
+        <button :class="{ active: staffTab === 'ticket' }" @click="staffTab = 'ticket'">工单详情</button>
+        <button :class="{ active: staffTab === 'review' }" @click="staffTab = 'review'">退款审核</button>
+      </div>
+      <div v-show="staffTab === 'review'">
+        <RefundReviewDesk v-if="profile?.role === 'AGENT'" />
+      </div>
+      <div v-show="staffTab === 'ticket'" class="ticket-detail-body">
       <section v-if="profile && reception && inReception" class="operator-chat">
-        <header><h2>与客户对话</h2><button class="quiet-button" @click="receptionAction(reception.id,'end')">结束接待</button></header>
+        <header><h2>与客户对话</h2>
+          <button class="quiet-button" type="button" @click="loadReceptionFacts">核对订单与物流</button>
+          <button class="quiet-button" :disabled="sendingRefundForm || reception.status !== 'ACTIVE'" @click="sendRefundForm">发送退款表单</button>
+          <button class="quiet-button" @click="receptionAction(reception.id,'end')">结束接待</button>
+        </header>
+        <p v-if="receptionFacts">{{ receptionFacts.order_id }} · {{ receptionFacts.item }} ·
+          ¥{{ receptionFacts.paid_amount }} · {{ receptionFacts.decision_message }}</p>
+        <button v-for="form in openRefundForms" :key="form.form_id" class="quiet-button" type="button"
+          :disabled="sendingRefundForm" @click="withdrawRefundForm(form)">撤回退款表单 · {{ form.order_id }}</button>
         <details><summary>本次接待上下文</summary>
           <article v-for="ticket in handoffContext" :key="ticket.ticket_id"><strong>{{ ticket.customer_goal }}</strong>
             <p>{{ ticket.facts }}</p><p>{{ ticket.completed_actions }}</p>
@@ -461,10 +595,20 @@ async function advanceTicket() {
       <template v-if="selectedTicket">
           <div class="panel-heading ticket-detail-heading">
           <div><div class="ticket-kicker">{{ selectedTicket.ticket_id }} · {{ selectedTicket.type }}</div><h1>{{ selectedTicket.customer_goal }}</h1><p>用户 {{ selectedTicket.user_id }}<template v-if="selectedTicket.order_id"> · 订单 {{ selectedTicket.order_id }}</template> · 创建于 {{ formatDate(selectedTicket.created_at) }}<template v-if="selectedTicket.previous_ticket_id"> · 关联前单 {{ selectedTicket.previous_ticket_id }}</template></p></div>
-          <button v-if="nextTicketStatus" class="primary-button" @click="advanceTicket">{{ nextTicketStatus === '处理中' ? '开始处理' : '标记已处理' }}</button>
+          <button v-if="nextTicketStatus" class="primary-button"
+            :disabled="Boolean(profile && nextTicketStatus === '已处理' && !ticketConclusion.trim())"
+            @click="advanceTicket">{{ nextTicketStatus === '处理中' ? '开始处理' : '标记已处理' }}</button>
           <span v-else class="ticket-status done">已处理</span>
         </div>
         <div class="ticket-detail-content">
+          <div v-if="selectedTicket.resolution?.conclusion" class="summary-card">
+            <strong>工单处理结论</strong><p>{{ selectedTicket.resolution.conclusion }}</p>
+            <p v-if="selectedTicket.resolution.internal_note">内部备注 · {{ selectedTicket.resolution.internal_note }}</p>
+          </div>
+          <div v-if="profile && nextTicketStatus === '已处理'" class="refund-workspace">
+            <label>工单处理结论<textarea v-model="ticketConclusion" maxlength="500" rows="2" /></label>
+            <label>内部备注<textarea v-model="ticketInternalNote" maxlength="500" rows="2" /></label>
+          </div>
           <div class="ticket-summary-grid">
             <article class="summary-card"><span>建单时业务事实</span><p>{{ selectedTicket.facts || '暂无已查询事实' }}</p></article>
             <article class="summary-card"><span>建单时 Agent 已完成</span><p>{{ selectedTicket.completed_actions || '已记录用户售后诉求' }}</p></article>
@@ -497,6 +641,7 @@ async function advanceTicket() {
         <h2>{{ ticketsError ? '工单暂不可用' : '选择一项工单' }}</h2>
         <p>{{ ticketsError || '从左侧待办列表打开工单，查看 Agent 已整理的事实与建议操作。' }}</p>
       </div>
+      </div>
     </section>
   </section>
 
@@ -507,13 +652,23 @@ async function advanceTicket() {
 </template>
 
 <style scoped>
-.handoff-controls,.operator-chat header,.operator-chat form {display:flex;align-items:center;gap:12px}
+.handoff-controls,.operator-chat header,.operator-chat form {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .handoff-controls {margin-bottom:8px}
-.handoff-queue,.operator-chat {padding:16px;border-bottom:1px solid #dde6ef}
-.handoff-queue article {padding:8px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.operator-chat ul {max-height:240px;overflow:auto;list-style:none;padding:0}
-.operator-chat li {padding:6px 0;overflow-wrap:anywhere;white-space:pre-wrap}
-.operator-chat input {flex:1;min-width:0;padding:9px;border:1px solid #ccd6e0;border-radius:6px}
-.message-row.system .bubble {background:#f3f6fa;color:#465770}
-.message-row.operator .bubble {background:#e7f6ef}
+.handoff-queue,.operator-chat {padding:16px 18px;border-bottom:1px solid var(--border)}
+.handoff-queue h2 {margin:0 0 6px;font-size:15px}
+.handoff-queue p {margin:0 0 8px;color:var(--text-3);font-size:var(--fs-xs)}
+.handoff-queue article {padding:10px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--border);font-size:var(--fs-sm)}
+.handoff-queue article strong {color:var(--text-1)}
+.handoff-queue article time {color:var(--text-3);font-size:var(--fs-xs)}
+.operator-chat header h2 {margin:0;font-size:15px}
+.operator-chat > p {color:var(--text-2);font-size:var(--fs-sm);line-height:1.7}
+.operator-chat ul {max-height:240px;overflow:auto;list-style:none;padding:0;margin:10px 0;display:flex;flex-direction:column;gap:8px}
+.operator-chat li {padding:9px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);overflow-wrap:anywhere;white-space:pre-wrap;font-size:var(--fs-sm);line-height:1.7}
+.operator-chat li strong {display:block;margin-bottom:3px;color:var(--text-2);font-size:var(--fs-xs)}
+.operator-chat input {flex:1;min-width:0;padding:9px 12px;border:1px solid var(--border-strong);border-radius:10px;font-size:var(--fs-sm);outline:none}
+.operator-chat input:focus {border-color:var(--primary);box-shadow:0 0 0 3px rgba(59,110,246,.12)}
+.operator-chat details {margin:10px 0;font-size:var(--fs-sm);color:var(--text-2)}
+.operator-chat details article {padding:8px 0;border-top:1px solid var(--border)}
+.message-row.system .bubble {background:var(--surface-2);color:var(--text-2)}
+.message-row.operator .bubble {background:var(--success-soft);border-color:var(--success-border);color:var(--text-1)}
 </style>

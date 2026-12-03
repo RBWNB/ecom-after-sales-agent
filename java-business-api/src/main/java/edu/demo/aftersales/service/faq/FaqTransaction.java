@@ -38,6 +38,11 @@ public class FaqTransaction {
 
     @Transactional
     public FaqDocument create(Draft draft, boolean seed) {
+        return create(draft, seed, null);
+    }
+
+    @Transactional
+    public FaqDocument create(Draft draft, boolean seed, String actorId) {
         FaqDocument previous = mapper.selectByRequestForUpdate(ACTOR, draft.requestId());
         if (previous != null) {
             sameRequest(previous, draft);
@@ -76,7 +81,7 @@ public class FaqTransaction {
         row.nextRetryAt = now;
         row.createdAt = row.updatedAt = now;
         mapper.insert(row);
-        recordAudit(row.faqId, "CREATE_FAQ", "faq-create:" + row.faqId, now);
+        recordAudit(row.faqId, "CREATE_FAQ", "faq-create:" + row.faqId, now, actorId);
         return row;
     }
 
@@ -86,16 +91,26 @@ public class FaqTransaction {
 
     @Transactional
     public FaqDocument delete(String id) {
+        return delete(id, null);
+    }
+
+    @Transactional
+    public FaqDocument delete(String id, String actorId) {
         FaqDocument row = requiredLocked(id);
         if (row.deletedAt != null) return row;
         LocalDateTime now = now();
         mapper.markDeleted(id, ACTOR, now);
-        recordAudit(id, "DELETE_FAQ", "faq-delete:" + id, now);
+        recordAudit(id, "DELETE_FAQ", "faq-delete:" + id, now, actorId);
         return mapper.selectById(id);
     }
 
     @Transactional
     public FaqDocument retry(String id) {
+        return retry(id, null);
+    }
+
+    @Transactional
+    public FaqDocument retry(String id, String actorId) {
         FaqDocument row = requiredLocked(id);
         LocalDateTime now = now();
         if ("RUNNING".equals(row.syncState) && row.leaseUntil != null && row.leaseUntil.isAfter(now)) return row;
@@ -104,6 +119,7 @@ public class FaqTransaction {
         } else {
             mapper.resetRetry(id, now);
         }
+        if (actorId != null) recordAudit(id, "RETRY_FAQ_SYNC", null, now, actorId);
         return mapper.selectById(id);
     }
 
@@ -156,7 +172,7 @@ public class FaqTransaction {
         return row;
     }
 
-    private void recordAudit(String id, String type, String request, LocalDateTime now) {
+    private void recordAudit(String id, String type, String request, LocalDateTime now, String actorId) {
         SysOperationLog row = new SysOperationLog();
         row.id = UUID.randomUUID().toString();
         row.customerId = ACTOR;
@@ -167,6 +183,7 @@ public class FaqTransaction {
         row.requestId = request;
         row.createdAt = now;
         audit.insert(row);
+        if (actorId != null) audit.assignPortalActor(row.id, actorId);
     }
 
     private static LocalDateTime now() { return LocalDateTime.now(ZoneOffset.UTC); }

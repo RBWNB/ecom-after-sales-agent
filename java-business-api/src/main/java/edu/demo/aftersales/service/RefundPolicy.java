@@ -117,7 +117,9 @@ public final class RefundPolicy {
     public static Map<String, Object> previewResult(RefundPreview preview, SalesOrder order,
                                                     Decision decision, String token, RefundApplication existing) {
         Map<String, Object> result = new LinkedHashMap<>(Map.of("ok", true, "eligible", preview.eligible,
-                "preview_id", preview.previewId, "decision_code", decision.name(), "reason", decision.message()));
+                "preview_id", preview.previewId, "decision_code", decision.name(), "reason",
+                existing != null && "APPROVED".equals(existing.applicationStatus)
+                        ? "此订单已有审核通过的全额模拟退款申请" : decision.message()));
         if (Boolean.TRUE.equals(preview.eligible)) {
             result.put("draft", Map.of("order_id", order.orderId, "item", order.itemName,
                     "reason", preview.reason, "notes", preview.notes, "amount", preview.amountSnapshot,
@@ -126,7 +128,8 @@ public final class RefundPolicy {
         }
         if (existing != null) {
             result.put("existing_application", Map.of("refund_id", existing.refundId,
-                    "status", "待处理", "amount", existing.amount, "order_id", existing.orderId, "simulated", true));
+                    "status", applicationLabel(existing.applicationStatus), "amount", existing.amount,
+                    "order_id", existing.orderId, "simulated", true));
         }
         return result;
     }
@@ -136,9 +139,18 @@ public final class RefundPolicy {
                 Map.entry("refund_id", application.refundId), Map.entry("user_id", application.customerId),
                 Map.entry("order_id", application.orderId), Map.entry("reason", application.reason),
                 Map.entry("notes", application.notes), Map.entry("amount", application.amount),
-                Map.entry("status", "PENDING".equals(application.applicationStatus) ? "待处理" : application.applicationStatus),
+                Map.entry("status", applicationLabel(application.applicationStatus)),
                 Map.entry("created_at", application.createdAt.toInstant(ZoneOffset.UTC).toString()),
                 Map.entry("result_kind", kind));
+    }
+
+    private static String applicationLabel(String status) {
+        return switch (status) {
+            case "PENDING" -> "待处理";
+            case "APPROVED" -> "审核通过";
+            case "REJECTED" -> "审核驳回";
+            default -> status;
+        };
     }
 
     public static Map<String, Object> rejected(String status, String code, String message) {

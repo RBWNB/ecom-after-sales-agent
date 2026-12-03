@@ -148,7 +148,7 @@ export function publicCitation(value) {
 }
 
 export function publicDraft(value) {
-  return fields(value, ['order_id', 'item', 'reason', 'notes', 'amount', 'amount_read_only', 'expires_at', 'simulated'])
+  return fields(value, ['order_id', 'item', 'reason', 'notes', 'amount', 'amount_read_only', 'rule', 'expires_at', 'simulated'])
 }
 
 export function publicApproval(value) {
@@ -167,7 +167,7 @@ function publicBusinessResult(event) {
   const existing = result.decision_code === 'ALREADY_HAS_PENDING' ? result.existing_application : null
   const outcome = {}
   const kind = existing?.refund_id ? 'already_exists' : result.result_kind
-  if (['created', 'already_exists', 'reused', 'follow_up'].includes(kind)) outcome.result_kind = kind
+  if (['created', 'already_exists', 'reused', 'follow_up', 'supplemented'].includes(kind)) outcome.result_kind = kind
   for (const key of ['refund_id', 'ticket_id', 'previous_ticket_id']) {
     const value = existing?.[key] ?? result[key]
     if (typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value)) outcome[key] = value
@@ -187,7 +187,7 @@ export function businessReceipt(event) {
   const { result_kind: kind, refund_id: refundId, ticket_id: ticketId, previous_ticket_id: previousId, status } = event.result
   const statusLabel = { PENDING: '待处理', PROCESSING: '处理中', RESOLVED: '已处理' }[status] || status
   if (refundId && ['refund_preview', 'submit_refund'].includes(event.tool)) {
-    const title = { already_exists: '已有模拟退款申请', created: '模拟退款申请已创建' }[kind]
+    const title = { already_exists: '已有模拟退款申请', created: '模拟退款申请已创建', supplemented: '已提交退款补充资料' }[kind]
     if (title) return { title, detail: [`申请 ${refundId}`, statusLabel].filter(Boolean).join(' · ') }
   }
   if (ticketId && event.tool === 'create_ticket') {

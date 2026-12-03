@@ -14,7 +14,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, Overwrite, interrupt
 
 from after_sales_agent.business_routing import (
-    REFUND_RECEIPT_ID, followup_policy_scope, is_demo_policy_with_current_logistics_lookup, is_direct_fact_lookup,
+    REFUND_RECEIPT_ID, asks_logistics_elapsed_days, followup_policy_scope, is_demo_policy_with_current_logistics_lookup, is_direct_fact_lookup,
     is_original_refund_receipt_lookup, requested_ticket_kind, resolve_business_plan,
 )
 from after_sales_agent.call_logging import call_context
@@ -72,6 +72,7 @@ class AgentState(TypedDict, total=False):
     user_requested_human: bool
     pending_approval: bool
     refund_draft: dict[str, Any]
+    staff_refund_confirmation: bool
     approval_decision: dict[str, Any]
     final_answer: str
     turn_count: int
@@ -330,7 +331,10 @@ def build_graph(
             elif not any(op.get("status") in ("IN_FLIGHT", "UNKNOWN") for op in owned):
                 ticket_question = _unselected_ticket_question(query, state, owned)
         mixed_read = current and not uncertain and is_demo_policy_with_current_logistics_lookup(query, state["order_id"])
-        local_route = mixed_read or followup_policy_scope(query) or (
+        elapsed_lookup = (current and state.get("order_id") and asks_logistics_elapsed_days(query)
+                          and not route.faq_query_required and not route.user_requested_human
+                          and set(route.required_business_tools) <= {"query_order", "query_logistics"})
+        local_route = mixed_read or elapsed_lookup or followup_policy_scope(query) or (
             is_direct_fact_lookup(query) and not route.faq_query_required and route.business_check_required
         )
         explicit_handoff = (os.getenv("AFTER_SALES_AUTH_MODE") == "sa-token" and route.user_requested_human and query.strip().rstrip("。！!") in {
@@ -343,8 +347,9 @@ def build_graph(
                 corrections = []
             else:
                 local_plan = deterministic_plan(query)
-                if mixed_read:
+                if elapsed_lookup or mixed_read:
                     local_plan.intent = "logistics"
+                if mixed_read:
                     local_plan.needs_faq = True
                 plan, corrections = validate_plan(local_plan, query)
             adjustments = 0
@@ -604,6 +609,16 @@ def build_graph(
         if not conclusion and current_status == "not_required":
             conclusion = (deterministic_policy_conclusion(state, citations, faq_status)
                           or pure_policy_answer(state, citations, faq_status))
+        if (current_status == "completed" and not state.get("faq_query_required")
+                and asks_logistics_elapsed_days(_planning_query(state))):
+            logistics = current_results.get("query_logistics", {})
+            days = logistics.get("stalled_days")
+            order = current_results.get("query_order", {})
+            if (order.get("ok") is True and order.get("order_id") == state.get("order_id")
+                    and logistics.get("ok") is True and logistics.get("order_id") == state.get("order_id")
+                    and type(days) is int and days >= 0 and logistics.get("status")):
+                conclusion = (f"物流状态为{logistics['status']}。从末次物流事件起已过 {days} 个完整日。"
+                              "这项天数从末次物流更新起算，不能登记为从付款起经过的天数。")
         if (not conclusion and current_status == "completed" and not state.get("faq_query_required")
                 and not state.get("tool_call_queue") and not state.get("pending_approval")
                 and is_direct_fact_lookup(_planning_query(state))):
@@ -921,6 +936,10 @@ def build_graph(
                                            _event("assistant_message", content=prompt, citations=[])]}
                     args.update(selection)
                     args.update(_ticket_summary(state, args.get("order_id")))
+                    refund = _current_turn_tool_results(state.get("messages", [])).get("submit_refund", {})
+                    if (refund.get("ok") is True and refund.get("refund_id") and refund.get("order_id") == args.get("order_id")
+                            and not names_new_matter(args.get("customer_goal", ""))):
+                        args["refund_id"] = refund["refund_id"]
                     args["issue_type"] = ticket_kind
                     args["turn_id"] = state.get("turn_id")
                     args["idempotency_key"] = _operation_key(state, "ticket")
@@ -1097,7 +1116,8 @@ def build_graph(
     graph.add_node("approval", scoped_node("approval", approval_node))
     graph.add_node("submit_refund", scoped_node("submit_refund", submit_refund_node))
     graph.add_node("cancel_refund", scoped_node("cancel_refund", cancel_refund_node))
-    graph.add_edge(START, "memory")
+    graph.add_conditional_edges(START, lambda state: "approval" if state.get("staff_refund_confirmation") else "memory",
+                                {"approval": "approval", "memory": "memory"})
     graph.add_edge("memory", "route_plan")
     graph.add_conditional_edges(
         "route_plan",
@@ -1155,8 +1175,10 @@ def build_graph(
         lambda state: "submit_refund" if state.get("approval_decision", {}).get("action") == "confirm" else "cancel_refund",
         {"submit_refund": "submit_refund", "cancel_refund": "cancel_refund"},
     )
-    graph.add_edge("submit_refund", "business_guard")
-    graph.add_edge("cancel_refund", "business_guard")
+    for refund_node in ("submit_refund", "cancel_refund"):
+        graph.add_conditional_edges(refund_node,
+            lambda state: END if state.get("staff_refund_confirmation") else "business_guard",
+            {END: END, "business_guard": "business_guard"})
     return graph.compile(checkpointer=checkpointer)
 
 
@@ -1215,7 +1237,7 @@ def _result_summary(name: str, result: dict[str, Any]) -> str:
             return f"该订单已有模拟退款申请 {existing.get('refund_id')}，状态 {existing.get('status')}。"
         return result.get("reason", "退款规则预检完成")
     if name == "submit_refund":
-        verb = "已存在" if result.get("result_kind") == "already_exists" else "已创建"
+        verb = {"already_exists": "已存在", "supplemented": "已补充资料"}.get(result.get("result_kind"), "已创建")
         amount = result.get("amount")
         amount_summary = "金额待核对" if amount is None else f"金额 ¥{Decimal(str(amount)):.2f}"
         return f"模拟退款申请 {result.get('refund_id')} {verb}，{amount_summary}，状态 {result.get('status', '待处理')}。"

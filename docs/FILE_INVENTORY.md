@@ -33,6 +33,11 @@
 
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
+| [docs/ADMIN_LOG_CENTER_PLAN.md](ADMIN_LOG_CENTER_PLAN.md) | 管理员登录、操作、智能体运行日志现状、页面/API/数据建议、口径与验收 | C96 实施范围与原方案 |
+| [docs/ADMIN_LOG_CENTER_REPORT.md](ADMIN_LOG_CENTER_REPORT.md) | 管理员日志中心实际接口、字段口径、V11 迁移及验收 | C96 登录模式 |
+| [docs/STAFF_REFUND_REVIEW_PROPOSAL.md](STAFF_REFUND_REVIEW_PROPOSAL.md) | 客服退款表单及实质审核的现有接口、缺口、建议契约和新对话实施提示词 | 2026-12-03 静态检查及方案交接；具体业务选择待确认，未改业务代码或运行应用验收 |
+| [docs/STAFF_REFUND_REVIEW_PLAN.md](STAFF_REFUND_REVIEW_PLAN.md) | 执行交接提示词后的六项集中业务选择、状态映射、兼容和验收切片 | 2026-12-03 源码复核及待确认计划；确认后实施 |
+| [docs/STAFF_REFUND_REVIEW_REPORT.md](STAFF_REFUND_REVIEW_REPORT.md) | 客服退款实施契约及独立验收 | C95 登录模式 |
 | [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) | 当前锁定栈、实际图/API/数据/线程模型 | 本轮整理；区分确认与实现 |
 | [docs/DECISIONS.md](../docs/DECISIONS.md) | C/I/X/U/R决策与风险登记 | 本轮整理 |
 | [docs/FILE_INVENTORY.md](../docs/FILE_INVENTORY.md) | 本文件：完整源文件及生成物目录清单 | 本轮整理 |

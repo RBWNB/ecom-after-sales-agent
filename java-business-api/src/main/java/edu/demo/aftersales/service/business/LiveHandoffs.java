@@ -4,6 +4,7 @@ import static org.springframework.http.HttpStatus.*;
 
 import edu.demo.aftersales.entity.PortalAccount;
 import edu.demo.aftersales.service.BusinessService;
+import edu.demo.aftersales.service.portal.PortalAudit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -29,7 +30,7 @@ public class LiveHandoffs {
     private final JdbcTemplate jdbc;
     private final Sinks.Many<String> changes = Sinks.many().multicast().directBestEffort();
     private static final String EVENTS =
-            "select e.event_id,e.seq,e.sender_role,e.sender_name,e.content,e.created_at,e.client_id from "
+            "select e.event_id,e.seq,e.sender_role,e.sender_name,e.content,e.created_at,e.client_id,e.event_type,e.resource_id from "
             + "live_handoff_event e ";
     public LiveHandoffs(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
@@ -83,6 +84,8 @@ public class LiveHandoffs {
         }
         jdbc.update("insert into live_handoff_request values(?,?,?,?)", customer, request.toString(), thread,
                 active.get("id"));
+        PortalAudit.operation(jdbc, null, customer, "REQUEST_HANDOFF", "HANDOFF",
+                active.get("id").toString(), thread, null);
         return active;
     }
 
@@ -183,6 +186,13 @@ public class LiveHandoffs {
             default -> throw new ResponseStatusException(NOT_FOUND);
         }
         jdbc.update("update live_handoff set status=? where id=?", next, id);
+        String operation = switch (action) {
+            case "claim" -> "CLAIM_HANDOFF";
+            case "cancel" -> "CANCEL_HANDOFF";
+            default -> "END_HANDOFF";
+        };
+        PortalAudit.operation(jdbc, actor.id(), h.get("customer_id").toString(), operation,
+                "HANDOFF", id, h.get("thread_id").toString(), null);
         system(id, text);
         return row(id, false);
     }
@@ -192,12 +202,21 @@ public class LiveHandoffs {
     }
 
     private long append(String id, String role, String sender, String name, String client, String content) {
+        return append(id, role, sender, name, client, content, "MESSAGE", null);
+    }
+
+    public void refundFormEvent(String handoff, String form) {
+        append(handoff, "SYSTEM", "", "系统", null, "坐席已发送退款表单。", "REFUND_FORM", form);
+    }
+
+    private long append(String id, String role, String sender, String name, String client, String content,
+                        String type, String resourceId) {
         jdbc.update("update live_handoff set last_seq=last_seq+1, updated_at=utc_timestamp(6) where id=?", id);
         long seq = jdbc.queryForObject("select last_seq from live_handoff where id=?", Long.class, id);
         jdbc.update(
-                "insert into live_handoff_event(handoff_id,seq,sender_role,sender_id,sender_name,client_id,content) "
-                + "values(?,?,?,?,?,?,?)",
-                id, seq, role, sender, name, client, content);
+                "insert into live_handoff_event(handoff_id,seq,sender_role,sender_id,sender_name,client_id,content,event_type,resource_id) "
+                + "values(?,?,?,?,?,?,?,?,?)",
+                id, seq, role, sender, name, client, content, type, resourceId);
         changed(id);
         return seq;
     }
@@ -252,8 +271,16 @@ public class LiveHandoffs {
     }
 
     public Map<String, Object> requireOperator(PortalAccount actor, String id) {
+        return operatorRoom(actor, id, false);
+    }
+
+    Map<String, Object> lockOperator(PortalAccount actor, String id) {
+        return operatorRoom(actor, id, true);
+    }
+
+    private Map<String, Object> operatorRoom(PortalAccount actor, String id, boolean lock) {
         require("AGENT".equals(actor.role()));
-        var handoff = row(id, false);
+        var handoff = row(id, lock);
         participant(actor, handoff);
         require("ACTIVE".equals(handoff.get("status")));
         return handoff;

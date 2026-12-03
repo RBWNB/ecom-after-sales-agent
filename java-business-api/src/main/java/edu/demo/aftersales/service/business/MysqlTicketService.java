@@ -28,6 +28,8 @@ import org.springframework.stereotype.Service;
 @Service
 @Profile("business-mysql")
 public class MysqlTicketService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private RefundReviews reviews;
     private static final Logger LOGGER = LoggerFactory.getLogger(MysqlTicketService.class);
     private static final int MAX_CREATE_ATTEMPTS = 5;
     static final String DEMO_CUSTOMER_ID = TicketPayloads.CUSTOMER_ID;
@@ -124,8 +126,8 @@ public class MysqlTicketService {
                 : supplementMapper.selectList(new QueryWrapper<TicketSupplement>()
                         .in("ticket_id", ids).orderByAsc("created_at", "supplement_id"))
                         .stream().collect(Collectors.groupingBy(item -> item.ticketId));
-        return tickets.stream().map(ticket -> payloads.view(ticket,
-                supplements.getOrDefault(ticket.ticketId, List.of()))).toList();
+        return tickets.stream().map(ticket -> view(ticket, supplements.getOrDefault(ticket.ticketId, List.of()), shared))
+                .toList();
     }
 
     /** 只读取本次接待关联的工单及补充记录。 */
@@ -144,10 +146,15 @@ public class MysqlTicketService {
     }
 
     public Map<String, Object> updateTicketStatus(String ticketId, String nextStatus, String operatorId) {
+        return updateTicketStatus(ticketId, nextStatus, operatorId, null, null);
+    }
+
+    public Map<String, Object> updateTicketStatus(String ticketId, String nextStatus, String operatorId,
+                                                   String conclusion, String note) {
         ServiceTicket ticket;
         try {
             if (ticketId == null || ticketId.isBlank()) throw new IllegalArgumentException("缺少工单编号");
-            ticket = transaction.advanceStatus(ticketId, TicketPayloads.statusCode(nextStatus), operatorId);
+            ticket = transaction.advanceStatus(ticketId, TicketPayloads.statusCode(nextStatus), operatorId, conclusion, note);
         } catch (RuntimeException failure) {
             recordFailure(operatorId, "UPDATE_TICKET_STATUS", "SERVICE_TICKET", ticketId, null, failure);
             throw failure;
@@ -155,13 +162,23 @@ public class MysqlTicketService {
         List<TicketSupplement> supplements = ticket.matterId == null ? List.of()
                 : supplementMapper.selectList(new QueryWrapper<TicketSupplement>()
                         .eq("ticket_id", ticket.ticketId).orderByAsc("created_at", "supplement_id"));
-        return payloads.view(ticket, supplements);
+        return view(ticket, supplements, operatorId != null);
+    }
+
+    private Map<String, Object> view(ServiceTicket ticket, List<TicketSupplement> supplements, boolean staff) {
+        var result = payloads.view(ticket, supplements);
+        if (staff && reviews != null && "RESOLVED".equals(ticket.status)) {
+            result.put("resolution", reviews.resolution(ticket.ticketId));
+        }
+        return result;
     }
 
     private void recordFailure(String actorId, String operation, String type, String id, String thread, RuntimeException failure) {
         try {
             if (actorId == null) {
                 failedAudit.record(operation, type, id, thread, failure);
+            } else if (reviews != null && "UPDATE_TICKET_STATUS".equals(operation)) {
+                failedAudit.recordForPortalAccount(actorId, null, operation, type, id, thread, failure);
             } else {
                 failedAudit.recordForActor(actorId, operation, type, id, thread, failure);
             }

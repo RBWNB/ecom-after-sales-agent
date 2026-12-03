@@ -18,6 +18,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.server.ServerWebExchange;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * @author FlnyXx
@@ -28,6 +31,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 @ConditionalOnProperty(name = "after-sales.auth.mode", havingValue = "sa-token")
 public class PortalAccounts {
+    private static final Logger LOG = LoggerFactory.getLogger(PortalAccounts.class);
     public static final String CUSTOMER = "CUSTOMER";
     public static final String AGENT = "AGENT";
     public static final String ADMIN = "ADMIN";
@@ -38,8 +42,11 @@ public class PortalAccounts {
     private final String dummyHash = PortalPasswords.encode(UUID.randomUUID().toString());
 
     private final LiveHandoffs handoffs;
+    private final edu.demo.aftersales.service.business.RefundReviews reviews;
 
-    public PortalAccounts(JdbcTemplate jdbc, LiveHandoffs handoffs) {
+    public PortalAccounts(JdbcTemplate jdbc, LiveHandoffs handoffs,
+                          edu.demo.aftersales.service.business.RefundReviews reviews) {
+        this.reviews = reviews;
         this.handoffs = handoffs;
         this.jdbc = jdbc;
     }
@@ -55,15 +62,30 @@ public class PortalAccounts {
         insert(username, "系统管理员", password, ADMIN, null);
     }
 
-    public String login(String username, String password) {
+    public String login(String username, String password, ServerWebExchange exchange) {
+        String normalized = username.strip().toLowerCase(Locale.ROOT);
         LoginRow row = jdbc.query("SELECT " + COLUMNS + ", password_hash FROM portal_account WHERE username = ?",
                 (rs, number) -> new LoginRow(account(rs), rs.getString("password_hash")),
-                username.strip().toLowerCase(Locale.ROOT)).stream().findFirst().orElse(null);
+                normalized).stream().findFirst().orElse(null);
         boolean valid = PortalPasswords.matches(password, row == null ? dummyHash : row.passwordHash());
         if (!valid || row == null || !row.account().enabled()) {
+            try {
+                PortalAudit.login(jdbc, row == null ? null : row.account(),
+                        normalized.matches(VALID_USERNAME) ? normalized : null, "LOGIN", "INVALID_CREDENTIALS", exchange);
+            } catch (RuntimeException failure) {
+                LOG.warn("登录失败事件未入库: {}", failure.getClass().getSimpleName());
+            }
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "账号或口令无效");
         }
-        return StpUtil.getStpLogic().createLoginSession(row.account().loginId());
+        String token = StpUtil.getStpLogic().createLoginSession(row.account().loginId());
+        try {
+            PortalAudit.login(jdbc, row.account(), null, "LOGIN", null, exchange);
+            return token;
+        } catch (RuntimeException failure) {
+            StpUtil.getStpLogic().logoutByTokenValue(token);
+            LOG.warn("登录审计不可用: {}", failure.getClass().getSimpleName());
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "暂时无法登记登录，请稍后重试");
+        }
     }
 
     public PortalAccount authenticate(String token) {
@@ -77,9 +99,22 @@ public class PortalAccounts {
                 .stream().findFirst().orElse(null);
     }
 
-    public void logout(String token) {
-        if (token != null) {
+    public void logout(String token, ServerWebExchange exchange) {
+        if (token == null) return;
+        PortalAccount account = null;
+        try {
+            account = authenticate(token);
+        } catch (RuntimeException failure) {
+            LOG.warn("无法读取退出账号: {}", failure.getClass().getSimpleName());
+        } finally {
             StpUtil.getStpLogic().logoutByTokenValue(token);
+        }
+        if (account != null) {
+            try {
+                PortalAudit.login(jdbc, account, null, "LOGOUT", null, exchange);
+            } catch (RuntimeException failure) {
+                LOG.warn("退出事件未入库: {}", failure.getClass().getSimpleName());
+            }
         }
     }
 
@@ -98,7 +133,7 @@ public class PortalAccounts {
     }
 
     @Transactional
-    public PortalAccount create(String username, String name, String password, String role, String customerId) {
+    public PortalAccount create(String username, String name, String password, String role, String customerId, PortalAccount actor) {
         if (CUSTOMER.equals(role)) {
             if (customerId == null) {
                 customerId = "customer-" + UUID.randomUUID();
@@ -110,16 +145,27 @@ public class PortalAccounts {
         } else if (!AGENT.equals(role) || customerId != null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择客户或坐席及对应账号资料");
         }
-        return insert(username, name, password, role, customerId);
+        PortalAccount account = insert(username, name, password, role, customerId);
+        PortalAudit.operation(jdbc, actor.id(), account.customerId(), "CREATE_ACCOUNT", "ACCOUNT",
+                account.id(), null, null);
+        return account;
     }
 
     @Transactional
-    public void setEnabled(String id, boolean enabled) {
+    public void setEnabled(String id, boolean enabled, PortalAccount actor) {
         // A fresh generation prevents an old token waking up after re-enablement.
         int changed = jdbc.update("UPDATE portal_account SET enabled = ?, session_generation = ? "
                         + "WHERE account_id = ? AND role IN (?, ?) AND enabled <> ?",
                 enabled, UUID.randomUUID().toString(), id, CUSTOMER, AGENT, enabled);
-        if (changed > 0 && !enabled) handoffs.requeueDisabled(id);
+        if (changed > 0 && !enabled) {
+            handoffs.requeueDisabled(id);
+            reviews.releaseDisabled(id);
+        }
+        if (changed > 0) {
+            String customer = jdbc.queryForObject("SELECT customer_id FROM portal_account WHERE account_id = ?", String.class, id);
+            PortalAudit.operation(jdbc, actor.id(), customer, enabled ? "ENABLE_ACCOUNT" : "DISABLE_ACCOUNT",
+                    "ACCOUNT", id, null, null);
+        }
         if (changed == 0 && jdbc.queryForList(
                 "SELECT account_id FROM portal_account WHERE account_id = ? AND role IN (?, ?)",
                 String.class, id, CUSTOMER, AGENT).isEmpty()) {

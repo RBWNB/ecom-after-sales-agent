@@ -216,6 +216,39 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         adapter.plan.assert_not_awaited()
         adapter.invoke.assert_not_awaited()
 
+    async def test_disconnected_stream_finishes_while_run_log_delivery_is_blocked(self):
+        delivery_allowed = asyncio.Event()
+        reports = []
+
+        async def reporter(run_id, metadata):
+            """测试替身只接收脱敏元数据，模拟 Java 日志接收延迟。"""
+            reports.append((run_id, metadata))
+            await delivery_allowed.wait()
+
+        self.service.run_reporter, self.service.provider = reporter, "mock"
+        thread = await self.create()
+        message = "请查订单状态"
+        stream = await self.service.chat(message=message, thread_id=thread, owner=OWNER,
+                                         order=ORDER, run_id="fixture-run")
+        try:
+            first_event = await asyncio.wait_for(anext(stream), timeout=3)
+            await stream.aclose()
+            await asyncio.wait_for(asyncio.gather(*self.service.jobs.values()), timeout=3)
+            history = await self.detail(thread)
+            self.assertEqual(history["events"][-1]["type"], "done")
+            self.assertEqual(history["task_status"], "IDLE")
+            self.assertEqual(len(reports), 1)
+        finally:
+            delivery_allowed.set()
+        await asyncio.wait_for(asyncio.gather(*self.service.log_jobs), timeout=3)
+        run_id, result = reports[-1]
+        self.assertEqual(run_id, "fixture-run")
+        self.assertEqual(result["turn_id"], first_event["turn_id"])
+        self.assertEqual(result["thread_id"], thread)
+        self.assertEqual(result["expected_calls"], 0)
+        self.assertEqual(result["status"], "IDLE")
+        self.assertNotIn(message, json.dumps(result, ensure_ascii=False))
+
     async def test_create_refund_history_stable_approval_confirm_once_and_duplicate_rejected(self):
         thread = await self.create()
         stream = await self.chat(thread)
@@ -341,6 +374,24 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.java.count("/logistics/query"), 2)
         self.assertEqual(self.java.count("/preview"), 1)
         self.assertEqual(self.java.count("/submit"), 0)
+
+        self.assertEqual(self.java.count("/tickets"), 0)
+
+    async def test_reviewing_a_draft_later_does_not_grant_or_revoke_a_current_precheck(self):
+        request = "请先给这笔订单做退款预检，我看过表单再决定提交还是取消。"
+        for text in ("客服说，" + request, request + "现在取消。"):
+            thread = await self.create()
+            events = await self.chat(thread, text)
+            self.assertFalse(any(e["type"] == "approval_required" for e in events))
+            self.assertEqual(self.java.count("/preview"), 0)
+        thread = await self.create()
+        events = await self.chat(thread, request)
+        self.assertTrue(any(e["type"] == "approval_required" for e in events))
+        approval = (await self.detail(thread))["approval"]
+        await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+                                                   action="cancel", approval_id=approval["approval_id"]))
+        self.assertEqual((self.java.count("/preview"), self.java.count("/cancel"),
+                          self.java.count("/submit"), self.java.count("/tickets")), (1, 1, 0, 0))
 
     async def test_expired_preview_can_be_cancelled_without_submit(self):
         thread = await self.create()

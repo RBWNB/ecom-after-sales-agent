@@ -41,7 +41,18 @@ public class FailedBusinessAudit {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordForActor(String actorId, String operationType, String bizType, String bizId,
                                String agentThreadId, RuntimeException failure) {
-        if (actorId == null || actorId.length() > 64 || !IDENTIFIER.matcher(actorId).matches()) {
+        write(actorId, null, operationType, bizType, bizId, agentThreadId, failure);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordForPortalAccount(String accountId, String customerId, String operationType, String bizType,
+                                       String bizId, String agentThreadId, RuntimeException failure) {
+        write(customerId, UUID.fromString(accountId).toString(), operationType, bizType, bizId, agentThreadId, failure);
+    }
+
+    private void write(String actorId, String accountId, String operationType, String bizType, String bizId,
+                       String agentThreadId, RuntimeException failure) {
+        if (accountId == null && (actorId == null || actorId.length() > 64 || !IDENTIFIER.matcher(actorId).matches())) {
             throw new IllegalArgumentException("Unknown audit actor");
         }
         String code = failureCode(failure);
@@ -66,9 +77,19 @@ public class FailedBusinessAudit {
         };
         audit.createdAt = LocalDateTime.now(ZoneOffset.UTC);
         auditMapper.insert(audit);
+        if (accountId != null) auditMapper.assignPortalActor(audit.id, accountId);
     }
 
     private String failureCode(RuntimeException failure) {
+        if (failure instanceof org.springframework.web.server.ResponseStatusException status) {
+            return switch (status.getStatusCode().value()) {
+                case 400 -> "VALIDATION_REJECTED";
+                case 403 -> "FORBIDDEN";
+                case 404 -> "NOT_FOUND";
+                case 409 -> "BUSINESS_CONFLICT";
+                default -> "OPERATION_ERROR";
+            };
+        }
         if (failure instanceof NoSuchElementException) return "NOT_FOUND";
         if (failure instanceof IllegalArgumentException) return "VALIDATION_REJECTED";
         if (failure instanceof IllegalStateException) return "BUSINESS_CONFLICT";

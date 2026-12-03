@@ -63,16 +63,18 @@ public class PortalController {
     @PostMapping("/api/auth/login")
     public Mono<ResponseEntity<Void>> login(@Valid @RequestBody Login request, ServerWebExchange exchange) {
         return Mono.fromCallable(() -> {
-            exchange.getResponse().addCookie(cookie(accounts.login(request.username(), request.password()), cookieTimeout));
+            exchange.getResponse().addCookie(cookie(accounts.login(request.username(), request.password(), exchange), cookieTimeout));
             return ResponseEntity.noContent().<Void>build();
         }).subscribeOn(scheduler);
     }
 
     @PostMapping("/api/auth/logout")
-    public ResponseEntity<Void> logout(ServerWebExchange exchange) {
-        accounts.logout(PortalAccessFilter.token(exchange));
-        exchange.getResponse().addCookie(cookie("", 0));
-        return ResponseEntity.noContent().build();
+    public Mono<ResponseEntity<Void>> logout(ServerWebExchange exchange) {
+        return Mono.fromCallable(() -> {
+            accounts.logout(PortalAccessFilter.token(exchange), exchange);
+            exchange.getResponse().addCookie(cookie("", 0));
+            return ResponseEntity.noContent().<Void>build();
+        }).subscribeOn(scheduler);
     }
 
     @GetMapping("/api/auth/me")
@@ -104,16 +106,18 @@ public class PortalController {
     }
 
     @PostMapping("/api/admin/accounts")
-    public Mono<ResponseEntity<Map<String, Object>>> create(@Valid @RequestBody AccountCreate request) {
+    public Mono<ResponseEntity<Map<String, Object>>> create(@Valid @RequestBody AccountCreate request,
+            @RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
         return Mono.fromCallable(() -> ResponseEntity.status(HttpStatus.CREATED).body(publicAccount(accounts.create(
-                request.username(), request.displayName(), request.password(), request.role(), request.customerId()))))
+                request.username(), request.displayName(), request.password(), request.role(), request.customerId(), actor))))
                 .subscribeOn(scheduler);
     }
 
     @PatchMapping("/api/admin/accounts/{id}")
-    public Mono<ResponseEntity<Void>> setEnabled(@PathVariable String id, @Valid @RequestBody AccountStatus request) {
+    public Mono<ResponseEntity<Void>> setEnabled(@PathVariable String id, @Valid @RequestBody AccountStatus request,
+            @RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
         return Mono.fromCallable(() -> {
-            accounts.setEnabled(id, request.enabled());
+            accounts.setEnabled(id, request.enabled(), actor);
             return ResponseEntity.noContent().<Void>build();
         }).subscribeOn(scheduler);
     }

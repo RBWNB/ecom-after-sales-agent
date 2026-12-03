@@ -42,8 +42,11 @@ public class HandoffController {
     private final MysqlTicketService tickets;
     private final WebClient agent;
     private final Scheduler scheduler;
+    private final edu.demo.aftersales.service.business.RefundReviews reviews;
     public HandoffController(LiveHandoffs store, BusinessService business, MysqlTicketService tickets,
-            WebClient agentWebClient, Scheduler jdbcBlockingScheduler) {
+            WebClient agentWebClient, Scheduler jdbcBlockingScheduler,
+            edu.demo.aftersales.service.business.RefundReviews reviews) {
+        this.reviews = reviews;
         this.store = store;
         this.tickets = tickets;
         this.business = business;
@@ -132,11 +135,17 @@ public class HandoffController {
     }
     @GetMapping("/internal/handoffs/protected")
     public Mono<Boolean> retained(@RequestParam String customer, @RequestParam String thread) {
-        return db(() -> store.protectedThread(customer, thread));
+        return db(() -> store.protectedThread(customer, thread) || reviews.protects(customer, thread));
+    }
+    @GetMapping("/internal/handoffs/refund-history")
+    public Mono<List<Map<String, Object>>> refundHistory(@RequestParam String customer, @RequestParam String thread,
+                                                         @RequestParam long after) {
+        return db(() -> reviews.publicHistory(customer, thread, after));
     }
     @DeleteMapping("/internal/handoffs/history")
     public Mono<Void> purge(@RequestParam String customer, @RequestParam String thread) {
         return db(() -> {
+            if (reviews.protects(customer, thread)) throw new ResponseStatusException(HttpStatus.CONFLICT);
             store.purge(customer, thread);
             return true;
         }).then();

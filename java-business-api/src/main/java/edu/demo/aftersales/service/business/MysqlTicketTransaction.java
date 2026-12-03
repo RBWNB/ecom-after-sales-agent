@@ -36,6 +36,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class MysqlTicketTransaction {
     @Autowired(required=false)
     private LiveHandoffs handoffs;
+    @Autowired(required = false)
+    private RefundReviews reviews;
     private final ServiceTicketMapper ticketMapper;
     private final TicketStatusHistoryMapper historyMapper;
     private final SalesOrderMapper orderMapper;
@@ -107,6 +109,7 @@ public class MysqlTicketTransaction {
         Map<String, Object> result = TicketPayloads.receipt(current, "reused", supplement);
         receipts.save(draft.customerId(), TicketPayloads.OPERATION, draft.idempotencyKey(), draft.requestHash(), result);
         if (handoffs != null) handoffs.link(draft, current.ticketId);
+        if (reviews != null) reviews.linkVerified(draft, current.ticketId);
         insertAudit(current, "REUSE_TICKET", draft.idempotencyKey(), now);
         return result;
     }
@@ -124,12 +127,14 @@ public class MysqlTicketTransaction {
         Map<String, Object> result = TicketPayloads.receipt(ticket, followUp ? "follow_up" : "created", null);
         receipts.save(draft.customerId(), TicketPayloads.OPERATION, draft.idempotencyKey(), draft.requestHash(), result);
         if (handoffs != null) handoffs.link(draft, ticket.ticketId);
+        if (reviews != null) reviews.linkVerified(draft, ticket.ticketId);
         insertAudit(ticket, followUp ? "CREATE_FOLLOW_UP_TICKET" : "CREATE_TICKET", draft.idempotencyKey(), now);
         return result;
     }
 
     @Transactional
-    public ServiceTicket advanceStatus(String ticketId, String nextStatus, String operatorId) {
+    public ServiceTicket advanceStatus(String ticketId, String nextStatus, String operatorId,
+                                       String conclusion, String note) {
         ServiceTicket entry = ticketMapper.selectById(ticketId);
         requireVisible(entry, operatorId);
         // 事项绑定创建后保持不变。先读取归属和锁顺序，再锁定最新状态。
@@ -142,6 +147,9 @@ public class MysqlTicketTransaction {
             throw new IllegalStateException("请先结束人工接待");
         }
 
+        if ("RESOLVED".equals(nextStatus) && reviews != null && operatorId != null) {
+            reviews.resolveTicket(ticketId, operatorId, conclusion, note);
+        }
         LocalDateTime now = now();
         String previous = ticket.status;
         int updated = ticketMapper.advanceStatus(ticket.ticketId, previous, nextStatus, now);
@@ -153,7 +161,7 @@ public class MysqlTicketTransaction {
         } else {
             insertHistory(ticket.ticketId, previous, nextStatus, "AGENT", "坐席 " + operatorId + " 推进工单", now);
         }
-        insertAudit(ticket, "UPDATE_TICKET_STATUS", ticket.ticketId + ":" + nextStatus, now);
+        insertAudit(ticket, "UPDATE_TICKET_STATUS", ticket.ticketId + ":" + nextStatus, now, operatorId);
         return ticket;
     }
 
@@ -177,6 +185,11 @@ public class MysqlTicketTransaction {
     }
 
     private void insertAudit(ServiceTicket ticket, String operationType, String requestId, LocalDateTime now) {
+        insertAudit(ticket, operationType, requestId, now, null);
+    }
+
+    private void insertAudit(ServiceTicket ticket, String operationType, String requestId, LocalDateTime now,
+                             String operatorId) {
         SysOperationLog audit = new SysOperationLog();
         audit.id = UUID.randomUUID().toString();
         audit.customerId = ticket.customerId;
@@ -188,6 +201,7 @@ public class MysqlTicketTransaction {
         audit.agentThreadId = ticket.agentThreadId;
         audit.createdAt = now;
         auditMapper.insert(audit);
+        if (operatorId != null) auditMapper.assignPortalActor(audit.id, operatorId);
     }
 
     private static LocalDateTime now() {
