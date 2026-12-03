@@ -381,28 +381,31 @@ onMounted(search)
 </template>
 
 <style scoped>
-.log-center { display: grid; gap: 1rem; padding: 1rem; min-width: 0; }
-.log-center .surface-nav { flex-wrap: wrap; }
-.log-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
-.log-filters label { display: grid; gap: .25rem; font-size: .85rem; }
+.log-center { display: grid; gap: 14px; padding: 18px; min-width: 0; }
+.log-center .surface-nav { flex-wrap: wrap; width: max-content; max-width: 100%; }
+.log-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.log-filters label { display: grid; gap: 5px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); }
 .log-filters input, .log-filters select {
-  min-height: 34px; max-width: 180px; padding: .35rem .5rem; border: 1px solid var(--el-border-color);
-  border-radius: 5px; background: var(--el-bg-color); color: inherit;
+  min-height: 36px; max-width: 190px; padding: 6px 10px; border: 1px solid var(--border-strong);
+  border-radius: 10px; background: #fff; color: var(--text-1); font-size: var(--fs-sm); outline: none;
 }
-.log-buttons, .log-totals { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; }
-.log-totals span { background: var(--el-fill-color-light); padding: .5rem .7rem; border-radius: 5px; }
-.log-help { font-size: .85rem; margin: 0; }
-.log-table-scroll { overflow: auto; }
-.log-table { width: 100%; border-collapse: collapse; text-align: left; font-size: .88rem; }
-.log-table th, .log-table td { padding: .65rem .6rem; border-bottom: 1px solid var(--el-border-color-lighter); overflow-wrap: anywhere; }
-.log-table th { white-space: nowrap; background: var(--el-fill-color-light); }
-.log-table td:first-child { min-width: 9rem; }
-.log-status { color: var(--el-color-primary-dark-2); }
-.log-status-failed { color: var(--el-color-danger); }
+.log-filters input:focus, .log-filters select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59,110,246,.12); }
+.log-buttons, .log-totals { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.log-totals span { background: var(--surface-2); border: 1px solid var(--border); padding: 7px 12px; border-radius: 10px; font-size: var(--fs-xs); color: var(--text-2); }
+.log-help { font-size: var(--fs-sm); margin: 0; color: var(--text-3); line-height: 1.7; }
+.log-table-scroll { overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
+.log-table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--fs-sm); }
+.log-table th, .log-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.log-table th { white-space: nowrap; background: var(--surface-2); color: var(--text-3); font-size: var(--fs-xs); font-weight: 700; }
+.log-table tbody tr:last-child td { border-bottom: 0; }
+.log-table tbody tr:hover td { background: var(--surface-2); }
+.log-table td:first-child { min-width: 9rem; color: var(--text-2); }
+.log-status { display: inline-block; padding: 2px 9px; border-radius: 99px; background: var(--primary-soft); color: var(--primary-deep); font-size: var(--fs-xs); font-weight: 600; }
+.log-status-failed { background: var(--danger-soft); color: var(--danger); }
 .log-pagination { justify-content: flex-end; }
-.log-detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .75rem; }
-.log-detail div { padding: .6rem; border: 1px solid var(--el-border-color-lighter); overflow-wrap: anywhere; }
-.log-detail dt { font-size: .8rem; }
-.log-detail dd { margin: .35rem 0 0; }
-.log-events li { margin: .45rem 0; }
+.log-detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.log-detail div { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); overflow-wrap: anywhere; }
+.log-detail dt { font-size: var(--fs-xs); color: var(--text-3); font-weight: 600; }
+.log-detail dd { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--text-1); line-height: 1.65; }
+.log-events li { margin: 6px 0; font-size: var(--fs-sm); color: var(--text-2); line-height: 1.7; }
 </style>
