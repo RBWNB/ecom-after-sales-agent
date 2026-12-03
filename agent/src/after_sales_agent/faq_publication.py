@@ -21,6 +21,7 @@ _QUALITY_POLICY = ("demo-policy-v0.1", "d022d3344a274dc8b9122f6ca67de113abb7e592
 _RETURN_POLICY = ("demo-policy-v0.1", "f7e5cc4c18cf9561786c550388ce86b423ad414c4f17139fb1a0de2ba9a3f5a5")
 _FREIGHT_POLICY = ("demo-policy-v0.1", "f79cb8b59f49b90adc5c2a272aab95acf126ffd0fd41f7116a1b0662cbf15cf8")
 _TICKET_POLICY = ("demo-ticket-policy-v0.1", "877987770c627691595fc3df276537bf9c11152f957c90a5242c61dedf8645e1")
+_WARRANTY_POLICY = ("demo-policy-v0.1", "689397dadaab8bed00ee14abcaf7eec0e316ff182d631c11cd40f8333bdd3aa9")
 _STALLED_SCOPE = "物流停滞专项规则适用于待收货、实付金额大于零且物流状态为运输中断的订单"
 _STALL_HOURS = 72
 _TIME_RULE = f"从最后一次物流事件到业务核验时刻计算实际经过时间，满{_STALL_HOURS}小时后达到时间门槛"
@@ -33,6 +34,19 @@ _ORDINARY_RETURN_COMPLETENESS = "商品、配件和包装应保持完整"
 # A same-topic fragment such as the new application's status cannot explain
 # whether a complaint can substitute for a confirmation.
 _FOLLOWUP_EVIDENCE = {
+    "bank_reconciliation": (
+        (_REFUND_STATUS_POLICY, "仅记录模拟退款申请，不发生真实资金转账", "模拟申请的资金边界"),
+    ),
+    "return_and_quality_records": (
+        (_RETURN_POLICY, _ORDINARY_RETURN_COMPLETENESS, "普通退换的完整性要求"),
+        (_QUALITY_POLICY, _QUALITY_MATERIAL, "质量问题现象和材料"),
+        (_QUALITY_POLICY, _QUALITY_REVIEW, "质量问题核查人"),
+    ),
+    "warranty_consultation": (
+        (_WARRANTY_POLICY, "签收后 30 个自然日内提交保修咨询工单", "保修咨询窗口"),
+        (_WARRANTY_POLICY, "不代表实际商品质保承诺", "保修承诺边界"),
+        (_QUALITY_POLICY, _QUALITY_REVIEW, "质量问题核查人"),
+    ),
     "complaint_confirmation": (
         (_STALLED_POLICY, _CONFIRMATION, "投诉记录能否代替显式退款确认"),
     ),
@@ -79,6 +93,13 @@ _FOLLOWUP_EVIDENCE = {
         (_STALLED_POLICY, _TIME_RULE, "物流末次事件的 72 小时门槛"),
     ),
 }
+_FOLLOWUP_EVIDENCE["logistics_and_freight"] = _FOLLOWUP_EVIDENCE["freight_compensation"]
+_REVIEWED_REVISIONS = {revision for requirements in _FOLLOWUP_EVIDENCE.values()
+                       for revision, _, _ in requirements}
+_BANK_GAP = "银行批次汇总和银行回单同步规则"
+_FREIGHT_GAP = "本单是否已由坐席确认质量问题、运费补偿是否获批"
+_WARRANTY_DAY = re.compile(r"签收后\s*第\s*([1-9]\d{0,3})\s*个?自然日")
+
 _FOLLOWUP_CONCLUSIONS = {
     "complaint_confirmation": "投诉工单不能代替退款确认。退款预检合格后，仍需用户显式确认才能提交模拟申请。",
     "chat_confirmation": ("聊天文字不能代替表单确认。退款预检合格后，须由用户在有效预检表单上显式确认，才会提交模拟申请。"
@@ -220,10 +241,42 @@ def _policy_example(state: dict[str, Any], *, include_refund_examples: bool = Fa
     return question
 
 
+def _application_scope(question: str, mixed: bool) -> str | None:
+    """在当前轮已确定的读/政策路径内识别需要对照的规则，保留额外诉求。"""
+    if re.search(r"另外|除此之外|顺便|还要查|同时查|另一个问题", question):
+        return None
+    if mixed:
+        if (re.search(r"运费(?:补偿|报销)", question) and "质量" in question
+                and re.search(r"物流|轨迹", question) and re.search(r"核对|核查|检查|能否|是否", question)
+                and not re.search(r"退款|预检|保修|发票|抬头|税号", question)):
+            return "logistics_and_freight"
+        return None
+    if (re.search(r"模拟退款", question) and re.search(r"银行", question)
+            and re.search(r"回单|对账", question) and re.search(r"批次|汇总|同步", question)
+            and not re.search(r"跨月|退货|资格|预检|保修|运费", question)):
+        return "bank_reconciliation"
+    if (re.search(r"普通退[换货]", question) and re.search(r"质量核查|质量问题", question)
+            and re.search(r"材料|包装|配件", question) and re.search(r"记录|症状|现象", question)
+            and not re.search(r"运费|保修|退款|期限|天数", question)):
+        return "return_and_quality_records"
+    if (len(_WARRANTY_DAY.findall(question)) == 1 and "咨询" in question
+            and re.search(r"保修|维修|承诺", question) and re.search(r"故障|失败|失灵|异常", question)
+            and re.search(r"预置(?:的)?(?:演示)?(?:商品|耳机)", question)
+            and not re.search(r"非预置|未预置|不属于|未签收|没有签收|并非|不是|不确定|大约|可能|左右|至少|至多|或者|还是第|运费|退款", question)
+            and len(re.findall(r"\d+\s*(?:个)?(?:自然)?[日天]", question)) == 1):
+        return "warranty_consultation"
+    return None
+
+
 def _followup_state_scope(state: dict[str, Any]) -> str | None:
     question = next((message.content for message in reversed(state.get("messages", []))
                      if isinstance(message, HumanMessage)), None)
     scope = followup_policy_scope(question) if isinstance(question, str) else None
+    if scope is None and isinstance(question, str) and state.get("faq_query_required"):
+        scope = _application_scope(question, bool(state.get("business_check_required")))
+        if scope and any((c.get("version"), c.get("content_hash")) not in _REVIEWED_REVISIONS
+                         for c in state.get("faq_candidates", [])):
+            return None
     if (scope is None or state.get("pending_question") or state.get("user_requested_human")
             or state.get("pending_approval") or state.get("refund_draft") or state.get("approval_decision")
             or state.get("tool_call_queue")
@@ -231,6 +284,9 @@ def _followup_state_scope(state: dict[str, Any]) -> str | None:
             or any(op.get("status") in ("IN_FLIGHT", "UNKNOWN")
                    for op in state.get("private_operations", {}).values())):
         return None
+    if scope == "logistics_and_freight":
+        return scope if (state.get("business_check_required") and
+                         list(state.get("required_business_tools", ())) == ["query_order", "query_logistics"]) else None
     if scope == "order_and_stall_rule":
         return scope if (state.get("faq_query_required") and state.get("business_check_required")
                          and list(state.get("required_business_tools", ())) == ["query_order"]) else None
@@ -243,6 +299,11 @@ def followup_evidence(
     """返回规则证据及所需政策原文是否齐全。"""
     scope = _followup_state_scope(state)
     if scope is None:
+        return None, False
+    # 新增或换版的来源可能已回答原先的缺口，交给通用核验器重新判断。
+    if scope in ("bank_reconciliation", "return_and_quality_records", "warranty_consultation",
+                 "logistics_and_freight") and any(
+            (c.version, c.content_hash) not in _REVIEWED_REVISIONS for c in candidates):
         return None, False
     revisions = {}
     for candidate in candidates:
@@ -261,6 +322,10 @@ def followup_evidence(
         elif matched not in evidence:
             evidence.append(matched)
     complete = not missing
+    if scope == "bank_reconciliation":
+        missing.append(_BANK_GAP)
+    if scope == "logistics_and_freight":
+        missing.append(_FREIGHT_GAP)
     if scope == "order_and_stall_rule":
         # 政策原文可以齐全，当前订单的个案物流仍未经核验。
         missing.append(_ORDER_AND_STALL_GAP)
@@ -288,8 +353,28 @@ def followup_policy_response(state: dict[str, Any], citations: list[dict[str, An
         return "预检合格只产生退款草稿。用户显式确认后才能提交模拟申请。"
     if not all(cited(revision, anchor) for revision, anchor, _ in _FOLLOWUP_EVIDENCE[scope]):
         return None
+    if scope == "bank_reconciliation" and status == "partial" and _BANK_GAP in state.get("unsupported_aspects", []):
+        return "系统只记录模拟申请，不发生真实资金转账。现行来源未规定按银行批次汇总或同步电子回单。"
+    if scope == "return_and_quality_records" and status == "supported":
+        return ("普通退换需核对商品、配件和包装的完整性；疑似质量问题还须保留商品和包装、记录实际症状，"
+                "由坐席结合订单和问题材料核查。完整性记录不能替代症状记录。")
+    if scope == "warranty_consultation" and status == "supported":
+        question = next(m.content for m in reversed(state["messages"]) if isinstance(m, HumanMessage))
+        day = int(_WARRANTY_DAY.search(question).group(1))
+        window = ("在 30 个自然日窗口内，可以提交保修咨询工单" if day <= 30
+                  else "已超出此条款的 30 个自然日咨询窗口，其他处理途径须另行核实")
+        return (f"按题设，签收后第 {day} 个自然日{window}。疑似故障由坐席结合订单和问题材料核查，"
+                "不能承诺最终保修或维修结果。")
+    if scope == "logistics_and_freight" and status == "partial":
+        facts = state.get("business_facts", {})
+        if (state.get("business_check_status") == "completed" and state.get("order_id")
+                and all(facts.get(tool, {}).get("ok") is True and facts[tool].get("order_id") == state["order_id"]
+                        for tool in ("query_order", "query_logistics")) and facts["query_logistics"].get("status")):
+            return (f"本轮 Java 物流状态为{facts['query_logistics']['status']}。物流轨迹不能证明坐席已确认质量问题。"
+                    "经坐席确认质量问题后才可在工单中申请寄回运费补偿，是否获批须核查业务记录。")
+        return None
     if scope != "order_and_stall_rule":
-        return _FOLLOWUP_CONCLUSIONS[scope] if status == "supported" else None
+        return _FOLLOWUP_CONCLUSIONS.get(scope) if status == "supported" else None
     order = state.get("business_facts", {}).get("query_order") or {}
     if (status == "partial" and state.get("business_check_status") == "completed"
             and order.get("ok") is True and order.get("order_id") == state.get("order_id") and order.get("status")):
@@ -471,6 +556,24 @@ _EVENING_PICKUP = re.compile(
 _LOGISTICS_READS = frozenset(("query_order", "query_logistics"))
 
 
+_UNVERIFIED_ELIGIBILITY = re.compile(
+    r"refund_preview|(?:本单|当前订单|这(?:笔|个)订单|该订单|本订单)(?:已(?:经)?|确实)?"
+    r"(?:具备|达到|满足|符合)(?:本次|专项|模拟)?退款(?:的)?(?:预检条件|资格|条件)"
+)
+
+
+def _read_only_eligibility_claim(state: dict[str, Any], content: str) -> bool:
+    """成功查单、查物流只能证明返回的事实，不能据此发布个案预检结论。"""
+    reads = set(state.get("required_business_tools", ()))
+    return bool(state.get("business_check_status") == "completed" and reads and reads <= _LOGISTICS_READS
+                and not state.get("pending_approval") and not state.get("refund_draft")
+                and not state.get("approval_decision") and not state.get("tool_call_queue")
+                and state.get("task_status") not in ("UNKNOWN", "WRITE_OUTCOME_UNKNOWN")
+                and not any(op.get("status") in ("IN_FLIGHT", "UNKNOWN")
+                            for op in state.get("private_operations", {}).values())
+                and _UNVERIFIED_ELIGIBILITY.search(content))
+
+
 def _current_gap_question(state: dict[str, Any], business_summary: str = "", *, include_logistics: bool = False) -> str:
     if state.get("pending_question") or state.get("user_requested_human"):
         return ""
@@ -588,6 +691,9 @@ async def guard_policy_answer(
         citations = event.get("citations") or []
         old_content = str(event.get("content", ""))
         content, snapshot = ticket_summary or old_content, False
+        unverified_eligibility = business_summary and _read_only_eligibility_claim(state, old_content)
+        if unverified_eligibility:
+            content = business_summary + "。本轮仅查询业务事实，尚未执行退款预检。"
         if citations or status in ("supported", "partial"):
             # Legacy citations are readable history, never current evidence.
             complete = bool(citations) and all(
@@ -604,7 +710,7 @@ async def guard_policy_answer(
                 followup = followup_policy_response(state, citations, status)
                 if followup:
                     content = _quoted_policy_answer(citations, state, status, followup)
-                elif _followup_state_scope(state) == "order_and_stall_rule":
+                elif _followup_state_scope(state) in ("order_and_stall_rule", "logistics_and_freight"):
                     content = _quoted_policy_answer(citations, state, status)
                     if business_summary:
                         content += "\n" + business_summary
@@ -615,7 +721,8 @@ async def guard_policy_answer(
                     if ticket_summary:
                         content += "\n" + ticket_summary
                 else:
-                    content = "【演示政策】" + old_content
+                    content = (_quoted_policy_answer(citations, state, status) + "\n" + content
+                               if unverified_eligibility else "【演示政策】" + old_content)
             else:
                 content = "本轮演示政策来源已失效、发生变化或暂不可核验，不能继续作为当前政策依据。"
                 status, citations, revoked = "verification_error", [], True

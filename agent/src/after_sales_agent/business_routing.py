@@ -111,7 +111,7 @@ _REFUND_SUBMISSION_OPTION = r"(?:提交|确认)(?:(?:模拟)?退款申请)?"
 _DEFERRED_REFUND_CHOICE = re.compile(
     rf"(^|{_REFUND_CLAUSE_BOUNDARY.pattern})"
     # Without 再/才, require an explicit 之后/后 to mark the decision as future.
-    rf"(?:(?:等)?(?:(?:我)?(?:打开|查看|核对|看完|拿到)(?:完)?{_REFUND_FORM}|{_REFUND_FORM}出来)"
+    rf"(?:(?:等)?(?:(?:我)?(?:打开|查看|核对|看完|看过|拿到)(?:完)?{_REFUND_FORM}|{_REFUND_FORM}出来)"
     r"(?:(?:之后|后)(?:我)?(?:再|才)?|(?:我)?(?:再|才))"
     r"|(?:我)?(?:准备|打算|会先)(?:查看|核对|看完)(?:退款)?草稿(?:金额)?[，,](?:我)?(?:再|才))"
     r"(?:决定|选择)(?:是|要)?"
@@ -158,6 +158,24 @@ _DEMO_POLICY_ONLY_CLAUSE = re.compile(
 def is_direct_fact_lookup(query: str) -> bool:
     """只有完整的单一查询句式才采用确定性订单或物流答复。"""
     return _DIRECT_LOOKUP.fullmatch(re.sub(r"\s+", "", query)) is not None
+
+
+def asks_logistics_elapsed_days(query: str) -> bool:
+    """仅识别当前包裹的停更计时查询；其他订单、办理或额外问题保留常规规划。"""
+    text = re.sub(r"\s+", "", query)
+    text = re.sub(r"‘(连续未更新|未更新|停更)’", r"\1", text)
+    clauses = [part for part in re.split(r"[，,。；;！？!?]", text) if part]
+    lookup = r"(?:请|麻烦)?(?:先)?(?:查|核对|核实)(?:一下)?(?:这票|这单|当前|我的)物流(?:记录|轨迹)?"
+    # 仅当整轮都是查询、计时口径和展示要求时跳过模型澄清。
+    display = (r"(?:要|想)?(?:给|为)(?:包裹|快递|订单)(?:写|做|加)(?:一?个|一条)?(?:连续)?(?:未更新|停更)(?:记录|备注)"
+               r"|按(?:物流|系统)返回的完整天数(?:写|记录|填写)"
+               r"|(?:请)?(?:告诉我|核对|查下|看看)?(?:连续)?(?:未更新|停更)(?:的)?(?:完整)?(?:天数|多少天|几天)")
+    basis = (r"(?:备注里)?(?:能不能|可以|是否|能否|是)?(?:把这个数字)?(?:写成|算作|算|按|从)?"
+             r"(?:从)?(?:付款|支付)(?:时|时间)?(?:开始|起)(?:算|计|计算)?(?:的天数)?(?:吗|么)?")
+    return (any(re.fullmatch(lookup, part) for part in clauses)
+            and any(re.fullmatch(basis, part) for part in clauses)
+            and any(re.fullmatch(display, part) for part in clauses)
+            and all(re.fullmatch(f"(?:{lookup}|{display}|{basis})", part) for part in clauses))
 
 
 def is_demo_policy_with_current_logistics_lookup(query: str, order_id: str) -> bool:

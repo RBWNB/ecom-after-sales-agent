@@ -342,6 +342,24 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.java.count("/preview"), 1)
         self.assertEqual(self.java.count("/submit"), 0)
 
+        self.assertEqual(self.java.count("/tickets"), 0)
+
+    async def test_reviewing_a_draft_later_does_not_grant_or_revoke_a_current_precheck(self):
+        request = "请先给这笔订单做退款预检，我看过表单再决定提交还是取消。"
+        for text in ("客服说，" + request, request + "现在取消。"):
+            thread = await self.create()
+            events = await self.chat(thread, text)
+            self.assertFalse(any(e["type"] == "approval_required" for e in events))
+            self.assertEqual(self.java.count("/preview"), 0)
+        thread = await self.create()
+        events = await self.chat(thread, request)
+        self.assertTrue(any(e["type"] == "approval_required" for e in events))
+        approval = (await self.detail(thread))["approval"]
+        await self.drain(await self.service.resume(thread_id=thread, owner=OWNER, order=ORDER,
+                                                   action="cancel", approval_id=approval["approval_id"]))
+        self.assertEqual((self.java.count("/preview"), self.java.count("/cancel"),
+                          self.java.count("/submit"), self.java.count("/tickets")), (1, 1, 0, 0))
+
     async def test_expired_preview_can_be_cancelled_without_submit(self):
         thread = await self.create()
         await self.chat(thread)

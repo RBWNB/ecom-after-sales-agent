@@ -14,7 +14,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, Overwrite, interrupt
 
 from after_sales_agent.business_routing import (
-    REFUND_RECEIPT_ID, followup_policy_scope, is_demo_policy_with_current_logistics_lookup, is_direct_fact_lookup,
+    REFUND_RECEIPT_ID, asks_logistics_elapsed_days, followup_policy_scope, is_demo_policy_with_current_logistics_lookup, is_direct_fact_lookup,
     is_original_refund_receipt_lookup, requested_ticket_kind, resolve_business_plan,
 )
 from after_sales_agent.call_logging import call_context
@@ -330,7 +330,10 @@ def build_graph(
             elif not any(op.get("status") in ("IN_FLIGHT", "UNKNOWN") for op in owned):
                 ticket_question = _unselected_ticket_question(query, state, owned)
         mixed_read = current and not uncertain and is_demo_policy_with_current_logistics_lookup(query, state["order_id"])
-        local_route = mixed_read or followup_policy_scope(query) or (
+        elapsed_lookup = (current and state.get("order_id") and asks_logistics_elapsed_days(query)
+                          and not route.faq_query_required and not route.user_requested_human
+                          and set(route.required_business_tools) <= {"query_order", "query_logistics"})
+        local_route = mixed_read or elapsed_lookup or followup_policy_scope(query) or (
             is_direct_fact_lookup(query) and not route.faq_query_required and route.business_check_required
         )
         explicit_handoff = (os.getenv("AFTER_SALES_AUTH_MODE") == "sa-token" and route.user_requested_human and query.strip().rstrip("。！!") in {
@@ -343,8 +346,9 @@ def build_graph(
                 corrections = []
             else:
                 local_plan = deterministic_plan(query)
-                if mixed_read:
+                if elapsed_lookup or mixed_read:
                     local_plan.intent = "logistics"
+                if mixed_read:
                     local_plan.needs_faq = True
                 plan, corrections = validate_plan(local_plan, query)
             adjustments = 0
@@ -604,6 +608,16 @@ def build_graph(
         if not conclusion and current_status == "not_required":
             conclusion = (deterministic_policy_conclusion(state, citations, faq_status)
                           or pure_policy_answer(state, citations, faq_status))
+        if (current_status == "completed" and not state.get("faq_query_required")
+                and asks_logistics_elapsed_days(_planning_query(state))):
+            logistics = current_results.get("query_logistics", {})
+            days = logistics.get("stalled_days")
+            order = current_results.get("query_order", {})
+            if (order.get("ok") is True and order.get("order_id") == state.get("order_id")
+                    and logistics.get("ok") is True and logistics.get("order_id") == state.get("order_id")
+                    and type(days) is int and days >= 0 and logistics.get("status")):
+                conclusion = (f"物流状态为{logistics['status']}。从末次物流事件起已过 {days} 个完整日。"
+                              "这项天数从末次物流更新起算，不能登记为从付款起经过的天数。")
         if (not conclusion and current_status == "completed" and not state.get("faq_query_required")
                 and not state.get("tool_call_queue") and not state.get("pending_approval")
                 and is_direct_fact_lookup(_planning_query(state))):
