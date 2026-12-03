@@ -500,7 +500,8 @@ watch(selectedTicketId, () => {
           </div>
           <p v-if="!rawEvents.length" class="timeline-empty">发送消息后，这里会按阶段展示处理进度；打开「技术事件」可查看原始事件。</p>
         </div>
-        <div v-else-if="timelineOpen" id="execution-timeline" class="timeline-scroll">
+        <div v-else-if="timelineOpen" id="execution-timeline" class="timeline-scroll"
+          role="region" aria-label="技术事件时间线" tabindex="0">
           <div v-for="(event, index) in events" :key="event.id || event.event_id || event.sequence || index" class="timeline-item" :class="event.type">
             <div class="timeline-rail"><span class="timeline-dot"></span><span v-if="index < events.length - 1" class="timeline-line"></span></div>
             <div class="timeline-body">

@@ -178,16 +178,20 @@ svg { flex: none; }
 .history-panel.collapsed { align-self: start; min-height: 0; }
 
 /* ===== 执行进度面板：阶段视图 + 可展开技术事件 ===== */
-.timeline-panel { display: flex; flex-direction: column; min-height: 650px; }
+.timeline-panel { display: flex; flex-direction: column; max-height: max(310px, calc(100dvh - 120px)); }
 .timeline-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .timeline-heading-actions { display: flex; align-items: center; gap: 10px; }
+.timeline-heading, .timeline-footnote { flex-shrink: 0; }
 .switch { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-xs); color: var(--text-2); cursor: pointer; user-select: none; }
 .switch input { display: none; }
 .switch .track { width: 30px; height: 17px; border-radius: 99px; background: #d6dde8; position: relative; transition: .18s; }
 .switch .track::after { content: ''; position: absolute; width: 13px; height: 13px; border-radius: 50%; background: #fff; top: 2px; left: 2px; transition: .18s; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
 .switch input:checked + .track { background: var(--primary); }
 .switch input:checked + .track::after { left: 15px; }
-.phase-list { flex: 1; overflow: auto; padding: 18px; }
+/* 列表内容不参与三栏网格的行高计算，长历史留在各自的滚动区域。 */
+.phase-list, .timeline-scroll { flex: 1; min-height: 0; overflow: auto; contain: size; }
+.phase-list { padding: 18px; }
+.timeline-scroll:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .phase-item { display: flex; gap: 13px; }
 .phase-rail { display: flex; flex-direction: column; align-items: center; width: 26px; flex: none; }
 .phase-dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: var(--fs-xs); font-weight: 700; background: #eef1f6; color: var(--text-3); border: 2px solid transparent; }
@@ -200,7 +204,7 @@ svg { flex: none; }
 .phase-item.active .phase-title, .phase-item.done .phase-title { color: var(--text-1); }
 .phase-desc { font-size: var(--fs-xs); color: var(--text-3); }
 .phase-item.active .phase-desc { color: var(--primary-deep); font-weight: 600; }
-.timeline-scroll { flex: 1; overflow: auto; padding: 16px 18px 12px 20px; }
+.timeline-scroll { padding: 16px 18px 12px 20px; }
 .timeline-item { display: flex; gap: 12px; min-height: 58px; }
 .timeline-rail { width: 15px; flex: 0 0 15px; display: flex; align-items: center; flex-direction: column; }
 .timeline-dot { width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; background: #88a7d1; box-shadow: 0 0 0 3px var(--primary-soft); z-index: 1; }
@@ -411,8 +415,7 @@ svg { flex: none; }
   .workspace-grid { display: flex; flex-direction: column; min-height: auto; }
   .chat-panel { min-height: 68vh; }
   .transcript { max-height: none; min-height: 360px; }
-  .timeline-panel { min-height: 310px; max-height: 370px; }
-  .timeline-scroll, .phase-list { min-height: 190px; }
+  .timeline-panel:not(.collapsed) { height: 370px; max-height: 370px; }
   .timeline-footnote { margin-top: 0; }
   .tickets-layout { display: flex; flex-direction: column; min-height: auto; }
   .ticket-queue { min-height: 250px; max-height: 390px; overflow: auto; }
