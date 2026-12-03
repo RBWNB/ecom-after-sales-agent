@@ -1,0 +1,18 @@
+# GitHub Linguist 展示规则：仅影响语言统计与 diff 折叠，不改变文件内容与运行方式
+
+# 测试代码：不计入语言统计
+agent/tests/** linguist-generated
+web/tests/** linguist-generated
+java-business-api/src/test/** linguist-generated
+
+# 评测/验证工具与题单：不计入语言统计
+scripts/** linguist-generated
+eval/** linguist-generated
+
+# agent 源码中的评测基建模块（预算账本/评测运行时，无核心业务依赖）
+agent/src/after_sales_agent/live_*.py linguist-generated
+agent/src/after_sales_agent/s6_*.py linguist-generated
+
+# 过程报告与讨论记录：按文档处理
+docs/** linguist-documentation
+outputs/** linguist-documentation
