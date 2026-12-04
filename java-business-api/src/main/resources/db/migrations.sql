@@ -2,9 +2,17 @@
 -- 业务与持久化演示执行 base 段。启用 Sa-Token 的业务模式还执行 portal 段。
 -- Flyway 加载时使用 @migration 和 @end 划分 SQL 正文。段外注释仅供阅读。
 -- 已发布段的正文参与 Flyway 校验。后续结构变更应追加新版本段。
+-- 表数量：V1–V7 建立 13 张项目表。登录模式 V8–V10 追加 12 张，V11 再追加 2 张。
+-- flyway_schema_history：由 Flyway 自动创建，记录迁移版本、脚本名、校验和和执行结果。
+-- 登录模式完成 V11 后共有 27 张项目表，加上迁移历史表共 28 张。
 
 -- V1 客户与订单基础
 -- 创建客户、订单、退款预检、退款申请和操作审计五张基础表。
+-- customer_account：业务客户档案，供订单归属、退款和工单关联。登录凭据由 portal_account 管理。
+-- sales_order：订单主记录，保存归属客户、商品、实付金额、订单状态和付款时间。
+-- refund_preview：退款预检草稿，保存资格、金额快照及到期和使用状态，供客户确认时复核。
+-- refund_application：客户确认后提交的模拟退款申请，保存申请金额、处理状态和幂等依据。
+-- sys_operation_log：审计业务操作及结果，关联业务对象、请求、对话和操作账号。
 -- @migration base V1__create_persistence_smoke_schema.sql
 CREATE TABLE customer_account (
     customer_id VARCHAR(64) NOT NULL,
@@ -117,6 +125,10 @@ VALUES (
 
 -- V3 物流、工单与模型日志
 -- 分开保存当前物流快照、工单与状态历史，以及可按轮次关联的模型调用日志。
+-- order_logistics：每笔订单的当前物流快照，包含运单、运输状态及最近一次物流事件。
+-- service_ticket：售后工单主记录，保存诉求、优先级、当前状态及发起时的上下文。
+-- ticket_status_history：逐次记录工单的状态变化、操作者、原因和时间。
+-- ai_llm_call_log：逐次记录模型与向量调用，包含节点、Token 用量、耗时和成功或失败状态。
 -- @migration base V3__create_after_sales_business_tables.sql
 CREATE TABLE order_logistics (
     order_id VARCHAR(40) NOT NULL,
@@ -215,6 +227,7 @@ VALUES (
 
 -- V5 FAQ 权威来源与同步状态
 -- 保存已确认的合成政策正文、内容版本、同步租约与删除标记，向量索引可由权威来源校验。
+-- faq_document：FAQ 的权威正文和版本，记录向量同步、重试和删除状态。向量存放在 Chroma。
 -- @migration base V5__create_faq_document.sql
 CREATE TABLE faq_document (
     faq_id VARCHAR(64) COLLATE utf8mb4_0900_bin NOT NULL,
@@ -259,6 +272,7 @@ CREATE TABLE faq_document (
 
 -- V6 退款生命周期与操作回执
 -- 限制每订单最多一笔待处理申请，保存预检决策和确认快照，增加幂等业务回执。
+-- business_operation_receipt：按客户、操作类型和幂等键保存业务执行结果，供相同请求重试时返回原回执。
 -- @migration base V6__refund_lifecycle_and_operation_receipts.sql
 -- Add the order constraint before other DDL. Existing conflicting PENDING rows
 -- must surface as a migration failure rather than being edited or deleted.
@@ -295,6 +309,8 @@ CREATE TABLE business_operation_receipt (
 
 -- V7 工单事项与补充记录
 -- 将同一事项、后续工单和原工单补充关联起来，通过数据库约束防止重复未结工单。
+-- ticket_matter：归档同一次售后事项的原始诉求和当前工单，供同事项补充或后续开单时关联。
+-- ticket_supplement：为已有工单追加一轮补充内容和上下文，保留原始工单记录。
 -- @migration base V7__add_ticket_matters_and_supplements.sql
 CREATE TABLE ticket_matter (
     matter_id CHAR(36) NOT NULL,
@@ -338,6 +354,7 @@ CREATE TABLE ticket_supplement (
 
 -- V8 登录账号与操作审计
 -- 增加 Sa-Token 客户、坐席、管理员账号，并记录执行操作的登录账号。
+-- portal_account：客户、坐席和管理员的登录账号，保存密码散列、角色和启用状态。客户账号可关联业务客户档案。
 -- @migration portal V8__add_portal_accounts.sql
 CREATE TABLE portal_account (
     account_id CHAR(36) NOT NULL,
@@ -360,6 +377,10 @@ ALTER TABLE sys_operation_log ADD COLUMN actor_id CHAR(36) NULL;
 
 -- V9 人工排队与实时接待
 -- 保存接待状态、关联工单、聊天事件和请求幂等号。
+-- live_handoff：人工接待主记录，保存关联对话、排队或接待状态、接手坐席及最新事件序号。
+-- live_handoff_ticket：建立人工接待与售后工单的关联，一次接待可关联多张工单。
+-- live_handoff_event：按接待内序号保存实时消息与业务事件，支持重连补读。
+-- live_handoff_request：保存客户发起人工接待的请求号及对应接待，重试时可定位原接待。
 -- @migration portal V9__live_handoff.sql
 CREATE TABLE live_handoff (
     id CHAR(36) PRIMARY KEY,
@@ -414,6 +435,13 @@ CREATE TABLE live_handoff_request (
 
 -- V10 客服退款审核
 -- 增加审核及版本、坐席发给顾客的退款表单、审核历史与工单办结记录。把历史申请迁入审核视图。
+-- refund_review：退款审核主记录，保存申请来源、当前审核状态、负责坐席和当前版本。
+-- refund_review_revision：保留每版退款申请的金额、原因、补充说明及客户确认状态。
+-- staff_refund_form：记录坐席发给客户的退款表单及处理状态，跟踪该表单对应的预检或申请。
+-- refund_review_preview：把一条预检绑定到退款表单或已有审核记录及其版本，供客户确认时校验归属。
+-- refund_review_history：逐次记录退款审核动作、状态变化、审核意见及复核时的事实快照。
+-- refund_review_ticket：建立退款审核与相关工单的关联，供查询和工单办结校验。
+-- ticket_resolution：保存工单办结时的结论、内部备注、处理人和时间。
 -- @migration portal V10__staff_refund_review.sql
 ALTER TABLE refund_application
     DROP INDEX uk_refund_application_pending_order,
@@ -533,6 +561,8 @@ ALTER TABLE live_handoff_event
 
 -- V11 管理员日志中心
 -- 保存登录审计与 Agent 运行终态、调用关联和代理耗时，并为日志查询追加索引。
+-- sys_login_log：记录账号登录和登出审计、操作结果及失败码，供管理员查询。
+-- agent_run_log：记录每段 Agent 请求的身份、对话轮次、终态和代理耗时，可关联该轮的模型调用。
 -- @migration portal V11__admin_log_center.sql
 CREATE TABLE sys_login_log (
     id CHAR(36) PRIMARY KEY,
