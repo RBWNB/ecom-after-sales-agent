@@ -3,6 +3,7 @@ package edu.demo.aftersales.service.business;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import edu.demo.aftersales.config.DatabaseMigrations;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -126,7 +127,8 @@ class MysqlS4UpgradeIntegrationTest {
     }
 
     private static int migrate(String url, String user, String password, String schema, String version) {
-        return Flyway.configure().dataSource(url, user, password).locations("classpath:db/migration")
+        return Flyway.configure().dataSource(url, user, password).locations("classpath:db")
+                .resourceProvider(DatabaseMigrations.resources(false))
                 .schemas(schema).defaultSchema(schema).createSchemas(false).cleanDisabled(true)
                 .target(MigrationVersion.fromVersion(version)).load().migrate().migrationsExecuted;
     }

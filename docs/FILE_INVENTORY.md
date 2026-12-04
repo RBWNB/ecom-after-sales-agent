@@ -181,10 +181,7 @@ S5 使用 [独立演示启动器](../scripts/run_s5_demo.py) 创建隔离的 MyS
 | [java-business-api/src/main/resources/application-business-mysql.yml](../java-business-api/src/main/resources/application-business-mysql.yml) | 启用Flyway/MyBatis及FAQ目标索引、同步预算/开关 | S3默认关闭真实同步；独立库验证V1—V5 |
 | [java-business-api/src/main/resources/application-persistence-smoke.yml](../java-business-api/src/main/resources/application-persistence-smoke.yml) | 独立smoke profile配置 | 已在smoke集成验证 |
 | [java-business-api/src/main/resources/application.yml](../java-business-api/src/main/resources/application.yml) | 本机端口、数据源、Flyway默认关闭、Agent地址 | 已存在；默认配置不是生产凭据方案 |
-| [java-business-api/src/main/resources/db/migration/V1__create_persistence_smoke_schema.sql](../java-business-api/src/main/resources/db/migration/V1__create_persistence_smoke_schema.sql) | 客户/订单/预检/申请/审计五表 | 已迁移；业务模式也复用，勿按smoke名删除 |
-| [java-business-api/src/main/resources/db/migration/V2__seed_demo_order.sql](../java-business-api/src/main/resources/db/migration/V2__seed_demo_order.sql) | 演示客户和订单种子 | 已迁移 |
-| [java-business-api/src/main/resources/db/migration/V3__create_after_sales_business_tables.sql](../java-business-api/src/main/resources/db/migration/V3__create_after_sales_business_tables.sql) | 物流/工单/状态历史/AI日志四表 | 已迁移；含JSON、唯一键与turn索引 |
-| [java-business-api/src/main/resources/db/migration/V4__seed_demo_logistics.sql](../java-business-api/src/main/resources/db/migration/V4__seed_demo_logistics.sql) | 迁移时相对UTC停滞五天的物流种子 | 已迁移；时间随运行日期老化 |
+| [db/migrations.sql](../java-business-api/src/main/resources/db/migrations.sql) | MySQL V1–V11 迁移与逐段说明 | 演示使用 V1–V7，Sa-Token 追加 V8–V11。Flyway 仍按原脚本名逐段校验。 |
 | [java-business-api/src/test/java/edu/demo/aftersales/service/business/MysqlBusinessIntegrationTest.java](../java-business-api/src/test/java/edu/demo/aftersales/service/business/MysqlBusinessIntegrationTest.java) | 规则/退款幂等及冲突、JSON/流转、并发工单、日志验证 | S2业务4项通过、0跳过；含跨订单同键冲突 |
 | [java-business-api/src/test/java/edu/demo/aftersales/service/smoke/PersistenceSmokeIntegrationTest.java](../java-business-api/src/test/java/edu/demo/aftersales/service/smoke/PersistenceSmokeIntegrationTest.java) | 连接/线程/原子事务/回滚/幂等的独立验证 | S2独立smoke1项通过、0跳过 |
 | [java-business-api/src/test/resources/mockito-extensions/org.mockito.plugins.MockMaker](../java-business-api/src/test/resources/mockito-extensions/org.mockito.plugins.MockMaker) | 测试MockMaker配置，规避本机attach限制 | 已配置；测试环境专用 |
@@ -238,7 +235,6 @@ S5 使用 [独立演示启动器](../scripts/run_s5_demo.py) 创建隔离的 MyS
 
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
-| [java-business-api/src/main/resources/db/migration/V5__create_faq_document.sql](../java-business-api/src/main/resources/db/migration/V5__create_faq_document.sql) | FAQ不可变正文、创建幂等、墓碑及持久同步状态单表 | S3独立库追加迁移；V1—V4不改写 |
 | [java-business-api/src/main/java/edu/demo/aftersales/entity/FaqDocument.java](../java-business-api/src/main/java/edu/demo/aftersales/entity/FaqDocument.java) | FAQ权威源记录与同步元数据实体 | 已接Java/MySQL源服务，不将Chroma作为正文权威 |
 | [java-business-api/src/main/java/edu/demo/aftersales/mapper/FaqDocumentMapper.java](../java-business-api/src/main/java/edu/demo/aftersales/mapper/FaqDocumentMapper.java) | 锁行、创建键查询、同步领取/条件回执/失败及目标换代SQL | S3数据库集成覆盖幂等、旧ACK、预算和换代 |
 | [java-business-api/src/main/java/edu/demo/aftersales/dto/FaqModels.java](../java-business-api/src/main/java/edu/demo/aftersales/dto/FaqModels.java) | 受控创建/种子、候选校验等HTTP契约 | snake_case接口；浏览器不能指定内部源/同步状态 |
@@ -296,7 +292,7 @@ S5 使用 [独立演示启动器](../scripts/run_s5_demo.py) 创建隔离的 MyS
 
 ### S4新增实现与验收资产
 
-- [V6退款生命周期和操作回执](../java-business-api/src/main/resources/db/migration/V6__refund_lifecycle_and_operation_receipts.sql)与[V7事项和补充记录](../java-business-api/src/main/resources/db/migration/V7__add_ticket_matters_and_supplements.sql)追加至Flyway，V1—V5保持原样。
+- V6 退款生命周期和操作回执与 V7 事项和补充记录由 Flyway 依版本执行，见 [迁移脚本](../java-business-api/src/main/resources/db/migrations.sql)。
 - [RefundPolicy](../java-business-api/src/main/java/edu/demo/aftersales/service/RefundPolicy.java)、[MysqlRefundTransaction](../java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlRefundTransaction.java)及[RefundExpiryWorker](../java-business-api/src/main/java/edu/demo/aftersales/service/business/RefundExpiryWorker.java)负责Java规则、锁行复验、状态变更和到期收敛。
 - [MysqlTicketTransaction](../java-business-api/src/main/java/edu/demo/aftersales/service/business/MysqlTicketTransaction.java)、[TicketPayloads](../java-business-api/src/main/java/edu/demo/aftersales/service/business/TicketPayloads.java)及[ticket_matters.py](../agent/src/after_sales_agent/ticket_matters.py)负责事项操作、可追溯事实及保守续接。内存实现共享退款规则和工单投影。
 - [S4RefundIntegrationTest](../java-business-api/src/test/java/edu/demo/aftersales/service/business/S4RefundIntegrationTest.java)、[MysqlTicketMatterIntegrationTest](../java-business-api/src/test/java/edu/demo/aftersales/service/business/MysqlTicketMatterIntegrationTest.java)、[MysqlS4UpgradeIntegrationTest](../java-business-api/src/test/java/edu/demo/aftersales/service/business/MysqlS4UpgradeIntegrationTest.java)显式要求本机S4专用JDBC目标。

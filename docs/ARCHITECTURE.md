@@ -76,6 +76,8 @@ flowchart LR
 
 `AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8–V11。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。默认演示入口仍使用独立的固定身份与 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
 
+MySQL 迁移集中在一个 [db/migrations.sql](../java-business-api/src/main/resources/db/migrations.sql)。Flyway 按分段标记读取 SQL 正文，以原迁移名分别解析、校验和执行。每版的中文说明放在段外。演示和持久化冒烟模式读取 V1–V7，Sa-Token 业务模式额外读取 V8–V11，已有库可按原历史升级。新增迁移应追加新段，并使用 `base` 或 `portal` 标明模式。
+
 ## 3. 当前 Agent 流程及目标差距
 
 ~~~mermaid

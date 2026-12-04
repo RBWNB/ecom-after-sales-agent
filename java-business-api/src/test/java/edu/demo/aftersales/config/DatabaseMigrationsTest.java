@@ -1,0 +1,36 @@
+package edu.demo.aftersales.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import org.flywaydb.core.api.resource.LoadableResource;
+import org.junit.jupiter.api.Test;
+
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/12/04
+ * @Description 验证单文件迁移的模式过滤及正文边界。
+ */
+class DatabaseMigrationsTest {
+    @Test
+    void exposesOriginalMigrationNamesAndExcludesSectionComments() throws IOException {
+        var demo = DatabaseMigrations.resources(false);
+        var portal = DatabaseMigrations.resources(true);
+        String loginScript = "V8__add_portal_accounts.sql";
+
+        assertThat(demo.getResources("V", new String[]{".sql"})).extracting(LoadableResource::getFilename)
+                .containsExactly("V1__create_persistence_smoke_schema.sql", "V2__seed_demo_order.sql",
+                        "V3__create_after_sales_business_tables.sql", "V4__seed_demo_logistics.sql",
+                        "V5__create_faq_document.sql", "V6__refund_lifecycle_and_operation_receipts.sql",
+                        "V7__add_ticket_matters_and_supplements.sql");
+        assertThat(demo.getResource(loginScript)).isNull();
+        assertThat(portal.getResources("V", new String[]{".sql"})).extracting(LoadableResource::getFilename)
+                .endsWith(loginScript, "V9__live_handoff.sql", "V10__staff_refund_review.sql", "V11__admin_log_center.sql");
+        assertThat(portal.getResource(loginScript).getRelativePath()).isEqualTo(loginScript);
+        try (var sql = new java.io.BufferedReader(portal.getResource(loginScript).read())) {
+            assertThat(sql.readLine()).isEqualTo("CREATE TABLE portal_account (");
+            assertThat(sql.lines()).noneMatch(line -> line.startsWith("-- @"));
+        }
+    }
+}

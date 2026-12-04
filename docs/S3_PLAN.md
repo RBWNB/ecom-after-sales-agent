@@ -136,7 +136,7 @@ Chroma仅提供候选ID、距离及派生版本信息；Python向Java批量校�
 
 | 切片 | 依赖 | 主要文件/工作 | 该片出口条件 |
 |---|---|---|---|
-| S3-01 源契约与迁移 | C29实施授权 | `java-business-api/src/main/resources/db/migration/V5__create_faq_document.sql`、`entity/FaqDocument.java`、`mapper/FaqDocumentMapper.java`；契约DTO及规范化规则 | 独立库追加迁移可执行；旧迁移校验和不变；唯一约束、hash、内容/同步版本、状态不变量有针对性测试 |
+| S3-01 源契约与迁移 | C29实施授权 | [迁移脚本 V5 段](../java-business-api/src/main/resources/db/migrations.sql)、`entity/FaqDocument.java`、`mapper/FaqDocumentMapper.java`；契约DTO及规范化规则 | 独立库追加迁移可执行；旧迁移校验和不变；唯一约束、hash、内容/同步版本、状态不变量有针对性测试 |
 | S3-02 Java源API与幂等 | 01 | 新增`controller/FaqController.java`、`controller/InternalFaqController.java`、`dto/FaqModels.java`、`service/faq/`；复用JDBC调度和审计 | 新增/查看/逻辑删除/状态重试；同键重放/冲突、删除不可逆、读取无副作用、事务边界通过；此时可保存待同步，不伪报生效 |
 | S3-03 Python增量协议 | 01及02内部源读取 | 新增`agent/src/after_sales_agent/faq_sync.py`及协议模块；调整`faq_index.py`、`api.py`；复用Embedding适配 | Fake Embedding+真实临时Chroma验证幂等UPSERT/DELETE、旧revision拒绝、索引指纹和取消/并发写入顺序 |
 | S3-04 持久同步恢复 | 02、03 | `service/faq/FaqSyncWorker.java`及事务/回执处理、Java生命周期和`application-business-mysql.yml` | 源表领取、有限尝试、旧ACK拒绝、超时核对、Java/Python重启恢复；外部调用不持有源事务；无配置时不产生付费调用 |

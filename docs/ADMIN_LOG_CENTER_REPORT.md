@@ -11,7 +11,7 @@
 - 调用记录仍使用 C19 异步队列。登录模式的 Python 正常服务需要设置 `AI_CALL_LOG_ENABLED=true` 才投递真实调用 Token。日志关闭、投递滞后及丢失都可能导致运行计数与入库数未对齐。运行元数据使用尽力上报，异常退出时可能只留 Java 的受理记录。
 - 管理员打开详情、调用详情、执行事件或公开对话时留下读取审计。执行事件只投影类型、节点或工具、状态与时间等允许字段。会话清理后 MySQL 元数据仍可查，SQLite 公开消息和执行事件可能已不可用。
 
-登录模式追加 [V11 迁移](../java-business-api/src/main/resources/db/portal/V11__admin_log_center.sql)，新增 `sys_login_log` 与 `agent_run_log`。新增记录按 UTC 保存，接口返回带时区的时间，网页按浏览器本地时区展示。来源 IP 取所见连接地址，本机代理部署显示回环或代理地址。
+登录模式追加 [V11 迁移](../java-business-api/src/main/resources/db/migrations.sql)，新增 `sys_login_log` 与 `agent_run_log`。新增记录按 UTC 保存，接口返回带时区的时间，网页按浏览器本地时区展示。来源 IP 取所见连接地址，本机代理部署显示回环或代理地址。
 
 ## 接口
 

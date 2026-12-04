@@ -1,0 +1,583 @@
+-- 售后服务数据库迁移（MySQL 8.4）
+-- 业务与持久化演示执行 base 段。启用 Sa-Token 的业务模式还执行 portal 段。
+-- Flyway 加载时使用 @migration 和 @end 划分 SQL 正文。段外注释仅供阅读。
+-- 已发布段的正文参与 Flyway 校验。后续结构变更应追加新版本段。
+
+-- V1 客户与订单基础
+-- 创建客户、订单、退款预检、退款申请和操作审计五张基础表。
+-- @migration base V1__create_persistence_smoke_schema.sql
+CREATE TABLE customer_account (
+    customer_id VARCHAR(64) NOT NULL,
+    display_name VARCHAR(120) NOT NULL,
+    status VARCHAR(24) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (customer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE sales_order (
+    order_id VARCHAR(40) NOT NULL,
+    customer_id VARCHAR(64) NOT NULL,
+    item_name VARCHAR(160) NOT NULL,
+    paid_amount DECIMAL(12, 2) NOT NULL,
+    order_status VARCHAR(32) NOT NULL,
+    paid_at DATETIME(6) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (order_id),
+    KEY idx_sales_order_customer_order (customer_id, order_id),
+    CONSTRAINT fk_sales_order_customer
+        FOREIGN KEY (customer_id) REFERENCES customer_account (customer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE refund_preview (
+    preview_id CHAR(36) NOT NULL,
+    customer_id VARCHAR(64) NOT NULL,
+    order_id VARCHAR(40) NOT NULL,
+    eligible BOOLEAN NOT NULL,
+    amount_snapshot DECIMAL(12, 2) NOT NULL,
+    rule_version VARCHAR(40) NOT NULL,
+    reason VARCHAR(60) NOT NULL,
+    notes VARCHAR(200) NOT NULL,
+    token_hash CHAR(64) NOT NULL,
+    preview_status VARCHAR(24) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    expires_at DATETIME(6) NOT NULL,
+    consumed_at DATETIME(6) NULL,
+    agent_thread_id VARCHAR(80) NULL,
+    PRIMARY KEY (preview_id),
+    UNIQUE KEY uk_refund_preview_token_hash (token_hash),
+    KEY idx_refund_preview_customer_created (customer_id, created_at),
+    CONSTRAINT fk_refund_preview_customer
+        FOREIGN KEY (customer_id) REFERENCES customer_account (customer_id),
+    CONSTRAINT fk_refund_preview_order
+        FOREIGN KEY (order_id) REFERENCES sales_order (order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE refund_application (
+    refund_id CHAR(36) NOT NULL,
+    preview_id CHAR(36) NOT NULL,
+    customer_id VARCHAR(64) NOT NULL,
+    order_id VARCHAR(40) NOT NULL,
+    reason VARCHAR(60) NOT NULL,
+    notes VARCHAR(200) NOT NULL,
+    amount DECIMAL(12, 2) NOT NULL,
+    application_status VARCHAR(24) NOT NULL,
+    idempotency_key VARCHAR(128) NOT NULL,
+    request_hash CHAR(64) NOT NULL,
+    agent_thread_id VARCHAR(80) NULL,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (refund_id),
+    UNIQUE KEY uk_refund_application_preview (preview_id),
+    UNIQUE KEY uk_refund_application_idempotency (idempotency_key),
+    KEY idx_refund_application_customer_created (customer_id, created_at),
+    CONSTRAINT fk_refund_application_preview
+        FOREIGN KEY (preview_id) REFERENCES refund_preview (preview_id),
+    CONSTRAINT fk_refund_application_customer
+        FOREIGN KEY (customer_id) REFERENCES customer_account (customer_id),
+    CONSTRAINT fk_refund_application_order
+        FOREIGN KEY (order_id) REFERENCES sales_order (order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE sys_operation_log (
+    id CHAR(36) NOT NULL,
+    customer_id VARCHAR(64) NOT NULL,
+    operation_type VARCHAR(40) NOT NULL,
+    biz_type VARCHAR(32) NOT NULL,
+    biz_id VARCHAR(80) NULL,
+    result VARCHAR(16) NOT NULL,
+    request_id VARCHAR(128) NULL,
+    agent_thread_id VARCHAR(80) NULL,
+    fail_code VARCHAR(64) NULL,
+    fail_reason VARCHAR(300) NULL,
+    ip_address VARCHAR(45) NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_sys_operation_type_request (operation_type, request_id),
+    KEY idx_sys_operation_customer_created (customer_id, created_at),
+    KEY idx_sys_operation_biz (biz_type, biz_id),
+    KEY idx_sys_operation_thread (agent_thread_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+-- @end
+
+-- V2 演示订单种子
+-- 建立合成客户和归属订单，供持久化与售后演示使用。
+-- @migration base V2__seed_demo_order.sql
+INSERT INTO customer_account (customer_id, display_name, status, created_at)
+VALUES ('demo-user', '演示用户', 'ACTIVE', UTC_TIMESTAMP(6));
+
+INSERT INTO sales_order (
+    order_id, customer_id, item_name, paid_amount, order_status, paid_at, created_at, updated_at
+)
+VALUES (
+    'OD20261015001', 'demo-user', '无线耳机', 199.00, 'WAITING_FOR_DELIVERY',
+    '2026-10-10 02:20:00.000000', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)
+);
+-- @end
+
+-- V3 物流、工单与模型日志
+-- 分开保存当前物流快照、工单与状态历史，以及可按轮次关联的模型调用日志。
+-- @migration base V3__create_after_sales_business_tables.sql
+CREATE TABLE order_logistics (
+    order_id VARCHAR(40) NOT NULL,
+    carrier_name VARCHAR(80) NULL,
+    tracking_no VARCHAR(80) NULL,
+    logistics_status VARCHAR(32) NOT NULL,
+    last_event_at DATETIME(6) NULL,
+    last_event_summary VARCHAR(300) NULL,
+    updated_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (order_id),
+    CONSTRAINT fk_order_logistics_order
+        FOREIGN KEY (order_id) REFERENCES sales_order (order_id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE service_ticket (
+    ticket_id VARCHAR(40) NOT NULL,
+    customer_id VARCHAR(64) NOT NULL,
+    order_id VARCHAR(40) NULL,
+    issue_type VARCHAR(32) NOT NULL,
+    priority VARCHAR(16) NOT NULL,
+    status VARCHAR(24) NOT NULL,
+    customer_goal VARCHAR(500) NOT NULL,
+    context_snapshot JSON NOT NULL,
+    idempotency_key VARCHAR(128) NOT NULL,
+    request_hash CHAR(64) NOT NULL,
+    agent_thread_id VARCHAR(80) NULL,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (ticket_id),
+    UNIQUE KEY uk_service_ticket_customer_request (customer_id, idempotency_key),
+    KEY idx_service_ticket_status_created (status, created_at),
+    KEY idx_service_ticket_customer_created (customer_id, created_at),
+    KEY idx_service_ticket_thread (agent_thread_id),
+    KEY idx_service_ticket_order (order_id),
+    CONSTRAINT fk_service_ticket_customer
+        FOREIGN KEY (customer_id) REFERENCES customer_account (customer_id) ON DELETE RESTRICT,
+    CONSTRAINT fk_service_ticket_order
+        FOREIGN KEY (order_id) REFERENCES sales_order (order_id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE ticket_status_history (
+    history_id CHAR(36) NOT NULL,
+    ticket_id VARCHAR(40) NOT NULL,
+    from_status VARCHAR(24) NULL,
+    to_status VARCHAR(24) NOT NULL,
+    actor_type VARCHAR(24) NOT NULL,
+    actor_id VARCHAR(64) NULL,
+    remark VARCHAR(300) NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (history_id),
+    KEY idx_ticket_status_history_ticket_created (ticket_id, created_at),
+    CONSTRAINT fk_ticket_status_history_ticket
+        FOREIGN KEY (ticket_id) REFERENCES service_ticket (ticket_id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE ai_llm_call_log (
+    id CHAR(36) NOT NULL,
+    call_id CHAR(36) NOT NULL,
+    agent_thread_id VARCHAR(80) NULL,
+    turn_id CHAR(36) NULL,
+    node_name VARCHAR(64) NULL,
+    provider VARCHAR(48) NOT NULL,
+    model_name VARCHAR(100) NOT NULL,
+    call_type VARCHAR(32) NOT NULL,
+    input_tokens BIGINT UNSIGNED NULL,
+    output_tokens BIGINT UNSIGNED NULL,
+    duration_ms INT UNSIGNED NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    error_code VARCHAR(64) NULL,
+    error_message VARCHAR(500) NULL,
+    started_at DATETIME(6) NOT NULL,
+    finished_at DATETIME(6) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_ai_llm_call_id (call_id),
+    KEY idx_ai_llm_call_turn (turn_id),
+    KEY idx_ai_llm_call_thread_started (agent_thread_id, started_at),
+    KEY idx_ai_llm_call_model_started (model_name, started_at),
+    KEY idx_ai_llm_call_status_started (status, started_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+-- @end
+
+-- V4 演示物流种子
+-- 给演示订单建立运输中断快照，末次事件时间按迁移时刻的 UTC 回溯。
+-- @migration base V4__seed_demo_logistics.sql
+INSERT INTO order_logistics (
+    order_id, carrier_name, tracking_no, logistics_status,
+    last_event_at, last_event_summary, updated_at
+)
+VALUES (
+    'OD20261015001', '演示快递', 'DEMO-LOGISTICS-001', 'STALLED',
+    UTC_TIMESTAMP(6) - INTERVAL 5 DAY,
+    '包裹运输中断，物流轨迹暂无后续更新', UTC_TIMESTAMP(6)
+);
+-- @end
+
+-- V5 FAQ 权威来源与同步状态
+-- 保存已确认的合成政策正文、内容版本、同步租约与删除标记，向量索引可由权威来源校验。
+-- @migration base V5__create_faq_document.sql
+CREATE TABLE faq_document (
+    faq_id VARCHAR(64) COLLATE utf8mb4_0900_bin NOT NULL,
+    maintainer_id VARCHAR(64) NOT NULL,
+    create_request_id VARCHAR(128) COLLATE utf8mb4_0900_bin NOT NULL,
+    request_hash CHAR(64) COLLATE utf8mb4_0900_bin NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    category VARCHAR(120) NOT NULL,
+    questions TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    tags VARCHAR(500) NOT NULL,
+    source_name VARCHAR(255) NOT NULL,
+    source_location VARCHAR(500) NOT NULL,
+    source_version VARCHAR(80) NOT NULL,
+    content_version INT UNSIGNED NOT NULL,
+    content_hash CHAR(64) COLLATE utf8mb4_0900_bin NOT NULL,
+    synthetic BOOLEAN NOT NULL,
+    confirmed BOOLEAN NOT NULL,
+    desired_revision BIGINT UNSIGNED NOT NULL,
+    synced_revision BIGINT UNSIGNED NOT NULL,
+    index_fingerprint VARCHAR(255) COLLATE utf8mb4_0900_bin NOT NULL,
+    sync_state VARCHAR(24) NOT NULL,
+    attempts INT UNSIGNED NOT NULL,
+    safe_error_code VARCHAR(64) NULL,
+    next_retry_at DATETIME(6) NULL,
+    lease_token CHAR(36) COLLATE utf8mb4_0900_bin NULL,
+    lease_until DATETIME(6) NULL,
+    deleted_at DATETIME(6) NULL,
+    deleted_by VARCHAR(64) NULL,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (faq_id),
+    UNIQUE KEY uk_faq_document_create (maintainer_id, create_request_id),
+    KEY idx_faq_document_sync (sync_state, next_retry_at, lease_until),
+    KEY idx_faq_document_created (created_at, faq_id),
+    CONSTRAINT ck_faq_document_demo CHECK (synthetic = TRUE AND confirmed = TRUE),
+    CONSTRAINT ck_faq_document_revision CHECK (desired_revision >= 1 AND synced_revision <= desired_revision),
+    CONSTRAINT ck_faq_document_content_version CHECK (content_version = 1),
+    CONSTRAINT ck_faq_document_state CHECK (sync_state IN ('PENDING', 'RUNNING', 'RETRY_WAIT', 'READY', 'FAILED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+-- @end
+
+-- V6 退款生命周期与操作回执
+-- 限制每订单最多一笔待处理申请，保存预检决策和确认快照，增加幂等业务回执。
+-- @migration base V6__refund_lifecycle_and_operation_receipts.sql
+-- Add the order constraint before other DDL. Existing conflicting PENDING rows
+-- must surface as a migration failure rather than being edited or deleted.
+ALTER TABLE refund_application
+    ADD COLUMN pending_order_id VARCHAR(40)
+        GENERATED ALWAYS AS (CASE WHEN application_status = 'PENDING' THEN order_id ELSE NULL END) STORED,
+    ADD UNIQUE KEY uk_refund_application_pending_order (pending_order_id);
+
+ALTER TABLE refund_preview
+    MODIFY COLUMN amount_snapshot DECIMAL(12, 2) NULL,
+    MODIFY COLUMN token_hash CHAR(64) NULL,
+    MODIFY COLUMN expires_at DATETIME(6) NULL,
+    ADD COLUMN decision_code VARCHAR(40) NULL,
+    ADD COLUMN decision_snapshot JSON NULL,
+    ADD COLUMN confirmation_snapshot JSON NULL,
+    ADD COLUMN terminal_code VARCHAR(40) NULL,
+    ADD COLUMN ended_at DATETIME(6) NULL,
+    ADD KEY idx_refund_preview_expiry (preview_status, expires_at, preview_id);
+
+CREATE TABLE business_operation_receipt (
+    receipt_id CHAR(36) NOT NULL,
+    customer_id VARCHAR(64) NOT NULL,
+    operation_type VARCHAR(40) NOT NULL,
+    idempotency_key VARCHAR(128) NOT NULL,
+    request_hash CHAR(64) NOT NULL,
+    result_json JSON NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (receipt_id),
+    UNIQUE KEY uk_business_operation_receipt (customer_id, operation_type, idempotency_key),
+    CONSTRAINT fk_business_operation_receipt_customer
+        FOREIGN KEY (customer_id) REFERENCES customer_account (customer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+-- @end
+
+-- V7 工单事项与补充记录
+-- 将同一事项、后续工单和原工单补充关联起来，通过数据库约束防止重复未结工单。
+-- @migration base V7__add_ticket_matters_and_supplements.sql
+CREATE TABLE ticket_matter (
+    matter_id CHAR(36) NOT NULL,
+    customer_id VARCHAR(64) NOT NULL,
+    agent_thread_id VARCHAR(80) NOT NULL,
+    order_id VARCHAR(40) NULL,
+    original_goal VARCHAR(500) NOT NULL,
+    current_ticket_id VARCHAR(40) NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (matter_id),
+    KEY idx_ticket_matter_owner_thread (customer_id, agent_thread_id),
+    CONSTRAINT fk_ticket_matter_customer FOREIGN KEY (customer_id) REFERENCES customer_account (customer_id),
+    CONSTRAINT fk_ticket_matter_order FOREIGN KEY (order_id) REFERENCES sales_order (order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+ALTER TABLE service_ticket
+    ADD COLUMN matter_id CHAR(36) NULL,
+    ADD COLUMN previous_ticket_id VARCHAR(40) NULL,
+    ADD COLUMN open_matter_id CHAR(36) GENERATED ALWAYS AS (
+        CASE WHEN status IN ('PENDING', 'PROCESSING') THEN matter_id ELSE NULL END
+    ) STORED,
+    ADD UNIQUE KEY uk_service_ticket_open_matter (open_matter_id),
+    ADD CONSTRAINT fk_service_ticket_matter FOREIGN KEY (matter_id) REFERENCES ticket_matter (matter_id),
+    ADD CONSTRAINT fk_service_ticket_previous FOREIGN KEY (previous_ticket_id) REFERENCES service_ticket (ticket_id);
+
+CREATE TABLE ticket_supplement (
+    supplement_id CHAR(36) NOT NULL,
+    ticket_id VARCHAR(40) NOT NULL,
+    turn_id VARCHAR(80) NOT NULL,
+    idempotency_key VARCHAR(128) NOT NULL,
+    customer_goal VARCHAR(500) NOT NULL,
+    issue_type VARCHAR(32) NOT NULL,
+    context_snapshot JSON NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (supplement_id),
+    UNIQUE KEY uk_ticket_supplement_operation (ticket_id, idempotency_key),
+    KEY idx_ticket_supplement_created (ticket_id, created_at),
+    CONSTRAINT fk_ticket_supplement_ticket FOREIGN KEY (ticket_id) REFERENCES service_ticket (ticket_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+-- @end
+
+-- V8 登录账号与操作审计
+-- 增加 Sa-Token 客户、坐席、管理员账号，并记录执行操作的登录账号。
+-- @migration portal V8__add_portal_accounts.sql
+CREATE TABLE portal_account (
+    account_id CHAR(36) NOT NULL,
+    username VARCHAR(64) NOT NULL,
+    display_name VARCHAR(120) NOT NULL,
+    password_hash VARCHAR(160) NOT NULL,
+    role VARCHAR(24) NOT NULL,
+    customer_id VARCHAR(64) NULL,
+    enabled BOOLEAN NOT NULL,
+    session_generation CHAR(36) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (account_id),
+    UNIQUE KEY uk_portal_username (username),
+    UNIQUE KEY uk_portal_customer (customer_id),
+    CONSTRAINT fk_portal_customer FOREIGN KEY (customer_id) REFERENCES customer_account (customer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+ALTER TABLE sys_operation_log ADD COLUMN actor_id CHAR(36) NULL;
+-- @end
+
+-- V9 人工排队与实时接待
+-- 保存接待状态、关联工单、聊天事件和请求幂等号。
+-- @migration portal V9__live_handoff.sql
+CREATE TABLE live_handoff (
+    id CHAR(36) PRIMARY KEY,
+    customer_id VARCHAR(64) NOT NULL,
+    thread_id VARCHAR(80) NOT NULL,
+    status ENUM('WAITING','ACTIVE','CANCELLED','ENDED') NOT NULL,
+    operator_id CHAR(36) NULL,
+    active_thread VARCHAR(80) GENERATED ALWAYS AS
+        (CASE WHEN status IN ('WAITING','ACTIVE') THEN thread_id ELSE NULL END) STORED,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    last_seq BIGINT NOT NULL DEFAULT 0,
+    UNIQUE KEY uk_handoff_active(customer_id,active_thread),
+    KEY idx_handoff_queue(status,created_at),
+    KEY idx_handoff_history(customer_id,thread_id,created_at),
+    FOREIGN KEY(customer_id) REFERENCES customer_account(customer_id),
+    FOREIGN KEY(operator_id) REFERENCES portal_account(account_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE live_handoff_ticket (
+    handoff_id CHAR(36) NOT NULL,
+    ticket_id VARCHAR(40) NOT NULL,
+    PRIMARY KEY(handoff_id,ticket_id),
+    FOREIGN KEY(handoff_id) REFERENCES live_handoff(id),
+    FOREIGN KEY(ticket_id) REFERENCES service_ticket(ticket_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE live_handoff_event (
+    event_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    handoff_id CHAR(36) NOT NULL,
+    seq BIGINT NOT NULL,
+    sender_role VARCHAR(16) NOT NULL,
+    sender_id VARCHAR(64) NOT NULL,
+    sender_name VARCHAR(120) NOT NULL,
+    client_id CHAR(36) NULL,
+    content VARCHAR(2000) NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UNIQUE KEY uk_handoff_event(handoff_id,seq),
+    UNIQUE KEY uk_handoff_send(handoff_id,sender_role,sender_id,client_id),
+    FOREIGN KEY(handoff_id) REFERENCES live_handoff(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE live_handoff_request (
+    customer_id VARCHAR(64) NOT NULL,
+    request_id CHAR(36) NOT NULL,
+    thread_id VARCHAR(80) NOT NULL,
+    handoff_id CHAR(36) NOT NULL,
+    PRIMARY KEY(customer_id,request_id),
+    FOREIGN KEY(handoff_id) REFERENCES live_handoff(id)
+) ENGINE=InnoDB;
+-- @end
+
+-- V10 客服退款审核
+-- 增加审核及版本、坐席发给顾客的退款表单、审核历史与工单办结记录。把历史申请迁入审核视图。
+-- @migration portal V10__staff_refund_review.sql
+ALTER TABLE refund_application
+    DROP INDEX uk_refund_application_pending_order,
+    MODIFY pending_order_id VARCHAR(40) GENERATED ALWAYS AS
+        (CASE WHEN application_status IN ('PENDING','APPROVED') THEN order_id ELSE NULL END) STORED,
+    ADD UNIQUE KEY uk_refund_application_pending_order (pending_order_id),
+    ADD KEY idx_refund_order_status_time (order_id,application_status,updated_at);
+
+CREATE TABLE refund_review (
+    refund_id CHAR(36) PRIMARY KEY,
+    source ENUM('LEGACY','AI','STAFF') NOT NULL,
+    status ENUM('PENDING_REVIEW','NEEDS_INFO','APPROVED','REJECTED') NOT NULL,
+    reviewer_id CHAR(36) NULL,
+    version BIGINT NOT NULL DEFAULT 1,
+    revision BIGINT NOT NULL DEFAULT 1,
+    latest_preview_id CHAR(36) NULL,
+    customer_message VARCHAR(500) NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    FOREIGN KEY (refund_id) REFERENCES refund_application(refund_id),
+    FOREIGN KEY (reviewer_id) REFERENCES portal_account(account_id),
+    KEY idx_refund_review_queue (status,created_at,refund_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE refund_review_revision (
+    refund_id CHAR(36) NOT NULL,
+    revision BIGINT NOT NULL,
+    preview_id CHAR(36) NOT NULL,
+    amount DECIMAL(12,2) NOT NULL,
+    reason VARCHAR(60) NOT NULL,
+    notes VARCHAR(200) NOT NULL,
+    confirmed BOOLEAN NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (refund_id,revision),
+    FOREIGN KEY (refund_id) REFERENCES refund_review(refund_id),
+    FOREIGN KEY (preview_id) REFERENCES refund_preview(preview_id)
+) ENGINE=InnoDB;
+
+INSERT INTO refund_review (refund_id,source,status,customer_message,created_at)
+SELECT a.refund_id,'LEGACY',
+    IF(p.preview_status='CONSUMED' AND p.confirmation_snapshot IS NOT NULL,'PENDING_REVIEW','NEEDS_INFO'),
+    IF(p.preview_status='CONSUMED' AND p.confirmation_snapshot IS NOT NULL,NULL,'请重新确认这笔历史模拟退款申请。'),
+    a.created_at
+FROM refund_application a JOIN refund_preview p ON p.preview_id=a.preview_id
+WHERE a.application_status='PENDING';
+
+INSERT INTO refund_review_revision
+SELECT a.refund_id,1,a.preview_id,a.amount,a.reason,COALESCE(a.notes,''),r.status='PENDING_REVIEW',a.created_at
+FROM refund_application a JOIN refund_review r ON r.refund_id=a.refund_id;
+
+CREATE TABLE staff_refund_form (
+    form_id CHAR(36) PRIMARY KEY,
+    handoff_id CHAR(36) NOT NULL,
+    customer_id VARCHAR(64) NOT NULL,
+    order_id VARCHAR(40) NOT NULL,
+    thread_id VARCHAR(80) NOT NULL,
+    sender_id CHAR(36) NOT NULL,
+    status ENUM('OPEN','SUBMITTED','CANCELLED') NOT NULL DEFAULT 'OPEN',
+    version BIGINT NOT NULL DEFAULT 1,
+    latest_preview_id CHAR(36) NULL,
+    refund_id CHAR(36) NULL,
+    active_order_id VARCHAR(40) GENERATED ALWAYS AS (IF(status='OPEN',order_id,NULL)) STORED,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UNIQUE KEY uk_staff_form_active (active_order_id),
+    KEY idx_staff_form_thread (customer_id,thread_id,status),
+    FOREIGN KEY (order_id) REFERENCES sales_order(order_id),
+    FOREIGN KEY (refund_id) REFERENCES refund_application(refund_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE refund_review_preview (
+    preview_id CHAR(36) PRIMARY KEY,
+    form_id CHAR(36) NULL,
+    refund_id CHAR(36) NULL,
+    version BIGINT NOT NULL,
+    FOREIGN KEY (preview_id) REFERENCES refund_preview(preview_id),
+    FOREIGN KEY (form_id) REFERENCES staff_refund_form(form_id),
+    FOREIGN KEY (refund_id) REFERENCES refund_review(refund_id),
+    CHECK ((form_id IS NULL) <> (refund_id IS NULL))
+) ENGINE=InnoDB;
+
+CREATE TABLE refund_review_history (
+    event_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    refund_id CHAR(36) NOT NULL,
+    revision BIGINT NOT NULL,
+    actor_id CHAR(36) NULL,
+    action VARCHAR(24) NOT NULL,
+    from_status VARCHAR(24) NULL,
+    to_status VARCHAR(24) NOT NULL,
+    opinion VARCHAR(500) NULL,
+    check_snapshot JSON NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    KEY idx_refund_history (refund_id,event_id),
+    FOREIGN KEY (refund_id) REFERENCES refund_review(refund_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE refund_review_ticket (
+    refund_id CHAR(36) NOT NULL,
+    ticket_id VARCHAR(40) NOT NULL,
+    PRIMARY KEY (refund_id,ticket_id),
+    KEY idx_review_ticket (ticket_id,refund_id),
+    FOREIGN KEY (refund_id) REFERENCES refund_review(refund_id),
+    FOREIGN KEY (ticket_id) REFERENCES service_ticket(ticket_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE ticket_resolution (
+    ticket_id VARCHAR(40) PRIMARY KEY,
+    actor_id CHAR(36) NOT NULL,
+    conclusion VARCHAR(500) NOT NULL,
+    internal_note VARCHAR(500) NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    FOREIGN KEY (ticket_id) REFERENCES service_ticket(ticket_id)
+) ENGINE=InnoDB;
+
+ALTER TABLE live_handoff_event
+    ADD COLUMN event_type VARCHAR(24) NOT NULL DEFAULT 'MESSAGE',
+    ADD COLUMN resource_id CHAR(36) NULL;
+-- @end
+
+-- V11 管理员日志中心
+-- 保存登录审计与 Agent 运行终态、调用关联和代理耗时，并为日志查询追加索引。
+-- @migration portal V11__admin_log_center.sql
+CREATE TABLE sys_login_log (
+    id CHAR(36) PRIMARY KEY,
+    account_id CHAR(36),
+    username VARCHAR(64),
+    role VARCHAR(24),
+    action VARCHAR(16) NOT NULL,
+    result VARCHAR(16) NOT NULL,
+    fail_code VARCHAR(64),
+    ip_address VARCHAR(45),
+    browser VARCHAR(32),
+    created_at DATETIME(6) NOT NULL,
+    KEY idx_login_time (created_at, id),
+    KEY idx_login_user_time (username, created_at, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+ALTER TABLE sys_operation_log
+    MODIFY customer_id VARCHAR(64) NULL,
+    ADD KEY idx_operation_time (created_at, id),
+    ADD KEY idx_operation_actor_time (actor_id, created_at, id);
+
+CREATE TABLE agent_run_log (
+    id CHAR(36) PRIMARY KEY,
+    account_id CHAR(36) NOT NULL,
+    username VARCHAR(64) NOT NULL,
+    customer_id VARCHAR(64) NOT NULL,
+    kind VARCHAR(24) NOT NULL,
+    thread_id VARCHAR(80),
+    turn_id CHAR(36),
+    task_id VARCHAR(80),
+    provider VARCHAR(48),
+    status VARCHAR(24) NOT NULL,
+    transport VARCHAR(24),
+    error_code VARCHAR(64),
+    created_at DATETIME(6) NOT NULL,
+    started_at DATETIME(6),
+    finished_at DATETIME(6),
+    duration_ms BIGINT UNSIGNED,
+    proxy_ms BIGINT UNSIGNED,
+    expected_calls INT UNSIGNED,
+    KEY idx_run_time (created_at, id),
+    KEY idx_run_user_time (account_id, created_at, id),
+    KEY idx_run_thread (thread_id, created_at),
+    UNIQUE KEY uk_run_turn (turn_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+ALTER TABLE ai_llm_call_log ADD KEY idx_call_time (started_at, id);
+-- @end

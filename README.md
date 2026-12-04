@@ -108,7 +108,7 @@ test -e .env || cp deploy/release.env.example .env
 docker compose up -d --wait --wait-timeout 120
 ```
 
-启动 MySQL 和 Chroma 并等待健康检查通过。业务表由 Java 首次启动时的 Flyway 迁移自动创建。
+启动 MySQL 和 Chroma 并等待健康检查通过。业务表由 Java 启动时通过 Flyway 自动创建或升级。迁移与逐版说明集中在 [db/migrations.sql](java-business-api/src/main/resources/db/migrations.sql)。
 
 ### 4. 启动三个应用
 

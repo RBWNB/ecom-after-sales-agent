@@ -20,7 +20,7 @@
 可核查源码：
 
 - [PortalController](../java-business-api/src/main/java/edu/demo/aftersales/controller/PortalController.java)、[PortalAccounts](../java-business-api/src/main/java/edu/demo/aftersales/service/portal/PortalAccounts.java)、[PortalAccessFilter](../java-business-api/src/main/java/edu/demo/aftersales/config/PortalAccessFilter.java)。
-- [SysOperationLog](../java-business-api/src/main/java/edu/demo/aftersales/entity/SysOperationLog.java)、[V8](../java-business-api/src/main/resources/db/portal/V8__add_portal_accounts.sql)、[RefundReviews](../java-business-api/src/main/java/edu/demo/aftersales/service/business/RefundReviews.java)。
+- [SysOperationLog](../java-business-api/src/main/java/edu/demo/aftersales/entity/SysOperationLog.java)、[V8](../java-business-api/src/main/resources/db/migrations.sql)、[RefundReviews](../java-business-api/src/main/java/edu/demo/aftersales/service/business/RefundReviews.java)。
 - [AiLlmCallLog](../java-business-api/src/main/java/edu/demo/aftersales/entity/AiLlmCallLog.java)、[LlmCallLogController](../java-business-api/src/main/java/edu/demo/aftersales/controller/LlmCallLogController.java)、[call_logging.py](../agent/src/after_sales_agent/call_logging.py)。
 - [conversations.py](../agent/src/after_sales_agent/conversations.py)、[session_store.py](../agent/src/after_sales_agent/session_store.py)、[AdminWorkspace.vue](../web/src/AdminWorkspace.vue)。
 
