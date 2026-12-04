@@ -113,8 +113,12 @@ def launch(log: Path, command: list[str], env: dict, cwd: Path):
     try:
         yield child
     finally:
-        with suppress(ProcessLookupError):
-            os.killpg(child.pid, signal.SIGTERM)
+        if child.poll() is None:
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+            except (ProcessLookupError, PermissionError):
+                if child.poll() is None:
+                    child.terminate()
         try:
             child.wait(timeout=8)
         except subprocess.TimeoutExpired:
