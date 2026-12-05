@@ -221,6 +221,8 @@ InnoDB、utf8mb4/utf8mb4_0900_ai_ci；UTC DATETIME(6)，UI 按本地时区展示
 
 ## 7. RAG 与证据门控
 
+2026-12-05 按 C98 核对：当前 `rag.py` 仍为单轮向量召回，`graph.py` 未实现基于前轮证据的再次检索；受管契约限制演示 FAQ，尚不支持长文上传与整版分块发布。新增[店铺文档知识库与受控多跳方案](KNOWLEDGE_RAG_PROPOSAL.md)建议复用本节权威校验与删除契约，具体发布、混合检索和循环门禁仍待确认。本段不改变以下实际架构与历史验收性质。
+
 受管FAQ由Java权威源记录提供，六条旧演示FAQ通过显式种子脚本导入，保留原ID/版本及逐字正文。仍按一问一答切片，标题、分类、常见问法、答复、标签参与索引；Chroma在有界候选窗口内检索，再经Java权威校验形成至多3条有效候选。来源版本`version`与记录内容版`content_version=1`分开，删除同步revision不冒充正文版本。正式政策生效日期、长文切片和复杂版本发布未实现。
 
 `AGENT_MODEL_PROVIDER=mock` 只替换聊天/核验适配器，不禁用DashScope查询Embedding。S1显式使用空API Key验证FAQ的 `verification_error` 降级，未复制旧Chroma、未建索引或发起付费调用。聊天provider、Embedding和业务存储模式须分别记录。
