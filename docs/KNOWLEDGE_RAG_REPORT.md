@@ -1,6 +1,6 @@
 # C99/C100 文档知识库实施记录
 
-日期：2026-12-05。本轮交付 **K1 文档导入与解析确认**，停在切片边界。**K2–K5 尚未实施，不能宣称已支持文档 RAG 或多跳问答。** 授权继续有效，后续从 K2 接续，不需重申无付费实施授权；真实模型验证仍另批。
+日期：2026-12-05。当前已交付 **K1导入与C104 K2分块/整版发布**，完成K2即停，**K3–K5未开始，文档问答与多跳尚未接入**。最新实现、实际验证及边界见第7节；第1–6节保留K1和准备阶段历史事实。真实模型验证仍另批。
 
 需求以 [KNOWLEDGE_RAG_PROPOSAL](KNOWLEDGE_RAG_PROPOSAL.md) 为准；工程契约见 [实施计划](KNOWLEDGE_RAG_PLAN.md)。C99 批准四格式、单店、明确证据关系、无付费实施。实际发现 macOS 在沙箱内外均拒绝进程地址空间硬限后，C100 确认改用本地 Linux 解析容器。没有擅自放宽为采样内存监测。
 
@@ -85,3 +85,63 @@ TXT/MD 严格 UTF-8，DOCX 用标准库解析段落/标题/简单表格并重复
 新增结构化分块与清单基础函数，未接线到业务任务。使用真实本地tiktoken编码执行4项分块用例通过：Unicode连续span/token上限/重叠、表头单位定位、父块及版本隔离、超限拒绝。结合前次6项，共10项针对性测试通过；不将它们称为完整回归或双索引发布验收。
 
 本轮未完成K2：没有Java INDEX/DELETE执行器、双清单原子发布、chunk表写入或UI索引状态接线；未启动独立MySQL/服务，未跑浏览器和双服务重启故障矩阵，未写向量collection。后续必须完成这些内容才可交付K2。新增准备提交仅本地保存，未推送；只推送了用户指定的K1 d4d0fc7。K3未开始，历史指标及旧库/账本不变。
+
+## 7. C104 K2 完成交付（2026-12-05）
+
+本节是当前实现与验收结果。第1–6节保留K1及分块准备时的历史性质。用户本轮要求按计划第9节改造并完成K2，完成即停；**本轮已完成K2，不进入K3，文档仍未接入客服检索或问答。** C99/C104的无付费授权沿用，没有读取/加载供应商Key，没有Qwen或真实Embedding调用，不继承旧账本。
+
+### 7.1 实现内容与发布边界
+
+父块严格绑定已确认解析快照中的原始段落；段内子块优先3句，4句为2+2、5句为3+2、7句为3+2+2，单句父段允许单句子块。列表按条目保存，表格保留结构、表头与单位；不跨父段/商品凑句。保留标点、空白、Unicode代码点span和原定位，超600本地token或父子合计1000块失败关闭。cl100k_base只作本地保护，不是千问分词或计费依据。
+
+Java校验并保存不可变父/子块，适用商品/材料沿版本外键继承。全源摘要覆盖父子关系、顺序、hash及定位；Fake Chroma和本地BM25只含同一组子块，父块不重复向量化。指纹使用`split-c104-v1`和`fake-knowledge-v1`，与旧FAQ及未来真实向量隔离。整个迁移入口文件未改，仍使用K1已迁移的V12四表；无V13、无依赖升级。
+
+Java执行“短事务领取→Agent PREPARE→短事务暂存→事务外BUILD→短事务双清单对账及原子切换”。Agent只经认证HTTP取Java快照和块，不直接写业务MySQL；本地Chroma、BM25是派生索引。每次写入前后核验当前租约/目标/状态，后台线程最多2个，同版本串行且取消不提前释放锁。自动重试最多3次；失败保留安全码与暂存块，原任务可重试。较旧版本迟到不能替换较新发布版；旧发布版在新版失败时保留，新版发布后旧版退役并清理。
+
+删除提交先撤销发布指针、退役全部版本，旧INDEX回执无效；双索引后台清理及重试不会复活来源。锁后使用当前读防止重复读旧快照覆盖删除。公开接口没有手动设置READY的入口。详情增加`index_published/effective/test_only/cleanup_state`，本片`effective=false`且`test_only=true`；页面明确“索引已发布（问答尚未接入）”，展示失败/清理状态和对应重试。
+
+`knowledge.enabled`、`knowledge.index.enabled`默认关闭；K2索引模式仅显式Fake及`knowledge_k2_verify_`独立collection。没有接线FAQ检索、聊天路由、退款、工单或HITL。Redis父正文缓存仍是计划第9.4节建议；K2没有父段检索/展开读路径，本片不新增Redis运行组件或把缓存作为发布许可。
+
+### 7.2 实际测试与证据
+
+以下均为本轮真实运行结果；Fake只证明流程、幂等和门禁，不证明真实向量召回、中文语义或多跳效果。证据保存在本机忽略目录`work/knowledge/`，不把原件、运行凭据或数据库提交Git。
+
+| 验证 | 最终结果 | 证据/范围 |
+|---|---|---|
+| Python全量unittest | **477通过，0失败，0跳过** | `k2-python-tests.log`；含C104分句5项、词表/词法已有用例、真实本地Chroma派生写入故障7项及索引服务认证2项，原业务回归同跑 |
+| Java针对性测试 | **23通过，0失败，0跳过** | `k2-java-tests.log`、`k2-java-summary.json`和surefire XML：独立MySQL K1 6、K2 9、内容/存储3、迁移1、权限4。不是全部历史MySQL库的回归 |
+| Node全部现有测试 | **42通过，0失败，0跳过** | `k2-node-tests.log`；包含READY明确不代表文档问答接入 |
+| Web构建、Java打包 | **通过** | `k2-web-build.log`、`k2-java-build.log`；打包使用`-DskipTests`，不计为额外测试通过 |
+| 解析镜像 | **显式构建通过** | 锁定镜像与依赖缓存构建；实际解析仍`--pull=never`、禁网及资源限制，不在请求时下载 |
+| 独立库迁移/校验 | **通过** | Java实际校验V1–V12；`k2-db-evidence.json`记录12项success及checksum，V12为`-1115550784`。`k2-migration-bytes.json`证明入口全文与`eb7c01e`逐字节一致 |
+| Chrome上传→确认→待索引 | **通过** | `k2-browser-prepare.json`及`k2-pending.png`；实际Java保存原件、Linux解析容器预览、页面显式确认 |
+| 过期任务及首轮双服务恢复 | **通过** | `k2-recovery-before.json`：应用停止时，仅对本轮版本注入过期RUNNING租约模拟领取后中断；实际重启Java/Agent后领取第2次并发布。`k2-browser-publish.json`记录恢复 |
+| 新版失败、重试及整版替换 | **通过** | 同一publish证据：超长句FAILED、不发布，原发布版继续；页面重试原失败版本后仍失败，修正版READY，旧版RETIRED且DELETE READY |
+| 两路实际存储对账 | **通过** | `k2-indices-published.json`：版本`09478921-115e-4afc-98f9-ee4db5f9c710`有2父/2子；仅2子向量，Java全源摘要`71af4050f0bf286fa99c38d3995b2586b7e1ac144289786181668fbfb9c911b4`与两路清单匹配，所有向量1024维有限值 |
+| 第二次双服务重启与界面 | **通过** | 实际停止/重启同Java/Agent/MySQL数据与K2状态后，`k2-browser-capture.json`和`k2-ready-final.png`仍显示原READY版本；`k2-mobile-final.png`为390px完整详情、无横向溢出 |
+| 最终完整Chrome主线 | **通过** | `k2-browser-lifecycle.json`：新合成文档上传→预览→确认→READY→删除→页面重新加载，状态RETIRED、清理READY、index_published=false；`k2-deleted.png`。浏览器pageerror=0、external_requests=0 |
+| 最终双索引清空 | **通过** | `k2-indices-deleted.json`：独立collection记录数0、词法JSON文件0；不是仅检查页面状态 |
+| 数据库只读对账 | **通过** | 最后一次浏览器复跑后重新核对：`ai_llm_call_log=0`、`refund_application=0`、`service_ticket=0`，本轮浏览器范围两份文档、四个版本均退役且无当前指针，清理完成；不可变快照/块保留为历史 |
+
+故障矩阵按执行层区分：Python实际本地Chroma/BM25测试覆盖向量部分写入后失败、词法写入失败、重建执行器复用已有派生数据、重复BUILD不重算已合格向量、向量元数据损坏修复/目标漂移拒绝、在途删除和取消等待实际线程完成后清理。这里的“重建执行器”是同一测试进程内重新创建builder，不伪称为实际进程崩溃恢复；实际Java/Agent进程停止重启由上表两次主线单独证明。
+
+Java独立MySQL矩阵覆盖跨语言规范清单/Unicode原文位置、不可变块重复暂存与改写拒绝、缺任一路清单/错快照不发布、过期/旧ACK拒绝、新租约复用暂存块、三次自动重试耗尽及手动重试、旧版保留/替换/清理、较旧版本迟到不得倒切、删除后旧回执不得复活、清理重试、指纹变化不自动改目标，以及重复读事务与并发删除交叠。SQL事务测试的索引回执是合成替身，物理索引证据另列，未混算成真实模型能力。
+
+### 7.3 本轮失败与修正记录
+
+1. C104分句初测发现URL查询中的`?`被误判为句末，先复现边界再保护完整URL span，新增用例后通过；后补列表条目/Markdown表格结构用例，不用旧token主切分测试代替C104验收。
+2. 浏览器脚本第一次在登录表单尚未出现时判为已有导航，等待知识库按钮超时；后一次刷新遇到短暂登录表单随后切换已登录界面，口令框等待超时。两次均是验收脚本的登录等待竞态，未算通过。最终改为等待`/api/auth/me`结果再操作；新合成文档完整lifecycle复跑通过，原删除与首轮重启证据保留，未复活或复用已删除来源。
+3. Java并发回归真实复现：事务先建立重复读视图，再由另一事务删除，旧retry把版本改回INDEX_PENDING（发布指针仍为空且墓碑仍在）。修正为文档锁后当前读；首次复验按旧测试预期未接受合法的状态冲突而报错，随后将预期明确为拒绝当前无须重试的清理任务。最终23项通过。原失败保存`k2-java-retry-race-before.log`，没有把失败那次测试写成通过。
+4. macOS Netty原生DNS和Flyway已测试数据库版本范围仍有既有启动提示；本轮未升级依赖。离线本地链路通过不泛化为任意部署或数据库兼容证明。
+
+### 7.4 复跑入口与未覆盖范围
+
+仅使用`.env.mysql.knowledge`的七个白名单字段，限定`after-sales-knowledge-c99`、端口3339及`after_sales_knowledge_c99`，不读其他`.env`。`scripts/verify-knowledge-k2.py`显式启用独立MySQL测试；普通Maven跳过的集成测试不计通过。
+
+复跑依次：显式构建解析镜像并启动该独立MySQL；用mvnw打包；`knowledge-k2-server.py --pause-index`配合浏览器`prepare`；停止应用后`verify-knowledge-k2-evidence.py expire`注入本次夹具；重启正常server后浏览器`publish`及`verify-knowledge-k2-indices.py published`；再次停止/重启后浏览器`capture`、`delete`，并作`verify-knowledge-k2-indices.py deleted`及`verify-knowledge-k2-evidence.py audit`。浏览器命令为`node scripts/verify_knowledge_k2_browser.cjs <phase>`，`lifecycle`可对新合成文档独立复跑完整发布/删除/刷新主线。索引检查脚本用`PYTHONPATH=agent/src agent/.venv/bin/python`，浏览器脚本仅复用本机既有Playwright/Chrome；`work`中的测试运行时不是可移植生产依赖。原件/快照与测试证据留在独立环境，不自动清理历史失败夹具。
+
+本轮没有真实Embedding适配器接入、文档检索/RRF/父段展开、问答、Redis缓存、LangGraph知识子图或多跳语义核验。K3接续点是读取READY/current_version与子块候选，经Java权威复核后融合，再按已核验parent_id有界展开；不可绕过发布和删除门禁。真实百炼效果须使用新的题单、语料、费用限额及单独授权。
+
+本轮还未证明多Agent实例共享嵌入式Chroma、进程在底层文件系统任意指令处被强杀/断电的全部恢复性质、大规模容量、全部文档排版泛化、完整读屏/浏览器组合或真实语义效果；默认限额待实测校准，不承诺时延指标。目标漂移任务不会自动改写指纹，需恢复原配置或新建版本；本片没有整库换目标重建入口。没有改写S6封存材料、旧halt/账本、旧checkpoint或原演示/封存库。
+
+收尾停止本轮Java/Agent/Web及独立MySQL，保留独立数据卷、原件和证据；仅本地Conventional Commit，不推送。类头/日期/职责说明、迁移字节、敏感路径和差异自查完成后提交。

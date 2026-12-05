@@ -106,14 +106,14 @@ async function confirm() {
   if (!confirmed.value) return
   await act(async () => {
     const result = await api.confirm(selected.value, controller.signal)
-    if (!disposed) { selected.value = result; notice.value = '已确认解析内容，等待索引完成后才可用于回答。'; confirmed.value = false; await refresh() }
+    if (!disposed) { selected.value = result; notice.value = '已确认解析内容，正在等待索引；本阶段文档问答尚未接入。'; confirmed.value = false; await refresh() }
   })
 }
 async function remove() {
   if (!deleting.value) return
   await act(async () => {
     await api.remove(selected.value.document_id, controller.signal)
-    if (!disposed) { await choose(selected.value.version_id); notice.value = '文档已失效，不再供新的知识回答使用。'; await refresh() }
+    if (!disposed) { await choose(selected.value.version_id); notice.value = '文档已失效，发布指针已撤销；后台将清理派生索引。'; await refresh() }
   })
 }
 async function retry() {
@@ -123,7 +123,7 @@ onMounted(async () => {
   await refresh()
   timer = setInterval(async () => {
     if (tab.value !== 'documents' || busy.value || disposed) return
-    if (items.value.some(item => ['PARSE_PENDING', 'PARSING', 'INDEX_PENDING', 'INDEXING'].includes(item.state))) {
+    if (items.value.some(item => ['PARSE_PENDING', 'PARSING', 'INDEX_PENDING', 'INDEXING'].includes(item.state) || ['PENDING', 'RUNNING'].includes(item.cleanup_state))) {
       await refresh(); if (selected.value) await choose(selected.value.version_id, true)
     }
   }, 3000)
@@ -139,7 +139,7 @@ onBeforeUnmount(() => { disposed = true; controller.abort(); clearInterval(timer
     </nav>
     <FaqMaintenance v-if="tab === 'faq'" />
     <section v-else class="knowledge-workspace" aria-label="店铺文档资料">
-      <div class="faq-intro"><div><h1>文档资料</h1><p>上传商品说明、材料或政策。核对解析内容并完成索引后，客服才会使用。</p></div></div>
+      <div class="faq-intro"><div><h1>文档资料</h1><p>上传商品说明、材料或政策并核对解析内容。本阶段完成索引发布，文档问答尚未接入。</p></div></div>
       <p v-if="error" class="conversation-notice error-notice" role="alert">{{ error }}</p>
       <p v-if="notice" class="conversation-notice" role="status">{{ notice }}</p>
       <div class="knowledge-columns">
@@ -178,19 +178,22 @@ onBeforeUnmount(() => { disposed = true; controller.abort(); clearInterval(timer
               <div><dt>资料性质</dt><dd>{{ selected.metadata.synthetic ? '演示资料' : '非演示资料' }}</dd></div>
             </dl>
             <p role="status">{{ selected.deleted ? '已失效' : knowledgeStates[selected.state] }} · {{ selected.file_format.toUpperCase() }}</p>
-            <p v-if="selected.state === 'FAILED'">解析未完成。请核对文件是否含可提取文字、表格结构是否清晰；可重试原任务，或上传修正后的新版本。</p>
+            <p v-if="selected.state === 'FAILED'">{{ selected.confirmed_at ? '索引未完成，当前版本尚未发布。请检查是否存在过长句子或表格行，可重试索引或上传修正版本；已有发布版继续保留。' : '解析未完成。请核对文件是否含可提取文字、表格结构是否清晰，可重试原任务或上传修正版本。' }}</p>
+            <p v-if="selected.safe_error_code">处理代码：{{ selected.safe_error_code }}</p>
+            <p v-if="selected.cleanup_state">索引清理：{{ ({ PENDING: '等待清理', RUNNING: '正在清理', READY: '已完成', FAILED: '清理失败，可重试；资料仍已失效' })[selected.cleanup_state] }}</p>
+            <button v-if="selected.cleanup_state === 'FAILED'" class="quiet-button" :disabled="busy || detailLoading" @click="retry">重试清理</button>
             <div v-if="selected.snapshot" class="knowledge-preview" role="region" aria-label="解析预览">
               <article v-for="block in selected.snapshot.blocks" :key="block.ordinal">
                 <p>{{ block.heading_path.join(' / ') || '正文' }} · {{ Object.entries(block.locator).map(([key, value]) => `${({page:'页', paragraph:'段', table:'表', row:'行'})[key]} ${value}`).join(' / ') }}</p>
                 <pre>{{ block.text }}</pre>
               </article>
             </div>
-            <div v-if="!selected.deleted" class="knowledge-actions">
+            <div v-if="!selected.deleted && selected.state !== 'RETIRED'" class="knowledge-actions">
               <template v-if="selected.state === 'AWAITING_CONFIRMATION'">
                 <label><input v-model="confirmed" type="checkbox" :disabled="busy || detailLoading">我已核对解析内容、适用范围和演示标识，可供客服引用</label>
                 <button class="primary-button" :disabled="busy || detailLoading || !confirmed" @click="confirm">确认内容并等待索引</button>
               </template>
-              <button v-if="selected.state === 'FAILED'" class="quiet-button" :disabled="busy" @click="retry">重试解析</button>
+              <button v-if="selected.state === 'FAILED'" class="quiet-button" :disabled="busy" @click="retry">{{ selected.confirmed_at ? '重试索引' : '重试解析' }}</button>
               <button class="quiet-button" :disabled="busy || detailLoading" @click="replaceVersion">上传新版本</button>
               <label><input v-model="deleting" type="checkbox" :disabled="busy || detailLoading">确认使整份文档及所有版本失效</label>
               <button class="quiet-button" :disabled="busy || detailLoading || !deleting" @click="remove">删除文档</button>

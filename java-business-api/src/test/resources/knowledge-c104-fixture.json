@@ -1,0 +1,137 @@
+{
+  "version_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  "snapshot": {
+    "schema_version": 1,
+    "parser_version": "parser-v1",
+    "blocks": [
+      {
+        "ordinal": 0,
+        "kind": "paragraph",
+        "heading_path": [
+          "A17"
+        ],
+        "text": "面料🧵采用F03。含棉80%。低温洗涤。不可烘干。",
+        "locator": {
+          "paragraph": 1
+        }
+      },
+      {
+        "ordinal": 1,
+        "kind": "table_row",
+        "heading_path": [
+          "A17"
+        ],
+        "text": "面料 | 含量(%)\n棉 | 80",
+        "locator": {
+          "table": 1,
+          "row": 2
+        }
+      }
+    ]
+  },
+  "chunks": [
+    {
+      "chunk_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa:p:0",
+      "ordinal": 0,
+      "parent_id": null,
+      "text": "面料🧵采用F03。含棉80%。低温洗涤。不可烘干。",
+      "text_hash": "d1be132545f637801611330452ba7c6df5d50fd0554417fbf6ea887dc52a8e60",
+      "locator": {
+        "paragraph": 1
+      },
+      "metadata": {
+        "source_ordinal": 0,
+        "heading_path": [
+          "A17"
+        ],
+        "source_kind": "paragraph",
+        "kind": "parent",
+        "start": 0,
+        "end": 25
+      }
+    },
+    {
+      "chunk_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa:p:0:c:0",
+      "ordinal": 1,
+      "parent_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa:p:0",
+      "text": "面料🧵采用F03。含棉80%。",
+      "text_hash": "76afc1c507ead7477918ebd78343cd70b3d3c8c453feb3780546d70ede82ae8e",
+      "locator": {
+        "paragraph": 1
+      },
+      "metadata": {
+        "source_ordinal": 0,
+        "heading_path": [
+          "A17"
+        ],
+        "source_kind": "paragraph",
+        "kind": "child",
+        "start": 0,
+        "end": 15
+      }
+    },
+    {
+      "chunk_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa:p:0:c:1",
+      "ordinal": 2,
+      "parent_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa:p:0",
+      "text": "低温洗涤。不可烘干。",
+      "text_hash": "30d8a4006095e2fee0af0d34fa63f273994b35b29db5025c1177f9bc008496cb",
+      "locator": {
+        "paragraph": 1
+      },
+      "metadata": {
+        "source_ordinal": 0,
+        "heading_path": [
+          "A17"
+        ],
+        "source_kind": "paragraph",
+        "kind": "child",
+        "start": 15,
+        "end": 25
+      }
+    },
+    {
+      "chunk_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa:p:1",
+      "ordinal": 3,
+      "parent_id": null,
+      "text": "面料 | 含量(%)\n棉 | 80",
+      "text_hash": "da9e4184bd2d075a24cb6b38902e6cfed68477fcd967fe57a5c9b23e2f17b71b",
+      "locator": {
+        "table": 1,
+        "row": 2
+      },
+      "metadata": {
+        "source_ordinal": 1,
+        "heading_path": [
+          "A17"
+        ],
+        "source_kind": "table_row",
+        "kind": "parent",
+        "start": 0,
+        "end": 17
+      }
+    },
+    {
+      "chunk_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa:p:1:c:0",
+      "ordinal": 4,
+      "parent_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa:p:1",
+      "text": "面料 | 含量(%)\n棉 | 80",
+      "text_hash": "da9e4184bd2d075a24cb6b38902e6cfed68477fcd967fe57a5c9b23e2f17b71b",
+      "locator": {
+        "table": 1,
+        "row": 2
+      },
+      "metadata": {
+        "source_ordinal": 1,
+        "heading_path": [
+          "A17"
+        ],
+        "source_kind": "table_row",
+        "kind": "child",
+        "start": 0,
+        "end": 17
+      }
+    }
+  ],
+  "manifest_hash": "52deb4be774c6d118cca0b248fa5e82baec42260eff027da63b8ba2a22310fea"
+}

@@ -70,7 +70,7 @@ public class KnowledgeService {
     }
     private Map<String,Object> project(Map<String,Object> row) {
         var result=new java.util.LinkedHashMap<String,Object>();
-        for (String key:Set.of("version_id","document_id","file_hash","file_bytes","file_format","state","snapshot_hash","confirmed_at","created_at","safe_error_code")) result.put(key,row.get(key));
+        for (String key:Set.of("version_id","document_id","file_hash","file_bytes","file_format","state","snapshot_hash","confirmed_at","created_at","safe_error_code","cleanup_state")) result.put(key,row.get(key));
         for (String key:java.util.List.of("confirmed_at","created_at")) result.put(key,utc(row.get(key)));
         result.put("deleted",row.get("deleted_at")!=null); result.put("scope_id",row.get("scope_id"));
         try {
@@ -78,7 +78,9 @@ public class KnowledgeService {
             result.put("snapshot",row.get("snapshot_json")==null ? null : json.readTree((String)row.get("snapshot_json")));
         } catch (java.io.IOException invalid) { throw new IllegalStateException("权威快照不可读",invalid); }
         // Task errors are safe codes; file keys and leases are never public projections.
-        result.put("effective","READY".equals(row.get("state")) && row.get("deleted_at")==null);
+        result.put("index_published","READY".equals(row.get("state")) && row.get("deleted_at")==null && row.get("version_id").equals(row.get("current_version_id")));
+        result.put("effective",false); // K3 has not connected documents to answering.
+        result.put("test_only",true);
         return result;
     }
     private static Object utc(Object value) {

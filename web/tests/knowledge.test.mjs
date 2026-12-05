@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createKnowledgeTransport, knowledgeMetadata, validateKnowledgeFile } from '../src/knowledgeTransport.js'
+import { createKnowledgeTransport, knowledgeMetadata, knowledgeStates, validateKnowledgeFile } from '../src/knowledgeTransport.js'
 
 test('document metadata exposes only input fields and never accepts a client scope', () => {
   const metadata = knowledgeMetadata({ title: ' A17 ', category: '商品', products: 'A17，A18', materials: ' F03 ', aliases: '', synthetic: false, scope_id: 'other' }, 'stable-id')
@@ -26,4 +26,9 @@ test('upload uses only Java multipart and confirmation binds the authority snaps
 test('failed operation responses never echo untrusted server data', async () => {
   const api = createKnowledgeTransport(async () => new Response('secret path and raw source', { status: 500 }))
   await assert.rejects(() => api.detail('v1'), error => !error.message.includes('secret') && error.message.includes('尚未确认'))
+})
+
+test('K2 published status explicitly says document answering is not connected', () => {
+  assert.match(knowledgeStates.READY, /索引已发布/)
+  assert.match(knowledgeStates.READY, /问答尚未接入/)
 })

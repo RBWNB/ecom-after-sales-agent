@@ -169,7 +169,7 @@ docker compose up -d --wait --wait-timeout 120
 | [v1.0 版本说明](docs/RELEASE_V1.0.md) | v1.0 功能范围、环境基线与验收记录 |
 | [客服退款表单与统一审核](docs/STAFF_REFUND_REVIEW_REPORT.md) | v1.1 人工表单、审核队列与验收证据 |
 | [管理员日志中心](docs/ADMIN_LOG_CENTER_REPORT.md) | v1.1 四类日志、关联明细与读取审计 |
-| [文档知识库 K1](docs/KNOWLEDGE_RAG_REPORT.md) | 可选文档导入与禁网解析；索引、检索和多跳仍待 K2–K5 |
+| [文档知识库 K1/K2](docs/KNOWLEDGE_RAG_REPORT.md) | 可选导入、禁网解析、C104父子块与独立Fake双索引整版发布；文档检索/问答仍待K3–K5 |
 | [架构基线](docs/ARCHITECTURE.md) | 技术版本、图流程、API 与数据库设计 |
 | [项目范围](docs/PROJECT_BRIEF.md) | 需求、MVP 与完成状态 |
 | [S7 操作手册](docs/S7_RUNBOOK.md) | 部署、备份与恢复 |

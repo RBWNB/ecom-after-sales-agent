@@ -1,8 +1,8 @@
 # C99 文档知识库实施计划
 
-当前进度：K1 已交付；K2 准备与分块基础测试已推进，C101 词表已校验，整版发布尚未完成；K3–K5 未开始。K2 断点见第7节，实际验证边界见 [实施记录](KNOWLEDGE_RAG_REPORT.md)。
+当前进度：K1、C104 K2 已交付；K2完成即停，K3–K5未开始。接线契约与门槛结果见第10节，实际验证边界见 [实施记录](KNOWLEDGE_RAG_REPORT.md)。
 
-2026-12-05。唯一需求基线：[已采纳方案](KNOWLEDGE_RAG_PROPOSAL.md)。范围和授权见 DECISIONS C99。当前仅冻结工程契约，不代表实现或验收通过；实际结果见 KNOWLEDGE_RAG_REPORT。
+2026-12-05。唯一需求基线：[已采纳方案](KNOWLEDGE_RAG_PROPOSAL.md)。范围和授权见 DECISIONS C99。本计划冻结工程契约，计划条目不代替实际验收；最新实现及验证结果见KNOWLEDGE_RAG_REPORT。
 
 ## 1. 数据与迁移
 
@@ -44,7 +44,7 @@ TXT/MD 用标准库 UTF-8 严格解码；DOCX 用 zipfile + ElementTree，保留
 
 解析快照 JSON schema=1：parser_version、blocks（ordinal/kind/heading_path/text/locator）；Java 重新校验序号、长度、字段白名单和定位，再计算规范 JSON SHA256。正文规范化仅 CRLF→LF、Unicode NFC、段边空白裁剪，保留原文映射。
 
-K2 按最新 C104 以原始段落为父块，子块在同一父段落内按2–3句划分；不再以300–600 token作为主切分标准。原600 token上限建议仅作异常保护，首版默认不重叠；表格保留行及表头单位，不将不同行/不同商品为凑句合并。历史结构切片函数尚未按C104改造。指纹 `knowledge-v1|parser-v1|split-v1|embedding_model|dimension|cosine|collection|lexical-v1`，与 faq-v1 分开。每个版本快照、块 ID/hash、两路索引清单匹配后才能 READY + 原子切换 current_version_id。失败保留旧发布版，删除/撤销绝不回退。
+K2 按最新 C104 以原始段落为父块，子块在同一父段落内按2–3句划分；不再以300–600 token作为主切分标准。原600 token上限建议仅作异常保护，首版默认不重叠；表格保留行及表头单位，不将不同行/不同商品为凑句合并。C104改造与当前指纹见第10节。指纹 `knowledge-v1|parser-v1|split-v1|embedding_model|dimension|cosine|collection|lexical-v1`，与 faq-v1 分开。每个版本快照、块 ID/hash、两路索引清单匹配后才能 READY + 原子切换 current_version_id。失败保留旧发布版，删除/撤销绝不回退。
 
 Java 导入设置可用 `knowledge.max-bytes/max-characters/max-blocks` 收紧；Python 解析设置用 `KNOWLEDGE_PARSE_FILE_BYTES/PAGES/CHARACTERS/BLOCKS/ZIP_ENTRIES/ZIP_BYTES/ZIP_ENTRY_BYTES/ZIP_RATIO/MEMORY_BYTES/CPU_SECONDS`，及 `KNOWLEDGE_PARSE_TIMEOUT_SECONDS/CONCURRENCY` 收紧。首版禁止突破上述安全上限，增大须重新校准；镜像用 `KNOWLEDGE_PARSER_IMAGE` 显式指定，不在解析时自动拉取。
 
@@ -94,7 +94,7 @@ Java 导入设置可用 `knowledge.max-bytes/max-characters/max-blocks` 收紧�
 
 ## 9. C102–C104 百炼、段落/句子父子分块及 Redis 对齐
 
-日期：2026-12-05。本节是最新需求及实现建议；K2此前的准备代码和通过项保留原性质。当前仍未完成K2，不进入K3。C104指定的段落/两三句规则优先于前文及旧代码的token主切分策略。用户允许引入Redis，但下列具体缓存策略/参数属于建议，不伪装成已实现或已逐项确认。
+日期：2026-12-05。本节是最新需求及实现建议；K2此前的准备代码和通过项保留原性质。本节设计对齐时仍未完成K2，当前结果见第10节及报告。C104指定的段落/两三句规则优先于前文及旧代码的token主切分策略。用户允许引入Redis，但下列具体缓存策略/参数属于建议，不伪装成已实现或已逐项确认。
 
 ### 9.1 Embedding 与本地计量分工
 
@@ -111,7 +111,7 @@ cl100k_base只用于已获C101授权的本地长度检查，不是Embedding模�
 - 子块保存parent_id、同父内顺序、Unicode代码点start/end及text_hash。正文必须为父段连续子串；分句空白和标点保留在原span中，不能重组后伪称连续引文。Java验证使用代码点到UTF-16的转换。
 - 父/子记录共同计入1000块总限。短段父子文本相同是合法情况，但只对子记录向量化一次。
 
-当前 `knowledge_split.py` 是token主切分的准备实现，只证明旧规则的基础，不符合本节最终句子优先契约；需修改和新增句界/尾组/表格/超长段测试，不拿原4项分块用例当新规则验收。
+对齐时的 `knowledge_split.py` 是token主切分准备实现，原4项分块用例只证明旧规则基础。当前已按本节改造并补句界/尾组/列表/表格/超限验收，见第10节，不以旧测试替代新规则验证。
 
 ### 9.3 两类清单，子块入索引，父块不重复向量化
 
@@ -140,3 +140,39 @@ cl100k_base只用于已获C101授权的本地长度检查，不是Embedding模�
 参考：[Redis淘汰策略](https://redis.io/docs/latest/develop/reference/eviction/)、[持久化选项](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/)。Redis只缓存可重建副本；MySQL权威与C28不变。该分工与用户允许引入Redis并不冲突，也未将尚未采纳的参数变为确认项。
 
 父子分块解决命中精度与上下文完整性，多跳仍须由K4按已核验证据发起后续查询；父子映射不等于商品到面料/政策的事实关系。当前仅记录设计对齐，不接线K3/K4，不发起真实模型调用。
+
+## 10. C104 K2 接线契约及完成状态（2026-12-05）
+
+本轮用户明确要求按第9节改造分块、完成K2全部接线和验收后即停。沿用C99/C104，不进入K3，不引入付费运行方式。第7–9节的未完成描述保留为准备阶段记录；本节及报告第7节是当前状态。
+
+### 10.1 冻结的实现契约
+
+- 继续使用K1已经创建的V12四表，本片无需新增字段或迁移；整个`migrations.sql`与接续前字节相同。父子块共用`knowledge_chunk`，父`parent_id=NULL`，子绑定父ID；商品、材料等适用范围通过版本外键继承不可变`metadata_json`，不由分句器推断。
+- 段落父ID=`{version}:p:{source_ordinal}`，子ID=`{parent}:c:{child_ordinal}`。`ordinal`是整版顺序；`locator_json`保留原定位；块元数据固定`source_ordinal/heading_path/source_kind/kind/start/end`，start/end按Unicode代码点计数。空白标点保留，子块连续、无重叠、完整覆盖各父块。
+- 段落内优先3句，4句分2+2、5句分3+2、7句分3+2+2；单句父段允许单句子块。列表按原条目边界保存，不凑句；表格保留原结构/表头/单位，不跨行或商品合并。600本地token异常保护、父子合计1000块，超限失败关闭。cl100k_base固定为第8节资产，不当作百炼计费Token。
+- 全源清单包括全部父子块的ID、顺序、parent_id、text_hash、locator、metadata；按Unicode规范JSON排序键、紧凑编码计算SHA256。Java独立校验原文连续子串、代码点位置、父子归属与完整覆盖。两路派生清单仅包含排序后的子`chunk_id/text_hash`，并绑定同一全源摘要。
+- Fake指纹为`knowledge-v1|parser-v1|split-c104-v1|fake-knowledge-v1|1024|cosine|{collection}|lexical-v1`。`split-c104-v1`区别旧token主切分；编码资产及句界规则随该版本冻结，改规则须换指纹。仅接受`knowledge_k2_verify_`前缀的独立collection；不混入FAQ或真实向量，配置变化不自动改写已绑定目标。
+- 新内部读接口：GET `/internal/knowledge/versions/{id}/index-target?kind=INDEX|DELETE`，仅现有服务认证可用。返回Java当前版本、任务租约/目标/源摘要、不可变快照与已暂存块；公开详情仍不暴露租约、存储键。
+- Agent POST `/internal/admin/knowledge/index`仅接受`version_id/lease_token/fingerprint/action`。`PREPARE`返回完整块和manifest_hash；Java短事务暂存并核验；`BUILD`从Java重新取块，事务外构建Chroma Fake子向量与本地BM25，回读两路清单，返回`version_id/fingerprint/snapshot_hash/manifest_hash/vector_sources/lexical_sources`；`DELETE`清理同版本两路并回读为空才返回`deleted=true`。异常只返回稳定安全码，无原文或路径。
+- Java任务租约120秒，最多自动领取3次，单次内部HTTP窗口50秒，轮询默认1秒。Agent最多2个索引工作进入后台线程；同版本写入串行，取消须等待实际线程结束再释放锁。尚无多Agent实例并发写同一嵌入式Chroma的支持。
+- Java文档锁→任务租约/当前版本校验，锁后使用当前读，避免MySQL重复读旧快照覆盖墓碑。仅全源和两路子清单完全匹配才同事务设READY及切换current_version_id。旧版在新版本失败时保留；较旧版本迟到回执只能退役/清理，不能倒切。删除先清指针并退役，异步清理；重试清理不复活版本。没有公开手动READY接口。
+- 公开详情新增`index_published/effective/test_only/cleanup_state`；本片`effective=false`、`test_only=true`。READY文案为“索引已发布（问答尚未接入）”，与K3检索可用性分开；索引失败、清理失败可重试，安全错误码可见。
+
+### 10.2 开关与运行
+
+默认`knowledge.enabled=false`及`knowledge.index.enabled=false`。K2仅提供显式Fake索引模式：Java设置`knowledge.index.enabled=true / mode=fake / collection`；Agent设置`KNOWLEDGE_INDEX_MODE=fake / KNOWLEDGE_INDEX_PATH / KNOWLEDGE_INDEX_COLLECTION / KNOWLEDGE_TOKENIZER_PATH`。目标与本地词表必须显式提供，真实Embedding不在本次授权内，不新增供应商或模型日志。
+
+`scripts/knowledge-k2-server.py`复用独立配置，只白名单加载MySQL字段和合成服务凭据，清空供应商配置、不加载dotenv，单独使用K2状态/索引目录。`--pause-index`用于持久排队/恢复验收。Java仅在jdbc-blocking中编排同步数据库工作，耗时HTTP/Chroma/BM25均在短事务外。既有FAQ、聊天图、退款、工单和HITL没有接入文档路径。
+
+Redis第9.4节仍是缓存建议，本片没有父段检索/展开读路径，故不新增Redis组件、客户端或缓存部署参数；该部分与K3读取路径另行落实，不作为K2发布许可。未升级依赖。
+
+### 10.3 K2门槛结果
+
+- [x] C104句界/尾组、Unicode原文位置、列表/表头/单位、600 token与总块限额、跨版本ID和指纹。
+- [x] Java不可变暂存、双清单缺项拒绝、过期/旧ACK、有限重试、目标漂移不自动重建、新版失败保留旧发布版、旧版本迟到不能倒切。
+- [x] 实际本地Chroma与BM25的部分写入失败、恢复幂等、在途删除、取消串行化、双清理；Fake不代表语义能力。
+- [x] 独立MySQL实际V12校验、租约恢复及并发删除/重复读重试回归，模型日志/退款/工单均0。
+- [x] Chrome上传→预览→确认→READY、新版失败/重试/替换、删除/刷新、桌面与390px移动端，以及Java/Agent两次停止重启恢复。
+- [x] Python477、Java针对性23、Node42均0失败/0跳过；Web构建及Java打包通过。具体证据、失败修正及未覆盖范围见报告第7节。
+
+当前停在K2边界，K3不开始。

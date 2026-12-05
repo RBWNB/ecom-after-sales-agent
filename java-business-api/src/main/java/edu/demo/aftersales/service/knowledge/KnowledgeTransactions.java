@@ -29,8 +29,11 @@ public class KnowledgeTransactions {
     public KnowledgeTransactions(JdbcTemplate jdbc,KnowledgeContent content,KnowledgeSettings settings) {
         this.jdbc=jdbc;this.content=content;this.settings=settings;
     }
-    public Map<String,Object> version(String id) {
-        var rows=jdbc.queryForList("SELECT v.*,d.deleted_at,d.scope_id,(SELECT safe_error_code FROM knowledge_task WHERE version_id=v.version_id AND kind='PARSE') AS safe_error_code FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE v.version_id=? AND d.scope_id=?",id,settings.scope);
+    public Map<String,Object> version(String id) { return readVersion(id,false); }
+    /** 调用者先持有文档锁；当前读避免重复读旧快照覆盖已提交墓碑或退役状态。 */
+    Map<String,Object> currentVersion(String id) { return readVersion(id,true); }
+    private Map<String,Object> readVersion(String id,boolean current) {
+        var rows=jdbc.queryForList("SELECT v.*,d.deleted_at,d.scope_id,d.current_version_id,(SELECT safe_error_code FROM knowledge_task WHERE version_id=v.version_id AND kind=CASE WHEN v.state='RETIRED' THEN 'DELETE' WHEN v.confirmed_at IS NOT NULL THEN 'INDEX' ELSE 'PARSE' END) AS safe_error_code,(SELECT state FROM knowledge_task WHERE version_id=v.version_id AND kind='DELETE') AS cleanup_state FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE v.version_id=? AND d.scope_id=?" + (current?" FOR UPDATE":""),id,settings.scope);
         if (rows.isEmpty()) throw new NoSuchElementException(); return rows.getFirst();
     }
     public Map<String,Object> replay(String actor,String request,String digest) {
@@ -41,7 +44,7 @@ public class KnowledgeTransactions {
     }
     public List<Map<String,Object>> list(int offset,int limit) {
         if (offset<0 || limit<1 || limit>100) throw new IllegalArgumentException("分页无效");
-        return jdbc.queryForList("SELECT v.version_id,v.document_id,d.title,v.state,v.created_at,d.deleted_at,d.current_version_id FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE d.scope_id=? ORDER BY v.created_at DESC,v.version_id DESC LIMIT ? OFFSET ?",settings.scope,limit,offset);
+        return jdbc.queryForList("SELECT v.version_id,v.document_id,d.title,v.state,v.created_at,d.deleted_at,d.current_version_id,(SELECT state FROM knowledge_task WHERE version_id=v.version_id AND kind='DELETE') AS cleanup_state FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE d.scope_id=? ORDER BY v.created_at DESC,v.version_id DESC LIMIT ? OFFSET ?",settings.scope,limit,offset);
     }
     @Transactional
     public Map<String,Object> create(String document,String actor,JsonNode metadata,String digest,String key,String hash,int bytes,String format) {
@@ -109,13 +112,18 @@ public class KnowledgeTransactions {
     }
     @Transactional
     public Map<String,Object> retry(String id,String actor) {
-        var row=version(id);requireDocument((String)row.get("document_id"));
-        row=version(id);
-        if (!"FAILED".equals(row.get("state"))) throw new IllegalStateException("当前无需重试");
-        if (row.get("snapshot_json")!=null) throw new IllegalStateException("请使用索引恢复入口");
-        jdbc.update("UPDATE knowledge_task SET state='PENDING',attempts=0,lease_token=NULL,lease_until=NULL,safe_error_code=NULL,updated_at=? WHERE version_id=? AND kind='PARSE'",now(),id);
-        jdbc.update("UPDATE knowledge_version SET state='PARSE_PENDING' WHERE version_id=?",id);
-        audit(id,actor,"RETRY_KNOWLEDGE",now());return version(id);
+        var row=version(id);
+        var docs=jdbc.queryForList("SELECT * FROM knowledge_document WHERE document_id=? AND scope_id=? FOR UPDATE",row.get("document_id"),settings.scope);
+        if (docs.isEmpty()) throw new NoSuchElementException();
+        row=currentVersion(id);
+        boolean cleanup=row.get("deleted_at")!=null || "RETIRED".equals(row.get("state"));
+        String kind=cleanup?"DELETE":row.get("confirmed_at")!=null?"INDEX":"PARSE";
+        var tasks=jdbc.queryForList("SELECT state FROM knowledge_task WHERE version_id=? AND kind=? FOR UPDATE",id,kind);
+        if (tasks.isEmpty() || !"FAILED".equals(tasks.getFirst().get("state"))) throw new IllegalStateException("当前无需重试");
+        // Keep target and staged manifest unchanged. Cleanup retry never revives a retired source.
+        jdbc.update("UPDATE knowledge_task SET state='PENDING',attempts=0,lease_token=NULL,lease_until=NULL,safe_error_code=NULL,updated_at=? WHERE version_id=? AND kind=?",now(),id,kind);
+        if (!cleanup) jdbc.update("UPDATE knowledge_version SET state=? WHERE version_id=?","INDEX".equals(kind)?"INDEX_PENDING":"PARSE_PENDING",id);
+        audit(id,actor,"RETRY_KNOWLEDGE",now());return currentVersion(id);
     }
     @Transactional
     public void delete(String id,String actor) {
@@ -124,7 +132,11 @@ public class KnowledgeTransactions {
         if (docs.getFirst().get("deleted_at")!=null) return;
         jdbc.update("UPDATE knowledge_document SET deleted_at=?,current_version_id=NULL WHERE document_id=?",now(),id);
         jdbc.update("UPDATE knowledge_version SET state='RETIRED' WHERE document_id=?",id);
-        jdbc.update("UPDATE knowledge_task t JOIN knowledge_version v ON v.version_id=t.version_id SET t.state='FAILED',t.lease_token=NULL,t.lease_until=NULL,t.safe_error_code='SOURCE_DELETED' WHERE v.document_id=?",id);
+        jdbc.update("UPDATE knowledge_task t JOIN knowledge_version v ON v.version_id=t.version_id SET t.state='FAILED',t.lease_token=NULL,t.lease_until=NULL,t.safe_error_code='SOURCE_DELETED' WHERE v.document_id=? AND t.kind<>'DELETE'",id);
+        // Already-finished cleanup stays finished; only new INDEX targets need cleanup tasks.
+        for (var target:jdbc.queryForList("SELECT t.version_id,t.target_fingerprint FROM knowledge_task t JOIN knowledge_version v ON v.version_id=t.version_id WHERE v.document_id=? AND t.kind='INDEX' AND t.target_fingerprint IS NOT NULL",id)) {
+            jdbc.update("INSERT INTO knowledge_task(task_id,version_id,kind,state,target_fingerprint,updated_at) VALUES(?,?, 'DELETE','PENDING',?,?) ON DUPLICATE KEY UPDATE state=IF(state='READY','READY','PENDING'),lease_token=NULL,lease_until=NULL,safe_error_code=NULL,updated_at=VALUES(updated_at)",UUID.randomUUID().toString(),target.get("version_id"),target.get("target_fingerprint"),now());
+        }
         audit(id,actor,"DELETE_KNOWLEDGE",now());
     }
     private void requireDocument(String id) {

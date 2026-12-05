@@ -28,6 +28,7 @@ from after_sales_agent.handoffs import HandoffClient
 from after_sales_agent.service_auth import ServiceAuthMiddleware, internal_token, java_client
 from after_sales_agent.session_store import SessionStore
 from after_sales_agent.knowledge_import import router as knowledge_router
+from after_sales_agent.knowledge_index import router as knowledge_index_router
 from after_sales_agent.state_contracts import InvalidCursor, OwnershipDenied, SessionNotFound, StoreError
 
 THREAD_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.:/-]*$"
@@ -120,6 +121,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="After-sales LangGraph Agent", version="0.2.0", lifespan=lifespan)
 app.add_middleware(ServiceAuthMiddleware)
 app.include_router(knowledge_router)
+app.include_router(knowledge_index_router)
 
 
 @app.exception_handler(StoreError)

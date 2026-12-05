@@ -34,8 +34,8 @@
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
 | [docs/KNOWLEDGE_RAG_PROPOSAL.md](KNOWLEDGE_RAG_PROPOSAL.md) | 店铺文档导入、版本/分块、混合检索、多跳及有据回答方案，含源码核对和公开原始资料 | C98 提案；C99 已采纳，原调研状态保留历史性质 |
-| [docs/KNOWLEDGE_RAG_PLAN.md](KNOWLEDGE_RAG_PLAN.md) | C99/C100 表/API/快照/限额与分片验收契约 | K1 完成，K2–K5 未实施 |
-| [docs/KNOWLEDGE_RAG_REPORT.md](KNOWLEDGE_RAG_REPORT.md) | K1 实现、离线/独立 MySQL/真实 Chrome 及重启证据、未覆盖边界 | 仅导入与确认闭环，不宣称文档 RAG/真实模型效果 |
+| [docs/KNOWLEDGE_RAG_PLAN.md](KNOWLEDGE_RAG_PLAN.md) | C99/C100 表/API/快照/限额与分片验收契约 | K1/K2完成，K3–K5未开始 |
+| [docs/KNOWLEDGE_RAG_REPORT.md](KNOWLEDGE_RAG_REPORT.md) | K1/K2实现、离线/独立MySQL/Chrome与双服务重启、发布/清理证据 | 仅导入/索引发布闭环，文档问答未接入，不宣称真实语义效果 |
 | [docs/ADMIN_LOG_CENTER_PLAN.md](ADMIN_LOG_CENTER_PLAN.md) | 管理员登录、操作、智能体运行日志现状、页面/API/数据建议、口径与验收 | C96 实施范围与原方案 |
 | [docs/ADMIN_LOG_CENTER_REPORT.md](ADMIN_LOG_CENTER_REPORT.md) | 管理员日志中心实际接口、字段口径、V11 迁移及验收 | C96 登录模式 |
 | [docs/STAFF_REFUND_REVIEW_PROPOSAL.md](STAFF_REFUND_REVIEW_PROPOSAL.md) | 客服退款表单及实质审核的现有接口、缺口、建议契约和新对话实施提示词 | 2026-12-03 静态检查及方案交接；具体业务选择待确认，未改业务代码或运行应用验收 |

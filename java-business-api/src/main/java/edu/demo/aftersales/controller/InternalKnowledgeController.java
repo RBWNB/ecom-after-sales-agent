@@ -1,6 +1,7 @@
 package edu.demo.aftersales.controller;
 
 import edu.demo.aftersales.service.knowledge.KnowledgeService;
+import edu.demo.aftersales.service.knowledge.KnowledgeIndexTransactions;
 import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
@@ -22,9 +23,12 @@ import reactor.core.scheduler.Scheduler;
 public class InternalKnowledgeController {
     private final KnowledgeService service;
     private final Scheduler scheduler;
-    public InternalKnowledgeController(KnowledgeService service,Scheduler jdbcBlockingScheduler) { this.service=service;this.scheduler=jdbcBlockingScheduler; }
+    private final KnowledgeIndexTransactions indexes;
+    public InternalKnowledgeController(KnowledgeService service,KnowledgeIndexTransactions indexes,Scheduler jdbcBlockingScheduler) { this.service=service;this.indexes=indexes;this.scheduler=jdbcBlockingScheduler; }
     @GetMapping("/versions/{id}/source")
     public Mono<Map<String,Object>> source(@PathVariable String id) { return Mono.fromCallable(()->service.detail(id)).subscribeOn(scheduler); }
+    @GetMapping("/versions/{id}/index-target")
+    public Mono<Map<String,Object>> indexTarget(@PathVariable String id,@RequestParam String kind) { return Mono.fromCallable(()->indexes.target(id,kind)).subscribeOn(scheduler); }
     @GetMapping(value="/versions/{id}/file",produces=MediaType.APPLICATION_OCTET_STREAM_VALUE)
     public Mono<byte[]> file(@PathVariable String id) { return Mono.fromCallable(()->service.original(id)).subscribeOn(scheduler); }
 }
