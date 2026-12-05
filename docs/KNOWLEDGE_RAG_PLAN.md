@@ -1,6 +1,6 @@
 # C99 文档知识库实施计划
 
-当前进度：K1 已实现并通过本轮离线/浏览器检查；K2–K5 未开始。本轮停在 K1 切片边界，具体结果及保留项见 [实施记录](KNOWLEDGE_RAG_REPORT.md)。
+当前进度：K1 已交付；K2 正在准备，离线词表来源待确认，尚未完成；K3–K5 未开始。K2 断点见第7节，实际验证边界见 [实施记录](KNOWLEDGE_RAG_REPORT.md)。
 
 2026-12-05。唯一需求基线：[已采纳方案](KNOWLEDGE_RAG_PROPOSAL.md)。范围和授权见 DECISIONS C99。当前仅冻结工程契约，不代表实现或验收通过；实际结果见 KNOWLEDGE_RAG_REPORT。
 
@@ -73,3 +73,13 @@ Java 导入设置可用 `knowledge.max-bytes/max-characters/max-blocks` 收紧�
 ## 6. C100 解析运行补充
 
 本机 macOS 沙箱内外均拒绝 RLIMIT_AS/DATA/RSS，未绕过限制。用户选择本地 Linux 容器；新增 deploy/knowledge/parser.Dockerfile 和 scripts/build-knowledge-parser.sh，使用与 S7 相同的锁定 Python 基础镜像及唯一 pypdf 版本。原件只经 stdin，容器无网络且不挂宿主目录；取消/超时按服务生成的容器名删除本次容器。测试中的本地纯函数只检验提取逻辑，实际隔离另用 Docker 运行验证。
+
+## 7. K2 接续准备与待确认资产来源（2026-12-05）
+
+用户明确要求接续 K2、完成即停、不进入 K3；C99 无付费授权沿用，无需再次申请实施。用户另明确推送 K1 的 d4d0fc7，已完成；K2 新提交不推送。
+
+实际核对：tiktoken 0.14.0 已锁定安装，但项目/agent/work 内未找到 `.tiktoken` 词表，默认临时缓存不存在，TIKTOKEN_CACHE_DIR 和 DATA_GYM_CACHE_DIR 未配置。不能调用可能隐式下载词表的标准工厂，也不以字符数冒充 token 数。
+
+已准备本地 BM25 构建（中文二元组、完整款号与数字单位，固定 k1=1.5、b=0.75、稳定来源清单）和严格离线编码加载器。编码候选是锁定包中的 cl100k_base，词表 SHA256 为 `223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7`。加载器不调用 get_encoding，不隐式联网，缺失/错误文件失败关闭。编码资产来源尚未确认；已询问是否允许准备阶段显式下载校验（运行时仍禁下载），或由用户指定已有本地路径。没有下载词表，不把提问或等待视为同意。
+
+当前 K2 未完成：这两个模块尚未接入任务执行或发布，未改 Java、数据库、运行配置和 UI。后续先解决词表资产来源，验证真实本地 tokenizer 的正向装载与分块，再完成全部 K2 门槛；K3 不启动。
