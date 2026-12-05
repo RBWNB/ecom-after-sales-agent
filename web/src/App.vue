@@ -153,6 +153,7 @@ const approvalNotice = computed(() => {
   })[previewStatus.value]
 })
 const selectedTicket = computed(() => tickets.value.find(ticket => ticket.ticket_id === selectedTicketId.value) || null)
+const ticketStatusClasses = { 待处理: 'pending', 处理中: 'progress', 已处理: 'done' }
 const ticketSupplements = computed(() => Array.isArray(selectedTicket.value?.supplements) ? selectedTicket.value.supplements : [])
 const openTicketCount = computed(() => tickets.value.filter(ticket => ticket.status !== '已处理').length)
 const nextTicketStatus = computed(() => {
@@ -558,7 +559,7 @@ watch(selectedTicketId, () => {
       >
         <div class="ticket-row-top"><span class="ticket-type">{{ ticket.type }}</span><span class="ticket-priority" :class="ticket.priority === '高' ? 'priority-high' : ''">{{ ticket.priority }}优先级</span></div>
         <strong>{{ ticket.customer_goal }}</strong>
-        <div class="ticket-row-bottom"><span class="ticket-status" :class="ticket.status === '已处理' ? 'done' : ticket.status === '处理中' ? 'progress' : 'pending'">{{ ticket.status }}</span><span>{{ ticket.ticket_id }}</span></div>
+        <div class="ticket-row-bottom"><span class="ticket-status" :class="ticketStatusClasses[ticket.status]">{{ ticket.status }}</span><span>{{ ticket.ticket_id }}</span></div>
       </button>
     </aside>
 
@@ -598,7 +599,6 @@ watch(selectedTicketId, () => {
           <button v-if="nextTicketStatus" class="primary-button"
             :disabled="Boolean(profile && nextTicketStatus === '已处理' && !ticketConclusion.trim())"
             @click="advanceTicket">{{ nextTicketStatus === '处理中' ? '开始处理' : '标记已处理' }}</button>
-          <span v-else class="ticket-status done">已处理</span>
         </div>
         <div class="ticket-detail-content">
           <div v-if="selectedTicket.resolution?.conclusion" class="summary-card">
@@ -633,7 +633,7 @@ watch(selectedTicketId, () => {
               <p v-if="record.next_action">建议下一步 {{ record.next_action }}</p>
             </article>
           </section>
-          <div class="ticket-meta-strip"><span>优先级：{{ selectedTicket.priority }}</span><span>当前状态：{{ selectedTicket.status }}</span><span>最近更新：{{ formatDate(selectedTicket.updated_at) }}</span></div>
+          <div class="ticket-meta-strip"><span>优先级：{{ selectedTicket.priority }}</span><span class="ticket-status" :class="ticketStatusClasses[selectedTicket.status]">{{ selectedTicket.status }}</span><span>最近更新：{{ formatDate(selectedTicket.updated_at) }}</span></div>
         </div>
       </template>
       <div v-else class="ticket-detail-empty">

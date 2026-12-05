@@ -455,3 +455,7 @@ svg { flex: none; }
   .chat-heading h1 { max-width: 260px; }
   .candidate-row { align-items: flex-start; flex-direction: column; }
 }
+
+.refund-actions button.review-approve { background: var(--primary-deep); border-color: var(--primary-deep); color: var(--surface); }
+.refund-actions .review-reject { margin-inline-start: auto; border-color: var(--danger); color: color-mix(in srgb, var(--danger) 65%, var(--text-1)); }
+.refund-actions .review-reject:hover:enabled { background: var(--danger-soft); border-color: var(--danger); color: color-mix(in srgb, var(--danger) 65%, var(--text-1)); }

@@ -131,9 +131,9 @@ onMounted(() => run(loadQueue))
       <template v-if="active || selected.status === 'NEEDS_INFO'">
         <label>顾客可见的审核意见<textarea v-model="opinion" maxlength="500" rows="3" /></label>
         <div class="refund-actions">
-          <button v-if="active" type="button" :disabled="busy || !opinion.trim() || !selected.checks.eligible" @click="decide('approve')">通过模拟申请</button>
+          <button v-if="active" type="button" class="review-approve" :disabled="busy || !opinion.trim() || !selected.checks.eligible" @click="decide('approve')">通过模拟申请</button>
           <button v-if="active" type="button" :disabled="busy || !opinion.trim()" @click="decide('request_info')">退回补充</button>
-          <button type="button" :disabled="busy || !opinion.trim()" @click="decide('reject')">驳回申请</button>
+          <button type="button" class="review-reject" :disabled="busy || !opinion.trim()" @click="decide('reject')">驳回申请</button>
         </div>
       </template>
     </article>
