@@ -172,7 +172,7 @@ const eventLabels = {
   memory_compacted: '整理对话上下文', memory_summary: '整理对话上下文', budget_exhausted: '本次处理已达上限', execution_limit: '本次处理已达上限',
   task_status: '更新任务状态', task_started: '开始处理任务', task_completed: '任务处理结束', task_interrupted: '任务处理中断', question_answered: '收到补充信息', user_message: '收到用户消息',
   business_check_planned: '计划业务核验', search_faq_started: '检索售后政策',
-  knowledge_search_started: '检索店铺资料', knowledge_search_result: '资料检索结果', knowledge_evidence_result: '核验资料来源',
+  knowledge_answer: '店铺资料答复', knowledge_search_started: '检索店铺资料', knowledge_search_result: '资料检索结果', knowledge_evidence_result: '核验资料来源',
   search_faq_result: 'FAQ 检索结果', evidence_check_result: '核验政策证据',
   business_check_completed: '业务核验完成', business_check_failed: '业务核验失败',
   business_check_tool_scheduled: '补齐必需业务工具', model_step: '模型适配层',

@@ -205,6 +205,12 @@ export function businessReceipt(event) {
 }
 
 export function publicEvent(event) {
+  if (event.type === 'knowledge_answer') {
+    return {
+      ...fields(event, ['id', 'event_id', 'sequence', 'thread_id', 'task_id', 'turn_id', 'timestamp', 'type', 'schema', 'content', 'status']),
+      citations: Array.isArray(event.citations) ? event.citations.map(publicCitation) : [],
+    }
+  }
   const visible = fields(event, [
     'id', 'event_id', 'sequence', 'thread_id', 'task_id', 'turn_id', 'type', 'timestamp',
     'summary', 'content', 'message', 'tool', 'ok', 'status', 'provider', 'model', 'action',

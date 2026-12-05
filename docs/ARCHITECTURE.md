@@ -221,7 +221,7 @@ InnoDB、utf8mb4/utf8mb4_0900_ai_ci；UTC DATETIME(6)，UI 按本地时区展示
 
 ## 7. RAG 与证据门控
 
-C99/C100 新增登录版可选知识导入，默认关闭；门户迁移追加 V12 的文档/版本/块/任务四表。Java 保存原件索引与规范化快照，Python 经认证 HTTP 回取原件，禁网 Linux 短时容器负责 TXT/MD/DOCX/文字型 PDF 解析。管理员确认进入INDEX_PENDING；C104 K2已完成段落父/2–3句子块、不可变暂存、只对子块构建独立Fake向量与BM25、双清单核对后原子发布及退役清理。默认知识/索引/检索开关均关闭，READY仅表示索引发布。C105 K3另接只读单轮检索节点：文档与FAQ适配、向量/BM25两路先Java核验后RRF、同版父段/6000本地token预算及代码引文来源卡，歧义先追问；混合业务分支保留原核验/HITL。Java独占Redis版本父段缓存，MySQL每次决定资格，故障回源/删除复核。无生成式知识结论或多跳，K4/K5未实施。[实际边界与证据](KNOWLEDGE_RAG_REPORT.md)
+C99/C100 新增登录版可选知识导入，默认关闭；门户迁移追加 V12 的文档/版本/块/任务四表。Java 保存原件索引与规范化快照，Python 经认证 HTTP 回取原件，禁网 Linux 短时容器负责 TXT/MD/DOCX/文字型 PDF 解析。管理员确认进入INDEX_PENDING；C104 K2已完成段落父/2–3句子块、不可变暂存、只对子块构建独立Fake向量与BM25、双清单核对后原子发布及退役清理。默认知识/索引/检索开关均关闭，READY仅表示索引发布。C105 K3另接只读单轮检索节点：文档与FAQ适配、向量/BM25两路先Java核验后RRF、同版父段/6000本地token预算及代码引文来源卡，歧义先追问；混合业务分支保留原核验/HITL。Java独占Redis版本父段缓存，MySQL每次决定资格，故障回源/删除复核。C108 K4新增可选Mock知识子图、明确证据关系补查、共享硬限与结构化逐结论门禁，Java最终复核后代码绑定引文。默认回答/多跳关闭，K5未实施，真实语义与注入效果未验收。[实际边界与证据](KNOWLEDGE_RAG_REPORT.md)
 
 2026-12-05 C98调研时核对：`rag.py` 仍为单轮向量召回，`graph.py` 未实现基于前轮证据的再次检索；受管契约限制演示 FAQ，当时尚不支持长文上传与整版分块发布，后续K1/K2结果以本节前段及报告为准。[店铺文档知识库与受控多跳方案](KNOWLEDGE_RAG_PROPOSAL.md)建议复用本节权威校验与删除契约，这些发布/混合检索/循环门禁在当时尚待确认，后由C99采纳。本段不改变以下实际架构与历史验收性质。
 
@@ -300,3 +300,9 @@ C37最终状态：L1—L7分批业务及日志独立复核闭环，284项Python�
 Redis7.4.12镜像摘要、Lettuce6.6.0.RELEASE和redis-authx-core0.1.1-beta2锁定；原110项Java依赖无版本变化。同步Redis/JDBC只在jdbc-blocking任务访问，Python只经认证Java HTTP。独立Fake检索目标与真实FAQ/文档目标隔离。公开知识事件schema=1只有检索/来源核验状态，不暴露原件键、租约、全文或隐藏推理。
 
 根docker-compose.yml为唯一配置；scripts/compose_config.py以原生Compose解析并选择既有release/infra/mysql/full契约，私有临时JSON不是维护入口。S7默认命名卷/项目不变，一键管理MySQL/Chroma/Redis；旧C89嵌入式Chroma仍限full模式，禁止HTTP服务共挂其卷。实际验证与未覆盖边界见知识库报告第8/9节。
+
+### C108 K4当前接线
+
+LangGraph知识子图与主图共享受限checkpoint及调用额度，按prepare/retrieve/assess/draft/verify/publish处理。Java目录增加可信范围/方面词表和默认关闭的answer/multihop能力；同文档版本固定于本轮目录，不用元数据或相似度代替原文关系。结构化claim只选择本轮事实及关系ID，逐项复核实体/限定/组合后由代码从规范文本取连续引文，输出前再次Java验证。知识与业务上下文隔离，原HITL与权威写入规则不变。
+
+统一上限为3轮/6查询/60去重块/6000完整证据JSON本地token、plan3/draft1/verify1、min(60秒,原窗口剩余)，包含旧节点同类适配器尝试。knowledge_answer为schema=1白名单事件；没有公开自由推理链。真实模型在本轮配置阶段即拒绝，不把Mock标签当真实语义效果。具体默认、无付费证据与K5接续边界见知识库报告第10节。

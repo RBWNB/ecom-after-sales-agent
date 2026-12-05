@@ -214,6 +214,11 @@ class MockModelAdapter:
     model = "mock-after-sales-v1"
     capabilities = ModelCapabilities(tool_calling=True, streaming=False, structured_output=False)
 
+    async def knowledge(self, stage: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """K4 offline structured fixture adapter only; never calls providers or writes model-call logs."""
+        from after_sales_agent.knowledge_mock import mock_knowledge
+        return mock_knowledge(stage, payload)
+
     async def plan(self, messages: list[BaseMessage], feedback: str | None = None) -> TaskPlan:
         query = next((str(item.content) for item in reversed(messages) if isinstance(item, HumanMessage)), "")
         plan = deterministic_plan(query)

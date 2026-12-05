@@ -36,7 +36,9 @@ public class KnowledgeSearchAuthority {
         if (rows.size()>1000) throw new IllegalStateException("知识目录超过本轮上限");
         var items=new ArrayList<Map<String,Object>>();
         for (var row:rows) items.add(Map.of("document_id",row.get("document_id"),"version_id",row.get("version_id"),"index_fingerprint",row.get("target_fingerprint"),"manifest_hash",row.get("manifest_hash"),"metadata",read(row.get("metadata_json"))));
-        return Map.of("scope_id",library.scope,"items",items,"intent_terms",search.intents,"synonyms",search.synonyms);
+        return Map.of("scope_id",library.scope,"items",items,"intent_terms",search.intents,"synonyms",search.synonyms,
+            "scope_description",search.scopeDescription,"scope_subjects",search.scopeSubjects,"aspect_terms",search.aspectTerms,
+            "capabilities",Map.of("answer",search.answerEnabled,"multihop",search.multihopEnabled));
     }
     public Map<String,Object> validate(JsonNode request) {
         if (request==null || request.size()!=4 || !request.has("candidates") || !request.has("products") || !request.has("materials") || !request.path("expand").isBoolean()

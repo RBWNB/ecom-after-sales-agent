@@ -62,6 +62,9 @@ class ResumeRequest(SessionRequest):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if os.getenv('KNOWLEDGE_ANSWER_ENABLED','false')=='true' and (
+            os.getenv('AGENT_MODEL_PROVIDER','mock')!='mock' or os.getenv('KNOWLEDGE_SEARCH_ENABLED')!='true'):
+        raise ValueError('KNOWLEDGE_MOCK_ANSWER_CONFIGURATION')
     internal_token()
     runtime = getattr(app.state, "acceptance_runtime", None)
     if runtime is not None:

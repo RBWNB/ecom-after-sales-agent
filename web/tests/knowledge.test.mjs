@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { publicEvent } from '../src/conversationTransport.js'
 import { createKnowledgeTransport, knowledgeMetadata, knowledgeStates, validateKnowledgeFile } from '../src/knowledgeTransport.js'
 
 test('document metadata exposes only input fields and never accepts a client scope', () => {
@@ -28,9 +29,9 @@ test('failed operation responses never echo untrusted server data', async () => 
   await assert.rejects(() => api.detail('v1'), error => !error.message.includes('secret') && error.message.includes('尚未确认'))
 })
 
-test('K2 published status explicitly says document answering is not connected', () => {
+test('published status does not imply that retrieval and answering are enabled', () => {
   assert.match(knowledgeStates.READY, /索引已发布/)
-  assert.match(knowledgeStates.READY, /问答尚未接入/)
+  assert.match(knowledgeStates.READY, /需单独开启/)
 })
 
 test('K3 source cards retain bound document identity and safe locators only', async () => {
@@ -46,4 +47,19 @@ test('K3 source cards retain bound document identity and safe locators only', as
   assert.deepEqual(event.source_refs, [card])
   assert.equal(JSON.stringify(event).includes('private'), false)
   assert.equal(JSON.stringify(event).includes('entire document'), false)
+})
+
+
+test('knowledge_answer retains bound source cards without exposing private knowledge state', () => {
+  const result = publicEvent({ type: 'knowledge_answer', schema: 1, status: 'partial', content: '受控资料答复',
+    citations: [{ source_type: 'document', document_id: 'd', version_id: 'v', chunk_id: 'c', hash: 'a'.repeat(64),
+      title: '资料', quote: '连续原文', synthetic: false, locator: { paragraph: 1, file_key: 'private' }, text: 'private' }],
+    knowledge_state: { reasoning: 'private' }, prompt: 'safe field', lease_token: 'private' })
+  assert.equal(result.type, 'knowledge_answer')
+  assert.equal(result.schema, 1)
+  assert.deepEqual(result.citations[0].locator, { paragraph: 1 })
+  assert.equal('knowledge_state' in result, false)
+  assert.equal('prompt' in result, false)
+  assert.equal('text' in result.citations[0], false)
+  assert.equal(JSON.stringify(result).includes('private'), false)
 })

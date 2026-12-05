@@ -106,7 +106,7 @@ async function confirm() {
   if (!confirmed.value) return
   await act(async () => {
     const result = await api.confirm(selected.value, controller.signal)
-    if (!disposed) { selected.value = result; notice.value = '已确认解析内容，正在等待索引；本阶段文档问答尚未接入。'; confirmed.value = false; await refresh() }
+    if (!disposed) { selected.value = result; notice.value = '已确认解析内容，正在等待索引；发布后需单独开启检索与回答能力。'; confirmed.value = false; await refresh() }
   })
 }
 async function remove() {
@@ -139,7 +139,7 @@ onBeforeUnmount(() => { disposed = true; controller.abort(); clearInterval(timer
     </nav>
     <FaqMaintenance v-if="tab === 'faq'" />
     <section v-else class="knowledge-workspace" aria-label="店铺文档资料">
-      <div class="faq-intro"><div><h1>文档资料</h1><p>上传商品说明、材料或政策并核对解析内容。本阶段完成索引发布，文档问答尚未接入。</p></div></div>
+      <div class="faq-intro"><div><h1>文档资料</h1><p>上传商品说明、材料或政策并核对解析内容。索引发布后，检索与回答能力需单独开启。</p></div></div>
       <p v-if="error" class="conversation-notice error-notice" role="alert">{{ error }}</p>
       <p v-if="notice" class="conversation-notice" role="status">{{ notice }}</p>
       <div class="knowledge-columns">

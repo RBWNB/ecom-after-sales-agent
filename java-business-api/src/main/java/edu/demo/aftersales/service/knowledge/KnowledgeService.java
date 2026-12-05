@@ -84,7 +84,7 @@ public class KnowledgeService {
         } catch (java.io.IOException invalid) { throw new IllegalStateException("权威快照不可读",invalid); }
         // Task errors are safe codes; file keys and leases are never public projections.
         result.put("index_published","READY".equals(row.get("state")) && row.get("deleted_at")==null && row.get("version_id").equals(row.get("current_version_id")));
-        result.put("effective",false); // K3 has not connected documents to answering.
+        result.put("effective",false); // READY仅描述索引；回答许可由独立开关与每轮来源/语义门禁决定。
         result.put("test_only",true);
         return result;
     }

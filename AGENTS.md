@@ -79,7 +79,7 @@
 
 71. [C97 登录版真实八场小批](docs/S6_POST_V1_REVIEW_PLAN.md#10-c97-v11-真实小批)。当前登录基线使用 V11。C12 通过，C18 规划出站连接错误后已停测，保留一次未知用量预留。原批额度已领取，正式批未放行。
 
-72. [C99/C100 文档知识库](docs/KNOWLEDGE_RAG_PLAN.md)：采纳文档导入与受控多跳方案并授权 K1–K5 无付费实施；C100 指定禁网 Linux 解析容器。门户追加 V12，当前完成K1导入、C104 K2父子分块/整版发布及C105 K3单轮混合召回/Java核验/Redis父段缓存/来源卡和追问；默认关闭，无生成式结论与多跳，K4/K5未实施。C107已统一为根Compose，S7使用scripts/s7.py同组启动MySQL/Chroma/Redis。实际证据与边界见[报告](docs/KNOWLEDGE_RAG_REPORT.md)，不复用任何旧批额度或改写封存结果。
+72. [C99/C100 文档知识库](docs/KNOWLEDGE_RAG_PLAN.md)：采纳文档导入与受控多跳方案并授权 K1–K5 无付费实施；C100 指定禁网 Linux 解析容器。门户追加 V12，当前完成K1导入、C104 K2父子分块/整版发布及C105 K3单轮混合召回/Java核验/Redis父段缓存/来源卡和追问；默认关闭；C108 K4已完成Mock受控多跳、结构化逐结论门禁、最终Java复核及混合请求无付费验收，K5未实施，真实语义/注入效果未验证。C107已统一为根Compose，S7使用scripts/s7.py同组启动MySQL/Chroma/Redis。实际证据与边界见[报告](docs/KNOWLEDGE_RAG_REPORT.md)，不复用任何旧批额度或改写封存结果。
 
 详细来源按需读取，避免每次加载整个历史：
 

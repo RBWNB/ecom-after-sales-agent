@@ -169,7 +169,7 @@ docker compose up -d --wait --wait-timeout 120
 | [v1.0 版本说明](docs/RELEASE_V1.0.md) | v1.0 功能范围、环境基线与验收记录 |
 | [客服退款表单与统一审核](docs/STAFF_REFUND_REVIEW_REPORT.md) | v1.1 人工表单、审核队列与验收证据 |
 | [管理员日志中心](docs/ADMIN_LOG_CENTER_REPORT.md) | v1.1 四类日志、关联明细与读取审计 |
-| [文档知识库 K1–K3](docs/KNOWLEDGE_RAG_REPORT.md) | 可选导入、父子块双索引发布、K3单轮混合检索与核验来源卡；多跳/生成门禁待K4，Fake不证明语义效果 |
+| [文档知识库 K1–K4](docs/KNOWLEDGE_RAG_REPORT.md) | 可选导入、双索引发布、K3混合检索与K4受控依赖补查/逐结论门禁；默认关闭，Mock/Fake不证明真实语义效果，K5未开始 |
 | [架构基线](docs/ARCHITECTURE.md) | 技术版本、图流程、API 与数据库设计 |
 | [项目范围](docs/PROJECT_BRIEF.md) | 需求、MVP 与完成状态 |
 | [S7 操作手册](docs/S7_RUNBOOK.md) | 部署、备份与恢复 |
@@ -191,3 +191,9 @@ python3 scripts/s7.py status
 ```
 
 默认回环端口3309/8001/6379，Redis只是可重建父段缓存。`docker compose up` 仍用于上文发布版的after-sales-v10/data布局，不能当作S7命名卷实例的替代命令。旧配置迁移及备份恢复见[S7操作手册](docs/S7_RUNBOOK.md#统一配置与旧入口迁移c107)。
+
+## 文档问答 K4（无付费验证能力）
+
+K4默认关闭。Agent的 `KNOWLEDGE_ANSWER_ENABLED`、`KNOWLEDGE_MULTIHOP_ENABLED` 与Java的 `knowledge.answer.enabled`、`knowledge.multihop.enabled` 分别控制回答门禁和依赖补查，均须在知识检索开启后显式配置。关闭回答保留K3单轮来源卡，关闭多跳仍可单轮核验。当前回答路径只允许Mock，真实Qwen/Embedding须另批，不能通过开启开关启动付费调用。
+
+本轮独立复验入口为 `scripts/knowledge-k4-server.py`（Java18092/Agent18093/Web15180）、`scripts/prepare-knowledge-k4.py`、`scripts/verify_knowledge_k4_browser.cjs` 和 `scripts/verify-knowledge-k4-evidence.py`，仅使用C99配置与work/knowledge/k4状态。准备脚本会经Java创建合成资料，浏览器restore会创建一条模拟退款预检并停在确认前；不要指向日常演示库。实际结果、首跑失败及未覆盖边界见[报告第10节](docs/KNOWLEDGE_RAG_REPORT.md#10-c108-k4受控多跳与回答门禁2026-12-05)。K5完整验收尚未开始。

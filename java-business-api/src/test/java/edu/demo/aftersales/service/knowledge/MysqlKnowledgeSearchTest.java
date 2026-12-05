@@ -83,6 +83,14 @@ class MysqlKnowledgeSearchTest {
         assertThat(json.valueToTree(authority.catalog()).path("items").toString()).contains(id);
         service.delete((String)sources.version(id).get("document_id"),actor());assertThat(items(request(id,true,"A17"))).isEmpty();
     }
+    @Test void catalogKeepsAnswerAndMultihopOffByDefaultAndProvidesConfiguredScope() {
+        var catalog=json.valueToTree(authority.catalog());
+        assertThat(catalog.path("capabilities").path("answer").booleanValue()).isFalse();
+        assertThat(catalog.path("capabilities").path("multihop").booleanValue()).isFalse();
+        assertThat(catalog.path("aspect_terms").path("drying").get(0).asText()).isEqualTo("烘干");
+        assertThat(catalog.path("scope_description").asText()).isEqualTo("本店已发布资料与售后服务");
+        assertThat(catalog.path("scope_subjects").isArray()).isTrue();
+    }
     @Test void parentIsReadOncePerBatchAndCachePoisonMissAndTtlAreChecked() throws Exception {
         String id=published();var body=request(id,true,"A17");
         var second=((ObjectNode)body.path("candidates").get(0)).deepCopy();var child=tx.chunks(id).get(2);second.put("chunk_id",child.path("chunk_id").asText()).put("hash",child.path("text_hash").asText());

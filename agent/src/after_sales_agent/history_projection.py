@@ -19,6 +19,7 @@ _RESULT_KEYS = frozenset({
 _CITATION_KEYS = frozenset({"doc_id", "title", "version", "source", "quote", "distance",
                             "content_version", "content_hash", "index_fingerprint", "synthetic"})
 _EVENT_KEYS: dict[str, frozenset[str]] = {
+    "knowledge_answer": frozenset({"schema","content","citations","status"}),
     "knowledge_search_started": frozenset({"schema","round","subquery_count","summary"}),
     "knowledge_search_result": frozenset({"schema","round","status","source_refs","summary"}),
     "knowledge_evidence_result": frozenset({"schema","status","missing_aspects","summary"}),

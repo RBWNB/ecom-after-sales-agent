@@ -29,6 +29,8 @@ from after_sales_agent.service_auth import java_client
 from after_sales_agent.models import ModelAdapter, TOOLS, system_message
 from after_sales_agent.rag import FAQRetriever, create_faq_retriever
 from after_sales_agent.knowledge_retrieval import resolve_entities
+from after_sales_agent.knowledge_graph import build_knowledge_graph
+from after_sales_agent.knowledge_budget import BudgetedModelAdapter, budgeted
 from after_sales_agent.execution import bounded, execute, failure, execution_window, operation_id_for, remaining_seconds
 from after_sales_agent.memory import build_model_context, compact, mark_policy_history, safe_value
 from after_sales_agent.planning import PlanStep, TaskPlan, deterministic_plan, validate_plan
@@ -40,6 +42,8 @@ from after_sales_agent.ticket_matters import (
 
 class AgentState(TypedDict, total=False):
     """保存工作流事实和私有审批状态；公开事件与模型输入须另作安全投影。"""
+    knowledge_state: dict[str, Any]
+    knowledge_query: str
     knowledge_handled: bool
     knowledge_entities: dict[str, Any]
     schema_version: int
@@ -257,7 +261,14 @@ def build_graph(
     session_store: Any = None,
     business_client_factory: Any = None,
     knowledge_retriever: Any = None,
+    knowledge_answer_enabled: bool | None = None,
+    knowledge_multihop_enabled: bool | None = None,
 ):
+    answers = os.getenv('KNOWLEDGE_ANSWER_ENABLED','false')=='true' if knowledge_answer_enabled is None else knowledge_answer_enabled
+    hops = os.getenv('KNOWLEDGE_MULTIHOP_ENABLED','false')=='true' if knowledge_multihop_enabled is None else knowledge_multihop_enabled
+    if hops and not answers or answers and (knowledge_retriever is None or adapter.provider!='mock'):
+        raise ValueError('KNOWLEDGE_MOCK_ANSWER_CONFIGURATION')
+    if answers: adapter=BudgetedModelAdapter(adapter)
     java_api = os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/")
     retriever = faq_retriever or create_faq_retriever()
     evidence_graph = build_evidence_check_graph(adapter)
@@ -1137,7 +1148,7 @@ def build_graph(
     def scoped_node(name: str, node: Any):
         async def run(state: AgentState) -> dict[str, Any]:
             with call_context(node_name=name):
-                delta = await node(state)
+                delta = await budgeted(node,state) if answers else await node(state)
                 effective = {**state, **delta}
                 # Message fields use a reducer, so summaries must include the
                 # original Java receipts as well as this node's new messages.
@@ -1163,8 +1174,14 @@ def build_graph(
     graph.add_conditional_edges(START, lambda state: "approval" if state.get("staff_refund_confirmation") else "memory",
                                 {"approval": "approval", "memory": "memory"})
     if knowledge_retriever is not None:
-        graph.add_node("knowledge",knowledge_node)
-        graph.add_edge("memory","knowledge")
+        if answers:
+            async def knowledge_input(state): return {'knowledge_query':_planning_query(state)}
+            graph.add_node('knowledge_input',knowledge_input)
+            graph.add_node('knowledge',build_knowledge_graph(adapter,knowledge_retriever,_event,multihop=hops))
+            graph.add_edge('memory','knowledge_input');graph.add_edge('knowledge_input','knowledge')
+        else:
+            graph.add_node("knowledge",knowledge_node)
+            graph.add_edge("memory","knowledge")
         graph.add_conditional_edges("knowledge",lambda state:END if state.get('knowledge_handled') else 'route_plan',{END:END,'route_plan':'route_plan'})
     else:
         graph.add_edge("memory", "route_plan")

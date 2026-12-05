@@ -108,7 +108,7 @@ class OfflineFAQEmbedder:
 def configure_offline_faq(retriever):
     """The K3 Fake runtime cannot accidentally use a real or historical FAQ target."""
     if (retriever.config.model!='fake-knowledge-v1' or retriever.config.dimension!=1024
-            or not retriever.config.collection.startswith('knowledge_k3_verify_faq_') or retriever.chroma_url):
+            or not retriever.config.collection.startswith(('knowledge_k3_verify_faq_','knowledge_k4_verify_faq_')) or retriever.chroma_url):
         raise ValueError('KNOWLEDGE_FAKE_FAQ_TARGET_REQUIRED')
     retriever.embedder=OfflineFAQEmbedder()
     return retriever
@@ -210,7 +210,7 @@ class KnowledgeRetriever:
         return [checked[(r.get('source_type','document'),r.get('chunk_id',r.get('faq_id')))] for r in refs
                 if (r.get('source_type','document'),r.get('chunk_id',r.get('faq_id'))) in checked]
 
-    async def search(self,query,catalog,entities):
+    async def search(self,query,catalog,entities,*,include_context=False,evidence_allowance=None):
         async with self.capacity:
             if any(s['index_fingerprint']!=self.fingerprint for s in catalog['items']): raise ValueError('KNOWLEDGE_TARGET_MISMATCH')
             query=expanded_query(query,catalog)
@@ -227,6 +227,7 @@ class KnowledgeRetriever:
             lanes=await asyncio.gather(vector_lane(),lexical_lane())
             admitted=await asyncio.gather(*(self.admit(lane,entities) for lane in lanes))
             fused=rrf(admitted)
+            if evidence_allowance is not None: fused=evidence_allowance.admit(fused)
             # Fetch parents only for children admitted by Java. Fixed refs prohibit version switching mid-round.
             doc_refs=[{key:r[key] for key in REFERENCE_FIELDS} for r in fused if r['source_type']=='document']
             expanded={r['chunk_id']:r for r in await self.authority.validate(doc_refs,entities,True)} if doc_refs else {}
@@ -242,6 +243,8 @@ class KnowledgeRetriever:
                 if key in seen: continue
                 seen.add(key);tokens=len(self.encoding.encode_ordinary(target['text']))
                 if used+tokens>self.max_tokens: omitted=True;continue
+                if evidence_allowance is not None and not evidence_allowance.take((row['source_type'],row['document_id'],row['version_id'],target['chunk_id']),target['text']):
+                    omitted=True;continue
                 used+=tokens
                 start=(row['metadata']['start'] if row['source_type']=='document' and target['chunk_id']!=row['chunk_id'] else 0)
                 quote=target['text'][start:start+240]
@@ -253,9 +256,13 @@ class KnowledgeRetriever:
                     meta=row['source_metadata'];card={**{k:row[k] for k in REFERENCE_FIELDS},'chunk_id':target['chunk_id'],'hash':target['hash'],
                         'source_type':'document','title':meta['title'],'locator':target['locator'],'quote':quote,'synthetic':meta['synthetic'],
                         'doc_id':target['chunk_id'],'version':row['version_id'],'source':locator_label(target['locator'])}
-                selected.append({'card':public_card(card),'reference':row,'target':target['chunk_id']})
+                selected.append({'card':public_card(card),'reference':row,'target':target['chunk_id'],
+                    **({'context':{'text':target['text'],'hash':target.get('hash',row['hash']),
+                        'metadata':row.get('source_metadata',{}),'locator':target.get('locator',{}),
+                        'start':start}} if include_context else {})})
             if not await self.revalidate(selected,entities): raise ValueError('KNOWLEDGE_FINAL_VALIDATION_FAILED')
-            return {'sources':[s['card'] for s in selected],'tokens':used,'omitted':omitted,'candidate_count':len(fused)}
+            return {'sources':[s['card'] for s in selected],'tokens':used,'omitted':omitted,'candidate_count':len(fused),
+                    **({'contexts':selected} if include_context else {})}
 
     async def revalidate(self,selected,entities):
         docs=[s for s in selected if s['card']['source_type']=='document'];faqs=[s for s in selected if s['card']['source_type']=='faq']

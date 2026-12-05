@@ -1,6 +1,6 @@
 export const knowledgeStates = {
   PARSE_PENDING: '等待解析', PARSING: '正在解析', AWAITING_CONFIRMATION: '待核对确认',
-  INDEX_PENDING: '已确认，待索引', INDEXING: '正在建索引', READY: '索引已发布（问答尚未接入）', FAILED: '处理失败', RETIRED: '已失效',
+  INDEX_PENDING: '已确认，待索引', INDEXING: '正在建索引', READY: '索引已发布（检索与回答需单独开启）', FAILED: '处理失败', RETIRED: '已失效',
 }
 
 export function knowledgeMetadata(form, requestId) {
