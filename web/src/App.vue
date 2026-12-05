@@ -657,16 +657,16 @@ watch(selectedTicketId, () => {
 .handoff-controls {margin-bottom:8px}
 .handoff-queue,.operator-chat {padding:16px 18px;border-bottom:1px solid var(--border)}
 .handoff-queue h2 {margin:0 0 6px;font-size:15px}
-.handoff-queue p {margin:0 0 8px;color:var(--text-3);font-size:var(--fs-xs)}
+.handoff-queue p {margin:0 0 8px;color:var(--text-2);font-size:var(--fs-xs)}
 .handoff-queue article {padding:10px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--border);font-size:var(--fs-sm)}
 .handoff-queue article strong {color:var(--text-1)}
-.handoff-queue article time {color:var(--text-3);font-size:var(--fs-xs)}
+.handoff-queue article time {color:var(--text-2);font-size:var(--fs-xs)}
 .operator-chat header h2 {margin:0;font-size:15px}
 .operator-chat > p {color:var(--text-2);font-size:var(--fs-sm);line-height:1.7}
 .operator-chat ul {max-height:240px;overflow:auto;list-style:none;padding:0;margin:10px 0;display:flex;flex-direction:column;gap:8px}
 .operator-chat li {padding:9px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);overflow-wrap:anywhere;white-space:pre-wrap;font-size:var(--fs-sm);line-height:1.7}
 .operator-chat li strong {display:block;margin-bottom:3px;color:var(--text-2);font-size:var(--fs-xs)}
-.operator-chat input {flex:1;min-width:0;padding:9px 12px;border:1px solid var(--border-strong);border-radius:10px;font-size:var(--fs-sm);outline:none}
+.operator-chat input {flex:1;min-width:0;padding:9px 12px;border:1px solid var(--border-strong);border-radius:10px;font-size:var(--fs-sm)}
 .operator-chat input:focus {border-color:var(--primary);box-shadow:0 0 0 3px rgba(59,110,246,.12)}
 .operator-chat details {margin:10px 0;font-size:var(--fs-sm);color:var(--text-2)}
 .operator-chat details article {padding:8px 0;border-top:1px solid var(--border)}

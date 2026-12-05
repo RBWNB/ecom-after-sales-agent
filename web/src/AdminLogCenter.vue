@@ -386,17 +386,17 @@ onMounted(search)
 .log-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
 .log-filters label { display: grid; gap: 5px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); }
 .log-filters input, .log-filters select {
-  min-height: 36px; max-width: 190px; padding: 6px 10px; border: 1px solid var(--border-strong);
-  border-radius: 10px; background: #fff; color: var(--text-1); font-size: var(--fs-sm); outline: none;
+  min-height: var(--control-h); max-width: 190px; padding: 6px 10px; border: 1px solid var(--border-strong);
+  border-radius: 10px; background: #fff; color: var(--text-1); font-size: var(--fs-sm);
 }
 .log-filters input:focus, .log-filters select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59,110,246,.12); }
 .log-buttons, .log-totals { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .log-totals span { background: var(--surface-2); border: 1px solid var(--border); padding: 7px 12px; border-radius: 10px; font-size: var(--fs-xs); color: var(--text-2); }
-.log-help { font-size: var(--fs-sm); margin: 0; color: var(--text-3); line-height: 1.7; }
+.log-help { font-size: var(--fs-sm); margin: 0; color: var(--text-2); line-height: 1.7; }
 .log-table-scroll { overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
 .log-table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--fs-sm); }
 .log-table th, .log-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
-.log-table th { white-space: nowrap; background: var(--surface-2); color: var(--text-3); font-size: var(--fs-xs); font-weight: 700; }
+.log-table th { white-space: nowrap; background: var(--surface-2); color: var(--text-2); font-size: var(--fs-xs); font-weight: 700; }
 .log-table tbody tr:last-child td { border-bottom: 0; }
 .log-table tbody tr:hover td { background: var(--surface-2); }
 .log-table td:first-child { min-width: 9rem; color: var(--text-2); }
@@ -405,7 +405,7 @@ onMounted(search)
 .log-pagination { justify-content: flex-end; }
 .log-detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
 .log-detail div { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); overflow-wrap: anywhere; }
-.log-detail dt { font-size: var(--fs-xs); color: var(--text-3); font-weight: 600; }
+.log-detail dt { font-size: var(--fs-xs); color: var(--text-2); font-weight: 600; }
 .log-detail dd { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--text-1); line-height: 1.65; }
 .log-events li { margin: 6px 0; font-size: var(--fs-sm); color: var(--text-2); line-height: 1.7; }
 </style>
