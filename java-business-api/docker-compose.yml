@@ -1,5 +1,0 @@
-# The backend entry point uses the shared infrastructure definition.
-name: after-sales-v10
-
-include:
-  - ../docker-compose.yml

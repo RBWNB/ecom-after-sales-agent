@@ -27,15 +27,15 @@
 | [AGENTS.md](../AGENTS.md) | Codex长期开发约束、阅读顺序和验证边界 | S3按用户授权增量实施，真实模型/公开部署边界继续保留 |
 | [PLANS.md](../PLANS.md) | S0—S7依赖计划、交付和验收 | S1/S2工程基线保留，S3实施与分层结果见S3_REPORT；真实模型未验收 |
 | [README.md](../README.md) | 安装、运行、API、模式与文档导航 | S3补FAQ维护、同步开关、种子初始化及隔离恢复说明 |
-| [compose.mysql.yml](../compose.mysql.yml) | mysql:8.4.13、3307回环端口、健康检查和数据卷 | 本机容器已验证；只有MySQL服务 |
+| [docker-compose.yml](../docker-compose.yml) | 唯一Compose，release/infra/mysql/full四模式，保留各自数据与恢复映射 | C107配置兼容核对，独立C99及演示组Redis实际运行；旧文件已删除 |
 
 ### 交接文档
 
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
 | [docs/KNOWLEDGE_RAG_PROPOSAL.md](KNOWLEDGE_RAG_PROPOSAL.md) | 店铺文档导入、版本/分块、混合检索、多跳及有据回答方案，含源码核对和公开原始资料 | C98 提案；C99 已采纳，原调研状态保留历史性质 |
-| [docs/KNOWLEDGE_RAG_PLAN.md](KNOWLEDGE_RAG_PLAN.md) | C99/C100 表/API/快照/限额与分片验收契约 | K1/K2完成，K3–K5未开始 |
-| [docs/KNOWLEDGE_RAG_REPORT.md](KNOWLEDGE_RAG_REPORT.md) | K1/K2实现、离线/独立MySQL/Chrome与双服务重启、发布/清理证据 | 仅导入/索引发布闭环，文档问答未接入，不宣称真实语义效果 |
+| [docs/KNOWLEDGE_RAG_PLAN.md](KNOWLEDGE_RAG_PLAN.md) | C99/C100 表/API/快照/限额与分片验收契约 | K1–K3完成，K4/K5未实施 |
+| [docs/KNOWLEDGE_RAG_REPORT.md](KNOWLEDGE_RAG_REPORT.md) | K1/K2实现、离线/独立MySQL/Chrome与双服务重启、发布/清理证据 | 含单轮混合检索、核验来源卡/追问与Redis故障矩阵；Fake不证明语义效果 |
 | [docs/ADMIN_LOG_CENTER_PLAN.md](ADMIN_LOG_CENTER_PLAN.md) | 管理员登录、操作、智能体运行日志现状、页面/API/数据建议、口径与验收 | C96 实施范围与原方案 |
 | [docs/ADMIN_LOG_CENTER_REPORT.md](ADMIN_LOG_CENTER_REPORT.md) | 管理员日志中心实际接口、字段口径、V11 迁移及验收 | C96 登录模式 |
 | [docs/STAFF_REFUND_REVIEW_PROPOSAL.md](STAFF_REFUND_REVIEW_PROPOSAL.md) | 客服退款表单及实质审核的现有接口、缺口、建议契约和新对话实施提示词 | 2026-12-03 静态检查及方案交接；具体业务选择待确认，未改业务代码或运行应用验收 |

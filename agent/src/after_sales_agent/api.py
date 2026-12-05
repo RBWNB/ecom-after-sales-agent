@@ -29,6 +29,8 @@ from after_sales_agent.service_auth import ServiceAuthMiddleware, internal_token
 from after_sales_agent.session_store import SessionStore
 from after_sales_agent.knowledge_import import router as knowledge_router
 from after_sales_agent.knowledge_index import router as knowledge_index_router
+from after_sales_agent.knowledge_retrieval import configure_offline_faq, create_knowledge_retriever, OfflineFAQEmbedder
+from after_sales_agent.chroma_client import open_chroma
 from after_sales_agent.state_contracts import InvalidCursor, OwnershipDenied, SessionNotFound, StoreError
 
 THREAD_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.:/-]*$"
@@ -84,11 +86,19 @@ async def lifespan(app: FastAPI):
                     retriever = create_faq_retriever()
                     if runtime:
                         retriever = runtime.prepare_retriever(retriever)
+                    if os.getenv('KNOWLEDGE_SEARCH_ENABLED')=='true':
+                        if os.getenv('KNOWLEDGE_QUERY_MODE')!='fake': raise ValueError('KNOWLEDGE_FAKE_SEARCH_REQUIRED')
+                        retriever=configure_offline_faq(retriever)
+                        await asyncio.to_thread(lambda:open_chroma(retriever.path).get_or_create_collection(
+                            retriever.config.collection,metadata=retriever.config.collection_metadata(),embedding_function=None))
                     app.state.faq_sync = FaqIndexSynchronizer(retriever.path, authority=retriever.authority,
                                                             config=retriever.config, chroma_url=retriever.chroma_url)
                     if runtime:
                         app.state.faq_sync = runtime.prepare_synchronizer(app.state.faq_sync)
+                    if os.getenv('KNOWLEDGE_SEARCH_ENABLED')=='true': app.state.faq_sync.embedder=OfflineFAQEmbedder()
                     options = {"business_client_factory": runtime.business_client} if runtime else {}
+                    knowledge=create_knowledge_retriever(retriever)
+                    if knowledge is not None: options['knowledge_retriever']=knowledge
                     graph = build_graph(adapter, saver, faq_retriever=retriever, session_store=store, **options)
                     java_api = os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/")
                     async def preview_status(payload):

@@ -1,6 +1,6 @@
 # C99 文档知识库实施计划
 
-当前进度：K1、C104 K2 已交付；K2完成即停，K3–K5未开始。接线契约与门槛结果见第10节，实际验证边界见 [实施记录](KNOWLEDGE_RAG_REPORT.md)。
+当前进度：K1/K2和C105 K3已交付；停在K3，K4/K5未开始。接线契约与门槛结果见第10节，实际验证边界见 [实施记录](KNOWLEDGE_RAG_REPORT.md)。
 
 2026-12-05。唯一需求基线：[已采纳方案](KNOWLEDGE_RAG_PROPOSAL.md)。范围和授权见 DECISIONS C99。本计划冻结工程契约，计划条目不代替实际验收；最新实现及验证结果见KNOWLEDGE_RAG_REPORT。
 
@@ -176,3 +176,36 @@ Redis第9.4节仍是缓存建议，本片没有父段检索/展开读路径，�
 - [x] Python477、Java针对性23、Node42均0失败/0跳过；Web构建及Java打包通过。具体证据、失败修正及未覆盖范围见报告第7节。
 
 当前停在K2边界，K3不开始。
+
+## 11. K3 单轮检索实施契约（2026-12-05，已验收）
+
+用户明确接续K3并授权计划第9.4节Redis父段缓存、工程默认及独立验收，完成K3即停，不进入K4。登记C105；本节冻结接线细节，不把待执行验收当已通过。
+
+- V12迁移不变，不新增权威表。新增`knowledge.search.enabled=false`及Agent `KNOWLEDGE_SEARCH_ENABLED=false`。K3只读当前发布版、任务READY且指纹完全匹配的Fake目标；不会调用真实Embedding。旧FAQ路径、faq-v1数据、政策覆盖补偿及业务/HITL不变。
+- GET `/internal/knowledge/catalog`：由Java服务配置确定scope，返回当前发布版ID/指纹/源清单及不可变适用元数据、配置的意图词/查询同义词；不提供原件或目录。目录上限1000版，超限失败关闭，避免截断造成错误的唯一商品判断。
+- POST `/internal/knowledge/validate`：请求`candidates`（document_id/version_id/chunk_id/hash/index_fingerprint/manifest_hash）、`products`、`materials`、`expand`；每批最多60来源。Java批量核验当前指针/未删除/READY/范围/指纹/清单/正文hash与适用实体；expand只根据本次合格子块的真实parent_id取父段，不接受客户端自由指定父正文。空实体只接纳明确通用资料，不按相似度替用户选择商品；商品到材料依赖推导留K4。
+- 单轮并行向量与BM25，每路最多10。FAQ适配器复用既有Java核验和原检索的政策补偿，词法使用派生统计；文档两路分别Java核验后才融合。RRF常数60，按来源身份去重，不相加原始距离/分数。所有源在输出来源卡前再次Java复核，同文档版本固定。
+- 父段按已核验parent_id去重，全部父正文计6000固定本地编码token预算；过大父段不无界展开，不伪造截断后hash。公开quote由代码从核验原文取连续子串，最多240代码点；完整父正文只在有界私有证据中，不向公开事件投影。一次只检索，不发起依赖式补查。
+- K3公开schema=1事件为`knowledge_search_started`、`knowledge_search_result`、`knowledge_evidence_result`；只报告检索、来源核验/预算和追问状态，不宣称结论supported。assistant_message仅展示资料摘录/必要追问或本轮未取得来源的过程状态；生成式结论、语义核验、多跳与拒答话术矩阵留K4。
+- 路由优先使用配置的知识意图和文档元数据，不设行业黑名单；歧义商品先最小追问。混合消息的知识事件独立产生，不把文档正文送入业务规划或授予写工具；原业务分支仍走Java及显式确认。新入口默认关闭，旧演示不接线。
+- Java独占Redis父段缓存：先MySQL核验资格/当前版/hash，再按`knowledge:{scope}:{version}:parent:{parent_id}:{hash}`读取，命中核对schema/全部身份/hash/定位；错误或未命中回MySQL同版并尝试回填。缓存不决定发布资格；删除MySQL提交失效后在事务外尽力清理版本键，迟到旧键回填也不能绕过MySQL复核。
+- Redis独立Compose服务，默认TTL1800秒+0–120秒抖动、maxmemory128MiB/allkeys-lfu，容器内存256MiB、纯缓存不启用AOF/RDB，回环端口6339；均为可配置工程默认待实测校准。采用官方`redis:7.4.12-bookworm`并锁定实际manifest摘要；Java新增`lettuce-core:6.6.0.RELEASE`（当前Spring Boot3.5.16已管理版本），不升级现有依赖。连接/命令超时200ms，故障降级不触发Embedding或重建。选择依据：[官方镜像清单](https://github.com/docker-library/official-images/blob/master/library/redis)、[Lettuce文档](https://redis.io/docs/latest/develop/clients/lettuce/)。
+- 验证使用C99独立库、独立K3 scope/状态/派生目录；FAQ使用独立Fake测试目标，不迁移旧FAQ。相关Java回归选择全部普通单元/契约及知识库MySQL集成，不把未选择的旧阶段数据库集成记为通过或跳过；其他Python/Node全量与构建均实际运行。Redis停止/淘汰/重启/迟到键/删除竞态和浏览器顾客端主线另记录实际结果，Fake不证明真实语义召回。
+
+### 11.1 C106统一Compose接续
+
+用户追加要求Redis加入此前统一Compose和after-sales-s7-demo项目组以一次启动。Redis以独立服务加入compose.s7.yml，并同步根docker-compose.yml发布入口，共用deploy/knowledge/redis-service.yml定义；原`python3 scripts/s7.py up`将一并启动mysql/chroma/redis，项目名仍由既有实例规则决定。C99另有compose.knowledge.yml仅用于独立验收，端口6339；S7/发布默认6379，可配置。镜像锁定sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738。未在原S7演示项目实际启动服务，不读取其私有配置或凭据。
+
+K3实际验收已通过，见报告第8节。唯一直接新增客户端为Lettuce6.6.0.RELEASE，锁定传递依赖redis-authx-core0.1.1-beta2；对比110项原依赖无版本变化。C107用户随后授权并已完成单一Compose及脚本迁移，当前配置以第12节为准，前段为中间接线历史，不涉及K4。
+
+## 12. C107 单一 Compose 迁移契约（2026-12-05）
+
+唯一受版本管理的配置为根 `docker-compose.yml`：默认 release（after-sales-v10、data绑定目录）保持兼容；同文件 `x-compose-modes` 保存 infra、mysql、full 三种既有模式。Python 标准库入口借助 Docker 原生 config 解析，再投影选定模式；不引入 YAML 依赖。投影 JSON 只在权限0700的 work/compose 临时目录中生成、权限0600，命令结束删除，不成为第二份配置来源。Docker原生config已将原始美元符号转义，二次解析原样保留，禁止重复转义；不加载模型配置或Key。
+
+- infra：S7启动/验收/format=2恢复，project仍after-sales-s7-{instance}，服务mysql/chroma/redis，卷仍mysql/chroma，默认3309/8001/6379，原file凭据映射不变。Redis无持久卷、不纳入权威备份。
+- mysql：独立旧验收及C99，保留原project、after_sales_mysql_data卷、MYSQL_HOST_PORT和原MYSQL环境认证；默认只起mysql，C99显式增加6339 Redis。
+- full：C89复跑与format=1恢复，保留gateway/java/agent/mysql服务、内部网络、无MySQL宿主端口和agent嵌入式chroma卷；不启动HTTP Chroma共享此卷。首次管理员secret及过期验收环境覆盖改为代码有界投影，不再叠加YAML。
+- 先对比旧文件与新模式的端口/卷/网络/凭据路径，再删除旧Compose文件并迁移全部脚本。旧封存报告保留历史路径，迁移映射记录于现行运行手册。
+- 演示组本次只执行 `up --no-deps redis`，不重建MySQL/Chroma、不读取原秘密文件或启动应用。独立C99验证投影入口与迁移/计数不变。
+
+C107已完成：四模式与1c0ab59既有服务/卷/端口/网络/认证逐项等值，新增Redis之外无漂移；旧配置已删除。实际S7只新增Redis且MySQL/Chroma容器ID不变；C99统一入口及只读审计通过。完整恢复未重新执行，配置与脚本回归不冒充旧全栈恢复复验，详见报告第9节。

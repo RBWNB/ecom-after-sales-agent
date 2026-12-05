@@ -30,7 +30,7 @@ while IFS= read -r entry || [[ -n "$entry" ]]; do
   export "$key=$value"
 done < "$ENV_FILE"
 
-docker compose --env-file "$ENV_FILE" -f "$ROOT_DIR/compose.mysql.yml" up -d --wait mysql
+python3 "$ROOT_DIR/scripts/mysql-compose.py" --env-file "$ENV_FILE" up -d --wait mysql
 
 export RUN_MYSQL_PERSISTENCE_SMOKE=true
 export SPRING_PROFILES_ACTIVE=persistence-smoke

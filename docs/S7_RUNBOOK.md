@@ -2,7 +2,7 @@
 
 本文用于历史 S7 命名卷实例及其备份。v1.0 新装及绑定目录备份见 [发布启动手册](../README.md#v10-首次配置与启动)。
 
-Compose 管理本机 MySQL 8.4.13 和 Chroma 1.5.9。Vue、Java、Agent 分别在宿主机手动启动。SQLite 会话和 LangGraph checkpoint 仍由 Agent 写入本地文件。所有端口只绑定回环，演示使用 Mock，FAQ 同步关闭。[S7 环境确认](S7_PLAN.md)
+Compose 管理本机 MySQL 8.4.13、Chroma 1.5.9 和 Redis 7.4.12。Vue、Java、Agent 分别在宿主机手动启动。SQLite 会话和 LangGraph checkpoint 仍由 Agent 写入本地文件。所有端口只绑定回环，演示使用 Mock，FAQ 同步关闭。[S7 环境确认](S7_PLAN.md)
 
 ## 一键启动基础设施
 
@@ -13,9 +13,24 @@ python3 scripts/s7.py up
 python3 scripts/s7.py status
 ```
 
-命令启动 MySQL `127.0.0.1:3309` 和 Chroma `127.0.0.1:8001`，等待数据库认证查询和 Chroma heartbeat，通过后生成 `work/s7/demo/java.env` 和 `work/s7/demo/agent.env`。首次使用新实例时会创建独立配置和私有口令文件。端口冲突时可以在 `up` 加 `--mysql-port` 或 `--chroma-port`，重新 `source` 生成的配置后再启动对应应用。
+命令在 `after-sales-s7-demo` 同组启动 MySQL `127.0.0.1:3309`、Chroma `127.0.0.1:8001` 和 Redis `127.0.0.1:6379`，等待数据库认证查询和 Chroma heartbeat，通过后生成 `work/s7/demo/java.env` 和 `work/s7/demo/agent.env`。首次使用新实例时会创建独立配置和私有口令文件。端口冲突时可以在 `up` 加 `--mysql-port`、`--chroma-port` 或 `--redis-port`，重新 `source` 生成的配置后再启动对应应用。
 
 从 C89 全栈切换时，脚本停止同一 S7 实例的旧网关、Agent、Java，复制原 SQLite 工作流状态到 `work/s7/demo/data/checkpoints.sqlite`，并沿用该实例原有的 MySQL 和 Chroma 卷。原应用容器保留为停止状态。浏览器入口改为下方 Vite 的 `5173`。旧 Java 进程的登录态会失效，仍可使用原业务账号和口令重新登录。
+
+## 统一配置与旧入口迁移（C107）
+
+仓库只保留根 `docker-compose.yml`。直接 `docker compose up` 延续发布版 after-sales-v10/data 绑定目录；日常 S7 命名卷实例请继续用上面的 `python3 scripts/s7.py up`，不要混用两种数据布局。两个项目默认端口相同，按所需模式启动一个，或显式配置不同端口。
+
+| 原配置文件 | 同文件中的模式及当前入口 |
+|---|---|
+| compose.s7.yml | infra，`python3 scripts/s7.py up`；启动/状态/备份/恢复仍用同一脚本 |
+| compose.mysql.yml、compose.knowledge.yml | mysql，`python3 scripts/mysql-compose.py --env-file .env.mysql.knowledge up -d --wait mysql redis`；既有独立验证脚本已迁移 |
+| deploy/s7/compose.full.yml、bootstrap.yml | full，`python3 scripts/s7_full_stack.py --instance 新实例 up`；保留C89 format=1备份恢复，不能与infra共用同一实例 |
+| 后端目录docker-compose.yml转发副本 | 删除；Docker自动向父目录发现根配置 |
+
+`x-compose-modes` 中的模式由 `scripts/compose_config.py` 用 Docker 原生解析、投影执行，不引入 YAML 库；临时JSON在私有work目录生成并在命令结束删除。命令保留SQL导入/恢复的stdin。旧报告中的路径描述当时配置，可从 `1c0ab59` 查阅；当前入口不再依赖那些文件。
+
+Redis只缓存Java已核验的版本父段，128MiB/allkeys-lfu、无AOF/RDB、无权威备份内容。停机或清空后回同一MySQL正文，发布指针仍只认MySQL。K3开关默认关闭；启动Redis不会调用模型、重建索引或开启K4。三服务由Compose作为同组独立容器管理，Docker Desktop展开 `after-sales-s7-demo` 可看到redis。
 
 ## 分别启动 Agent、Java 和 Vue
 
@@ -84,15 +99,15 @@ PYTHONPATH=agent/src agent/.venv/bin/python -m after_sales_agent.faq_index check
 ```bash
 python3 scripts/s7.py backup work/s7/demo/snapshot-01
 python3 scripts/s7.py --instance recovered restore work/s7/demo/snapshot-01 \
-  --mysql-port 3310 --chroma-port 8002
+  --mysql-port 3310 --chroma-port 8002 --redis-port 6380
 python3 scripts/s7.py stop
 ```
 
-`stop` 停止基础设施容器，`down` 同时移除这两个容器和本模式的网络，二者都保留命名卷。回退时保留原实例，先用与备份配套的镜像恢复到新卷，再手动启动对应版本的应用验证。C89 全栈验收的方式和格式见 [历史实施报告](S7_REPORT.md)。
+`stop` 停止基础设施容器，`down` 同时移除这三个容器和本模式的网络，二者都保留命名卷。回退时保留原实例，先用与备份配套的镜像恢复到新卷，再手动启动对应版本的应用验证。C89 全栈验收的方式和格式见 [历史实施报告](S7_REPORT.md)。
 
 ## 独立复验
 
-下列命令使用临时实例和合成向量，涉及两组 MySQL 与 Chroma 回环端口，结束后停止测试容器并保留卷。
+下列命令使用临时实例和合成向量，涉及两组 MySQL、Chroma 与 Redis 回环端口，结束后停止测试容器并保留卷。
 
 ```bash
 PYTHONPATH=agent/src:agent/tests agent/.venv/bin/python scripts/verify_s7_infrastructure.py

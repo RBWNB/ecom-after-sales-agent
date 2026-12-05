@@ -35,7 +35,7 @@
 | Web 构建 | Vite 8.3.4 + @vitejs/plugin-vue 6.0.10 | 当前 package.json/package-lock 基线 |
 | Node | 24.19.0；engines 为 >=24.19.0 <25 | .nvmrc 固定开发版本；已有本机构建记录 |
 | 本地开发 | 本机脚本 + MySQL Docker Compose | 历史演示与评测沿用既有脚本和环境隔离 |
-| S7 本机部署 | Compose 启动 MySQL 与 Chroma；Vue、Java 与单 worker Agent 在宿主机手动启动 | C89 确认 macOS ARM 回环和独立数据，C90 确认应用手动启动，默认 Mock。见 [S7 操作手册](S7_RUNBOOK.md) |
+| S7 本机部署 | Compose 启动 MySQL、Chroma 与可重建Redis父段缓存；Vue、Java 与单 worker Agent 在宿主机手动启动 | C89 确认 macOS ARM 回环和独立数据，C90 确认应用手动启动，默认 Mock。见 [S7 操作手册](S7_RUNBOOK.md) |
 | 实时人工接待 | Java WebFlux WebSocket + MySQL | 登录模式由 Java 接入同源连接、核验角色并提交消息。MySQL 保存队列和补读序号。单实例运行，无 MQ 和 Redis 依赖。 |
 
 精确依赖来源：[pom.xml](../java-business-api/pom.xml)、[pyproject.toml](../agent/pyproject.toml)、[requirements.lock](../agent/requirements.lock)、[uv.lock](../agent/uv.lock)、[package.json](../web/package.json)、[package-lock.json](../web/package-lock.json)。以上是本项目版本快照，不宣称这些是当前最新发行版。
@@ -221,7 +221,7 @@ InnoDB、utf8mb4/utf8mb4_0900_ai_ci；UTC DATETIME(6)，UI 按本地时区展示
 
 ## 7. RAG 与证据门控
 
-C99/C100 新增登录版可选知识导入，默认关闭；门户迁移追加 V12 的文档/版本/块/任务四表。Java 保存原件索引与规范化快照，Python 经认证 HTTP 回取原件，禁网 Linux 短时容器负责 TXT/MD/DOCX/文字型 PDF 解析。管理员确认进入INDEX_PENDING；C104 K2已完成段落父/2–3句子块、不可变暂存、只对子块构建独立Fake向量与BM25、双清单核对后原子发布及退役清理。默认知识和索引开关均关闭，READY仅表示索引发布，K3–K5未开始，文档尚不能用于检索/回答；旧FAQ检索和业务图不变。[实际边界与证据](KNOWLEDGE_RAG_REPORT.md)
+C99/C100 新增登录版可选知识导入，默认关闭；门户迁移追加 V12 的文档/版本/块/任务四表。Java 保存原件索引与规范化快照，Python 经认证 HTTP 回取原件，禁网 Linux 短时容器负责 TXT/MD/DOCX/文字型 PDF 解析。管理员确认进入INDEX_PENDING；C104 K2已完成段落父/2–3句子块、不可变暂存、只对子块构建独立Fake向量与BM25、双清单核对后原子发布及退役清理。默认知识/索引/检索开关均关闭，READY仅表示索引发布。C105 K3另接只读单轮检索节点：文档与FAQ适配、向量/BM25两路先Java核验后RRF、同版父段/6000本地token预算及代码引文来源卡，歧义先追问；混合业务分支保留原核验/HITL。Java独占Redis版本父段缓存，MySQL每次决定资格，故障回源/删除复核。无生成式知识结论或多跳，K4/K5未实施。[实际边界与证据](KNOWLEDGE_RAG_REPORT.md)
 
 2026-12-05 C98调研时核对：`rag.py` 仍为单轮向量召回，`graph.py` 未实现基于前轮证据的再次检索；受管契约限制演示 FAQ，当时尚不支持长文上传与整版分块发布，后续K1/K2结果以本节前段及报告为准。[店铺文档知识库与受控多跳方案](KNOWLEDGE_RAG_PROPOSAL.md)建议复用本节权威校验与删除契约，这些发布/混合检索/循环门禁在当时尚待确认，后由C99采纳。本段不改变以下实际架构与历史验收性质。
 
@@ -294,3 +294,9 @@ C37真实L7的确定性建单回执无最终模型调用，原验收工具“每
 验收工具的确定性工单证据门禁新增8项回归，全Python284项通过；尚未改写a558原在线拒绝/持久halt，下一步仅基于已封存真实证据作独立零调用复核。
 
 C37最终状态：L1—L7分批业务及日志独立复核闭环，284项Python通过；Qwen34/34、文档4/4、查询7/7、45HTTP，费用上界0.325583元。实际执行aed2800与复核67fbbac分开记录；原scene_evidence_failed/OPEN未改写。验收器修复后仅复核封存真实数据，不重跑付费/业务。当前证据不代表S6效果泛化、多实例或性能完成，见[报告第10节](S2_S3_LIVE_REPORT.md#10-最终独立复核与本次结论2026-11-05)。
+
+### C105–C107 当前接线补充
+
+Redis7.4.12镜像摘要、Lettuce6.6.0.RELEASE和redis-authx-core0.1.1-beta2锁定；原110项Java依赖无版本变化。同步Redis/JDBC只在jdbc-blocking任务访问，Python只经认证Java HTTP。独立Fake检索目标与真实FAQ/文档目标隔离。公开知识事件schema=1只有检索/来源核验状态，不暴露原件键、租约、全文或隐藏推理。
+
+根docker-compose.yml为唯一配置；scripts/compose_config.py以原生Compose解析并选择既有release/infra/mysql/full契约，私有临时JSON不是维护入口。S7默认命名卷/项目不变，一键管理MySQL/Chroma/Redis；旧C89嵌入式Chroma仍限full模式，禁止HTTP服务共挂其卷。实际验证与未覆盖边界见知识库报告第8/9节。

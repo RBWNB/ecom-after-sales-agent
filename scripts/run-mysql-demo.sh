@@ -29,7 +29,7 @@ while IFS= read -r entry || [[ -n "$entry" ]]; do
   export "$key=$value"
 done < "$ENV_FILE"
 
-docker compose --env-file "$ENV_FILE" -f "$ROOT_DIR/compose.mysql.yml" up -d --wait mysql
+python3 "$ROOT_DIR/scripts/mysql-compose.py" --env-file "$ENV_FILE" up -d --wait mysql
 
 export MYSQL_JDBC_URL="${MYSQL_JDBC_URL:-jdbc:mysql://127.0.0.1:${MYSQL_HOST_PORT:-3307}/${MYSQL_DATABASE:-after_sales_demo}?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC}"
 export SPRING_PROFILES_ACTIVE=business-mysql

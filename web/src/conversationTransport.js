@@ -144,7 +144,12 @@ function fields(source, names) {
 }
 
 export function publicCitation(value) {
-  return fields(value, ['doc_id', 'title', 'version', 'content_version', 'content_hash', 'synthetic', 'index_fingerprint', 'quote', 'source', 'distance'])
+  const result = fields(value, ['doc_id', 'title', 'version', 'content_version', 'content_hash', 'synthetic', 'index_fingerprint', 'quote', 'source', 'distance',
+    'source_type', 'document_id', 'version_id', 'chunk_id', 'hash'])
+  if (['document', 'faq'].includes(value?.source_type) && value.locator && typeof value.locator === 'object') {
+    result.locator = Object.fromEntries(Object.entries(value.locator).filter(([key, n]) => ['page', 'paragraph', 'table', 'row'].includes(key) && Number.isInteger(n) && n > 0))
+  }
+  return result
 }
 
 export function publicDraft(value) {
@@ -205,9 +210,9 @@ export function publicEvent(event) {
     'summary', 'content', 'message', 'tool', 'ok', 'status', 'provider', 'model', 'action',
     'faq_status', 'faq_query_required', 'business_check_required', 'required_business_tools',
     'unsupported_aspects', 'interrupted', 'approval_id', 'state_version', 'validity', 'question_id',
-    'message_id', 'goal', 'intent', 'prompt', 'question', 'attempt',
+    'message_id', 'goal', 'intent', 'prompt', 'question', 'attempt', 'schema', 'round', 'subquery_count', 'missing_aspects',
   ])
-  for (const key of ['citations', 'candidates', 'evidence']) {
+  for (const key of ['citations', 'candidates', 'evidence', 'source_refs']) {
     if (Array.isArray(event[key])) visible[key] = event[key].map(publicCitation)
   }
   if (event.refund_draft) visible.refund_draft = publicDraft(event.refund_draft)

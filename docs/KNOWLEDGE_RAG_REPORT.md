@@ -1,6 +1,6 @@
 # C99/C100 文档知识库实施记录
 
-日期：2026-12-05。当前已交付 **K1导入与C104 K2分块/整版发布**，完成K2即停，**K3–K5未开始，文档问答与多跳尚未接入**。最新实现、实际验证及边界见第7节；第1–6节保留K1和准备阶段历史事实。真实模型验证仍另批。
+日期：2026-12-05。当前已交付K1、K2和C105 K3单轮检索/来源卡/追问，停在K3，K4/K5未开始。当前事实见第8节；第1–7节保留此前交付和准备阶段历史性质。生成式知识结论与多跳尚未接入。真实模型验证仍另批。
 
 需求以 [KNOWLEDGE_RAG_PROPOSAL](KNOWLEDGE_RAG_PROPOSAL.md) 为准；工程契约见 [实施计划](KNOWLEDGE_RAG_PLAN.md)。C99 批准四格式、单店、明确证据关系、无付费实施。实际发现 macOS 在沙箱内外均拒绝进程地址空间硬限后，C100 确认改用本地 Linux 解析容器。没有擅自放宽为采样内存监测。
 
@@ -145,3 +145,66 @@ Java独立MySQL矩阵覆盖跨语言规范清单/Unicode原文位置、不可变
 本轮还未证明多Agent实例共享嵌入式Chroma、进程在底层文件系统任意指令处被强杀/断电的全部恢复性质、大规模容量、全部文档排版泛化、完整读屏/浏览器组合或真实语义效果；默认限额待实测校准，不承诺时延指标。目标漂移任务不会自动改写指纹，需恢复原配置或新建版本；本片没有整库换目标重建入口。没有改写S6封存材料、旧halt/账本、旧checkpoint或原演示/封存库。
 
 收尾停止本轮Java/Agent/Web及独立MySQL，保留独立数据卷、原件和证据；仅本地Conventional Commit，不推送。类头/日期/职责说明、迁移字节、敏感路径和差异自查完成后提交。
+
+## 8. C105 K3统一单轮检索交付（2026-12-05）
+
+K3已完成，停在切片边界，K4未开始。本节是当前知识能力基线；第7节的“尚未检索”保留为K2交付时事实。新路径默认关闭，启用时只做单轮来源检索、原文摘录和商品追问，不生成或语义认证知识结论。全程Mock/Fake，零供应商调用/Key加载，无真实召回效果结论。
+
+### 8.1 实现
+
+Java新增当前发布目录和批量来源核验接口，按服务scope、current_version_id、未删除、READY、完整指纹/清单及正文hash接纳子块，按明确商品/材料元数据限制适用范围。两路候选分别Java核验后才去重和RRF（常数60），不相加距离与BM25分数。FAQ适配器复用原检索及政策覆盖补偿、旧faq-v1指纹/权威核验，派生词法统计不搬迁旧源。K3验证专用Fake FAQ目标与真实目标隔离。
+
+文档向量只查当前目录的目标版本；BM25读取同一版派生清单，保留中文二元组、款号、数字单位。配置同义词只扩展检索语言，不补造商品事实。实体来自显式编号、可唯一识别的元数据别名或仍存在于当前目录的会话内唯一实体；无明确唯一对应则追问，不用最近邻选商品。没有商品→材料推导或依赖式补查。
+
+按合格子块parent_id读取父段，Java请求内去重、Python上下文去重；正文hash和定位再次核对，全部展开正文计6000固定本地编码token预算。Java另有24000字符父段传输保护；超长父段不展开，可使用已核验子块；超过token预算的上下文不入选。公开quote由代码从规范化原文取最多240代码点连续子串，正文/解析快照/存储键/租约不投影到公开事件。输出来源卡前再次Java复核，删除和版本切换不得复用旧来源。
+
+Java独占Redis父段缓存，先MySQL核验资格/版/hash，再读版本化键并校验schema、身份、hash和定位；未命中、损坏或故障回同一MySQL正文。删除提交后事务外尽力清键，清理异常不能掩盖已提交删除；旧键迟到回填不改变资格。TTL1800秒+0–120抖动、128MiB/allkeys-lfu、256MiB容器内存、200ms客户端连接/命令超时均为待校准默认。缓存不持久化、不承担发布许可或恢复权威。
+
+仅新增直接依赖Lettuce6.6.0.RELEASE及其锁定传递依赖redis-authx-core0.1.1-beta2。`dependency-comparison.json`对比接续前POM的110项既有依赖，版本均未改变。Redis镜像为官方7.4.12-bookworm，manifest摘要见计划第11节。C106已将Redis接入原S7一键启动及统一发布配置，未启动原演示实例；C107后续统一Compose范围另记。
+
+LangGraph在原路由前接只读知识节点；知识路径不调用模型规划/生成或写工具。混合消息的知识事件独立产生，文档正文不送业务模型上下文，合法业务分支继续原Java核验/HITL。公开schema=1提供三个knowledge事件，assistant_message/done兼容，来源卡保留真实synthetic标识和定位，历史/刷新投影同样白名单过滤。旧演示在开关关闭时保持原路径。
+
+### 8.2 实际验证
+
+| 验证 | 最终结果 | 证据（work/knowledge下，运行材料不提交） |
+|---|---|---|
+| Python应用全量unittest | 489通过，0失败/0跳过 | `k3/python-tests.log`；新增K3 12项，含真实本地Chroma/BM25、来源先验、RRF、商品/预算、在途删除、FAQ共存及图分支 |
+| Java相关全量 | 58通过，0失败/0跳过，15套件 | `k3-java-tests.log`、`k3/java-summary.json`；全部普通单元/契约及K1/K2/K3知识库MySQL集成。其他旧阶段数据库集成不在本批，不计为通过或跳过 |
+| Node全量及构建 | 43通过，0失败/0跳过；Web构建通过 | `k3-node-tests.log`、`k3-web-build.log`；新增公开卡/事件脱敏检查 |
+| Java打包 | 通过 | `k3-java-build.log`；skipTests打包不算额外测试通过 |
+| S7启动脚本回归 | 2通过，0跳过 | `scripts/tests/test_s7_redis.py`；旧两端口配置兼容、三服务一键启动、Redis端口隔离；只用替身，不读S7私有配置 |
+| Redis真实故障矩阵 | 通过 | MySQL搜索套件6项含命中/未命中、毒化摘要、TTL、同父单次读取、实际停止/重启、实际allkeys-lfu内存淘汰、删除交叠/旧键回填和清理异常；仅操作C99 Redis |
+| Chrome顾客主线 | 通过 | `k3/browser-query.json`：5轮覆盖来源卡、中文问法/单位、错商品排除、保温杯污染场景不黑名单、混合查单、FAQ共存、歧义追问；pageerror/external_requests均0 |
+| Java/Agent实际重启及删除刷新 | 通过 | `k3/browser-restore.json`：同一会话的追问重启后恢复，补充A17后来源可用，390px无横向溢出，删除三份资料和FAQ后重新加载，再问无新来源；两轮pageerror/external_requests均0 |
+| 两路清理和数据库对账 | 通过 | `k3/final-evidence.json`：文档向量0、FAQ向量0、词法文件0，三个版本RETIRED/清理READY，无发布指针；ai_llm_call_log=0、refund_application=0、service_ticket=0 |
+| 迁移完整性 | 通过 | V1–V12实库校验success，入口文件与1c0ab59逐字节相同，SHA256仍为`fe1bc25b1add205dd04dbafdf81cdcf95422519a0122c4584f4cad990b81e89a` |
+
+观测而非性能承诺：首轮浏览器cold快照hits3/parent_reads4，后续warm为5/6；最后一次重启后为2/2，父段两次累计88.131ms、均值44.065ms。首轮五个浏览器操作从发送到SSE done和输入恢复约577.346/439.894/484.664/431.971/399.697ms；恢复后的两轮约617.781/392.360ms。只是本机微型Fake流程及客户端等待口径，不能推广为真实模型时延、缓存容量或≤3秒保证。
+
+### 8.3 失败、边界与接续
+
+首次Redis淘汰压力测试在极小maxmemory下产生OOM：Redis淘汰可淘汰键后仍可能不足以分配下一大值。原失败保留`k3-java-eviction-pressure-before.log`；测试改为接受该明确压力出口，并继续验证目标键确实被淘汰、evicted_keys增加及MySQL同版回填，再通过58项。没有把OOM首跑写成通过。
+
+系统Python未安装httpx，夹具准备首次在导入时停止、无写入；改用锁定agent/.venv。浏览器先后误等空输入时的发送按钮和移动端隐藏订单标签，来源SSE或追问恢复子步骤虽完成，脚本整体未计通过；修正等待、保留失败JSON后重新保存追问并实际重启，最终query/restore完整通过。Maven沙箱DNS/插件前缀解析失败后显式使用受控网络及锁定插件完成依赖比较，不升级应用依赖。
+
+运行使用`scripts/knowledge-k3-server.py`和专用work/knowledge/k3状态、scope、Fake collection，白名单加载C99七个MySQL字段及合成服务凭据，无dotenv或供应商配置。夹具经Java HTTP准备；Python不写业务MySQL。浏览器入口`verify_knowledge_k3_browser.cjs query/restore`，首次部署后再按报告重启应用；失败接续可用rearm保存新追问。独立SQL/双索引审计入口为`verify-knowledge-k3-evidence.py`。历史来源卡保留为历史，不当作删除后的新依据。
+
+未验证真实Embedding或中文语义泛化、自然语言范围识别泛化、语义结论支持、多跳依赖、真实注入效果和大规模容量；K3路由为可配置词与元数据的确定性实现。没有知识生成式答复、knowledge_answer或逐结论语义核验，K4仍从受控多跳子图/预算及回答门禁接续。Redis客户端与本机流程通过不代表多实例/网络分区/断电全部性质。原演示库、封存库、S6材料及旧checkpoint未动，未推送。
+
+## 9. C106/C107 单一Compose与演示组Redis交付（2026-12-05）
+
+用户先要求Redis加入after-sales-s7-demo一次启动，随后明确选择全部Compose合成一个并迁移启动、验收、恢复脚本。本节替代第8节中“后续合并/未启动演示Redis”的中间状态。仅保留根docker-compose.yml；compose.s7.yml、compose.mysql.yml、compose.knowledge.yml、deploy/s7/compose.full.yml、bootstrap.yml、后端转发副本和新建中间redis-service.yml均已删除。
+
+同一个文件保留release/infra/mysql/full四种已有契约。默认直接Compose仍为发布版after-sales-v10绑定data目录；S7入口仍是 `python3 scripts/s7.py up`，after-sales-s7-{instance}项目及mysql/chroma命名卷不变。独立MySQL入口改为 `scripts/mysql-compose.py`；三个MySQL启动/验证shell、K2/K3证据脚本、S7基础设施与C89全栈启动/验收/恢复调用均已迁移。C89管理员首启secret与短登录过期覆盖改为有界参数投影，不再写额外YAML。format=1/2备份格式和权威内容不变，Redis无持久数据不进入备份。
+
+使用Docker原生config解析同文件的模式扩展，Python标准库选定完整模式并以私有临时JSON运行，不增加YAML库。临时目录0700、文件0600，结束或异常清理，SQL导入/快照stdin不被占用；不输出解析后的真实配置。Docker原生JSON已保留美元符号转义，不再次转义。根目录自动发现兼容后端目录，无第二份维护入口。当前运行手册区分release与S7，避免两者默认端口相同却误连另一数据布局。
+
+实际证据：
+
+- `verify-knowledge-compose.py`在删除旧文件前、后均通过：以虚构凭据将四种模式与1c0ab59旧配置逐项比较，已有服务完整定义及所有volume/network/secret相同，允许新增Redis；full仍仅gateway/java/agent/mysql、MySQL无宿主端口、agent保留嵌入式chroma卷。首启secret添加/移除、过期覆盖和后端父目录发现均通过。此项是配置验证，不是四模式实际重建恢复。
+- 新增投影回归5项及S7回归2项，共7通过、0失败/0跳过；涵盖异常后私有文件清理、stdin可用、固定项目/字段白名单、不继承模型/Docker覆盖、首次secret和登录覆盖不污染普通模式。脚本py_compile和3个shell的bash -n通过。
+- 独立C99经统一mysql模式 `up --no-recreate --wait mysql redis`通过，两容器健康。新入口再次只读审计：V1–V12校验和未变、模型日志/退款/工单均0，删除/派生索引清理计数保持第8节结果。证据 `k3/final-evidence.json`。
+- 实际执行S7仅 `up --no-deps --pull never --wait redis`：`after-sales-s7-demo-redis-1`创建并健康，127.0.0.1:6379，PING=PONG。MySQL容器ID仍以9140bffdbc9e开头，Chroma仍以efeee1919448开头，未重建两者、未更换卷、未读取其私有口令或启动原应用。证据 `k3/demo-redis.json`，Docker Desktop同组可见。
+- 配置回归首次对mem_limit使用整数严格比较失败（Docker config返回字符串）；改为等值数值校验后通过。美元符号初次重复转义被虚构密码用例发现，移除额外转义，原生JSON往返对比通过。初次失败不计通过。
+
+本轮未在原演示库执行查询/迁移/夹具写入，未重新跑C89/C90整套建库、浏览器、快照导入或全栈恢复；旧报告保留历史路径和结果，现行手册列迁移映射。配置及单元回归不能替代完整实际恢复复验。K3既有Chrome来源卡/390px截图已视觉核对，删除后保留历史卡但新检索无来源；未引入K4。无模型/Embedding调用，无Key读取或远端推送。

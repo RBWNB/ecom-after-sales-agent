@@ -172,6 +172,7 @@ const eventLabels = {
   memory_compacted: '整理对话上下文', memory_summary: '整理对话上下文', budget_exhausted: '本次处理已达上限', execution_limit: '本次处理已达上限',
   task_status: '更新任务状态', task_started: '开始处理任务', task_completed: '任务处理结束', task_interrupted: '任务处理中断', question_answered: '收到补充信息', user_message: '收到用户消息',
   business_check_planned: '计划业务核验', search_faq_started: '检索售后政策',
+  knowledge_search_started: '检索店铺资料', knowledge_search_result: '资料检索结果', knowledge_evidence_result: '核验资料来源',
   search_faq_result: 'FAQ 检索结果', evidence_check_result: '核验政策证据',
   business_check_completed: '业务核验完成', business_check_failed: '业务核验失败',
   business_check_tool_scheduled: '补齐必需业务工具', model_step: '模型适配层',
@@ -393,7 +394,7 @@ watch(selectedTicketId, () => {
           <p v-else-if="sessionsLoading && !sessions.length" class="history-state">正在读取会话…</p>
           <p v-else-if="!sessions.length" class="history-state">暂无历史会话。点击“新会话”开始咨询。</p>
           <nav class="session-list" aria-label="历史会话列表">
-            <button v-for="item in sessions" :key="item.thread_id" class="session-row" :class="{ selected: item.thread_id === threadId }" :aria-current="item.thread_id === threadId ? 'true' : undefined" @click="openConversation(item.thread_id)">
+            <button v-for="item in sessions" :key="item.thread_id" :data-thread-id="item.thread_id" class="session-row" :class="{ selected: item.thread_id === threadId }" :aria-current="item.thread_id === threadId ? 'true' : undefined" @click="openConversation(item.thread_id)">
               <strong>{{ item.title || '售后咨询' }}</strong>
               <span>{{ sessionStatusLabel(item.status) }}</span>
               <time>{{ formatDate(item.last_activity_at || item.created_at) }}</time>
@@ -432,7 +433,7 @@ watch(selectedTicketId, () => {
               <span v-if="message.faqStatus && message.faqStatus !== 'not_checked'" class="message-status" :class="message.faqStatus">政策来源：{{ faqStatusLabel(message.faqStatus) }}</span>
               <div v-if="message.citations?.length" class="citation-list">
                 <div v-for="citation in message.citations" :key="`${citation.doc_id}-${citation.quote}`" class="citation-card">
-                  <div class="citation-heading"><strong>{{ citation.title }}<em v-if="citation.synthetic" class="citation-demo">演示政策</em></strong><span>{{ citation.version }}<template v-if="citation.content_version"> · 内容版本 {{ citation.content_version }}</template></span></div>
+                  <div class="citation-heading"><strong>{{ citation.title }}<em v-if="citation.synthetic" class="citation-demo">{{ citation.source_type === 'document' ? '演示资料' : '演示政策' }}</em></strong><span>{{ citation.source_type === 'document' ? `文档版本 ${citation.version_id?.slice(0, 8)}` : citation.version }}<template v-if="citation.content_version"> · 内容版本 {{ citation.content_version }}</template></span></div>
                   <blockquote>{{ citation.quote }}</blockquote>
                   <small>{{ citation.source }} · {{ citation.doc_id }}</small>
                 </div>

@@ -139,6 +139,9 @@ public class KnowledgeTransactions {
         }
         audit(id,actor,"DELETE_KNOWLEDGE",now());
     }
+    public List<String> versionIds(String document) {
+        return jdbc.queryForList("SELECT v.version_id FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE d.document_id=? AND d.scope_id=?",String.class,document,settings.scope);
+    }
     private void requireDocument(String id) {
         var docs=jdbc.queryForList("SELECT * FROM knowledge_document WHERE document_id=? AND scope_id=? FOR UPDATE",id,settings.scope);
         if (docs.isEmpty()) throw new NoSuchElementException();

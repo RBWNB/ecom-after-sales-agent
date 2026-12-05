@@ -18,9 +18,9 @@ from s7 import Infrastructure, require_local_docker
 from test_faq_index_sync import FakeAuthority, FakeEmbedder, make_source, request_for
 
 
-async def verify(source, restored, mysql_port, chroma_port):
-    source.up(mysql_port, chroma_port)
-    assert set(source.compose("config", "--services", capture=True).splitlines()) == {"mysql", "chroma"}
+async def verify(source, restored, mysql_port, chroma_port, redis_port=16379):
+    source.up(mysql_port, chroma_port, redis_port)
+    assert set(source.compose("config", "--services", capture=True).splitlines()) == {"mysql", "chroma", "redis"}
     assert source.sql("SELECT VERSION()") == "8.4.13"
     with socket.create_connection(("127.0.0.1", mysql_port), timeout=3) as connection:
         assert connection.recv(1024)[4] == 10  # MySQL protocol version
@@ -58,7 +58,7 @@ async def verify(source, restored, mysql_port, chroma_port):
 
         backup = source.directory / "snapshot"
         source.backup(backup)
-        restored.restore(backup, mysql_port + 1, chroma_port + 1)
+        restored.restore(backup, mysql_port + 1, chroma_port + 1, redis_port + 1)
         assert restored.sql("SELECT name FROM fixture") == "s7-fake"
         with closing(sqlite3.connect(restored.checkpoint)) as database:
             assert database.execute("SELECT id FROM app_sessions").fetchone() == ("s7-fake",)
@@ -76,6 +76,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mysql-port", type=int, default=13309, help="uses this port and the following port")
     parser.add_argument("--chroma-port", type=int, default=18001, help="uses this port and the following port")
+    parser.add_argument("--redis-port", type=int, default=16379, help="uses this cache port and the following port")
     args = parser.parse_args()
     if not __debug__:
         raise RuntimeError("Run S7 infrastructure verification without Python -O")
@@ -85,7 +86,7 @@ def main():
     run = uuid4().hex[:10]
     source, restored = [Infrastructure(f"{label}-{run}") for label in ("infra-check", "infra-restore")]
     try:
-        asyncio.run(verify(source, restored, args.mysql_port, args.chroma_port))
+        asyncio.run(verify(source, restored, args.mysql_port, args.chroma_port, args.redis_port))
         print(f"{run}: MySQL and Chroma HTTP, restart, FAQ source guards and independent restore passed")
     finally:
         for stack in (restored, source):

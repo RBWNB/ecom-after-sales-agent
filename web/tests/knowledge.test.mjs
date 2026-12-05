@@ -32,3 +32,18 @@ test('K2 published status explicitly says document answering is not connected', 
   assert.match(knowledgeStates.READY, /索引已发布/)
   assert.match(knowledgeStates.READY, /问答尚未接入/)
 })
+
+test('K3 source cards retain bound document identity and safe locators only', async () => {
+  const { publicEvent, publicCitation } = await import('../src/conversationTransport.js')
+  const raw = { source_type: 'document', document_id: 'd', version_id: 'v', chunk_id: 'p', hash: 'h',
+    title: '材料', quote: '原文摘录', synthetic: false, locator: { page: 2, paragraph: 1, path: '/private/raw' },
+    text: 'entire document', file_key: 'private', lease_token: 'private' }
+  const card = publicCitation(raw)
+  assert.deepEqual(card.locator, { page: 2, paragraph: 1 })
+  assert.equal(card.synthetic, false)
+  const event = publicEvent({ type: 'knowledge_search_result', schema: 1, round: 1, status: 'verified_sources', source_refs: [raw], hidden_reasoning: 'private' })
+  assert.equal(event.schema, 1)
+  assert.deepEqual(event.source_refs, [card])
+  assert.equal(JSON.stringify(event).includes('private'), false)
+  assert.equal(JSON.stringify(event).includes('entire document'), false)
+})

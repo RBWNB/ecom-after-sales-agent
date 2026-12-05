@@ -71,7 +71,7 @@
 65. [C87 无付费修复](docs/S6_S06_FOLLOWUP.md#c87-无付费修复)：S05、三类政策应用与 S07 对账回归通过，Agent 435 项、评测脚本 71 项、Chrome 与独立 MySQL 的技术对照四场。原正式指标沿用，下一步 [C46 后台实施对齐](docs/RBAC_SELECTION_PROPOSAL.md#13-毕业交付实施切片待确认)。
 66. [C88 毕业后台](docs/RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)：Sa-Token 登录模式、客户与坐席账号管理、共享工单队列和管理员跨用户对话审计。使用独立 V8 库与 Agent 状态。默认演示入口继续支持 S1–S6。 后续[完整验收](docs/RBAC_SELECTION_PROPOSAL.md#15-登录模式完整验收)已验证双服务重启、过期重新登录和逐页审计，Java 53 项通过、零跳过。
 67. [C89 S7 本机部署](docs/S7_REPORT.md)：macOS ARM、全栈 Compose、回环 HTTP、独立新库与状态卷。发布镜像经实际 Chrome、V7→V8 和新卷恢复通过，模型出站为零。运行和复跑见 [S7 操作手册](docs/S7_RUNBOOK.md)。
-68. [C90 S7 运行方式](docs/S7_RUNBOOK.md)：Compose 仅启动 MySQL、Chroma，Vue、Java 和 Agent 由用户手动启动。独立 Chroma 经 HTTP 访问，原嵌入式索引用于历史演示和受控评测。独立容器与备份恢复证据见 [C90 验收](docs/S7_REPORT.md#c90-基础设施与应用手动启动)。
+68. [C90 S7 运行方式](docs/S7_RUNBOOK.md)：Compose 启动 MySQL、Chroma（C106后加Redis父段缓存），Vue、Java 和 Agent 由用户手动启动。独立 Chroma 经 HTTP 访问，原嵌入式索引用于历史演示和受控评测。独立容器与备份恢复证据见 [C90 验收](docs/S7_REPORT.md#c90-基础设施与应用手动启动)。
 
 69. [C91 实时人工坐席实施计划](docs/LIVE_HANDOFF_PLAN.md)：明确投诉也排队，C92 已按计划实施，验证结果与边界见[实时接待报告](docs/LIVE_HANDOFF_REPORT.md)。
 
@@ -79,7 +79,7 @@
 
 71. [C97 登录版真实八场小批](docs/S6_POST_V1_REVIEW_PLAN.md#10-c97-v11-真实小批)。当前登录基线使用 V11。C12 通过，C18 规划出站连接错误后已停测，保留一次未知用量预留。原批额度已领取，正式批未放行。
 
-72. [C99/C100 文档知识库](docs/KNOWLEDGE_RAG_PLAN.md)：采纳文档导入与受控多跳方案并授权 K1–K5 无付费实施；C100 指定禁网 Linux 解析容器。门户追加 V12，当前完成K1导入/解析/确认及C104 K2父子块、独立Fake双索引整版发布与清理；READY不代表问答已接入，K3–K5未开始。本轮K2完成即停。实际证据与边界见[报告](docs/KNOWLEDGE_RAG_REPORT.md)，不复用任何旧批额度或改写封存结果。
+72. [C99/C100 文档知识库](docs/KNOWLEDGE_RAG_PLAN.md)：采纳文档导入与受控多跳方案并授权 K1–K5 无付费实施；C100 指定禁网 Linux 解析容器。门户追加 V12，当前完成K1导入、C104 K2父子分块/整版发布及C105 K3单轮混合召回/Java核验/Redis父段缓存/来源卡和追问；默认关闭，无生成式结论与多跳，K4/K5未实施。C107已统一为根Compose，S7使用scripts/s7.py同组启动MySQL/Chroma/Redis。实际证据与边界见[报告](docs/KNOWLEDGE_RAG_REPORT.md)，不复用任何旧批额度或改写封存结果。
 
 详细来源按需读取，避免每次加载整个历史：
 
@@ -166,7 +166,7 @@
 - 退款写入/预检消费/成功审计同事务；建单/初始历史/成功审计及状态/历史/审计各自同事务。失败审计独立且不掩盖原错误。
 - 固定点金额与UTC时间；保留数据库唯一约束、锁行和请求摘要校验。幂等是同操作重试，不等同同订单永远只允许一单。
 - 工单JSON有schema_version，改变结构须保持读取兼容；Java投影现有UI字段。
-- SQLite是工作流状态，Chroma是派生向量索引，不能与业务权威混淆。首版不自行加Redis。
+- SQLite是工作流状态，Chroma是派生向量索引，不能与业务权威混淆。首版不自行加Redis；C104/C105已授权仅Java父段缓存，不用于checkpoint/向量/MQ/锁。
 - AI日志只记实际适配器调用，Mock/路由不造记录；未知Token用NULL。call_id重试不变，错误只保存稳定码/安全摘要。
 - 已接受日志内存队列异常退出丢失边界；正式评测要启用、排空与入库对账，不能用成功HTTP响应代替完整性证明。
 

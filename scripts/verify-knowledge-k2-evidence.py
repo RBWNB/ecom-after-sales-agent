@@ -1,4 +1,5 @@
 """K2 independent database evidence and an explicitly scoped expired-lease fault fixture; no provider config."""
+from compose_config import mysql_compose
 from pathlib import Path
 import json
 import os
@@ -17,10 +18,9 @@ env={key:os.environ[key] for key in ('PATH','HOME','TMPDIR') if key in os.enviro
 
 def sql(query):
     """Only the named new container receives SQL; output has no credentials, originals or file keys."""
-    command=['docker','compose','--env-file',str(config),'-f',str(root/'compose.mysql.yml'),'exec','-T','mysql',
-        'sh','-c','MYSQL_PWD="$MYSQL_PASSWORD" exec mysql --batch --raw --skip-column-names -u"$MYSQL_USER" "$MYSQL_DATABASE"']
-    result=subprocess.run(command,input=query,text=True,capture_output=True,env=env,check=True)
-    return result.stdout.strip()
+    return mysql_compose(config,'exec','-T','mysql','sh','-c',
+        'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql --batch --raw --skip-column-names -u"$MYSQL_USER" "$MYSQL_DATABASE"',
+        input=query,capture=True)
 
 
 mode=sys.argv[1] if len(sys.argv)>1 else 'audit'

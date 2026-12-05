@@ -19,6 +19,9 @@ _RESULT_KEYS = frozenset({
 _CITATION_KEYS = frozenset({"doc_id", "title", "version", "source", "quote", "distance",
                             "content_version", "content_hash", "index_fingerprint", "synthetic"})
 _EVENT_KEYS: dict[str, frozenset[str]] = {
+    "knowledge_search_started": frozenset({"schema","round","subquery_count","summary"}),
+    "knowledge_search_result": frozenset({"schema","round","status","source_refs","summary"}),
+    "knowledge_evidence_result": frozenset({"schema","status","missing_aspects","summary"}),
     "handoff_message": frozenset({"content", "sender_role", "sender_name"}),
     "user_message": frozenset({"content", "message_id"}),
     "assistant_message": frozenset({"content", "message_id", "faq_status", "citations"}),
@@ -77,7 +80,15 @@ def _pick(source: Mapping[str, Any], names: frozenset[str]) -> dict[str, Any]:
 def project_citations(values: Any) -> list[dict[str, Any]]:
     if not isinstance(values, (list, tuple)):
         return []
-    return [_pick(item, _CITATION_KEYS) for item in values if isinstance(item, Mapping)]
+    result=[]
+    for item in values:
+        if not isinstance(item,Mapping): continue
+        keys=_CITATION_KEYS | frozenset({'source_type','document_id','version_id','chunk_id','hash'}) if item.get('source_type') in ('document','faq') else _CITATION_KEYS
+        value=_pick(item,keys)
+        if item.get('source_type') in ('document','faq') and isinstance(item.get('locator'),Mapping):
+            value['locator']={k:v for k,v in item['locator'].items() if k in ('page','paragraph','table','row') and type(v) is int and v>0}
+        result.append(value)
+    return result
 
 
 def project_tool_result(value: Mapping[str, Any]) -> dict[str, Any]:
@@ -138,7 +149,7 @@ def project_public_event(event: Mapping[str, Any]) -> dict[str, Any] | None:
     result = _pick(event, _ENVELOPE | _EVENT_KEYS[event_type])
     if isinstance(event.get("result"), Mapping) and event_type == "tool_result":
         result["result"] = project_tool_result(event["result"])
-    for field in ("citations", "evidence", "candidates"):
+    for field in ("citations", "evidence", "candidates", "source_refs"):
         if field in _EVENT_KEYS[event_type] and field in event:
             result[field] = project_citations(event[field])
     if event_type == "approval_required":

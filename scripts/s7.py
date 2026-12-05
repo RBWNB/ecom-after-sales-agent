@@ -1,4 +1,4 @@
-"""Start S7 MySQL and Chroma locally and prepare host-side application settings."""
+"""Start S7 MySQL, Chroma and Redis locally and prepare host-side application settings."""
 
 import argparse
 from contextlib import closing, suppress
@@ -15,24 +15,25 @@ from time import monotonic, sleep
 from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 
+from compose_config import run_compose
 from s7_full_stack import BACKUP_FILES, MYSQL_IMAGE, ROOT, Stack, docker, require_local_docker, sha256
 
 
 CHROMA_IMAGE = ("registry-1.docker.io/chromadb/chroma:1.5.9-arm64@"
                 "sha256:bd21353aee6ccdf4a57bd91e6001626826700f3838e1f230d4aae75bfd4889a1")
-DEFAULT_PORTS = {"mysql": 3309, "chroma": 8001}
+DEFAULT_PORTS = {"mysql": 3309, "chroma": 8001, "redis": 6379}
 
 
 def validate_ports(ports):
     if any(type(port) is not int or not 1024 <= port <= 65535 for port in ports.values()):
         raise ValueError("S7 ports must be in 1024–65535")
-    if len({ports["mysql"], ports["chroma"], 5173, 8000, 8080}) != 5:
+    if len({*ports.values(), 5173, 8000, 8080}) != len(ports)+3:
         raise ValueError("S7 database and application ports must be distinct")
     return ports
 
 
 class Infrastructure(Stack):
-    """Keep two Compose data services and private host-side settings for one S7 instance."""
+    """Keep Compose data services and a rebuildable Redis cache and private host-side settings for one S7 instance."""
 
     @property
     def checkpoint(self):
@@ -40,15 +41,14 @@ class Infrastructure(Stack):
 
     def ports(self):
         path = self.directory / "infrastructure.json"
-        return validate_ports(json.loads(path.read_text()) if path.exists() else DEFAULT_PORTS.copy())
+        return validate_ports({**DEFAULT_PORTS, **(json.loads(path.read_text()) if path.exists() else {})})
 
     def compose(self, *args, **options):
         ports = self.ports()
         env = {"COMPOSE_IGNORE_ORPHANS": "true", "S7_MYSQL_PORT": str(ports["mysql"]),
-               "S7_CHROMA_PORT": str(ports["chroma"]),
+               "S7_CHROMA_PORT": str(ports["chroma"]), "S7_REDIS_PORT": str(ports["redis"]),
                "S7_SECRET_DIR": str(self.secrets), "S7_MYSQL_IMAGE": MYSQL_IMAGE, "S7_CHROMA_IMAGE": CHROMA_IMAGE}
-        return docker("compose", "--env-file", "/dev/null", "--project-directory", str(ROOT),
-                      "-p", self.project, "-f", "compose.s7.yml", *args, env=env, **options)
+        return run_compose("infra", self.project, *args, env=env, **options)
 
     @property
     def chroma_url(self):
@@ -96,17 +96,17 @@ class Infrastructure(Stack):
                 os.link(exported, self.checkpoint)
             marker.touch()
 
-    def up(self, mysql_port=None, chroma_port=None):
+    def up(self, mysql_port=None, chroma_port=None, redis_port=None):
         ports = self.ports()
-        ports.update({key: value for key, value in (("mysql", mysql_port), ("chroma", chroma_port)) if value is not None})
+        ports.update({key: value for key, value in (("mysql", mysql_port), ("chroma", chroma_port), ("redis", redis_port)) if value is not None})
         validate_ports(ports)
         if not self.directory.exists():
             self.prepare_private_files()
         (self.directory / "infrastructure.json").write_text(json.dumps(ports) + "\n")
         # Fetch any missing images before stopping the former application containers.
-        self.compose("pull", "--policy", "missing", "mysql", "chroma")
+        self.compose("pull", "--policy", "missing", "mysql", "chroma", "redis")
         self.adopt_checkpoint()
-        self.compose("up", "-d", "--wait", "--wait-timeout", "120", "mysql", "chroma")
+        self.compose("up", "-d", "--wait", "--wait-timeout", "120", "mysql", "chroma", "redis")
         self.wait_for_chroma()
         self.write_environments()
 
@@ -138,8 +138,8 @@ class Infrastructure(Stack):
             self.compose("start", "chroma")
             self.wait_for_chroma()
 
-    def restore(self, directory, mysql_port, chroma_port):
-        ports = validate_ports({"mysql": mysql_port, "chroma": chroma_port})
+    def restore(self, directory, mysql_port, chroma_port, redis_port=6379):
+        ports = validate_ports({"mysql": mysql_port, "chroma": chroma_port, "redis": redis_port})
         manifest = json.loads((directory / "manifest.json").read_text())
         if (manifest.get("format"), manifest.get("mysql"), manifest.get("chroma")) != (2, MYSQL_IMAGE, CHROMA_IMAGE):
             raise ValueError("S7 infrastructure snapshot version does not match these database images")
@@ -176,6 +176,7 @@ class Infrastructure(Stack):
                              "WHERE table_schema=DATABASE() AND table_name='portal_account'") == "1"
         has_admin = has_table and self.sql("SELECT COUNT(*) FROM portal_account WHERE role='ADMIN'") != "0"
         write_environment(self.directory / "java.env", {**common, "SPRING_PROFILES_ACTIVE": "business-mysql",
+            "KNOWLEDGE_REDIS_ENABLED": "true", "KNOWLEDGE_REDIS_HOST": "127.0.0.1", "KNOWLEDGE_REDIS_PORT": str(self.ports()["redis"]),
             "MYSQL_USER": "s7_app", "MYSQL_PASSWORD": secret("mysql_password"),
             "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/after_sales_s7?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             "SERVER_ADDRESS": "127.0.0.1", "SERVER_PORT": "8080", "PYTHON_AGENT_URL": "http://127.0.0.1:8000",
@@ -226,6 +227,7 @@ def main():
     up = commands.add_parser("up")
     up.add_argument("--mysql-port", type=int)
     up.add_argument("--chroma-port", type=int)
+    up.add_argument("--redis-port", type=int)
     for name in ("status", "stop", "down"):
         commands.add_parser(name)
     commands.add_parser("backup").add_argument("directory", type=Path)
@@ -233,6 +235,7 @@ def main():
     restore.add_argument("directory", type=Path)
     restore.add_argument("--mysql-port", type=int, required=True)
     restore.add_argument("--chroma-port", type=int, required=True)
+    restore.add_argument("--redis-port", type=int, default=6379)
     args = parser.parse_args()
     os.umask(0o077)
     try:
@@ -241,13 +244,13 @@ def main():
         with stack.locked():
             if args.command in ("up", "restore"):
                 if args.command == "up":
-                    stack.up(args.mysql_port, args.chroma_port)
+                    stack.up(args.mysql_port, args.chroma_port, args.redis_port)
                 else:
-                    stack.restore(args.directory.resolve(), args.mysql_port, args.chroma_port)
-                print(f"MySQL: 127.0.0.1:{stack.ports()['mysql']} · Chroma: {stack.chroma_url}")
+                    stack.restore(args.directory.resolve(), args.mysql_port, args.chroma_port, args.redis_port)
+                print(f"MySQL: 127.0.0.1:{stack.ports()['mysql']} · Chroma: {stack.chroma_url} · Redis: 127.0.0.1:{stack.ports()['redis']}")
                 print(f"Start Java and Agent manually with settings under {stack.directory}")
             elif args.command == "status":
-                stack.compose("ps", "mysql", "chroma")
+                stack.compose("ps", "mysql", "chroma", "redis")
             elif args.command == "backup":
                 stack.backup(args.directory.resolve())
             else:

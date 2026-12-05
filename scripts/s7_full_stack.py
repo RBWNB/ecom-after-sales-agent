@@ -12,6 +12,8 @@ import re
 import secrets
 import subprocess
 
+from compose_config import run_compose
+
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "work/s7"
@@ -93,19 +95,14 @@ class Stack:
             with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
                 file.write(secrets.token_hex(32) + "\n")
 
-    def compose(self, *args, bootstrap=False, override=None, **options):
+    def compose(self, *args, bootstrap=False, java_environment=None, **options):
         if (self.directory / "infrastructure.json").exists():
             raise ValueError("Use a separate instance to reproduce the C89 full stack")
         settings = self.settings()
-        files = ["-f", "deploy/s7/compose.full.yml"]
-        if bootstrap:
-            files.extend(("-f", "deploy/s7/bootstrap.yml"))
-        if override is not None:
-            files.extend(("-f", str(override)))
         env = {"S7_PORT": str(settings["port"]), "S7_IMAGE_TAG": settings["image_tag"],
                "S7_SECRET_DIR": str(self.secrets), "S7_MYSQL_IMAGE": MYSQL_IMAGE}
-        return docker("compose", "--env-file", "/dev/null", "--project-directory", str(ROOT),
-                      "-p", self.project, *files, *args, env=env, **options)
+        return run_compose("full", self.project, *args, env=env, bootstrap=bootstrap,
+                           java_environment=java_environment, **options)
 
     @property
     def url(self):

@@ -29,7 +29,7 @@ while IFS= read -r entry || [[ -n "$entry" ]]; do
   export "$key=$value"
 done < "$ENV_FILE"
 
-docker compose --env-file "$ENV_FILE" -f "$ROOT_DIR/compose.mysql.yml" up -d --wait mysql
+python3 "$ROOT_DIR/scripts/mysql-compose.py" --env-file "$ENV_FILE" up -d --wait mysql
 
 mkdir -p "$ROOT_DIR/work/tmp"
 export TMPDIR="$ROOT_DIR/work/tmp"

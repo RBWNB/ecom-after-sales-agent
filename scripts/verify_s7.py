@@ -197,9 +197,7 @@ def exercise_workflows(stack, node, browser_env):
         index = run_index(stack, build=True)
         assert index["count"] == 6
         assert stack.sql("SELECT COUNT(*) FROM faq_document WHERE deleted_at IS NOT NULL") == "1"
-        expiry_override = stack.directory / "expiry-test.yml"
-        expiry_override.write_text('services:\n  java:\n    environment:\n      SA_TOKEN_TIMEOUT: "4"\n')
-        stack.compose("up", "-d", "--no-build", "--wait", "--wait-timeout", "100", "java", override=expiry_override)
+        stack.compose("up", "-d", "--no-build", "--wait", "--wait-timeout", "100", "java", java_environment={"SA_TOKEN_TIMEOUT": "4"})
         with web_client(stack) as anonymous:
             wait_for(lambda: anonymous.get("/api/auth/mode").status_code == 200, "short session Java")
         expiry = browser(stack, node, browser_env, credentials, "expiry")

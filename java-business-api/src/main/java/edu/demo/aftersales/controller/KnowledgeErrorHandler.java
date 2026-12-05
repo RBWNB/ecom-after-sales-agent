@@ -13,7 +13,7 @@ import org.springframework.core.io.buffer.DataBufferLimitException;
  * @date 2026/12/05
  * @Description 将知识导入异常映射为固定安全错误码，不返回文件原文、路径或内部异常。
  */
-@RestControllerAdvice(assignableTypes={KnowledgeController.class,InternalKnowledgeController.class})
+@RestControllerAdvice(assignableTypes={KnowledgeController.class,InternalKnowledgeController.class,InternalKnowledgeSearchController.class})
 public class KnowledgeErrorHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String,Object>> invalid() { return response(400,"KNOWLEDGE_INVALID"); }

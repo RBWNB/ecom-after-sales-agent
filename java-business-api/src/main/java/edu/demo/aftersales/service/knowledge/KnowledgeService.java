@@ -15,7 +15,7 @@ import edu.demo.aftersales.service.business.FailedBusinessAudit;
  * @author FlnyXx
  * @version 1.0
  * @date 2026/12/05
- * @Description 编排原件落盘与短事务并投影安全预览，失败审计不掩盖原始失败。
+ * @Description 编排原件落盘和安全预览，删除提交后在事务外尽力清理父段缓存，失败审计不掩盖原始失败。
  */
 @Service
 @Profile("business-mysql")
@@ -26,8 +26,10 @@ public class KnowledgeService {
     private final KnowledgeContent content;
     private final ObjectMapper json;
     private final FailedBusinessAudit audit;
-    public KnowledgeService(KnowledgeTransactions tx,KnowledgeFiles files,KnowledgeContent content,ObjectMapper json,FailedBusinessAudit audit) {
-        this.tx=tx;this.files=files;this.content=content;this.json=json;this.audit=audit;
+    private final KnowledgeParentCache cache;
+    private final KnowledgeSettings settings;
+    public KnowledgeService(KnowledgeTransactions tx,KnowledgeFiles files,KnowledgeContent content,ObjectMapper json,FailedBusinessAudit audit,KnowledgeParentCache cache,KnowledgeSettings settings) {
+        this.tx=tx;this.files=files;this.content=content;this.json=json;this.audit=audit;this.cache=cache;this.settings=settings;
     }
     public Map<String,Object> upload(String doc,String actor,JsonNode input,String filename,byte[] bytes) {
         return mutation(actor,"UPLOAD_KNOWLEDGE",doc,()->{
@@ -60,7 +62,10 @@ public class KnowledgeService {
         });
     }
     public Map<String,Object> retry(String id,String actor) { return mutation(actor,"RETRY_KNOWLEDGE",id,()->project(tx.retry(id,actor))); }
-    public void delete(String id,String actor) { mutation(actor,"DELETE_KNOWLEDGE",id,()->{tx.delete(id,actor);return null;}); }
+    public void delete(String id,String actor) { mutation(actor,"DELETE_KNOWLEDGE",id,()->{tx.delete(id,actor);
+        try {tx.versionIds(id).forEach(version->cache.evict(settings.scope,version));}
+        catch (RuntimeException ignored) { /* Tombstone is committed; derived-cache cleanup cannot change its outcome. */ }
+        return null;}); }
     public byte[] original(String id) {
         var row=tx.version(id);
         if (row.get("deleted_at")!=null) throw new IllegalStateException("文档已删除");
