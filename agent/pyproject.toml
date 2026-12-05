@@ -10,6 +10,7 @@ dependencies = [
   "langgraph-checkpoint-sqlite==3.1.2",
   "langchain-openai==1.7.1",
   "chromadb==1.5.9",
+  "pypdf==6.4.2",
 ]
 
 [tool.uv]

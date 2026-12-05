@@ -64,7 +64,7 @@ async function verify(page, phase) {
     const row = page.getByRole('listitem').filter({ hasText: '浏览器创建坐席' })
     await row.getByRole('button', { name: '停用' }).click()
     await row.getByRole('button', { name: '启用' }).waitFor()
-    await button('FAQ 维护').click()
+    await button('知识库').click()
     await button('新增演示 FAQ').first().click()
     await page.locator('[name=faq_title]').fill('登录模式演示政策')
     await page.locator('[name=faq_answer]').fill('本条合成政策用于验收管理流程。')

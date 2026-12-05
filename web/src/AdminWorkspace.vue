@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import AdminLogCenter from './AdminLogCenter.vue'
-import FaqMaintenance from './FaqMaintenance.vue'
+import KnowledgeLibrary from './KnowledgeLibrary.vue'
 import { portalRequest } from './portalTransport.js'
 
 defineProps({ profile: { type: Object, required: true } })
@@ -117,13 +117,13 @@ onMounted(() => perform(() => Promise.all([loadAccounts(), loadUnbound()])))
       <nav class="surface-nav" aria-label="管理入口">
         <button :class="{ active: view === 'accounts' }" @click="view = 'accounts'">账号与对话</button>
         <button :class="{ active: view === 'logs' }" @click="view = 'logs'">日志中心</button>
-        <button :class="{ active: view === 'faqs' }" @click="view = 'faqs'">FAQ 维护</button>
+        <button :class="{ active: view === 'faqs' }" @click="view = 'faqs'">知识库</button>
       </nav>
       <div class="topbar-meta">{{ profile.display_name }}
         <button class="quiet-button" @click="$emit('logout')">退出登录</button>
       </div>
     </header>
-    <FaqMaintenance v-if="view === 'faqs'" />
+    <KnowledgeLibrary v-if="view === 'faqs'" />
     <AdminLogCenter v-else-if="view === 'logs'" />
     <template v-else>
       <p v-if="error" role="alert" class="portal-error">{{ error }}</p>

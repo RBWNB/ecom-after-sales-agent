@@ -611,3 +611,67 @@ CREATE TABLE agent_run_log (
 
 ALTER TABLE ai_llm_call_log ADD KEY idx_call_time (started_at, id);
 -- @end
+
+-- V12（登录模式）：知识原件、不可变解析版本、派生块和持久任务。旧迁移正文保持原样。
+-- 原件只保存服务生成存储键；当前发布指针由 Java 在双索引清单对账后切换。
+-- @migration portal V12__create_knowledge_library.sql
+CREATE TABLE knowledge_document (
+    document_id CHAR(36) PRIMARY KEY,
+    scope_id VARCHAR(80) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    current_version_id CHAR(36) NULL,
+    deleted_at DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE knowledge_version (
+    version_id CHAR(36) PRIMARY KEY,
+    document_id CHAR(36) NOT NULL,
+    actor_id CHAR(36) NOT NULL,
+    request_id VARCHAR(128) NOT NULL,
+    request_hash CHAR(64) NOT NULL,
+    metadata_json JSON NOT NULL,
+    file_key VARCHAR(80) NOT NULL,
+    file_hash CHAR(64) NOT NULL,
+    file_bytes INT NOT NULL,
+    file_format VARCHAR(8) NOT NULL,
+    state VARCHAR(32) NOT NULL,
+    snapshot_json JSON NULL,
+    snapshot_hash CHAR(64) NULL,
+    confirmed_at DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL,
+    UNIQUE KEY uk_knowledge_request (actor_id,request_id),
+    KEY idx_knowledge_document (document_id,created_at,version_id),
+    CONSTRAINT fk_knowledge_version_document FOREIGN KEY (document_id) REFERENCES knowledge_document(document_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE knowledge_chunk (
+    chunk_id VARCHAR(100) PRIMARY KEY,
+    version_id CHAR(36) NOT NULL,
+    ordinal INT NOT NULL,
+    parent_id VARCHAR(100) NULL,
+    text MEDIUMTEXT NOT NULL,
+    text_hash CHAR(64) NOT NULL,
+    locator_json JSON NOT NULL,
+    metadata_json JSON NOT NULL,
+    UNIQUE KEY uk_knowledge_chunk_ordinal (version_id,ordinal),
+    CONSTRAINT fk_knowledge_chunk_version FOREIGN KEY (version_id) REFERENCES knowledge_version(version_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE knowledge_task (
+    task_id CHAR(36) PRIMARY KEY,
+    version_id CHAR(36) NOT NULL,
+    kind VARCHAR(16) NOT NULL,
+    state VARCHAR(16) NOT NULL,
+    attempts INT NOT NULL DEFAULT 0,
+    lease_token CHAR(36) NULL,
+    lease_until DATETIME(6) NULL,
+    safe_error_code VARCHAR(64) NULL,
+    target_fingerprint VARCHAR(512) NULL,
+    manifest_hash CHAR(64) NULL,
+    updated_at DATETIME(6) NOT NULL,
+    UNIQUE KEY uk_knowledge_task (version_id,kind),
+    KEY idx_knowledge_task_state (kind,state,lease_until),
+    CONSTRAINT fk_knowledge_task_version FOREIGN KEY (version_id) REFERENCES knowledge_version(version_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+-- @end

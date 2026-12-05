@@ -51,6 +51,16 @@ class PortalAccessFilterTest {
     }
 
     @Test
+    void knowledgeImportIsAdministratorOnly() {
+        for (String role : new String[]{PortalAccounts.CUSTOMER, PortalAccounts.AGENT}) {
+            when(accounts.authenticate(COOKIE)).thenReturn(actor(role));
+            assertEquals(HttpStatus.FORBIDDEN, run(request(HttpMethod.GET, "/api/admin/knowledge/documents")).getResponse().getStatusCode());
+        }
+        when(accounts.authenticate(COOKIE)).thenReturn(actor(PortalAccounts.ADMIN));
+        assertNull(run(request(HttpMethod.GET, "/api/admin/knowledge/documents")).getResponse().getStatusCode());
+    }
+
+    @Test
     void businessToolsRequireAServerCredential() {
         var unauthorized = MockServerHttpRequest.get("/internal/tools/fixture");
         assertEquals(HttpStatus.FORBIDDEN, run(unauthorized).getResponse().getStatusCode());
