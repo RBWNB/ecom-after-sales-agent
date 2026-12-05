@@ -1,6 +1,6 @@
 # C99 文档知识库实施计划
 
-当前进度：K1 已交付；K2 正在准备，离线词表来源待确认，尚未完成；K3–K5 未开始。K2 断点见第7节，实际验证边界见 [实施记录](KNOWLEDGE_RAG_REPORT.md)。
+当前进度：K1 已交付；K2 准备与分块基础测试已推进，C101 词表已校验，整版发布尚未完成；K3–K5 未开始。K2 断点见第7节，实际验证边界见 [实施记录](KNOWLEDGE_RAG_REPORT.md)。
 
 2026-12-05。唯一需求基线：[已采纳方案](KNOWLEDGE_RAG_PROPOSAL.md)。范围和授权见 DECISIONS C99。当前仅冻结工程契约，不代表实现或验收通过；实际结果见 KNOWLEDGE_RAG_REPORT。
 
@@ -83,3 +83,11 @@ Java 导入设置可用 `knowledge.max-bytes/max-characters/max-blocks` 收紧�
 已准备本地 BM25 构建（中文二元组、完整款号与数字单位，固定 k1=1.5、b=0.75、稳定来源清单）和严格离线编码加载器。编码候选是锁定包中的 cl100k_base，词表 SHA256 为 `223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7`。加载器不调用 get_encoding，不隐式联网，缺失/错误文件失败关闭。编码资产来源尚未确认；已询问是否允许准备阶段显式下载校验（运行时仍禁下载），或由用户指定已有本地路径。没有下载词表，不把提问或等待视为同意。
 
 当前 K2 未完成：这两个模块尚未接入任务执行或发布，未改 Java、数据库、运行配置和 UI。后续先解决词表资产来源，验证真实本地 tokenizer 的正向装载与分块，再完成全部 K2 门槛；K3 不启动。
+
+## 8. C101 资产与分块准备结果（K2 未完成）
+
+用户已选择允许准备阶段明确下载并校验固定词表，登记 C101。`scripts/prepare-knowledge-tokenizer.py` 实际获取 cl100k_base，1681126字节，SHA256与第7节候选一致；资产位于忽略目录 work/knowledge/tokenizers，不提交词表、不加载Key。运行时 loader 只读指定本地文件，不导入或调用准备脚本；不使用带隐式下载能力的编码工厂。
+
+新增未接线的 `knowledge_split.py`：同结构段不合并，父记录与子记录共同计入1000块上限，Unicode字符边界保留连续原文span，子块最多600 token、重叠最多50；短段允许不足300 token。过大表格行拒绝，避免切掉表头或制造非连续引文。父/子ID归属固定版本，清单绑定父子关系、定位、span与正文hash。span的start/end以Unicode代码点计数，后续Java验证须使用codePoint/offsetByCodePoints而非直接UTF-16下标。
+
+真实离线编码分块4项通过，加上前次词法4项与编码负向2项，共10项针对性用例。本轮尚未接入Java任务、knowledge_chunk写入、双索引执行与整版发布；独立库、浏览器和重启故障矩阵未运行，K2不可标完成。后续从Java INDEX/DELETE领取与权威块验收入手，保持K3不启动。
