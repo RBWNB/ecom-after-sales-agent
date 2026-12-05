@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="theme-color" content="#f3f5f9">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>售后服务台 · 交互原型</title>
+<style>
+:root{
+ --control-h:44px;--focus-ring:3px solid var(--primary-deep);
+ --bg:#f3f5f9;--surface:#fff;--surface-2:#f8fafc;--border:#e4e9f1;--border-strong:#d3dbe7;
+ --text-1:#1c2536;--text-2:#51617a;--text-3:#6e7d92;--primary:#3b6ef6;--primary-deep:#2f5cd8;--primary-soft:#edf2fe;--primary-border:#c9d8fc;
+ --success:#149a72;--success-soft:#e4f6ef;--warning:#c07a08;--warning-soft:#fdf3e0;--danger:#dc4f5e;--danger-soft:#fdeef0;
+ --r-lg:16px;--r-md:12px;--r-sm:8px;--shadow:0 1px 2px rgba(23,43,77,.04),0 8px 24px rgba(23,43,77,.05);
+ font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--text-1);background:var(--bg);font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}body{margin:0}button,input,textarea,select{font:inherit;color:inherit}button,summary,select{cursor:pointer;touch-action:manipulation}button{min-height:var(--control-h);padding:7px 13px;border:1px solid var(--border-strong);border-radius:var(--r-sm);background:var(--surface);font-weight:600}button:hover,summary:hover{background:var(--primary-soft)}button[aria-pressed=true],button[aria-current=page]{color:var(--primary-deep);background:var(--primary-soft)}button.primary{background:var(--primary-deep);border-color:var(--primary-deep);color:var(--surface)}button.primary:hover{box-shadow:var(--shadow)}:focus-visible{outline:var(--focus-ring);outline-offset:2px}
+[hidden]{display:none!important}.skip{min-height:var(--control-h);position:absolute;left:8px;top:-90px;z-index:2;background:var(--surface);padding:12px}.skip:focus{top:8px}
+header{background:var(--surface);border-bottom:1px solid var(--border)}.bar,main{max-width:1580px;margin:auto;padding:0 clamp(16px,3vw,48px)}.bar,.row,.actions,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bar{min-height:72px;gap:28px}.brand{display:flex;align-items:center;gap:10px;font-size:18px}.mark{width:34px;height:34px;display:grid;place-items:center;background:var(--primary);border-radius:var(--r-sm);color:var(--surface)}svg{width:23px;height:23px}.bar nav{gap:2px}.bar nav button,.switch button{border-color:transparent}.bar>.badge{margin-left:auto}
+main{padding-bottom:28px}.heading,.panelhead,.spread{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.heading{padding:24px 0 16px}.heading h1{font-size:clamp(24px,3vw,34px);letter-spacing:-.04em}.heading p,p{margin:5px 0}.heading p,small,.sub{color:var(--text-2)}h1,h2,h3{margin:0;line-height:1.35}h2{font-size:19px}h3{font-size:16px}small,.small{font-size:12px}.mono,code,time,.amount{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:650;padding:4px 9px;white-space:nowrap;border-radius:var(--r-sm);background:var(--surface-2);color:var(--text-1)}.badge:before{content:'';width:6px;height:6px;background:var(--text-2);border-radius:var(--r-sm)}.wait{background:var(--warning-soft)}.wait:before{background:var(--warning)}.ok{background:var(--success-soft)}.ok:before{background:var(--success)}.info{background:var(--primary-soft)}.info:before{background:var(--primary)}.bad{background:var(--danger-soft)}.bad:before{background:var(--danger)}
+.layout{display:grid;grid-template-columns:minmax(195px,.78fr) minmax(440px,2.35fr) minmax(245px,1fr);gap:16px;align-items:start}.panel{min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow)}.panelhead,.inset{padding:18px 20px}.panelhead{border-bottom:1px solid var(--border)}.panelhead h2{font-size:16px}.list{padding:8px}.entry{display:block;text-align:left;background:transparent;width:100%;border:1px solid transparent;border-radius:var(--r-sm);padding:13px 12px}.entry small{display:block;font-weight:400;margin-top:4px}.entry[aria-pressed=true]{border-color:var(--primary-border);box-shadow:inset 3px 0 var(--primary)}.entry+.entry{margin-top:4px}.railfoot{border-top:1px solid var(--border);padding:14px 20px;color:var(--text-2)}.order{margin-top:16px}.order dl,dl{display:grid;grid-template-columns:auto 1fr;gap:10px 16px;margin:14px 0 0}dt{color:var(--text-2)}dd{margin:0;text-align:right;overflow-wrap:anywhere}.chatbody{padding:16px 20px}.msg{margin:0 0 16px}.msg b{display:block;color:var(--text-2);font-size:12px;margin-bottom:5px}.msg p{display:inline-block;background:var(--surface-2);padding:10px 14px;border-radius:var(--r-md);margin:0;max-width:92%}.msg.user{text-align:right}.msg.user p{background:var(--primary-soft);text-align:left}.draft{border:1px solid var(--primary-border);border-top:3px solid var(--primary);border-radius:var(--r-md);overflow:hidden}.drafthead{background:var(--primary-soft);padding:14px 17px}.amount{display:block;font-size:clamp(30px,3vw,40px);line-height:1.2;font-weight:700;letter-spacing:-.06em}.drafthead .spread{align-items:end}.drafthead p{margin:8px 0 0}.fields{padding:14px 17px;display:grid;gap:12px}.fields label,label.field{display:grid;gap:4px;font-weight:600}.fields small{font-weight:400}.inputs{display:grid;grid-template-columns:1fr 1fr;gap:12px}input,textarea,select{border:1px solid var(--text-3);border-radius:var(--r-sm);padding:9px 11px;background:var(--surface);min-height:var(--control-h);width:100%;min-width:0}textarea{resize:vertical}.actions{justify-content:space-between;gap:16px}.eventlist{list-style:none;padding:0;margin:0}.eventlist li{position:relative;margin-left:5px;padding:0 0 22px 20px;border-left:2px solid var(--border)}.eventlist li:last-child{padding-bottom:0;border-color:transparent}.eventlist li:before{content:'';position:absolute;left:-6px;top:6px;width:10px;height:10px;border-radius:var(--r-sm);background:var(--success)}.eventlist li.current:before{background:var(--warning)}.eventlist small,.eventlist code{display:block}.eventlist code{font-size:12px;color:var(--text-2);margin-top:4px}.tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:16px 0;padding:10px 14px;background:var(--surface);border:1px dashed var(--border-strong);border-radius:var(--r-md)}.tools strong{margin-right:8px}.tools button{font-size:13px}.switch{display:none}.notice,.blank{padding:18px;border-radius:var(--r-md);background:var(--surface-2)}.notice.bad{background:var(--danger-soft)}.notice.ok{background:var(--success-soft)}.notice button,.blank button{margin-top:10px}.blank{padding:32px 18px;text-align:center}.split{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,1.7fr);gap:16px}.center{max-width:440px;margin:36px auto}.center .fields{padding:24px;gap:16px}summary{min-height:var(--control-h);padding:11px 0;font-weight:600}.record{border-bottom:1px solid var(--border);padding:8px 0}.record:last-child{border:0}.sr{position:absolute;width:1px;height:1px;padding:0;clip-path:inset(50%);overflow:hidden}.mobileOnly{display:none}
+@media(max-width:1279px){.layout{display:block}.layout>[data-pane]{display:none}.layout>[data-pane].shown{display:block}.switch{display:flex;gap:4px;margin:0 0 12px}.bar{gap:12px}.mobileOnly{display:inline}}
+@media(max-width:700px){.bar{padding-top:12px;gap:4px}.bar nav{order:3;width:100%;justify-content:space-between}.bar nav button{padding:6px;font-size:13px}.heading{padding:16px 0 12px}.panelhead,.chatbody,.inset{padding:14px}.split,.inputs{grid-template-columns:1fr}.tools{padding:8px}.tools button{flex:1 0 auto}.drafthead .spread{align-items:start}.actions button{flex:1}.heading>.sub{display:none}.center{margin:12px auto}.brand{font-size:16px}.eventlist li{padding-bottom:16px}}
+a.page-link{display:inline-flex;min-height:var(--control-h);align-items:center;padding:7px 12px;border-radius:var(--r-sm);color:var(--text-2);text-decoration:none;font-weight:600}a.page-link:hover,a.page-link[aria-current=page]{background:var(--primary-soft);color:var(--primary-deep)}h1,h2,h3{text-wrap:balance}.drafthead small{display:block}input::placeholder{color:var(--text-2)}input{font-weight:400}@media(max-width:430px){.actions button{font-size:13px;padding-inline:6px}}.field-error{color:var(--text-1);background:var(--danger-soft);padding:4px 8px}button,a{-webkit-tap-highlight-color:var(--primary-border)}
+@media(max-width:700px){a.page-link{font-size:13px;padding:7px 5px}}
+.review-decisions .review-reject{margin-inline-start:auto;border-color:var(--danger);color:color-mix(in srgb,var(--danger) 65%,var(--text-1))}
+.review-decisions .review-reject:hover{background:var(--danger-soft)}
+.review-decisions .primary:hover:enabled {
+  background: color-mix(in srgb, var(--primary-deep) 88%, black);
+}
+@media (min-width:1280px) {
+  body:has(.layout) { height:100dvh; min-height:36rem; display:grid; grid-template-rows:auto minmax(0,1fr); }
+  main:has(.layout) { width:100%; margin:0 auto; min-height:0; padding-bottom:16px; display:grid; grid-template-rows:auto minmax(0,1fr); }
+  #view:has(.layout) { display:grid; grid-template-rows:auto minmax(0,1fr); min-height:0; }
+  .tools { margin:0 0 12px; }
+  .layout { align-items:stretch; grid-template-rows:minmax(0,1fr); }
+  .layout > [data-pane], .layout .panel { min-height:0; display:flex; flex-direction:column; }
+  .layout .panel:first-child { flex:1; }
+  .layout .panelhead, .layout .order { flex:none; }
+  .layout .chatbody, .layout .list, [data-pane="events"] .inset { overflow:auto; min-height:0; }
+}
+:root[data-pointer-focus] :focus { outline-color: transparent; }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到当前页面</a>
+<header><div class="bar"><strong class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 13v-2a8 8 0 0 1 16 0v5a4 4 0 0 1-4 4h-3M4 11h3v6H5a1 1 0 0 1-1-1zm16 0h-3v6h2l1-1z"/></svg></span>售后服务台</strong><nav id="nav" aria-label="评审页面"></nav><span class="badge wait">演示数据</span></div></header>
+<main id="main" tabindex="-1"><div class="heading"><div><h1 id="title"></h1><p id="subtitle"></p></div><span class="sub small">本地交互原型</span></div><div id="view"></div></main>
+<div class="sr" role="status" id="announce"></div>
+<script>
+'use strict';
+// 浏览器也可能给鼠标点入的文本字段匹配 :focus-visible。下一次按键即恢复键盘外环。
+document.addEventListener('pointerdown', () => document.documentElement.setAttribute('data-pointer-focus', ''), true)
+document.addEventListener('keydown', () => document.documentElement.removeAttribute('data-pointer-focus'), true)
+
+const $=id=>document.getElementById(id);
+const pages={chat:['顾客聊天','物流查询、退款确认与处理记录'],portal:['登录门户','选择演示账号，预览对应角色的工作界面。'],staff:['坐席工作台','共享工单队列与模拟退款审核'],faq:['FAQ 维护','查看演示政策原文与同步状态']};
+const scenes={draft:'预检草稿',stream:'流式回复中',receipt:'已提交回执',ticket:'工单状态',error:'SSE 断流',empty:'空会话'};
+const ticketLabels=['待处理','处理中','已处理'];
+const order='DEMO-1204-0186',refund='RF-DEMO-086',ticket='TK-DEMO-027';
+let lastRefundScene='draft';
+let page='chat',scene='draft',pane='chat',stage=0,emptyQueue=false,faqIndex=0,role='customer',reason='物流停滞，尚未收到商品',notes='';
+const policy=[
+ ['物流停滞多久可以申请退款？','物流异常','已生效','ok','待收货订单的最后一次物流事件距今满 72 小时，可申请资格预检。最终资格与金额以业务核验为准。'],
+ ['如何补充退款申请资料？','退款审核','待同步','wait','收到补充资料通知后，顾客可提交新版资料，供坐席重新核验。'],
+ ['如何申请人工协助？','人工服务','同步失败','bad','顾客明确请求人工协助后，可登记工单并进入接待队列。']
+];
+const badge=(label,tone='info')=>'<span class="badge '+tone+'">'+label+'</span>';
+const button=(label,action,value='',attrs='')=>'<button type="button" data-action="'+action+'" data-value="'+value+'" '+attrs+'>'+label+'</button>';
+const selected=on=>'aria-pressed="'+on+'"';
+const message=(who,body,user=false)=>'<div class="msg '+(user?'user':'')+'"><b>'+who+'</b><p>'+body+'</p></div>';
+const escapeText=value=>value.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function facts(rows){return '<dl>'+rows.map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('')+'</dl>'}
+function events(){
+ if(scene==='empty')return [];
+ const start=[['agent_started','开始处理','已收到顾客请求'],['tool_result','订单查询完成','待收货 · 实付 ¥268.00']];
+ if(scene==='stream'||scene==='error')return [...start,['tool_start','查询物流','等待读取物流快照']];
+ if(scene==='ticket')return [start[0],['tool_start','登记投诉','顾客明确请求创建工单'],['tool_result','工单已登记',ticket],['done','本轮执行结束','工单已进入共享队列']];
+ const history=[...start,['rule_result','退款预检通过','末次物流事件距今 76 小时'],['approval_required','等待顾客确认','已生成模拟退款草稿']];
+ if(scene==='draft')return history;
+ return [...history,['approval_decision','收到顾客决定',scene==='cancel'?'取消':'确认'],scene==='cancel'?['refund_cancelled','预检已取消','未创建退款申请']:['tool_result','模拟申请已提交',refund],['done','本轮执行结束','已返回处理结果']];
+}
+function draftCard(){return '<article class="draft"><div class="drafthead"><div class="spread"><h3>确认模拟退款申请</h3>'+badge('待你确认','wait')+'</div><div class="spread"><div><small>预检金额 · 后端只读</small><strong class="amount">¥268.00</strong></div><span class="mono">'+order+'</span></div><p>确认后将复验资格并提交客服审核，不发生实际转账。</p></div><div class="fields"><div class="inputs"><label for="reason">退款原因<input id="reason" name="reason" autocomplete="off" required aria-describedby="reason-error" maxlength="60" value="'+escapeText(reason)+'"><span hidden id="reason-error" class="field-error">请填写退款原因。</span></label><label for="notes">补充说明（选填）<input id="notes" name="notes" autocomplete="off" maxlength="200" value="'+escapeText(notes)+'" placeholder="例如：已联系过物流…"></label></div><div class="actions">'+button('取消，不提交','cancel')+button('确认提交模拟申请','confirm','','class="primary"')+'</div></div></article>'}
+function body(){
+ if(scene==='empty')return '<div class="blank"><h3>还没有会话</h3><p>从一笔演示订单开始查询物流。</p>'+button('开始物流查询','scene','stream')+'</div>';
+ if(scene==='ticket')return message('顾客','我要投诉这笔物流延误，请帮我创建工单。',true)+message('智能客服','已按你的请求登记投诉，坐席将核查配送进度。')+'<div class="notice"><div class="spread"><strong class="mono">'+ticket+'</strong>'+badge(ticketLabels[stage],['wait','info','ok'][stage])+'</div><p>物流延误投诉 · 订单 '+order+'</p>'+button('查看坐席队列','page','staff')+'</div>';
+ if(scene==='stream'||scene==='error')return message('顾客','请查一下这笔订单的物流。',true)+(scene==='stream'?'<div class="notice" role="status"><h3>正在查询物流…</h3><p>订单已查到，等待物流工具返回结果。</p></div>':'<div class="notice bad" role="alert"><h3>连接中断</h3><p>最后收到的事件是查询物流。同步会话可读取已保存的进度。</p>'+button('同步会话状态','sync')+'</div>');
+ if(scene==='synced')return message('智能客服','会话已同步。最后一次物流事件距今 76 小时，当前仍待收货。');
+ const intro=message('顾客','包裹几天没动了，帮我申请模拟退款。',true);
+ if(scene==='draft')return intro+message('智能客服','已核实物流停滞 76 小时，符合满 72 小时的演示规则。请核对下面的申请。')+draftCard();
+ if(scene==='cancel')return intro+'<div class="notice"><h3>已取消本次预检</h3><p>本次没有创建退款申请。如需再申请，请重新预检。</p>'+button('重新演示预检','scene','draft')+'</div>';
+ return intro+'<div class="notice ok"><div class="spread"><h3>模拟申请已提交</h3>'+badge('待客服审核','wait')+'</div>'+facts([['申请编号',refund],['订单',order],['模拟申请金额','¥268.00'],['顾客决定','已显式确认'],['退款原因',escapeText(reason)],['补充说明',escapeText(notes)||'未填写']])+'</div>';
+}
+function chat(){
+ const none=scene==='empty',isTicket=scene==='ticket',title=none?'新会话':isTicket?'物流延误投诉':(['stream','error','synced'].includes(scene)?'订单物流查询':'物流停滞退款');
+ let ev=scene==='synced'?[['tool_result','物流查询完成','最后一次物流事件距今 76 小时'],['done','本轮执行结束','会话状态已同步']]:events();
+ const show=k=>'data-pane="'+k+'" class="'+(pane===k?'shown':'')+'"';
+ const sceneControls='<nav class="tools" aria-label="独立场景快照"><strong>演示场景</strong>'+Object.entries(scenes).map(([k,v])=>button(v,'scene',k,selected(scene===k))).join('')+'</nav>';
+ return '<div class="switch" aria-label="聊天分栏">'+[['list','会话'],['chat','对话'],['events','执行记录']].map(([k,v])=>button(v,'pane',k,selected(pane===k))).join('')+'</div>'+sceneControls+'<div class="layout"><aside '+show('list')+'><div class="panel"><div class="panelhead"><h2>我的会话</h2>'+button('＋ 新建','scene','empty')+'</div><div class="list">'+(none?'<div class="blank">暂无历史会话</div>':button('物流停滞退款<small>今日 · 模拟退款申请</small>','history','refund','class="entry" '+selected(['draft','receipt','cancel'].includes(scene)))+button('物流延误投诉<small>今日 · 人工协助</small>','history','ticket','class="entry" '+selected(isTicket)))+'</div></div><div class="panel order inset"><h2>关联订单</h2><p class="mono sub">'+order+'</p><div class="record"><strong>无线降噪耳机</strong><p class="sub">雾灰色 · 1 件</p></div>'+facts([['订单状态','待收货'],['实付金额','¥268.00']])+'</div></aside><section '+show('chat')+'><div class="panel"><div class="panelhead"><h2>'+title+'</h2>'+badge(none?'未开始':scene==='draft'?'等待确认':scene==='stream'?'处理中':scene==='error'?'连接中断':'已同步',scene==='error'?'bad':scene==='draft'?'wait':'info')+'</div><div class="chatbody">'+body()+'</div></div></section><aside '+show('events')+'><div class="panel"><div class="panelhead"><h2>执行时间线</h2><small>'+ev.length+' 项事件</small></div><div class="inset">'+(ev.length?'<ol class="eventlist">'+ev.map(([type,t,desc],i)=>'<li class="'+(i===ev.length-1&&['draft','stream','error'].includes(scene)?'current':'')+'"><strong>'+t+'</strong><small>'+desc+'</small><code>'+type+'</code></li>').join('')+'</ol>':'<div class="blank">开始咨询后显示处理记录。</div>')+'</div></div></aside></div>';
+}
+function portal(){
+ return '<section class="panel center"><div class="panelhead"><h2>登录演示账号</h2>'+badge('本地预览')+'</div><form id="login" class="fields"><label for="role">账号角色<select id="role" name="role"><option value="customer">顾客</option><option value="agent">客服坐席</option><option value="editor">FAQ 维护管理员</option></select></label><label for="account">演示账号<input spellcheck="false" id="account" name="username" autocomplete="username" readonly></label><p class="sub">使用预设身份进入对应页面，无需输入真实凭据。</p><button class="primary">进入演示工作区</button></form></section>';
+}
+let review='PENDING_REVIEW',opinion='';
+const reviewLabels={PENDING_REVIEW:'待客服审核',NEEDS_INFO:'待补充资料',APPROVED:'审核通过',REJECTED:'已驳回'};
+function staff(){
+ const next=['开始处理','标记为已处理'];
+ return '<div class="split"><section class="panel"><div class="panelhead"><h2>共享工单队列</h2>'+badge(emptyQueue?'0 件':'1 件')+'</div><div class="inset">'+(emptyQueue?'<div class="blank"><h3>当前没有工单</h3><p>顾客明确请求投诉或人工协助后，工单才会出现在队列。</p>'+button('查看有工单示例','queue')+'</div>':'<div class="spread"><h3>物流延误投诉</h3>'+badge(ticketLabels[stage],['wait','info','ok'][stage])+'</div><p class="mono sub">'+ticket+'</p>'+facts([['顾客目标','投诉配送延误'],['已核事实','待收货 · 物流停滞 76 小时'],['已完成','已按明确请求登记投诉'],['未解事项',stage===2?'无':'配送进度待核实'],['下一步',['领取并核查配送','联系顾客反馈结果','已告知核查结果'][stage]]])+'<div class="actions">'+button('预览无工单','queue')+(stage<2?button(next[stage],'advance','','class="primary"'):'')+'</div>')+'</div></section><section class="panel"><div class="panelhead"><h2>退款审核详情</h2>'+badge(reviewLabels[review],({APPROVED:'ok',REJECTED:'bad'})[review]||'wait')+'</div><div class="inset"><div class="spread"><div><small>已领取的独立演示申请</small><strong class="amount">¥189.00</strong></div><span class="mono">RF-DEMO-062</span></div>'+facts([['订单号','DEMO-1203-0062'],['提交渠道','人工表单 · 资料版本 1'],['退款原因','物流停滞，未收到商品'],['顾客确认','已记录显式确认'],['Java 核验','待收货 · 物流停滞 80 小时'],['金额与规则','与提交快照一致']])+'<details class="record"><summary>查看审核记录</summary><p>09:35 顾客确认并提交模拟申请。</p><p>09:42 坐席领取，等待审核决定。</p></details><p class="sub">批准前由 Java 再次核验。补充资料后生成新版本。</p>'+(review==='PENDING_REVIEW'?'<div class="fields"><label for="opinion">顾客可见的审核意见<textarea id="opinion" name="opinion" autocomplete="off" required maxlength="500">'+escapeText(opinion)+'</textarea></label><div class="row review-decisions">'+button('通过模拟申请','review','APPROVED','class="primary"')+button('退回补充','review','NEEDS_INFO')+button('驳回申请','review','REJECTED','class="review-reject"')+'</div></div>':'<div class="notice"><strong>'+reviewLabels[review]+'</strong><p>'+escapeText(opinion)+'</p>'+button('重置审核示例','resetReview')+'</div>')+'</div></section></div>';
+}
+function faq(){
+ const [title,category,state,tone,answer]=policy[faqIndex];
+ return '<div class="split"><section class="panel"><div class="panelhead"><h2>政策条目</h2><small>3 条演示政策</small></div><div class="list">'+policy.map(([name,cat,s,t],i)=>button(name+'<small>'+cat+'　'+badge(s,t)+'</small>','policy',i,'class="entry" '+selected(i===faqIndex))).join('')+'</div></section><article class="panel"><div class="panelhead"><h2>政策详情</h2>'+badge(state,tone)+'</div><div class="inset"><small>演示政策 · '+category+'</small><h2>'+title+'</h2><div class="record"><h3>答复原文</h3><p>'+answer+'</p></div>'+facts([['来源','演示售后政策手册'],['资料版本','v1'],['回答可用性',state==='已生效'?'可供检索，回答前仍需核验来源':'暂不用于回答']])+(state==='同步失败'?'<div class="notice bad"><h3>索引同步失败</h3><p>原文已保存，当前不可检索。</p>'+button('演示重试同步','retry')+'</div>':'')+'</div></article></div>';
+}
+function updateAccount(){const id={customer:'demo-customer',agent:'demo-agent',editor:'demo-admin'}; $('role').value=role;$('account').value=id[role]}
+function render(){
+ $('nav').innerHTML=Object.entries(pages).map(([k,[v]])=>'<a class="page-link" href="#'+k+'" '+(page===k?'aria-current="page"':'')+'>'+v+'</a>').join('');
+ [$('title').textContent,$('subtitle').textContent]=pages[page];
+ $('view').innerHTML=({chat,portal,staff,faq})[page]();
+ if(page==='portal')updateAccount();
+}
+function changePage(value){if(location.hash!=='#'+value)location.hash=value;else activatePage(value)}
+function activatePage(value){
+ if(value==='faq')selectFailedPolicy();
+ page=value;render();$('main').focus();
+}
+function selectFailedPolicy(){
+ const failed=policy.findIndex(item=>item[2]==='同步失败');
+ if(failed>=0)faqIndex=failed;
+}
+window.addEventListener('hashchange',()=>{const k=location.hash.slice(1);if(Object.hasOwn(pages,k))activatePage(k)});
+document.addEventListener('input',e=>{if(e.target.id==='reason'){reason=e.target.value;$('reason-error').hidden=true;e.target.removeAttribute('aria-invalid')}if(e.target.id==='opinion')opinion=e.target.value;if(e.target.id==='notes')notes=e.target.value});
+document.addEventListener('change',e=>{if(e.target.id==='role'){role=e.target.value;updateAccount()}});
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='login')changePage(({customer:'chat',agent:'staff',editor:'faq'})[role])});
+document.addEventListener('click',e=>{
+ const target=e.target.closest('button[data-action]');if(!target)return;
+ const {action,value}=target.dataset;
+ if(action==='page'){changePage(value);return}
+ let feedback='';
+ switch(action){
+ case 'history':scene=value==='refund'?lastRefundScene:'ticket';pane='chat';break;
+ case 'scene': scene=value;pane='chat';if(['draft','receipt'].includes(value)){lastRefundScene=value;reason='物流停滞，尚未收到商品';notes=''}feedback='已载入独立演示场景：'+scenes[value];break;
+ case 'pane': pane=value;break;
+ case 'confirm':
+  if(scene!=='draft')return;
+  if(!reason.trim()){$('reason-error').hidden=false;$('reason').setAttribute('aria-invalid','true');$('reason').focus();return}
+  scene=lastRefundScene='receipt';feedback='模拟申请已提交，待客服审核。';break;
+ case 'cancel':if(scene!=='draft')return;scene=lastRefundScene='cancel';feedback='预检已取消，未创建退款申请。';break;
+ case 'sync':scene='synced';feedback='会话状态已同步。';break;
+ case 'review':
+  if(review!=='PENDING_REVIEW')return;
+  if(!opinion.trim()){$('opinion').setCustomValidity('请填写顾客可见的审核意见。');$('opinion').reportValidity();$('opinion').setCustomValidity('');return}
+  review=value;feedback=reviewLabels[review];break;
+ case 'resetReview':review='PENDING_REVIEW';opinion='';break;
+ case 'advance':stage=Math.min(stage+1,2);feedback='工单已更新为'+ticketLabels[stage];break;
+ case 'queue':emptyQueue=!emptyQueue;feedback=emptyQueue?'已切换至空队列。':'已显示演示工单。';break;
+ case 'policy':faqIndex=Number(value);feedback='正在查看'+policy[faqIndex][0];break;
+ case 'retry':policy[faqIndex][2]='待同步';policy[faqIndex][3]='wait';feedback='已加入演示同步队列。';break;
+ default:return;
+ }
+ render();$('announce').textContent=feedback;
+ const restore=action==='history'?null:Array.from(document.querySelectorAll('[data-action]')).find(el=>el.dataset.action===action&&el.dataset.value===value&&el.offsetWidth);
+ if(restore)restore.focus({preventScroll:true});else {const heading=document.querySelector('[data-pane="chat"] h2')||$('title');heading.tabIndex=-1;heading.focus()}
+});
+if(Object.hasOwn(pages,location.hash.slice(1)))page=location.hash.slice(1);
+if(page==='faq')selectFailedPolicy();
+render();
+</script>
+</body>
+</html>
