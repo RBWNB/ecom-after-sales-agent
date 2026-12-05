@@ -507,9 +507,10 @@ watch(selectedTicketId, () => {
             <div class="timeline-rail"><span class="timeline-dot"></span><span v-if="index < events.length - 1" class="timeline-line"></span></div>
             <div class="timeline-body">
               <div class="timeline-title-row"><strong>{{ event.title }}</strong><time>{{ event.time }}</time></div>
+              <p v-if="event.detail">{{ event.detail }}</p>
+              <code class="timeline-event-code">{{ event.type }}</code>
               <div v-if="event.tool" class="tool-pill">{{ event.tool }}</div>
               <div v-if="event.provider" class="provider-pill">{{ event.provider }}<span v-if="event.model"> · {{ event.model }}</span></div>
-              <p v-if="event.detail">{{ event.detail }}</p>
               <ol v-if="event.plan?.steps?.length" class="plan-steps"><li v-for="(step, stepIndex) in event.plan.steps" :key="step.step_id || stepIndex">{{ toolLabel(step.tool || step.name) }}</li></ol>
               <span v-if="event.status && ['supported', 'partial', 'unsupported', 'verification_error'].includes(event.status)" class="evidence-status" :class="event.status">{{ faqStatusLabel(event.status) }}</span>
               <div v-if="event.candidates.length" class="event-candidates">

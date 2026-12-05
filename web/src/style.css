@@ -457,5 +457,7 @@ svg { flex: none; }
 }
 
 .refund-actions button.review-approve { background: var(--primary-deep); border-color: var(--primary-deep); color: var(--surface); }
+.refund-actions .review-approve:hover:enabled { background: color-mix(in srgb, var(--primary-deep) 88%, black); }
 .refund-actions .review-reject { margin-inline-start: auto; border-color: var(--danger); color: color-mix(in srgb, var(--danger) 65%, var(--text-1)); }
 .refund-actions .review-reject:hover:enabled { background: var(--danger-soft); border-color: var(--danger); color: color-mix(in srgb, var(--danger) 65%, var(--text-1)); }
+.timeline-event-code { display: block; margin-top: 4px; color: var(--text-2); font: var(--fs-xs)/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
