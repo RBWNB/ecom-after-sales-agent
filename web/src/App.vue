@@ -409,12 +409,15 @@ watch(selectedTicketId, () => {
             <h1>{{ session?.title || '售后服务' }}</h1>
             <p>{{ threadId ? '当前会话的消息、执行过程和待确认状态由服务端保存。' : '新建会话，或从历史列表选择一项咨询。' }}</p>
           </div>
-          <div class="chat-heading-actions"><span class="online-indicator"><i></i>{{ inReception ? (reception.status === 'WAITING' ? '等待坐席' : '人工接待中') : streaming ? '处理中' : threadId ? sessionStatusLabel(session?.status) : '演示会话' }}</span><button v-if="threadId" class="quiet-button" :disabled="currentLoading || streaming" @click="conversations.refreshCurrent()">同步状态</button></div>
+          <div class="chat-heading-actions"><span class="online-indicator"><i></i>{{ inReception ? (reception.status === 'WAITING' ? '等待坐席' : '人工接待中') : streaming ? '处理中' : threadId ? sessionStatusLabel(session?.status) : '演示会话' }}</span><button v-if="threadId && !syncError" class="quiet-button" :disabled="currentLoading || streaming" @click="conversations.refreshCurrent()">同步状态</button></div>
         </div>
 
         <div ref="transcript" class="transcript">
           <p v-if="notice" class="conversation-notice" role="status">{{ notice }}</p>
-          <p v-if="syncError" class="conversation-notice error-notice" role="alert">{{ syncError }}。请点击“同步状态”后继续。</p>
+          <div v-if="syncError" class="conversation-notice error-notice sync-notice" role="alert">
+            <span>{{ syncError }}</span>
+            <button v-if="threadId" class="quiet-button" :disabled="currentLoading || streaming" @click="conversations.refreshCurrent()">同步状态</button>
+          </div>
           <p v-if="readOnly" class="conversation-notice" role="status">此会话目前仅可查看历史。</p>
           <p v-if="unresolvedOperation" class="conversation-notice warning-notice" role="status">有一项业务请求的结果尚未确认，需要核查。系统会保留原操作信息，不会自动重复提交。</p>
           <p v-if="!inReception && question?.prompt" class="conversation-notice question-notice" role="status"><strong>请补充信息</strong>{{ question.prompt }}</p>
@@ -448,15 +451,18 @@ watch(selectedTicketId, () => {
 
         <div v-if="approval" class="action-zone">
           <div class="approval-card">
-            <div class="approval-topline"><span class="approval-icon" aria-hidden="true">{{ previewStatus === 'ELIGIBLE' ? '✓' : '·' }}</span><div><strong>{{ approvalTitle }}</strong><small v-if="previewStatus === 'ELIGIBLE'">确认时核对退款资格与申请状态</small></div></div>
+            <div class="approval-topline"><span class="approval-icon" aria-hidden="true">{{ previewStatus === 'ELIGIBLE' ? '✓' : '·' }}</span><div><strong>{{ approvalTitle }}</strong></div></div>
+            <dl class="approval-facts">
+              <div><dt>模拟退款金额 · 业务预检只读</dt><dd class="approval-amount">¥{{ Number(approval.amount).toFixed(2) }}</dd></div>
+              <div><dt>订单号</dt><dd>{{ approval.order_id }}</dd></div>
+              <div><dt>商品</dt><dd>{{ approval.item }}</dd></div>
+            </dl>
+            <p v-if="previewStatus === 'ELIGIBLE'" class="approval-consequence">确认时将复验退款资格，通过后提交客服审核，不发生真实转账。</p>
             <p class="approval-validity" :class="{ unavailable: !canConfirm }" role="status">{{ approvalNotice }}</p>
             <p v-if="approval.rule" class="approval-validity">{{ approval.rule }}</p>
             <p v-if="approvalState?.complaint_pending" class="approval-validity">投诉待办理。退款预检取得确定结果后继续处理你已授权的投诉。</p>
             <div class="form-grid">
-              <label>订单号<input :value="approval.order_id" readonly /></label>
-              <label>商品<input :value="approval.item" readonly /></label>
-              <label>退款原因<el-input v-model="refundReason" :disabled="terminalPreview" maxlength="60" show-word-limit /></label>
-              <label>退款金额<input :value="`¥${Number(approval.amount).toFixed(2)}`" readonly /><small>业务规则计算，只读</small></label>
+              <label class="full-width">退款原因<el-input v-model="refundReason" :disabled="terminalPreview" maxlength="60" show-word-limit /></label>
               <label class="full-width">补充说明<el-input v-model="refundNotes" :disabled="terminalPreview" type="textarea" :rows="2" maxlength="200" show-word-limit /></label>
             </div>
             <div class="approval-actions">
@@ -573,7 +579,7 @@ watch(selectedTicketId, () => {
         <RefundReviewDesk v-if="profile?.role === 'AGENT'" />
       </div>
       <div v-show="staffTab === 'ticket'" class="ticket-detail-body">
-      <section v-if="profile && reception && inReception" class="operator-chat">
+      <section v-if="profile && reception && inReception" id="current-reception" class="operator-chat">
         <header><h2>与客户对话</h2>
           <button class="quiet-button" type="button" @click="loadReceptionFacts">核对订单与物流</button>
           <button class="quiet-button" :disabled="sendingRefundForm || reception.status !== 'ACTIVE'" @click="sendRefundForm">发送退款表单</button>
@@ -640,7 +646,12 @@ watch(selectedTicketId, () => {
       <div v-else class="ticket-detail-empty">
         <div class="empty-mark">工</div>
         <h2>{{ ticketsError ? '工单暂不可用' : '选择一项工单' }}</h2>
-        <p>{{ ticketsError || '从左侧待办列表打开工单，查看 Agent 已整理的事实与建议操作。' }}</p>
+        <p v-if="ticketsError">{{ ticketsError }}</p>
+        <p>顾客明确要求投诉或人工协助后才会登记工单。</p>
+        <button v-if="!profile && threadId && rawEvents.some(e => e.tool === 'create_ticket' && businessReceipt(e))" class="quiet-button" @click="openConversation(threadId)">查看有工单回执的会话</button>
+        <button v-else-if="!profile" class="quiet-button" @click="activeView = 'chat'; historyOpen = true">查看历史会话</button>
+        <a v-else-if="reception && inReception" href="#current-reception">查看当前工单接待会话</a>
+        <button v-else class="quiet-button" :disabled="ticketsLoading" @click="refreshTickets">刷新工单队列</button>
       </div>
       </div>
     </section>

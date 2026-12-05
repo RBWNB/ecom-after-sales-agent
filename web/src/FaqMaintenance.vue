@@ -92,12 +92,21 @@ onBeforeUnmount(() => { deactivate(); client.dispose() })
         <p v-else-if="unavailable" class="faq-empty">FAQ 维护暂不可用，请稍后刷新。</p>
         <p v-else-if="!items.length" class="faq-empty">{{ error ? '暂时无法读取内容，请刷新重试。' : '暂无内容。新增一条演示 FAQ 开始维护。' }}</p>
         <div class="faq-list" aria-label="FAQ 列表">
-          <button v-for="item in items" :key="item.faq_id" class="faq-list-row" :class="{ selected: selectedId === item.faq_id && mode === 'detail', deleted: item.deleted }" :aria-current="selectedId === item.faq_id && mode === 'detail' ? 'true' : undefined" :disabled="busy" @click="choose(item.faq_id)">
+          <div v-for="item in items" :key="item.faq_id" class="faq-list-entry">
+            <button class="faq-list-row" :class="{ selected: selectedId === item.faq_id && mode === 'detail', deleted: item.deleted }" :aria-current="selectedId === item.faq_id && mode === 'detail' ? 'true' : undefined" :disabled="busy" @click="choose(item.faq_id)">
             <span class="faq-row-kicker">{{ item.category || '售后政策' }}<small>演示</small></span>
             <strong>{{ item.title }}</strong>
             <span class="faq-state" :class="{ effective: item.effective && !item.deleted, deleted: item.deleted }">{{ faqSyncLabel(item) }}</span>
             <small>{{ item.version }} · {{ formatTime(item.created_at) }}</small>
-          </button>
+            </button>
+            <button v-if="canRetryFaq(item)" class="quiet-button" :aria-label="(item.deleted ? '重试索引清理：' : '重试同步：') + item.title"
+              :disabled="busy || unavailable || !syncEnabled || detailLoading || Boolean(detailError && selectedId === item.faq_id)"
+              @click="async () => {
+                confirmingDelete = false
+                if (await client.select(item.faq_id) && selectedId === item.faq_id && canRetryFaq(selected)
+                  && selected.deleted === item.deleted && !busy && !unavailable && syncEnabled && !detailLoading && !detailError) await client.retry()
+              }">{{ item.deleted ? '重试索引清理' : '重试同步' }}</button>
+          </div>
         </div>
         <button v-if="nextOffset !== null" class="quiet-button faq-load-more" :disabled="loading || busy" @click="client.refresh({ append: true })">{{ loading ? '读取中…' : '更多内容' }}</button>
       </aside>
