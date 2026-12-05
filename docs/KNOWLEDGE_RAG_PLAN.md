@@ -44,7 +44,7 @@ TXT/MD 用标准库 UTF-8 严格解码；DOCX 用 zipfile + ElementTree，保留
 
 解析快照 JSON schema=1：parser_version、blocks（ordinal/kind/heading_path/text/locator）；Java 重新校验序号、长度、字段白名单和定位，再计算规范 JSON SHA256。正文规范化仅 CRLF→LF、Unicode NFC、段边空白裁剪，保留原文映射。
 
-K2 以结构段为父块，子块目标 300–600 token，同父段最多 50 token 重叠，表格每行携带表头与单位；商品边界不跨段合并。指纹 `knowledge-v1|parser-v1|split-v1|embedding_model|dimension|cosine|collection|lexical-v1`，与 faq-v1 分开。每个版本快照、块 ID/hash、两路索引清单匹配后才能 READY + 原子切换 current_version_id。失败保留旧发布版，删除/撤销绝不回退。
+K2 按最新 C104 以原始段落为父块，子块在同一父段落内按2–3句划分；不再以300–600 token作为主切分标准。原600 token上限建议仅作异常保护，首版默认不重叠；表格保留行及表头单位，不将不同行/不同商品为凑句合并。历史结构切片函数尚未按C104改造。指纹 `knowledge-v1|parser-v1|split-v1|embedding_model|dimension|cosine|collection|lexical-v1`，与 faq-v1 分开。每个版本快照、块 ID/hash、两路索引清单匹配后才能 READY + 原子切换 current_version_id。失败保留旧发布版，删除/撤销绝不回退。
 
 Java 导入设置可用 `knowledge.max-bytes/max-characters/max-blocks` 收紧；Python 解析设置用 `KNOWLEDGE_PARSE_FILE_BYTES/PAGES/CHARACTERS/BLOCKS/ZIP_ENTRIES/ZIP_BYTES/ZIP_ENTRY_BYTES/ZIP_RATIO/MEMORY_BYTES/CPU_SECONDS`，及 `KNOWLEDGE_PARSE_TIMEOUT_SECONDS/CONCURRENCY` 收紧。首版禁止突破上述安全上限，增大须重新校准；镜像用 `KNOWLEDGE_PARSER_IMAGE` 显式指定，不在解析时自动拉取。
 
@@ -91,3 +91,52 @@ Java 导入设置可用 `knowledge.max-bytes/max-characters/max-blocks` 收紧�
 新增未接线的 `knowledge_split.py`：同结构段不合并，父记录与子记录共同计入1000块上限，Unicode字符边界保留连续原文span，子块最多600 token、重叠最多50；短段允许不足300 token。过大表格行拒绝，避免切掉表头或制造非连续引文。父/子ID归属固定版本，清单绑定父子关系、定位、span与正文hash。span的start/end以Unicode代码点计数，后续Java验证须使用codePoint/offsetByCodePoints而非直接UTF-16下标。
 
 真实离线编码分块4项通过，加上前次词法4项与编码负向2项，共10项针对性用例。本轮尚未接入Java任务、knowledge_chunk写入、双索引执行与整版发布；独立库、浏览器和重启故障矩阵未运行，K2不可标完成。后续从Java INDEX/DELETE领取与权威块验收入手，保持K3不启动。
+
+## 9. C102–C104 百炼、段落/句子父子分块及 Redis 对齐
+
+日期：2026-12-05。本节是最新需求及实现建议；K2此前的准备代码和通过项保留原性质。当前仍未完成K2，不进入K3。C104指定的段落/两三句规则优先于前文及旧代码的token主切分策略。用户允许引入Redis，但下列具体缓存策略/参数属于建议，不伪装成已实现或已逐项确认。
+
+### 9.1 Embedding 与本地计量分工
+
+建议沿用已有 `text-embedding-v4 / 1024维`，不因引入文档知识库升级模型。2026-12-05查阅百炼[同步API文档](https://help.aliyun.com/zh/model-studio/text-embedding-synchronous-api/)：v4属于Qwen3-Embedding系列，支持1024维，单次最多10条、单条8192模型Token。文档子块使用document类型，后续查询使用query类型；请求端点以实际获准业务空间/地域配置为准，不在此次讨论中静默改动历史端点。
+
+cl100k_base只用于已获C101授权的本地长度检查，不是Embedding模型，也不是千问分词器，不能把其计数当作百炼精确输入Token或计费依据。真实适配器后续需独立校验供应商输入限制及usage；本轮仍Fake、无Key/无付费。Fake与真实索引使用独立目标，不能混入同一集合。
+
+### 9.2 父段落、子句组与定位
+
+- 父块严格对应解析快照中的原始段落，不为扩大上下文合并多个段落或整个章节。父块保存document/version/paragraph ID、正文hash、原文定位、标题路径及适用商品等元数据。
+- 子块仅在父段落内按完整句子组成2–3句；优先3句，避免3+1尾组（4句分2+2，5句分3+2，7句可分3+2+2）。父段本身仅1句时允许1句子块，不跨段凑足2句。
+- 以中文。！？及明确的英文句末为候选句界；小数、款号/型号、版本号和URL中的点不得机械切开。列表和表格保留其结构，不套用凑句合并。
+- 默认子块不重叠，避免重复计数和重复命中；这仍在原“重叠≤50”的范围内。600本地token作为建议异常上限，长句超过时首版失败关闭并提示调整，不偷偷回退为按字截断或删除句子。此异常规则应在接线前落实并测试。
+- 子块保存parent_id、同父内顺序、Unicode代码点start/end及text_hash。正文必须为父段连续子串；分句空白和标点保留在原span中，不能重组后伪称连续引文。Java验证使用代码点到UTF-16的转换。
+- 父/子记录共同计入1000块总限。短段父子文本相同是合法情况，但只对子记录向量化一次。
+
+当前 `knowledge_split.py` 是token主切分的准备实现，只证明旧规则的基础，不符合本节最终句子优先契约；需修改和新增句界/尾组/表格/超长段测试，不拿原4项分块用例当新规则验收。
+
+### 9.3 两类清单，子块入索引，父块不重复向量化
+
+[LangChain父文档检索参考](https://reference.langchain.com/python/langchain-classic/retrievers/parent_document_retriever/ParentDocumentRetriever)描述了小块命中后取父文档的模式。本项目复用该方法，不新增langchain-classic依赖或用其内存docstore替换Java权威源。
+
+- Java权威源清单覆盖全部父/子ID、正文hash、关系与定位。
+- Chroma向量清单和BM25词法清单只覆盖同一组子块ID，并绑定同一权威源清单摘要。父块不进入这两路检索统计，避免父子重复造成排序偏置。
+- Java先校验全部块及父子关系，再核对两路子块集合/哈希完全匹配，才原子切换发布指针。不能要求父块也具备向量才能通过“全清单”，也不能省略父块的权威校验。
+- 后续检索先命中子块，权威校验后按parent_id取父段；同一父段多次命中只取一次，不将整份文档塞入上下文。总上下文仍受既有6000本地token等预算限制，父段过大时不得在运行时无界展开。
+- Embedding输入首版保持子块原文；如以后增加标题/商品前缀，须显式记录输入模板和指纹，且前缀不能冒充原文引文。模型、维度、分句规则/词表及模板改变都不得混用旧目标；旧faq-v1不动。
+
+### 9.4 Redis 建议职责及一致性
+
+本轮“父子分块消息”按知识父正文、子块到父块关系理解，不是聊天消息、LangGraph checkpoint、任务队列或发布许可。
+
+建议由Java独占缓存访问，Python继续通过已认证HTTP取源，不增加直接访问Redis的第二条知识权威路径：
+
+1. 先在MySQL批量核验范围、当前发布版、未删除及hash，再读版本化缓存键。缓存键示例 `knowledge:{scope}:{version}:parent:{parent_id}:{hash}`，值含父正文/定位/schema；父子映射可放同版本键，或与已核验子块一同返回，不要求每个子块再缓存一份全文。
+2. 命中缓存也核对内容hash；未命中或Redis故障则从MySQL读同一权威版本并尝试回填。不因缓存缺失或故障触发Embedding、重建索引、退款/建单。
+3. 发布指针只在MySQL切换；不以Redis里的READY或缓存内容决定是否允许回答。新版使用新键，旧键不覆盖新版本。
+4. 删除/撤销先在MySQL提交失效，事务外尽力清理缓存；即使删缓存失败或迟到回填旧键，新请求仍被MySQL核验拒绝。输出前复核与C28最后快照口径保留，TTL不是删除正确性的保证。
+5. 建议TTL 30分钟并加少量抖动、maxmemory 128MiB、allkeys-lfu；参数待采纳/实测。Redis进程/容器应留额外内存余量，maxmemory不是进程RSS硬上限。纯缓存可不启用AOF/RDB，丢失后按需回填，不承担持久知识恢复。
+6. Redis加入独立Compose基础设施，应用仍手动启动；只需普通Redis服务和Java客户端，不引入Redis向量检索、Stack模块、MQ、分布式锁或聊天历史迁移。镜像/客户端版本及摘要在实施前锁定，不升级现有依赖；当前没有启动Redis或修改Compose。
+7. 这是缓存优化，不能承诺端到端≤3秒。验证缓存命中率、父正文读取耗时，以及停止Redis/淘汰/重启/旧键回填/删除并发下仍正确降级，再决定容量。
+
+参考：[Redis淘汰策略](https://redis.io/docs/latest/develop/reference/eviction/)、[持久化选项](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/)。Redis只缓存可重建副本；MySQL权威与C28不变。该分工与用户允许引入Redis并不冲突，也未将尚未采纳的参数变为确认项。
+
+父子分块解决命中精度与上下文完整性，多跳仍须由K4按已核验证据发起后续查询；父子映射不等于商品到面料/政策的事实关系。当前仅记录设计对齐，不接线K3/K4，不发起真实模型调用。
