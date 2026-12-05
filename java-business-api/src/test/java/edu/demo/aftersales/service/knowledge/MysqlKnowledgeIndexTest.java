@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,7 +22,7 @@ import org.springframework.test.context.ActiveProfiles;
  */
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
     "knowledge.enabled=true","knowledge.index.enabled=false","knowledge.scope=k2-index-tests",
-    "knowledge.scope-id=k2-index-tests","knowledge.poll-ms=3600000","knowledge.storage-path=./work/knowledge/test-originals",
+    "knowledge.scope-id=k2-index-tests","knowledge.poll-ms=3600000","knowledge.storage-path=${KNOWLEDGE_TEST_STORAGE_PATH:./work/knowledge/test-originals}",
     "after-sales.auth.mode=sa-token","after-sales.auth.internal-token=knowledge-offline-service-token-1234567890",
     "after-sales.auth.admin-password=KnowledgeOfflineTest123!","faq.index.sync-enabled=false"})
 @ActiveProfiles("business-mysql")
@@ -35,6 +36,7 @@ class MysqlKnowledgeIndexTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired KnowledgeIndexSettings settings;
     @Autowired org.springframework.transaction.support.TransactionTemplate transaction;
+    @BeforeEach void independentDatabaseOnly() throws Exception {KnowledgeTestDatabase.assertIsolated(jdbc);}
     private final List<String> documents=new ArrayList<>();
     private String actor() {return jdbc.queryForObject("SELECT account_id FROM portal_account WHERE role='ADMIN' LIMIT 1",String.class);}
     private JsonNode fixture() throws Exception {return json.readTree(getClass().getResourceAsStream("/knowledge-c104-fixture.json"));}

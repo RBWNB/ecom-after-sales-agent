@@ -276,3 +276,65 @@ Mock仅识别可审计合成语法，真实范围识别、关系提取、中文�
 ### 10.5 K5接续点（未开始）
 
 下一片按原计划新建独立MySQL/配置及Fake状态，完整走浏览器导入到问答/删除/刷新、故障与预算全矩阵、双服务恢复和日志对账；不要把本轮15轮替身验证当K5已完成。可复用K4离线矩阵及启动/只读审计脚本，替换为新环境并冻结新夹具。真实模型、真实多跳/注入效果仍需新题单、语料、额度和单独授权，不继承C97或任何旧账本；当前不执行。
+
+## 11. C110/C111 K5无付费验收与离线真实接线准备（2026-12-05—06）
+
+本轮完成K5_LIVE_PLAN第1–3步，输出冻结确认包后停止；未进入付费C项、新账本领用或派发。用户指定的ec37e69已推送（原SSH22连接失败，改用GitHub官方SSH443成功；未永久修改远端配置），本轮新增只本地提交。C111另确认窄范围混合路由修正，不是付费授权。
+
+### 11.1 新独立环境与实现
+
+统一根Compose mysql模式创建`after-sales-knowledge-k5-verify`，全新MySQL卷、database=`after_sales_knowledge_k5_verify`、MySQL3349、Redis6349；私密`.env.mysql.knowledge-k5`仅MySQL白名单字段，由本轮随机生成，未加载旧配置或任何供应商Key。应用18094/18095/15181，独立`work/knowledge/k5`原件/SQLite/派生目录，scope=`knowledge-k5-browser`，文档Fake collection=`knowledge_k2_verify_k5_c110`、FAQ=`knowledge_k5_verify_faq_c110`。C99停止状态、演示S7容器/数据、封存S6/旧账本/旧halt未修改。V1–V12迁移入口字节与ec37e69一致，无新表/依赖升级。
+
+复用测试代码在新库重新执行，不复用C99数据当基线。知识MySQL测试增加明确库/Redis双白名单和本轮原件路径，阻止故障测试命中演示资源。TXT/Markdown/DOCX/PDF仍经既有禁网Linux解析容器；分块/索引/权威职责、阻塞调度器和后台容量不改变。
+
+离线接线新增独立候选费用策略与模拟持久预约器、Qwen结构化plan/draft/verify、既有DashScope文档/查询Embedding显式注入入口、worker线程向量桥接和真实目标描述。没有在线派发器或付费账本；普通服务保留K4 Mock守卫，`KNOWLEDGE_LIVE_ENABLED=false`，单独设true直接拒绝启动。离线入口只允许准确类型MockTransport＋字面测试凭据，不可fallback到真实客户端。Key仅准备纯字段解析及全门禁后的路径检查，本轮从未打开agent/.env。
+
+候选费用与端点/请求/模型/usage/条数/text_type/索引/维度/有限数值守卫独立于2026-11-04旧qwen-plus费率；每HTTP先模拟持久预约，HTTP错误/usage未知或不合法保留预约并halt，重启不清停测。并行向量worker与FAQ lane共用线程锁。Mock响应经真实SDK序列化和Pydantic解析，模型调用日志通过受控skip_publish抑制，不伪造真实记录。真实Supplier Tokenizer/已领用账本/在线运行能力仍须在将来的完整授权后安装复核；测试oracle不作供应商计费证据。
+
+本轮发现并修正：方面覆盖须逐目标实体检查，防止只答一个商品就标完整；完整证据JSON恰好6000 token时记录停止；“F03材料的洗护”不制造未问的成分子问题；Fake FAQ语法不得用不相关的寄回政策填保修缺口。草稿/核验输入现在均带本题问题以判断相关性。
+
+C111：只有已核验的知识问＋一个明确退款预检、没有额外售后政策/投诉/引述/含糊目标时，省去旧规划强制的重复FAQ；Java依赖、权限、金额和HITL不变。反例保留旧路径，未全局改变退款/工单授权。此修改解决知识verify1耗尽后重复FAQ核验被额度守卫拒绝的问题，不扩大预算。
+
+### 11.2 实际验证
+
+所有原始日志、原件、SQLite和截图仅留`work/knowledge/k5`，不提交。以下为本轮实际运行，跳过不计通过。
+
+| 项目 | 本轮最终证据 |
+|---|---|
+| Python全量 | **545通过，0失败/错误/跳过**，`python-final-policy.log`；含16项新真实接线准备、4项压力/相关性及3项C111回归。此前522/526仅中间基线，不替代最终545 |
+| 脚本Python全量 | **82通过，0跳过**，`scripts-full.log`，包含Compose/S7/旧评测入口回归；不执行旧付费批次 |
+| Java相关 | **59通过，0失败/错误/跳过，15套件**，`java-final.log`、`java-suites.json`；全普通单元/契约＋知识MySQL集成，全部在新K5库。其他历史阶段数据库套件未选择，不冒称通过或计作本次跳过 |
+| 前端/脚本Node | **44＋3通过，0跳过**，`node-full.log`、`node-scripts-full.log`；原条件跳过的Chrome计时测试显式提供本机模块/浏览器后实际通过，其确认按钮仅本地桩页面，不访问业务库 |
+| 构建 | Vue构建通过`web-build.log`；Java mvnw打包通过`java-build.log`，打包的skipTests不计额外测试通过 |
+| 预算实际压力 | `pressure-final.log`及最终全量测试：真实LangGraph＋新临时Chroma/Fake权威协议触达**3轮/6查询、60块、完整证据JSON6000本地token**及对应停止码；不是浏览器题单或供应商token压力，也不复用C99数据 |
+| 新库故障矩阵 | MySQL导入/解析租约与旧ACK、幂等/快照回滚/删除；双清单对账、索引部分失败/新版保旧/旧版迟到/有限重试/退役不复活/配置漂移；权限/当前版/hash/错商品校验。Java实库＋Python新临时派生索引分别验证，未声称每个故障都在浏览器注入 |
+| Redis实故障 | 新6349容器停止/重启、实际淘汰、污染/旧键/TTL、删除并发与迟到回填、缓存清理失败；仍以MySQL同版为准，相关MySQL套件实际通过，未承诺3秒 |
+| 解析/长句/表格/硬限 | Python全量实际运行Linux容器解析TXT/MD/DOCX/文字PDF、解压/资源/注入拒绝，父子分块/表头单位/定位/长句拒绝及工程限额；Fake不证明真实模型语义 |
+| 管理员Chrome | `browser-import.json`：实际上传UI-T17→解析预览→确认→索引READY；`browser-delete.json`：删除→异步双索引清理→刷新仍失效。D01–D08/F01另经Java API实际解析/确认/发布，不冒称全部人工逐文件上传 |
+| 顾客Chrome | `browser-query.json`11轮：单轮来源、UI-T17/A17双引用、部分有据、混纺/断链缺口、越界、保温杯污染的洗护、注入引述无写工具、混合查单、商品歧义。`browser-deleted-check.json`删除后新会话无来源，回原路由安全追问 |
+| 双服务实际重启 | `browser-restore.json`：Java/Agent重启后同会话知识追问恢复、补充A17、来源刷新及390px；混合退款Java预检至可用确认页。`browser-approval-restored.json`：再重启后待确认状态恢复且未点击 |
+| 后台中断实际恢复 | `recovery-evidence.json`：独立REC31夹具已确认INDEX_PENDING，在暂停调度并停止进程后，用相同任务重启发布READY，再删除/清理；不混进付费语料 |
+| C111最终Chrome | `browser-c111.json`3轮：F03单轮1查询、A17/C20两链4文档、混合预检至确认页；没有重复FAQ或verification_error事件，未点击确认 |
+| 视口与截图 | 桌面1360、390px断言无横向溢出；已核对管理员移动长图、顾客桌面和`customer-mobile-viewport.png`实际390px视口。顾客早期fullPage长图有Chrome拼接重复，保留但不作为视觉无缺陷证明；视口截图显示两来源及预检过期状态（截图时自然过期），未重新发预检 |
+| 最终只读对账 | `free-evidence.json`：**ai_llm_call_log=0，refund_application=0，service_ticket=0，refund_preview=8**；8次为浏览器及多轮排练/诊断的已授权预检，不隐去失败轮。13轮所选公开会话checkpoint额度核对；所有知识/业务均未提交 |
+| 语料与清单 | D01–D08各1父块＋1子块，8当前权威子块＝8 Fake向量＝8词法清单，F01 READY；实际文件/快照/块hash逐项核对；任务及sys_operation_log分组保留在`free-evidence.json` |
+
+冲突来源、错实体/混纺、版本固定/在途删除、注入、最终Java复核/伪造claim、查询重复/无进展/服务异常等在本轮全量Fake矩阵重新通过；测试协议/分块/门禁正确不等于真实多跳或注入防护效果通过。
+
+### 11.3 失败记录与修正边界
+
+首轮压力发现多实体覆盖和恰好6000 token停止码问题，原失败保留`pressure-before.log`。Python首次沙箱内3项容器解析错误，另有1项FAQ相关性回归失败；调整Docker运行权限与FAQ元数据相关性后最终全量通过，保留`python-before.log`。
+
+Chrome多次测试脚本沿用了旧夹具带空格标题、误把删除状态写DELETED（实际契约RETIRED＋deleted）、已消费追问后重复恢复、服务刚启动未就绪；均核对实际SSE/API后修正脚本，未改业务状态迎合断言。部分早期同名失败文件在修正重跑时被覆盖，后续改为时间戳归档；保留当前可用失败文件，但不声称每次失败均有独立完整归档。数据库文本hash首次导出为问号，服务端SHA2/HEX证明原字节正确；MySQL客户端改显式utf8mb4后逐块一致。
+
+真实SDK离线首跑发现base_url多了一层chat及空limits默认处理，修正后16项适配器/费用门禁通过。Q12诊断实际已到LangGraph interrupt，脚本最初误期待只在SSE投影时生成的approval_required；同时确认重复FAQ核验触达共享额度，按用户C111修正并补正反例，最终浏览器与18次排练均无该错误。F03方面判定与A档引文复核也分别修正后完整重跑。原rehearsal目录和模拟预约状态均保留，不清旧失败/停测，不把失败替换成语义通过。
+
+### 11.4 冻结包与下一步
+
+[确认包](KNOWLEDGE_RAG_K5_LIVE_PLAN.md#9-c110-排练冻结确认包输出后停止)及[`freeze.json`](../scripts/fixtures/knowledge-k5/freeze.json)包含12题/锚题/分母、原件/快照/父子块/FAQhash、代码/配置/提示词hash、候选规格/费用、全部逐HTTP模拟序列与整数微元预约。C12/A3/B3共18次，**45 Qwen＋58 Embedding（文档9）＝103 HTTP**，相对49/58/107草案减少4次Qwen，原因见确认包。模拟usage算术¥0.406004不是真实费用；候选输入65536/输出1536的接受usage费用上界合计¥2.783488，峰值待结预约¥1.147341。
+
+候选qwen3.8-flash非思考/北京输入0.8输出2.7元每百万token、text-embedding-v4/1024/0.5元每百万token、输入输出限额及¥10/120/50/70/文档10仍待逐项明确确认。当前模型是别名，不声称权重不可变。18题Fake状态不计真实正确率/拒答率，不给真实效果评分或性能承诺。
+
+真实付费入口尚未安装；需要后续明确确认冻结包后登记新付费C项、创建并领用独立新账本、校验实际token计数/费率与冻结摘要、接入在线运行能力及日志对账后才能读取agent/.env目标Key并派发。旧C97/S6额度与halt不继承/不解除。用户提出转真实测试时已告知当前无付费已通过，不需要跳过；本轮仍无完整本批付费数字授权，未试发任何真实请求。
+
+本轮应用及K5 MySQL/Redis均已停止，原件/卷/Fake索引/SQLite/待确认（后自然过期）状态及全部现存证据保留。当前停在第3步确认包，等待用户逐项确认，不推送本轮新增提交。

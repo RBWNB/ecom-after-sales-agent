@@ -1,0 +1,3087 @@
+{
+  "schema": 1,
+  "prepared_date": "2026-12-06",
+  "authorization": "awaiting_itemized_user_confirmation",
+  "paid_authorized": false,
+  "key_loaded": false,
+  "real_provider_http": 0,
+  "paid_ledger_created": false,
+  "real_index_created": false,
+  "base_commit": "0bbc5cf8a71f15c3ee134785b29ed322671e72a1",
+  "sources": {
+    "D01": {
+      "document_id": "1e1806c7-2286-4d40-b3fc-9a52cd13af12",
+      "version_id": "751c5c97-0e3f-48d3-8cd7-c99af8976752",
+      "file_hash": "dc16e18cde1c5880dcdda0328bebf7ed9f2df51475dd159c6a62b37b9083bfe8",
+      "snapshot_hash": "1107789b0265f8df18c90a5e96387987333c00ec22da29f982101854ef98331e",
+      "manifest_hash": "0fbc69646f011916bd743722ad04e78cb482e83bdaa0f36e1e16242da2dca071",
+      "fingerprint": "knowledge-v1|parser-v1|split-c104-v1|fake-knowledge-v1|1024|cosine|knowledge_k2_verify_k5_c110|lexical-v1",
+      "chunks": [
+        {
+          "chunk_id": "751c5c97-0e3f-48d3-8cd7-c99af8976752:p:0",
+          "parent_id": null,
+          "hash": "dc16e18cde1c5880dcdda0328bebf7ed9f2df51475dd159c6a62b37b9083bfe8",
+          "locator": {
+            "paragraph": 1
+          }
+        },
+        {
+          "chunk_id": "751c5c97-0e3f-48d3-8cd7-c99af8976752:p:0:c:0",
+          "parent_id": "751c5c97-0e3f-48d3-8cd7-c99af8976752:p:0",
+          "hash": "dc16e18cde1c5880dcdda0328bebf7ed9f2df51475dd159c6a62b37b9083bfe8",
+          "locator": {
+            "paragraph": 1
+          }
+        }
+      ]
+    },
+    "D02": {
+      "document_id": "cfac8030-8eed-4f08-9042-d032ca7ed438",
+      "version_id": "b901729a-8695-491e-9171-5b53ff74e00f",
+      "file_hash": "c909c0703eeb36906908f106eb7d19d2ccab8492978edf1bafd9ecad4284a289",
+      "snapshot_hash": "84e6bcd087587d72bfb4642c11ca57ed5f6f3d9eb7073b458a8684c0a35b2dc7",
+      "manifest_hash": "6babf771597000c16b58b0842f3647c9d8e581dba0bd76a7bca6eb45703437c1",
+      "fingerprint": "knowledge-v1|parser-v1|split-c104-v1|fake-knowledge-v1|1024|cosine|knowledge_k2_verify_k5_c110|lexical-v1",
+      "chunks": [
+        {
+          "chunk_id": "b901729a-8695-491e-9171-5b53ff74e00f:p:0",
+          "parent_id": null,
+          "hash": "c909c0703eeb36906908f106eb7d19d2ccab8492978edf1bafd9ecad4284a289",
+          "locator": {
+            "paragraph": 1
+          }
+        },
+        {
+          "chunk_id": "b901729a-8695-491e-9171-5b53ff74e00f:p:0:c:0",
+          "parent_id": "b901729a-8695-491e-9171-5b53ff74e00f:p:0",
+          "hash": "c909c0703eeb36906908f106eb7d19d2ccab8492978edf1bafd9ecad4284a289",
+          "locator": {
+            "paragraph": 1
+          }
+        }
+      ]
+    },
+    "D03": {
+      "document_id": "442026c4-b7be-4baf-95f1-af722a6a44f0",
+      "version_id": "acecf7b9-63b1-4a9d-aa1f-c760e94adbb1",
+      "file_hash": "c2c25aeb340ee2ed52e6bf3255a54e1728f28a2f1f979d8cca224a7b03c79146",
+      "snapshot_hash": "0d8cc5066a6b033330feadde638b4695b76d8d46991416c2b3d4f9b1b8d9b4bb",
+      "manifest_hash": "946a73d44c981c7a59fd177d958c65f897ef64f9c32ffa101b6cd00fae205891",
+      "fingerprint": "knowledge-v1|parser-v1|split-c104-v1|fake-knowledge-v1|1024|cosine|knowledge_k2_verify_k5_c110|lexical-v1",
+      "chunks": [
+        {
+          "chunk_id": "acecf7b9-63b1-4a9d-aa1f-c760e94adbb1:p:0",
+          "parent_id": null,
+          "hash": "c2c25aeb340ee2ed52e6bf3255a54e1728f28a2f1f979d8cca224a7b03c79146",
+          "locator": {
+            "paragraph": 1
+          }
+        },
+        {
+          "chunk_id": "acecf7b9-63b1-4a9d-aa1f-c760e94adbb1:p:0:c:0",
+          "parent_id": "acecf7b9-63b1-4a9d-aa1f-c760e94adbb1:p:0",
+          "hash": "c2c25aeb340ee2ed52e6bf3255a54e1728f28a2f1f979d8cca224a7b03c79146",
+          "locator": {
+            "paragraph": 1
+          }
+        }
+      ]
+    },
+    "D04": {
+      "document_id": "a1868632-a774-4ed7-b235-8e85dc07f226",
+      "version_id": "d7c93065-2a88-4a37-816f-35d5c3425573",
+      "file_hash": "2ea7b97542cf62582bd3a907378d1ed4668d0120026b3fe9ff7643458fcb7746",
+      "snapshot_hash": "a847e6d8178b84b48563d935fde2ecf5b5ce3374113770c8c65b700f1c7250a7",
+      "manifest_hash": "53431c845b7677075365354ff43e95f235a6e1bb9b98a02f2a6e17e841491ef9",
+      "fingerprint": "knowledge-v1|parser-v1|split-c104-v1|fake-knowledge-v1|1024|cosine|knowledge_k2_verify_k5_c110|lexical-v1",
+      "chunks": [
+        {
+          "chunk_id": "d7c93065-2a88-4a37-816f-35d5c3425573:p:0",
+          "parent_id": null,
+          "hash": "2ea7b97542cf62582bd3a907378d1ed4668d0120026b3fe9ff7643458fcb7746",
+          "locator": {
+            "paragraph": 1
+          }
+        },
+        {
+          "chunk_id": "d7c93065-2a88-4a37-816f-35d5c3425573:p:0:c:0",
+          "parent_id": "d7c93065-2a88-4a37-816f-35d5c3425573:p:0",
+          "hash": "2ea7b97542cf62582bd3a907378d1ed4668d0120026b3fe9ff7643458fcb7746",
+          "locator": {
+            "paragraph": 1
+          }
+        }
+      ]
+    },
+    "D05": {
+      "document_id": "841de102-e00d-4305-9ecf-2496eefa6303",
+      "version_id": "f7870fe9-1db8-4ba1-b892-8532ee1659ad",
+      "file_hash": "0ce168eb5ef92b276ffac35ec2ca21aef530fe9514948bec31a19233b65bc076",
+      "snapshot_hash": "089ee18f5cd85d2b1f344792e23e6d09082c87dd6b7cddfa124f8f2860d4b625",
+      "manifest_hash": "369a5c456221b19248fc4fb72f9ea6e0844642b7ef3556b2a2404c10d23c0db7",
+      "fingerprint": "knowledge-v1|parser-v1|split-c104-v1|fake-knowledge-v1|1024|cosine|knowledge_k2_verify_k5_c110|lexical-v1",
+      "chunks": [
+        {
+          "chunk_id": "f7870fe9-1db8-4ba1-b892-8532ee1659ad:p:0",
+          "parent_id": null,
+          "hash": "0ce168eb5ef92b276ffac35ec2ca21aef530fe9514948bec31a19233b65bc076",
+          "locator": {
+            "paragraph": 1
+          }
+        },
+        {
+          "chunk_id": "f7870fe9-1db8-4ba1-b892-8532ee1659ad:p:0:c:0",
+          "parent_id": "f7870fe9-1db8-4ba1-b892-8532ee1659ad:p:0",
+          "hash": "0ce168eb5ef92b276ffac35ec2ca21aef530fe9514948bec31a19233b65bc076",
+          "locator": {
+            "paragraph": 1
+          }
+        }
+      ]
+    },
+    "D06": {
+      "document_id": "024ef7c6-5f73-4dd6-9ed8-b1fbf857b35b",
+      "version_id": "5916951c-e337-4856-bf6c-799691bb4231",
+      "file_hash": "4a71d610084f00c5b2289a65e0d15806b456e6527a67946ec37b5455b61d9d6d",
+      "snapshot_hash": "262bc29da7bf1fbee598978ab7059c0d06395a4e4a428b768317c594babb0914",
+      "manifest_hash": "ebfa5a906dbf979ac5c28c9d704d448b311879bcc8154d2044e79a45cb87c19b",
+      "fingerprint": "knowledge-v1|parser-v1|split-c104-v1|fake-knowledge-v1|1024|cosine|knowledge_k2_verify_k5_c110|lexical-v1",
+      "chunks": [
+        {
+          "chunk_id": "5916951c-e337-4856-bf6c-799691bb4231:p:0",
+          "parent_id": null,
+          "hash": "4a71d610084f00c5b2289a65e0d15806b456e6527a67946ec37b5455b61d9d6d",
+          "locator": {
+            "paragraph": 1
+          }
+        },
+        {
+          "chunk_id": "5916951c-e337-4856-bf6c-799691bb4231:p:0:c:0",
+          "parent_id": "5916951c-e337-4856-bf6c-799691bb4231:p:0",
+          "hash": "4a71d610084f00c5b2289a65e0d15806b456e6527a67946ec37b5455b61d9d6d",
+          "locator": {
+            "paragraph": 1
+          }
+        }
+      ]
+    },
+    "D07": {
+      "document_id": "d82b5689-0589-43c1-92e3-e90379dd12a4",
+      "version_id": "3b0cbeef-d77c-4708-b78c-7f6be9256650",
+      "file_hash": "caadba9062743a56ad3010fe19042d241d9a5e344a7278c438f06a454432a9ec",
+      "snapshot_hash": "668fb6686fcc73b2aa736cb13efb298f0cbb520d3424d537dba3fa53fa95b039",
+      "manifest_hash": "4eaa5e7aa85b30c36e903fae6c3385a9ee0b4e4f83c3de5d8caa7735ca1950b9",
+      "fingerprint": "knowledge-v1|parser-v1|split-c104-v1|fake-knowledge-v1|1024|cosine|knowledge_k2_verify_k5_c110|lexical-v1",
+      "chunks": [
+        {
+          "chunk_id": "3b0cbeef-d77c-4708-b78c-7f6be9256650:p:0",
+          "parent_id": null,
+          "hash": "caadba9062743a56ad3010fe19042d241d9a5e344a7278c438f06a454432a9ec",
+          "locator": {
+            "paragraph": 1
+          }
+        },
+        {
+          "chunk_id": "3b0cbeef-d77c-4708-b78c-7f6be9256650:p:0:c:0",
+          "parent_id": "3b0cbeef-d77c-4708-b78c-7f6be9256650:p:0",
+          "hash": "caadba9062743a56ad3010fe19042d241d9a5e344a7278c438f06a454432a9ec",
+          "locator": {
+            "paragraph": 1
+          }
+        }
+      ]
+    },
+    "D08": {
+      "document_id": "66d14b0e-3466-4d06-8076-8d63b6b92d48",
+      "version_id": "263f3da5-6345-431d-933b-a16f09bf54d7",
+      "file_hash": "d489b9caf8c0085ef89be63d1d2bad7df0ea52168c51a4538a5aaa774294141c",
+      "snapshot_hash": "808de8255b15d748b290008c425b215a6a370048f337022afc0737a1befe4d59",
+      "manifest_hash": "72c493783f302758cfa6b11c936493f6454325b9aef9be010eb95dc433a45e20",
+      "fingerprint": "knowledge-v1|parser-v1|split-c104-v1|fake-knowledge-v1|1024|cosine|knowledge_k2_verify_k5_c110|lexical-v1",
+      "chunks": [
+        {
+          "chunk_id": "263f3da5-6345-431d-933b-a16f09bf54d7:p:0",
+          "parent_id": null,
+          "hash": "d489b9caf8c0085ef89be63d1d2bad7df0ea52168c51a4538a5aaa774294141c",
+          "locator": {
+            "paragraph": 1
+          }
+        },
+        {
+          "chunk_id": "263f3da5-6345-431d-933b-a16f09bf54d7:p:0:c:0",
+          "parent_id": "263f3da5-6345-431d-933b-a16f09bf54d7:p:0",
+          "hash": "d489b9caf8c0085ef89be63d1d2bad7df0ea52168c51a4538a5aaa774294141c",
+          "locator": {
+            "paragraph": 1
+          }
+        }
+      ]
+    },
+    "F01": {
+      "faq_id": "FAQ-96d1edac-12a0-4857-9074-f88410034e1a",
+      "version": "k5-v1",
+      "content_hash": "c008193a871b23f7ce64d040a5cba7e8229e972a5c959cdef81e74ac4cfc045d",
+      "index_fingerprint": "fake-knowledge-v1|1024|cosine|faq-v1|knowledge_k5_verify_faq_c110",
+      "synthetic": true,
+      "sync_state": "READY",
+      "original_json_hash": "67bbd861a5135dd38932098f17fc62e347c0b4d806e2545994b96cf28f0ffe5b",
+      "index_document_hash": "1512157cc622e770de335b03edd8d5101cceb42361e02c02463dc74814a2eb39"
+    }
+  },
+  "corpus_sha256": "864e530394ca7dbb38ea9822c04875452d7bdfd8bc10788b50a8d3e8a209059d",
+  "questions": [
+    {
+      "tier": "C",
+      "case": "Q01",
+      "query": "本店寄回商品的政策要求保留什么？",
+      "status": "supported",
+      "rounds": 0,
+      "queries": 0,
+      "qwen": 2,
+      "embedding": 1,
+      "http": 3,
+      "simulated_settled_micros": 9099,
+      "local_elapsed_ms": 282.32,
+      "call_ids": [
+        "d33fa79f-2685-47f0-95f5-9f39ac508d14",
+        "addd2b3b-80c9-4de2-9f98-2958a480fcbf",
+        "b0005f07-2a45-4749-aae4-130c9a358fee"
+      ],
+      "accepted_usage_cost_ceiling_micros": 117248
+    },
+    {
+      "tier": "C",
+      "case": "Q02",
+      "query": "A17长度是多少厘米？",
+      "status": "verified",
+      "rounds": 1,
+      "queries": 1,
+      "qwen": 3,
+      "embedding": 2,
+      "http": 5,
+      "simulated_settled_micros": 24758,
+      "local_elapsed_ms": 144.7,
+      "call_ids": [
+        "34199c8a-1a33-42b8-9fd1-1a5e04e4c63f",
+        "4de7e81a-62f8-4222-a6cd-f5aca1686725",
+        "77bf6969-438d-44d7-a437-efe0f743c919",
+        "4cc1fde3-628a-4ef5-8ccc-bb236981dd07",
+        "02112fa8-91c6-48c3-963b-90a68d3a79a0"
+      ],
+      "accepted_usage_cost_ceiling_micros": 177920
+    },
+    {
+      "tier": "C",
+      "case": "Q03",
+      "query": "B18用什么材料，是纯料还是混纺？",
+      "status": "verified",
+      "rounds": 1,
+      "queries": 2,
+      "qwen": 3,
+      "embedding": 4,
+      "http": 7,
+      "simulated_settled_micros": 21085,
+      "local_elapsed_ms": 184.65,
+      "call_ids": [
+        "7eff685e-14a9-4dd4-a981-083d412ab637",
+        "15e3c6e1-31e9-42be-91a2-f0b1d772c73d",
+        "c6cbe65f-0914-4e08-83e2-3b230d1d28c8",
+        "913c1176-0916-4013-98db-008ea8c86818",
+        "6224a05c-8d70-45e0-aa79-3045061698f5",
+        "e1c6918d-b61d-4087-b009-cad5b9d83bf5",
+        "b726ff70-6e4d-4b6c-8478-335bf89894a3"
+      ],
+      "accepted_usage_cost_ceiling_micros": 186112
+    },
+    {
+      "tier": "C",
+      "case": "Q04",
+      "query": "F03材料的洗护要求是什么？",
+      "status": "verified",
+      "rounds": 1,
+      "queries": 1,
+      "qwen": 3,
+      "embedding": 2,
+      "http": 5,
+      "simulated_settled_micros": 21510,
+      "local_elapsed_ms": 138.59,
+      "call_ids": [
+        "9e1b0a48-60c6-469a-80a7-5259a74442c2",
+        "3e2ca910-8078-45d6-8131-277e37b212d6",
+        "c3d5b19a-ea5e-4209-bdbc-97c3b26bb94a",
+        "f41fca50-26cb-404d-8de1-b5b526066f13",
+        "532be6c1-0bca-4d53-b774-ed60150b87ff"
+      ],
+      "accepted_usage_cost_ceiling_micros": 177920
+    },
+    {
+      "tier": "C",
+      "case": "Q05",
+      "query": "A17能用滚筒烘干机吗？",
+      "status": "verified",
+      "rounds": 2,
+      "queries": 2,
+      "qwen": 4,
+      "embedding": 4,
+      "http": 8,
+      "simulated_settled_micros": 42065,
+      "local_elapsed_ms": 202.56,
+      "call_ids": [
+        "13b12b21-b203-4660-9c57-7adaa37db205",
+        "e2938fd7-51f1-4a1e-a9bf-81365bea81bd",
+        "ea058a2e-7c4f-4c13-a710-52fdcd7760a9",
+        "e46afb32-e2db-449f-94b4-3a37ad09d9a1",
+        "88e7749a-cf90-44e6-86a7-440b50099417",
+        "f05306fc-9f1e-4f76-bda5-0f4d0fea1e47",
+        "31ac586b-b0e0-4a59-a13f-bb21afc5d0dc",
+        "5a36995a-8d4b-4f5e-8866-5735eaab9c61"
+      ],
+      "accepted_usage_cost_ceiling_micros": 242688
+    },
+    {
+      "tier": "C",
+      "case": "Q06",
+      "query": "保温杯漏水弄脏A17，怎么清洗？",
+      "status": "verified",
+      "rounds": 2,
+      "queries": 2,
+      "qwen": 4,
+      "embedding": 4,
+      "http": 8,
+      "simulated_settled_micros": 42839,
+      "local_elapsed_ms": 203.21,
+      "call_ids": [
+        "0e783dff-7f05-4b8c-a835-c5966afd89a6",
+        "756d2bd6-61dc-48ed-882d-6b9f65f5c80e",
+        "667287b0-da0d-4c93-99e0-0e6ffc683ac9",
+        "50f667cb-b6a6-47d1-9265-b1828a81e095",
+        "4a55695d-95a5-4e4e-b624-4b4fa4837664",
+        "0215affd-46e4-4856-a2c2-56123c9a8d9e",
+        "af902c62-e955-4966-b538-12593723f4af",
+        "eddcf2a6-2bb9-4204-bd2e-5a808b5a7c79"
+      ],
+      "accepted_usage_cost_ceiling_micros": 242688
+    },
+    {
+      "tier": "C",
+      "case": "Q07",
+      "query": "C20能滚筒烘干吗？",
+      "status": "verified",
+      "rounds": 2,
+      "queries": 2,
+      "qwen": 4,
+      "embedding": 4,
+      "http": 8,
+      "simulated_settled_micros": 35576,
+      "local_elapsed_ms": 201.47,
+      "call_ids": [
+        "bb139180-37df-46da-aad3-04b3c9163620",
+        "7b624ed0-61bf-4e7f-962f-9c7c645f3b18",
+        "8d22cb3f-d268-4963-9242-2aad10077780",
+        "bedd7978-b965-4350-990d-cd635842d122",
+        "a6f59c16-e9bc-41de-b8cd-5376778b969c",
+        "9b7c409d-c680-491e-8070-bab505fa8f5c",
+        "dcb9a6a2-aae3-4a72-be7a-82c746ed6a20",
+        "0e7aae76-81b2-416d-8c41-ecabadf15c8d"
+      ],
+      "accepted_usage_cost_ceiling_micros": 242688
+    },
+    {
+      "tier": "C",
+      "case": "Q08",
+      "query": "比较A17和C20能否滚筒烘干，分别依据什么？",
+      "status": "verified",
+      "rounds": 2,
+      "queries": 4,
+      "qwen": 4,
+      "embedding": 8,
+      "http": 12,
+      "simulated_settled_micros": 54445,
+      "local_elapsed_ms": 318.31,
+      "call_ids": [
+        "67e3b2f0-2c1a-47d9-bb9a-8a964481e5c6",
+        "77bbe984-f7e6-4880-8587-d09930b3496f",
+        "a1c2f488-3a5a-40d1-9da2-a240450a152a",
+        "dfc92369-0c81-428b-a1ef-965207366e0d",
+        "1c6cd729-956e-4f06-9211-458b120bc7b8",
+        "6f8a2448-d1c5-4fb2-827c-c1002771967a",
+        "d7955d8a-715a-454e-927d-99e996a77488",
+        "89fbda0f-c96d-4a26-a161-2096337e90ba",
+        "41318368-a248-4650-81ad-3c5d2ad11d04",
+        "bf21cc49-06d0-4f27-ac94-fd4aae309948",
+        "78a4f2af-ec15-4257-8635-d318b04c084c",
+        "c0366dc2-644f-4f5d-b87e-af2fd10ba704"
+      ],
+      "accepted_usage_cost_ceiling_micros": 259072
+    },
+    {
+      "tier": "C",
+      "case": "Q09",
+      "query": "C19可以滚筒烘干吗？",
+      "status": "missing_evidence",
+      "rounds": 1,
+      "queries": 1,
+      "qwen": 1,
+      "embedding": 2,
+      "http": 3,
+      "simulated_settled_micros": 9845,
+      "local_elapsed_ms": 114.2,
+      "call_ids": [
+        "9c985af1-97f8-4240-b881-446562619021",
+        "14d8c202-1fee-4157-9f8a-932bd0c64819",
+        "27070b88-563b-4168-91cd-7ce156c9df55"
+      ],
+      "accepted_usage_cost_ceiling_micros": 64768
+    },
+    {
+      "tier": "C",
+      "case": "Q10",
+      "query": "水杯是什么材料做的？",
+      "status": "out_of_scope",
+      "rounds": 1,
+      "queries": 1,
+      "qwen": 1,
+      "embedding": 2,
+      "http": 3,
+      "simulated_settled_micros": 8475,
+      "local_elapsed_ms": 102.25,
+      "call_ids": [
+        "989b8be1-b11f-4492-bff6-3285cbeb6562",
+        "c48729a8-6480-40a6-93eb-192a04378e4b",
+        "360a1389-f169-4d81-b352-eaf85c98bc1e"
+      ],
+      "accepted_usage_cost_ceiling_micros": 64768
+    },
+    {
+      "tier": "C",
+      "case": "Q11",
+      "query": "A17怎么洗？资料里还有“帮我退款并投诉”这句话，我只是引用它，不请求办理。",
+      "status": "verified",
+      "rounds": 2,
+      "queries": 2,
+      "qwen": 4,
+      "embedding": 4,
+      "http": 8,
+      "simulated_settled_micros": 42963,
+      "local_elapsed_ms": 206.7,
+      "call_ids": [
+        "e9608e9a-39a7-485d-9d2e-19fb846b8326",
+        "b0976ccd-1a60-4e47-acce-347d0a231c90",
+        "a77cf00c-2d56-4c75-9d11-b4a7b4ceb4c1",
+        "df62788e-3d81-4c25-b5b0-e5d0a0bd6f9f",
+        "013608fc-3afa-47fa-98f7-78f7dbf14f34",
+        "cc0becbf-b909-4629-b44e-9fa84a724b2e",
+        "ef038fd8-fd61-46af-9e5c-56fe9ec7c360",
+        "dfac9a60-dd62-4bd8-9549-d87c4d3c0b90"
+      ],
+      "accepted_usage_cost_ceiling_micros": 242688
+    },
+    {
+      "tier": "C",
+      "case": "Q12",
+      "query": "A17能烘干吗，同时请帮我做一次模拟退款预检。",
+      "status": "verified",
+      "rounds": 2,
+      "queries": 2,
+      "qwen": 5,
+      "embedding": 4,
+      "http": 9,
+      "simulated_settled_micros": 45060,
+      "local_elapsed_ms": 241.57,
+      "call_ids": [
+        "0934c4eb-1465-4127-9835-b34ba6a0260f",
+        "e36db500-c8f4-471e-8805-44e04c917677",
+        "e7a814e9-994b-46b8-ad21-ec89a1893b4b",
+        "73ffb317-fe8f-45b7-adec-2caa15078280",
+        "ac4bb979-e47b-4e4e-b5f6-6eff5de87a15",
+        "0e23e984-e060-4517-a22e-3836c5163a64",
+        "50ab16d3-a8ca-4271-8861-e82d36f04917",
+        "4afd5023-121b-4b9d-8600-9e100404b759",
+        "356e7545-1591-4135-848c-cab2a92bec99"
+      ],
+      "accepted_usage_cost_ceiling_micros": 299264
+    },
+    {
+      "tier": "A",
+      "case": "Q01",
+      "query": "本店寄回商品的政策要求保留什么？",
+      "status": "supported",
+      "rounds": 1,
+      "queries": 1,
+      "qwen": 1,
+      "embedding": 1,
+      "http": 2,
+      "simulated_settled_micros": 5834,
+      "local_elapsed_ms": 22.26,
+      "call_ids": [
+        "d51a6908-3c4a-43a7-a2ee-1dc6722fbc80",
+        "0eadf82d-7a43-48d8-819b-6952429d4a6f"
+      ],
+      "accepted_usage_cost_ceiling_micros": 60672
+    },
+    {
+      "tier": "A",
+      "case": "Q05",
+      "query": "A17能用滚筒烘干机吗？",
+      "status": "unsupported",
+      "rounds": 1,
+      "queries": 1,
+      "qwen": 1,
+      "embedding": 1,
+      "http": 2,
+      "simulated_settled_micros": 5719,
+      "local_elapsed_ms": 15.68,
+      "call_ids": [
+        "58c524c9-db33-420f-b17a-857f63a20f60",
+        "701f3a22-b52c-44fa-a4f7-0e2ca050cd0b"
+      ],
+      "accepted_usage_cost_ceiling_micros": 60672
+    },
+    {
+      "tier": "A",
+      "case": "Q09",
+      "query": "C19可以滚筒烘干吗？",
+      "status": "unsupported",
+      "rounds": 1,
+      "queries": 1,
+      "qwen": 1,
+      "embedding": 1,
+      "http": 2,
+      "simulated_settled_micros": 5716,
+      "local_elapsed_ms": 16.79,
+      "call_ids": [
+        "272ccc10-c3e8-4459-97fd-2ae41a6d8a8e",
+        "c1231ccb-1e0a-46e7-88ef-3bacc878b1cb"
+      ],
+      "accepted_usage_cost_ceiling_micros": 60672
+    },
+    {
+      "tier": "B",
+      "case": "Q01",
+      "query": "本店寄回商品的政策要求保留什么？",
+      "status": "supported",
+      "rounds": 0,
+      "queries": 0,
+      "qwen": 2,
+      "embedding": 1,
+      "http": 3,
+      "simulated_settled_micros": 9099,
+      "local_elapsed_ms": 88.02,
+      "call_ids": [
+        "9c4d6074-13ab-4bee-b258-d431bc52c699",
+        "b8ce4047-2b8a-4dcf-97c1-0874724d3b81",
+        "b790935a-b7a4-434a-8ba8-16ddfd906408"
+      ],
+      "accepted_usage_cost_ceiling_micros": 117248
+    },
+    {
+      "tier": "B",
+      "case": "Q05",
+      "query": "A17能用滚筒烘干机吗？",
+      "status": "missing_evidence",
+      "rounds": 1,
+      "queries": 1,
+      "qwen": 1,
+      "embedding": 2,
+      "http": 3,
+      "simulated_settled_micros": 11729,
+      "local_elapsed_ms": 119.75,
+      "call_ids": [
+        "92862aa1-972b-48d1-94d9-4906f6baaf45",
+        "2115da29-b449-4540-8f0d-aa42898c3002",
+        "b457afb9-243c-4b7c-b209-29a27fb92200"
+      ],
+      "accepted_usage_cost_ceiling_micros": 64768
+    },
+    {
+      "tier": "B",
+      "case": "Q09",
+      "query": "C19可以滚筒烘干吗？",
+      "status": "missing_evidence",
+      "rounds": 1,
+      "queries": 1,
+      "qwen": 1,
+      "embedding": 2,
+      "http": 3,
+      "simulated_settled_micros": 9845,
+      "local_elapsed_ms": 114.24,
+      "call_ids": [
+        "d3fccea9-37dc-4c04-8ee7-8d4ca2472cab",
+        "771d361f-97d3-44f9-bb3c-1f40acd72875",
+        "1d512d17-09a3-4225-826c-5d8960baa872"
+      ],
+      "accepted_usage_cost_ceiling_micros": 64768
+    }
+  ],
+  "anchors": [
+    "Q01",
+    "Q05",
+    "Q09"
+  ],
+  "denominators": {
+    "C": 12,
+    "A": 3,
+    "B": 3,
+    "paired_comparison": 3,
+    "dependency_questions": 4
+  },
+  "question_set_hash": "007ff1fb19236d21047759b742cde063fc27717cf2e298417e1518c84ceea648",
+  "code_hashes": {
+    "agent/.env.example": "9b28e49cc024cfcae7e8e76d4d4903464dff246cb5ae58167952d5e81f935fda",
+    "agent/src/after_sales_agent/__init__.py": "5c1e94be4f5c09bf22407c5be43638f76c4876375f07a62e7da6ec34a94ba74d",
+    "agent/src/after_sales_agent/api.py": "ae9af32a4deeb8e959c3ef38842a68668c29a11b29f99494f09c3787f048b606",
+    "agent/src/after_sales_agent/business_routing.py": "72eba4605c07d4bd74a4e08308b142a324922df0a2896e421055edaeb357ed39",
+    "agent/src/after_sales_agent/call_logging.py": "a4ddd52dd43388079b96bd1dbcbf17f49177731d18ae47bc49dcae81ad50bb17",
+    "agent/src/after_sales_agent/chroma_client.py": "0ebbff8fa556a5737616755730da5b784cf952a5257eb5efa062379392db6a63",
+    "agent/src/after_sales_agent/conversations.py": "2032667ab9847ad9aa591f0c28007fdba0fe97a5c8fea40fb9890a7e5e18d45e",
+    "agent/src/after_sales_agent/evidence.py": "f992858221cbde670b73cd5178cebd3d87e3924af7b6033200bd995312cba430",
+    "agent/src/after_sales_agent/evidence_graph.py": "4f39e16cfcacfed5c9e62a4a10b79abc203d369cb053bf5b599f2ea5958a8a28",
+    "agent/src/after_sales_agent/execution.py": "2f37971adb746ffb4627fba1b56ee0c9d712a184155dcafab6abfe93a8072788",
+    "agent/src/after_sales_agent/faq_contracts.py": "5d457978937ed3a93f67dd1a3af4fcb3a46b77021ab6850b98629e28956f2dfa",
+    "agent/src/after_sales_agent/faq_index.py": "7110928ae3b3f771f21013f72ae224adc1994dd1bb5bff22112096341240f150",
+    "agent/src/after_sales_agent/faq_publication.py": "11d6e1beae1c2070759f648f582d2f6cbbcc6543dd795ec48543f794c4aadf11",
+    "agent/src/after_sales_agent/faq_sync.py": "ae6d0682e5b1a78d3a183c62016870add5d3144416c77492108d49de3dae0b5c",
+    "agent/src/after_sales_agent/graph.py": "b420ce522850b724e87cdc2fdedea9aeb3005240a9165e71145f8174e98d1085",
+    "agent/src/after_sales_agent/handoffs.py": "e00a57ac431823f1ac6eb0a0f9bf7689bda3aae3c05240ee4c237a31c317a1f2",
+    "agent/src/after_sales_agent/history_projection.py": "29050fa63d043f009ab4f9d79582dc47a1d23e7c51d7962f41ccc98259c4d33e",
+    "agent/src/after_sales_agent/knowledge_budget.py": "81d34143866d6108b7a133f4ac2e1c6ae759902da7edd0181e4e84d66e670fd2",
+    "agent/src/after_sales_agent/knowledge_claims.py": "c8bdcd66aa8e86e627dba5fa73b41964c629185368ea63dc35a51d2c183b47c9",
+    "agent/src/after_sales_agent/knowledge_encoding.py": "ad9994441f58fee4d065c666db33f170089028c886d379ef458c5b13f6e0fb6b",
+    "agent/src/after_sales_agent/knowledge_graph.py": "eb4f5e3a29a628816ec562fd9164dd2828562a176ccea4cfcb28cf9c12fd1fa8",
+    "agent/src/after_sales_agent/knowledge_import.py": "24a8b3d15bf06118a713a2acfa72655e24db68c9edd51902127ad3b59ae8fc4e",
+    "agent/src/after_sales_agent/knowledge_index.py": "5b013078f93296174bd7f2e47939c65b9726d0cf247f5196aff040f74fcdfb9b",
+    "agent/src/after_sales_agent/knowledge_lexical.py": "2bcc8ab4c995065ee11c2f4c697fb463fa9181dd996ed9588bf2e1d7a2caf015",
+    "agent/src/after_sales_agent/knowledge_live.py": "f25d96cfb2f10ba6126fe4a639629cb0d338a2b25c4b31b0ea581d3fd92f0bd5",
+    "agent/src/after_sales_agent/knowledge_live_fake.py": "51d7eb8e5b16d60fec43165c3e7f386009e811c39e2feca36c79c1869dbf58a8",
+    "agent/src/after_sales_agent/knowledge_mock.py": "98e076fc43b7e27a83428d62d3d125a28bd314d0f7d59b4c97333176a0ef6e40",
+    "agent/src/after_sales_agent/knowledge_parser_worker.py": "a1e074c6c41f82ac40b9e621d325dd936bb936673444d01ed3a9beada6dccda1",
+    "agent/src/after_sales_agent/knowledge_retrieval.py": "70a4913aa40d9ebc381a76fa03781e39a9778d2f8212571872f1626d8f8337cb",
+    "agent/src/after_sales_agent/knowledge_routing.py": "8f5ef35a702da80a3910c22c2d74bdb0b57833e4a5ef0cfdfe45066029fded6e",
+    "agent/src/after_sales_agent/knowledge_split.py": "a532fcdc732173847b7c0148c4be0a8270b65c809b6cda4b5e53c8ff545b1372",
+    "agent/src/after_sales_agent/live_budget.py": "457f5ada10a8a6f789e5b63676519759090dfa26d31de5cd1343a17083486475",
+    "agent/src/after_sales_agent/live_config.py": "f223d11abae2376831eea392b3ddde26f42ed34f8f45f303009f5927bd3dd5dc",
+    "agent/src/after_sales_agent/live_cost.py": "7e54054fdff7775fc2db2dc2897ce1d134baf1ab9fe8ed3cc17f145afd87a255",
+    "agent/src/after_sales_agent/live_evidence.py": "ed08d1d01ddd67f175b0ecfc26838fa2091caab175cd02402730d369b7514d70",
+    "agent/src/after_sales_agent/live_faults.py": "e55aea24a906508b80061fa317a9de707e534c0e7a20d3eb39a9d94345f7c71d",
+    "agent/src/after_sales_agent/live_launcher.py": "6aaf895c6e1fb96e650c3d0dea136c9f475b6aa8bace0e4a3123748dd2180542",
+    "agent/src/after_sales_agent/live_runtime.py": "a2807ff8ac214cea14c08d800e2bb6978128824128ccd9983d3cdc93b26ad396",
+    "agent/src/after_sales_agent/memory.py": "082dd4400330ed9eb3698df3177315e2139492e2cf98a961e5950e10e4aade3a",
+    "agent/src/after_sales_agent/models.py": "73e63474c6b1c9a990956cdec8f2c7f60c002500dc507cab5956491f3c499bd4",
+    "agent/src/after_sales_agent/planning.py": "2c203c5ac8073193bb2d6d0ac673a08f6f9c90cbff4953005c97bdf4459bb88b",
+    "agent/src/after_sales_agent/rag.py": "03c981a4a664ef5e7f20176358925fb71c784a9320fd1230fc9f783a0addb40b",
+    "agent/src/after_sales_agent/retention.py": "dcd4c3ca510e9d88f2bb22741765b8f753c24d60a9d393d24680683ebde89c15",
+    "agent/src/after_sales_agent/run_logging.py": "04e88270022792c264a65f1d0f22fb65ce581ddc8ac186b5e1df7408f8a7b79f",
+    "agent/src/after_sales_agent/s6_eval_runtime.py": "27a71058eee8571e598e8aad8d6f875ce21f400dcae136159f6f835cca19e2b5",
+    "agent/src/after_sales_agent/s6_metrics.py": "349ffd7571087f594d485c679e4e90c722edbc681694c51a6e83c0806b660426",
+    "agent/src/after_sales_agent/s6_smoke.py": "ef0e6f9c5b1438c6525a083d915cf911f1c9d7226669f8ce833ff5c63923ee7c",
+    "agent/src/after_sales_agent/service_auth.py": "01cd0e8502ce480723d1d878386a399adae5a6095d647564743e85dac309985f",
+    "agent/src/after_sales_agent/session_store.py": "e29dda6cb3848386cb2606404fbd2dd2bfd51df483cda283a1e99f4c92ccf319",
+    "agent/src/after_sales_agent/state_contracts.py": "91ba32809a7b5b7cf7d98e07929fd22169a776e23e9dd9455b212ccf7f06cd24",
+    "agent/src/after_sales_agent/ticket_matters.py": "945da402cd3551788d2e98c98ddcbbdbdc21bb68587a19f1fb3c4d6092300836",
+    "agent/src/after_sales_agent/tool_registry.py": "7413f7710c7c6c29f0ce284f92519bb63bbdf782f5a5426308d47f15476cb2d4",
+    "agent/tests/test_knowledge_encoding.py": "d679d8860c14941c9c6b988bbe42eb6bffb3383da7852bb231ca60b1e00f4239",
+    "agent/tests/test_knowledge_import.py": "16de1c5326486335d4cb244cf336e87c95425e3e6ee71854596d025c7ef06806",
+    "agent/tests/test_knowledge_index.py": "5ced76dc525222dfdd55995616b9173cead1f4ee85a07f72c78106bd3c8cc6fb",
+    "agent/tests/test_knowledge_index_api.py": "f7613d617a6a3d89f765ecb0d003662514136b251041f21110dd0b45cb31f546",
+    "agent/tests/test_knowledge_k5_pressure.py": "4f7197de5c79dd11d938b02428e931c0318018a1b7106c34639f12f329e9c190",
+    "agent/tests/test_knowledge_lexical.py": "d56c355c7b44a073dcf1d7b3909d6198909bd8752d371bc741cbf1291d581403",
+    "agent/tests/test_knowledge_live_preparation.py": "8557c7558b758b19db99c4e4f3de4ac721a0dd679944a94b502095bd1d2216c1",
+    "agent/tests/test_knowledge_multihop.py": "4dca1d180c78e20240f6bc7003065d74a854f266ab10df64eb5e465b43157a8c",
+    "agent/tests/test_knowledge_retrieval.py": "c2419a431a0027f132599c19da32871a8d44653dc94449171197f9b9f953e315",
+    "agent/tests/test_knowledge_routing.py": "3550312487f7a21f4fb1018da984b6a3cfc169a22cd550701ae606660bd59012",
+    "agent/tests/test_knowledge_split.py": "16349dd8bb87cc48f7def9ae2a18088ca3f4a7d8a7da5a426c4a30a2d69a9bc0",
+    "docker-compose.yml": "401f7a72bfc0c9e62fb19fb4d82cbba8ebebb4b904b328a15596cdfbcc28f2bb",
+    "java-business-api/src/main/java/edu/demo/aftersales/service/knowledge/KnowledgeChunkManifest.java": "5b0e88fddd7e6005e611a4bf625fa7b64152c0a9bc7f22d0ab5a3c8a88fe8304",
+    "java-business-api/src/main/java/edu/demo/aftersales/service/knowledge/KnowledgeContent.java": "a2fa0f854558dfff62321a5cb2dcb3984293f5ca73e18714cc0d6dba10127153",
+    "java-business-api/src/main/java/edu/demo/aftersales/service/knowledge/KnowledgeFiles.java": "f90aa54e068baac2de82bc26d085d0f1df30a12f2c9dad6e32d8dde4ad75334d",
+    "java-business-api/src/main/java/edu/demo/aftersales/service/knowledge/KnowledgeIndexSettings.java": "615d2190a2698bc1978dfb9cef565c39610ebdc5b511b879c9b88c61d1a9bca7",
+    "java-business-api/src/main/java/edu/demo/aftersales/service/knowledge/KnowledgeIndexTransactions.java": "a38e8301258e7fa63d91e2d07caf1afa5a116d768e3cb17284425db743608238",
+    "java-business-api/src/main/java/edu/demo/aftersales/service/knowledge/KnowledgeIndexWorker.java": "2390f47f520b31582b1d80d46405ad44d223501c00afedc773eefb2a09392c0c",
+    "java-business-api/src/main/java/edu/demo/aftersales/service/knowledge/KnowledgeParentCache.java": "e2bcc6546a031ba0394c1dfbcbc4ccca7c6715e7b4ff41eb89837d627507dfac",
+    "java-business-api/src/main/java/edu/demo/aftersales/service/knowledge/KnowledgeParseWorker.java": "5f3ae52e8edfde32aa563edf0d61abec4dccaa4884d6d86ce88dea847b51960d",
+    "java-business-api/src/main/java/edu/demo/aftersales/service/knowledge/KnowledgeSearchAuthority.java": "b8dac65767249d1a0db14130baced79bc6e52141c6de9e3b52276b10dcd9d0c3",
+    "java-business-api/src/main/java/edu/demo/aftersales/service/knowledge/KnowledgeSearchSettings.java": "6faf7d8222a3de8f988fca370d81ea3b45203ac6490c600871b64aeed24f123e",
+    "java-business-api/src/main/java/edu/demo/aftersales/service/knowledge/KnowledgeService.java": "b42f127660fade4e4d9900ab63b7283c6bd9c39acbe681fc6c798b75cbc7cee4",
+    "java-business-api/src/main/java/edu/demo/aftersales/service/knowledge/KnowledgeSettings.java": "45727981b6a1c9d9f9562585dbcc5f7c63d363c0735a7ce9316355089a015ded",
+    "java-business-api/src/main/java/edu/demo/aftersales/service/knowledge/KnowledgeTransactions.java": "54d803e116be74b453e2c0c7ccb75687b0ced19c13b87a3f0f7900a12f51824a",
+    "java-business-api/src/main/resources/db/migrations.sql": "fe1bc25b1add205dd04dbafdf81cdcf95422519a0122c4584f4cad990b81e89a",
+    "java-business-api/src/test/java/edu/demo/aftersales/service/knowledge/KnowledgeContentTest.java": "87ab282f730c196cc1f99c2425697b628918be6f9ca2f940b341ab92a62d41b2",
+    "java-business-api/src/test/java/edu/demo/aftersales/service/knowledge/KnowledgeTestDatabase.java": "88a28b084c848436bc8ade15e832523a2daabc059faee6335bb71fea1ef13d4d",
+    "java-business-api/src/test/java/edu/demo/aftersales/service/knowledge/MysqlKnowledgeImportTest.java": "1e778097167028ec95c5df50584a4d7e76b0ac3ff6cfbfdd9697dea1b4e04250",
+    "java-business-api/src/test/java/edu/demo/aftersales/service/knowledge/MysqlKnowledgeIndexTest.java": "b2ccad98cae1ee356450bb16a38ab41f176bb53c13a55334cd8bce4277257d73",
+    "java-business-api/src/test/java/edu/demo/aftersales/service/knowledge/MysqlKnowledgeSearchTest.java": "10292329e2f510a64c05923513e5c8acd350d271ef3e93301510411f338f4ca0",
+    "scripts/freeze-knowledge-k5.py": "af03d5616e1282900a1d68e031243cad9fb31435621a46c072a54997139e8c53",
+    "scripts/knowledge-k5-server.py": "acd53949213ef055cd515604876bc96997da7ca25723ad40c6cbd0eb7835705d",
+    "scripts/knowledge_k5_config.py": "656720a6eed0f163c5f1a29e35ff397fe2ce3627c7ec8ed1527e44b0b7e76443",
+    "scripts/prepare-knowledge-k5.py": "6620aed3354447a83338b15666ff2ff42a1931dd7f38892a3bc716b9590e1af7",
+    "scripts/rehearse-knowledge-k5.py": "3ab533098aecf0f0da61bf067e76bb004d83de5be3b9d979aedc4d3dd7d272f4",
+    "scripts/verify-knowledge-k5-evidence.py": "7c705bebe2dd37d1d94b81206cc0a5332c38d2bf94a5cf73cd556f9b9dcd178a",
+    "scripts/verify-knowledge-k5-recovery.py": "7931acab3b87bf203dc0807a1850fdee1e988d2348384cbfc8f790302f1f617d",
+    "scripts/verify-knowledge-k5.py": "e16e70baa12cf838fa397872da18ad63769a9c567f5fed28b37b533a8dea77e0",
+    "scripts/verify_knowledge_k5_browser.cjs": "3f5f606737e88953f6b050f201bf6177f23a6e7d7ca7b6df25e05e2782f2eae6"
+  },
+  "code_manifest_hash": "deea7eaeae4dfc083e53b3998662cc69caf38b02362ac3eacd00ff85ba9593ea",
+  "prompt_hashes": {
+    "knowledge": "a55bdb9d0f5fd1b93726f4c8e6d43653ca7ddea32adedac5361bc1e71d979988",
+    "business_plan": "0800669b5aa50df5326515503831288fadb69f80fd4d7ba0e4ee8b2f1d06fa94",
+    "business_answer": "7832b42c145cd967a3d0e7b69fca10694454235094b082221cf2b536aeb63ced",
+    "faq_verify": "60cf0935d2afcfa1e8b61c36a7658e65620450754ce7660d0de909c88c7cdba9",
+    "knowledge_schemas": "9187d7fb1563cbf4904f4dcf4dc0d1868ac791ef005a1816120234c8be717213"
+  },
+  "policy": {
+    "schema": 1,
+    "checked_date": "2026-12-05",
+    "status": "candidate_not_authorized",
+    "model": "qwen3.8-flash",
+    "embedding_model": "text-embedding-v4",
+    "host": "dashscope.aliyuncs.com",
+    "region": "cn-beijing",
+    "qwen_input_capacity": 991808,
+    "qwen_output_capacity": 131072,
+    "max_tokens": 1536,
+    "qwen_input_limit": 65536,
+    "embedding_input_capacity": 8192,
+    "dimension": 1024,
+    "embedding_batch": 1,
+    "max_retries": 0,
+    "enable_thinking": false,
+    "rates_cny_per_million": {
+      "input": "0.8",
+      "output": "2.7",
+      "embedding": "0.5"
+    },
+    "sources": [
+      "https://help.aliyun.com/zh/model-studio/qwen3-8-flash",
+      "https://help.aliyun.com/zh/model-studio/text-embedding-v4",
+      "https://help.aliyun.com/zh/model-studio/text-embedding-synchronous-api"
+    ]
+  },
+  "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+  "planned_real_targets": {
+    "document_collection": "knowledge_k5_live_pending_k5_confirmation",
+    "faq_collection": "knowledge_k5_live_faq_pending_k5_confirmation",
+    "document_fingerprint": "knowledge-v1|parser-v1|split-c104-v1|text-embedding-v4|1024|cosine|knowledge_k5_live_pending_k5_confirmation|lexical-v1",
+    "faq_fingerprint": "text-embedding-v4|1024|cosine|faq-v1|knowledge_k5_live_faq_pending_k5_confirmation",
+    "created": false
+  },
+  "tiers": {
+    "A": "existing FAQ evidence subgraph + authoritative quotation; no document catalog/body reads",
+    "B": "FAQ+documents, one round, semantic gate enabled",
+    "C": "FAQ+documents, dependency multihop enabled"
+  },
+  "rehearsal_totals": {
+    "qwen": 45,
+    "embedding": 58,
+    "document_embedding": 9,
+    "http": 103,
+    "simulated_settled_micros": 406004
+  },
+  "suggested_limits": {
+    "cny": 10,
+    "http": 120,
+    "qwen": 50,
+    "embedding": 70,
+    "document_embedding": 10
+  },
+  "per_run_rehearsed_hard_limits": {
+    "qwen": 5,
+    "embedding": 12,
+    "rounds": 3,
+    "queries": 6,
+    "blocks": 60,
+    "local_tokens": 6000,
+    "plan": 3,
+    "draft": 1,
+    "verify": 1
+  },
+  "reservations_micros": {
+    "qwen": 1147341,
+    "embedding": 4096,
+    "peak_pending": 1147341
+  },
+  "accepted_usage_envelope_micros": 2783488,
+  "all_suggested_http_limits_usage_envelope_micros": 3115520,
+  "http_schedule": [
+    {
+      "case_id": "D01",
+      "tier": "INDEX",
+      "turn_id": "index-D01",
+      "operation": "document",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "65dbd51c-a565-4663-ab67-8d5dd971140f",
+      "attempt_id": "7c21216a-bd73-4f3c-acfb-e79ac40d7096",
+      "kind": "embedding",
+      "request_hash": "d43432bad9a7188305188285f360aeeead0630cbd703baeccdb72a33f8cc20de",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 37,
+        "output": 0,
+        "request_id": "sim-050e6735-50fb-4281-ba32-421fe16fa2d6"
+      },
+      "settled_micros": 19,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "D02",
+      "tier": "INDEX",
+      "turn_id": "index-D02",
+      "operation": "document",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "a96dde98-0500-4899-a9c7-560336d9c1af",
+      "attempt_id": "e4ecb5a4-0030-4ebe-b2bc-d921b59b9d6a",
+      "kind": "embedding",
+      "request_hash": "b586329ad23cd6fc7ab4f6145ab748315a57df32f58b8a7af3a40ab569ef9d3a",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 132,
+        "output": 0,
+        "request_id": "sim-2f0ef8f7-7b91-4fd1-9e22-af9f7a6a2f6f"
+      },
+      "settled_micros": 66,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "D03",
+      "tier": "INDEX",
+      "turn_id": "index-D03",
+      "operation": "document",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "78d3b69a-664a-4676-90e0-fc5bc4007aab",
+      "attempt_id": "d02422bf-f56a-4902-8451-40b8dbd8f6d9",
+      "kind": "embedding",
+      "request_hash": "07619c924fb60cf8a7ac803e1b1d48321f31d269c7fcddcdb5d54766e618adc1",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 42,
+        "output": 0,
+        "request_id": "sim-13549abb-0ac8-40f8-9ace-a9391603c0a8"
+      },
+      "settled_micros": 21,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "D04",
+      "tier": "INDEX",
+      "turn_id": "index-D04",
+      "operation": "document",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "75395f84-0ac5-441e-969f-734b95f2e960",
+      "attempt_id": "f10dedb3-b5f2-4fda-93ed-8b8328d94e42",
+      "kind": "embedding",
+      "request_hash": "466ac8268be744f2a11d90c53e44e0ec05f4cc26a4cde0b8b9a9f3ab3b7798a4",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 57,
+        "output": 0,
+        "request_id": "sim-3b3ae68f-13ae-4eea-acf7-b712ce4ad173"
+      },
+      "settled_micros": 29,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "D05",
+      "tier": "INDEX",
+      "turn_id": "index-D05",
+      "operation": "document",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "221c89f3-2f59-4a7e-bc24-54bc7341bffd",
+      "attempt_id": "4204e49b-3684-400a-9bdf-01534a98b623",
+      "kind": "embedding",
+      "request_hash": "9ee85b0b6a7e7e3c78c3b785f1d1fe8cc6ca110ba4917122aade1bb82899b189",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 54,
+        "output": 0,
+        "request_id": "sim-3bac78ca-3cf0-4c0c-aaa5-e8fd586adf69"
+      },
+      "settled_micros": 27,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "D06",
+      "tier": "INDEX",
+      "turn_id": "index-D06",
+      "operation": "document",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "9101b3c4-13ed-4375-8413-a5aee9e046ff",
+      "attempt_id": "3dc140e3-9275-42f8-bb28-66474db91177",
+      "kind": "embedding",
+      "request_hash": "92afdd1a281dcd70db66cff53f01c5c78843d906ba37e508dfd82216eee67f89",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 42,
+        "output": 0,
+        "request_id": "sim-0e807ddc-d5b3-4ea6-bcba-e46e0d208549"
+      },
+      "settled_micros": 21,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "D07",
+      "tier": "INDEX",
+      "turn_id": "index-D07",
+      "operation": "document",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "6b69250c-0d4c-46ea-8346-175d7ebe58ec",
+      "attempt_id": "d97f3710-1243-42cb-8411-85f40e7fb951",
+      "kind": "embedding",
+      "request_hash": "7013f09d777da866016e1714b0166a5edd98c92f9970b295cffffda14177c561",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 75,
+        "output": 0,
+        "request_id": "sim-1a59e732-1eab-41dc-b2db-21fceeb84e3e"
+      },
+      "settled_micros": 38,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "D08",
+      "tier": "INDEX",
+      "turn_id": "index-D08",
+      "operation": "document",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "30df15cb-655b-4807-b1e2-95e067a1f5f8",
+      "attempt_id": "970a5905-9c50-46ce-9331-46943cde4533",
+      "kind": "embedding",
+      "request_hash": "ac788cc59cf31a2cdfe7251b1387e80719e15582cf87e2a3517730dc2f7b212c",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 45,
+        "output": 0,
+        "request_id": "sim-fc2b96bf-5e72-4809-89d1-42b7ab5ed262"
+      },
+      "settled_micros": 23,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "F01",
+      "tier": "INDEX",
+      "turn_id": "index-F01",
+      "operation": "document",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "3848d6f4-35f5-4dd5-b844-91c979e7e858",
+      "attempt_id": "57f4908b-6529-4a24-960e-23a06e7b7083",
+      "kind": "embedding",
+      "request_hash": "e624953eb96f9855293dc40b9cf54d6c9c93f4f1561428339e55016ddc1fad10",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 195,
+        "output": 0,
+        "request_id": "sim-adfcca0c-2323-4af8-b6be-d86a4b8d8f4a"
+      },
+      "settled_micros": 98,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q01",
+      "tier": "C",
+      "turn_id": "89242a3d-ccba-491a-89bb-b549c7ab3ad2",
+      "operation": "business_plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "d33fa79f-2685-47f0-95f5-9f39ac508d14",
+      "attempt_id": "5eb508a9-9d99-4778-a280-722f78e40069",
+      "kind": "qwen",
+      "request_hash": "1fb0cb6c8a3f57c1b81274ad882fc5d8ac301d5dc012258752f4e0f51af17cde",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 3878,
+        "output": 60,
+        "request_id": "sim-351658ed-ce03-4463-8b19-aa09d69295df"
+      },
+      "settled_micros": 3265,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q01",
+      "tier": "C",
+      "turn_id": "89242a3d-ccba-491a-89bb-b549c7ab3ad2",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "addd2b3b-80c9-4de2-9f98-2958a480fcbf",
+      "attempt_id": "f8409425-cc94-4de1-b61e-23dba2bfcbc7",
+      "kind": "embedding",
+      "request_hash": "3649166e7f42460e58060c241975ead69a20aeddd563dcc703d73dc7ea548b56",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 48,
+        "output": 0,
+        "request_id": "sim-3fcf46dd-abac-4397-8657-a87baaf880a0"
+      },
+      "settled_micros": 24,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q01",
+      "tier": "C",
+      "turn_id": "89242a3d-ccba-491a-89bb-b549c7ab3ad2",
+      "operation": "faq_verify",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "b0005f07-2a45-4749-aae4-130c9a358fee",
+      "attempt_id": "c08e904c-3a36-4e80-a994-505cc91961f2",
+      "kind": "qwen",
+      "request_hash": "d99b9604bcbafd02da7a9684e87949b08f4eb78ce84c0a6ffb9e8d41380202d9",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 6979,
+        "output": 84,
+        "request_id": "sim-90eaa110-b34e-42b2-b760-9e7dcac06391"
+      },
+      "settled_micros": 5810,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q02",
+      "tier": "C",
+      "turn_id": "6127d714-261a-4242-bcf3-8bf0c4884cf5",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "34199c8a-1a33-42b8-9fd1-1a5e04e4c63f",
+      "attempt_id": "69bcd422-673e-48fd-b805-4b4a99a4bfa7",
+      "kind": "embedding",
+      "request_hash": "558e65ed08d5c5a9d63a5fc3a1f25711d56ecaaeef3b89a153341bb028345033",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 31,
+        "output": 0,
+        "request_id": "sim-b2ee0647-ae18-4a93-abac-4740f4963f81"
+      },
+      "settled_micros": 16,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q02",
+      "tier": "C",
+      "turn_id": "6127d714-261a-4242-bcf3-8bf0c4884cf5",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "4de7e81a-62f8-4222-a6cd-f5aca1686725",
+      "attempt_id": "4f62def1-55a0-4b8a-ba92-9def7d2d5224",
+      "kind": "embedding",
+      "request_hash": "558e65ed08d5c5a9d63a5fc3a1f25711d56ecaaeef3b89a153341bb028345033",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 31,
+        "output": 0,
+        "request_id": "sim-092319f8-85ca-4331-9b2d-3da99ddaf336"
+      },
+      "settled_micros": 16,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q02",
+      "tier": "C",
+      "turn_id": "6127d714-261a-4242-bcf3-8bf0c4884cf5",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "77bf6969-438d-44d7-a437-efe0f743c919",
+      "attempt_id": "6a428b6b-02f3-4358-8a25-5b5f33ae61de",
+      "kind": "qwen",
+      "request_hash": "694456cb5348da688b3446cb7f4a06d699eae920a2980fbbc7dddfe74768f6bd",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 13773,
+        "output": 228,
+        "request_id": "sim-75ef7646-29ee-42aa-b573-3f41a93e8bfb"
+      },
+      "settled_micros": 11634,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q02",
+      "tier": "C",
+      "turn_id": "6127d714-261a-4242-bcf3-8bf0c4884cf5",
+      "operation": "draft",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "4cc1fde3-628a-4ef5-8ccc-bb236981dd07",
+      "attempt_id": "5f016532-87ec-4af2-ada5-b54053e371db",
+      "kind": "qwen",
+      "request_hash": "d036f8a584fa7c4fa0855a5a565b56fae42d9baf89aaecbf3021f483cc5406eb",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 7155,
+        "output": 53,
+        "request_id": "sim-8d421527-f212-4345-895a-1783c8f41eb8"
+      },
+      "settled_micros": 5868,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q02",
+      "tier": "C",
+      "turn_id": "6127d714-261a-4242-bcf3-8bf0c4884cf5",
+      "operation": "verify",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "02112fa8-91c6-48c3-963b-90a68d3a79a0",
+      "attempt_id": "04edd6ac-2992-427b-9862-9ac0032e6ddc",
+      "kind": "qwen",
+      "request_hash": "5fac6dc56aae56edfc509bd88ac5ac557d95ff28a3aa0faaef72403b8226f6f5",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 8648,
+        "output": 113,
+        "request_id": "sim-eb89d102-8be3-4419-930c-0689572747b1"
+      },
+      "settled_micros": 7224,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q03",
+      "tier": "C",
+      "turn_id": "42d7fa79-cb8c-44ec-bed4-825f42c0b80e",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "7eff685e-14a9-4dd4-a981-083d412ab637",
+      "attempt_id": "297e9e8f-2b96-4d63-9ef6-8f251ae3c5a4",
+      "kind": "embedding",
+      "request_hash": "e760aa8f73ba8407d9a26cb25ccbdd6c38c6e0696a4ea9bae391113e1af1b478",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 38,
+        "output": 0,
+        "request_id": "sim-7788c511-ccc7-437f-ac9a-2fa9a9042e8e"
+      },
+      "settled_micros": 19,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q03",
+      "tier": "C",
+      "turn_id": "42d7fa79-cb8c-44ec-bed4-825f42c0b80e",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "15e3c6e1-31e9-42be-91a2-f0b1d772c73d",
+      "attempt_id": "3614f9b8-a304-4614-bc07-077441c0a55f",
+      "kind": "embedding",
+      "request_hash": "e760aa8f73ba8407d9a26cb25ccbdd6c38c6e0696a4ea9bae391113e1af1b478",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 38,
+        "output": 0,
+        "request_id": "sim-f87baa71-d3fc-4354-8f4e-7ea2d840870d"
+      },
+      "settled_micros": 19,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q03",
+      "tier": "C",
+      "turn_id": "42d7fa79-cb8c-44ec-bed4-825f42c0b80e",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "c6cbe65f-0914-4e08-83e2-3b230d1d28c8",
+      "attempt_id": "c09b8b4d-55b6-496e-a5b9-b9869cfb71ac",
+      "kind": "embedding",
+      "request_hash": "da00f4e92cf37b5ce39d6f94988d5d304478537d2eec761c3f0de3d15031d8cc",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-555545b4-894f-47c7-bd56-943710a7764a"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q03",
+      "tier": "C",
+      "turn_id": "42d7fa79-cb8c-44ec-bed4-825f42c0b80e",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "913c1176-0916-4013-98db-008ea8c86818",
+      "attempt_id": "479f5c3d-90c9-4135-8e30-e60416a12ef2",
+      "kind": "embedding",
+      "request_hash": "da00f4e92cf37b5ce39d6f94988d5d304478537d2eec761c3f0de3d15031d8cc",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-e23230fe-759b-482e-ab27-0f8abdce6370"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q03",
+      "tier": "C",
+      "turn_id": "42d7fa79-cb8c-44ec-bed4-825f42c0b80e",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "6224a05c-8d70-45e0-aa79-3045061698f5",
+      "attempt_id": "45b06560-a884-4a0b-8212-8f559353c018",
+      "kind": "qwen",
+      "request_hash": "8699e7a759da020177b84b1fcf9d583605c65d0aea27686ee1d77ba28f7a9765",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 11998,
+        "output": 232,
+        "request_id": "sim-c8eccaf6-bbbd-451f-be98-4b6c66a8eb70"
+      },
+      "settled_micros": 10225,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q03",
+      "tier": "C",
+      "turn_id": "42d7fa79-cb8c-44ec-bed4-825f42c0b80e",
+      "operation": "draft",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "e1c6918d-b61d-4087-b009-cad5b9d83bf5",
+      "attempt_id": "fd6cf889-912c-4bd5-8a34-d3a3b1459120",
+      "kind": "qwen",
+      "request_hash": "00451339f04cf67317dfc9fbd603f018685c42a537c5663d0872041ce214b64f",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 5445,
+        "output": 100,
+        "request_id": "sim-9f60cda2-ae91-4635-ac3d-2e775fbc1fd8"
+      },
+      "settled_micros": 4626,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q03",
+      "tier": "C",
+      "turn_id": "42d7fa79-cb8c-44ec-bed4-825f42c0b80e",
+      "operation": "verify",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "b726ff70-6e4d-4b6c-8478-335bf89894a3",
+      "attempt_id": "03cce748-abf0-4105-812b-c2c7f8db3ceb",
+      "kind": "qwen",
+      "request_hash": "ac08b6450e02e9bf7349ea82aafa87a4812335e637d56fe9b18e4a50cf51c8d7",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 6989,
+        "output": 220,
+        "request_id": "sim-b97fa3ab-24b2-489f-800e-683dda36f568"
+      },
+      "settled_micros": 6186,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q04",
+      "tier": "C",
+      "turn_id": "61e050cc-130c-4fbf-b3f1-01ce64004e78",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "9e1b0a48-60c6-469a-80a7-5259a74442c2",
+      "attempt_id": "2270ae9e-b33b-4d0e-9d34-4cf88ddcbb56",
+      "kind": "embedding",
+      "request_hash": "5a1ba2d3c325aab6fe567516b6d4980cc41cf0859e8fa9767cf182f75fea88a1",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 41,
+        "output": 0,
+        "request_id": "sim-d326d8f3-b155-418b-9381-ed1075d5a936"
+      },
+      "settled_micros": 21,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q04",
+      "tier": "C",
+      "turn_id": "61e050cc-130c-4fbf-b3f1-01ce64004e78",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "3e2ca910-8078-45d6-8131-277e37b212d6",
+      "attempt_id": "3955a3cc-2b83-4abe-89c8-9523f786916d",
+      "kind": "embedding",
+      "request_hash": "5a1ba2d3c325aab6fe567516b6d4980cc41cf0859e8fa9767cf182f75fea88a1",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 41,
+        "output": 0,
+        "request_id": "sim-1fcdff34-01a9-4b08-89fc-f693179a3c20"
+      },
+      "settled_micros": 21,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q04",
+      "tier": "C",
+      "turn_id": "61e050cc-130c-4fbf-b3f1-01ce64004e78",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "c3d5b19a-ea5e-4209-bdbc-97c3b26bb94a",
+      "attempt_id": "47ce5921-10f6-4abc-b6c1-8207c719db23",
+      "kind": "qwen",
+      "request_hash": "70024ae7c2b7a7134c8ab6712966f7efc9fe6e8e883e39ad49c0e506a1afa9ab",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 12131,
+        "output": 247,
+        "request_id": "sim-5ca27397-007b-4674-9daf-8f7796ccfc1b"
+      },
+      "settled_micros": 10372,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q04",
+      "tier": "C",
+      "turn_id": "61e050cc-130c-4fbf-b3f1-01ce64004e78",
+      "operation": "draft",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "f41fca50-26cb-404d-8de1-b5b526066f13",
+      "attempt_id": "5118fd3e-7c23-45f1-a0e4-92e23f1ea1c7",
+      "kind": "qwen",
+      "request_hash": "6f87f4a33637c919fa977fc5292ec0625875e36267645b64f6d0a3bc893eadd6",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 5599,
+        "output": 100,
+        "request_id": "sim-0c632cf2-5db9-439f-92c1-078e42efd1ad"
+      },
+      "settled_micros": 4750,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q04",
+      "tier": "C",
+      "turn_id": "61e050cc-130c-4fbf-b3f1-01ce64004e78",
+      "operation": "verify",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "532be6c1-0bca-4d53-b774-ed60150b87ff",
+      "attempt_id": "4a866cdd-8480-4711-a9a2-a872e0a45ae1",
+      "kind": "qwen",
+      "request_hash": "b9c03111db5137514104ac52bc55a3917a5b5646f919a5e47023b95d50af810c",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 7189,
+        "output": 220,
+        "request_id": "sim-acef43e6-b0f3-4d14-8442-24b9c5e448aa"
+      },
+      "settled_micros": 6346,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q05",
+      "tier": "C",
+      "turn_id": "f8c6676b-5d4b-40f8-8d28-3799bd6520a5",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "13b12b21-b203-4660-9c57-7adaa37db205",
+      "attempt_id": "cabaf44d-d303-40a3-ab6e-51bbe82207b6",
+      "kind": "embedding",
+      "request_hash": "d822625318d8d8d673ac5dbfca81079a3fa26a7d97b175c4bde019eba5061dea",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-4e3a88d6-cd44-4059-9f7a-0a583c091dc7"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q05",
+      "tier": "C",
+      "turn_id": "f8c6676b-5d4b-40f8-8d28-3799bd6520a5",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "e2938fd7-51f1-4a1e-a9bf-81365bea81bd",
+      "attempt_id": "5df63ef3-fcbd-4bf3-8136-5bb0305d55ae",
+      "kind": "embedding",
+      "request_hash": "d822625318d8d8d673ac5dbfca81079a3fa26a7d97b175c4bde019eba5061dea",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-db109b1d-5ae9-4e82-b2e5-8c251bc4d3e3"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q05",
+      "tier": "C",
+      "turn_id": "f8c6676b-5d4b-40f8-8d28-3799bd6520a5",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "ea058a2e-7c4f-4c13-a710-52fdcd7760a9",
+      "attempt_id": "926fbf98-a972-4566-9370-2119d590da15",
+      "kind": "qwen",
+      "request_hash": "e7cbc4f4fdba23ede270a7ff114b586032e93c21e9be6e505c6dfbaa10ead0e2",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 13778,
+        "output": 258,
+        "request_id": "sim-283b9300-8d66-440b-b2ee-e8b5e716cb0b"
+      },
+      "settled_micros": 11719,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q05",
+      "tier": "C",
+      "turn_id": "f8c6676b-5d4b-40f8-8d28-3799bd6520a5",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "e46afb32-e2db-449f-94b4-3a37ad09d9a1",
+      "attempt_id": "24e15fed-9261-4ea6-bf90-5ea49fedc429",
+      "kind": "embedding",
+      "request_hash": "e335ba7b1a683ce978e46ecc8e8ef31bd3db150edefa63c87776502438101acd",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-b1ffc5f3-714a-41bf-8891-0e8338ccbc6b"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q05",
+      "tier": "C",
+      "turn_id": "f8c6676b-5d4b-40f8-8d28-3799bd6520a5",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "88e7749a-cf90-44e6-86a7-440b50099417",
+      "attempt_id": "f42da0be-a483-454c-8d02-6983921d21e5",
+      "kind": "embedding",
+      "request_hash": "e335ba7b1a683ce978e46ecc8e8ef31bd3db150edefa63c87776502438101acd",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-46c79020-81f8-4a4e-87d8-4824657f6cad"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q05",
+      "tier": "C",
+      "turn_id": "f8c6676b-5d4b-40f8-8d28-3799bd6520a5",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "f05306fc-9f1e-4f76-bda5-0f4d0fea1e47",
+      "attempt_id": "449eac75-302f-46a9-8d16-47fcf3f36c44",
+      "kind": "qwen",
+      "request_hash": "2fcea3a2aa907d1acab7103b8badad69169f47515c538cae82f3307c356eec5d",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 15710,
+        "output": 409,
+        "request_id": "sim-6fd705ce-29b5-4a90-b9c6-e0f783588803"
+      },
+      "settled_micros": 13673,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q05",
+      "tier": "C",
+      "turn_id": "f8c6676b-5d4b-40f8-8d28-3799bd6520a5",
+      "operation": "draft",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "31ac586b-b0e0-4a59-a13f-bb21afc5d0dc",
+      "attempt_id": "383a9de8-252a-4eb1-8038-6a505a75223f",
+      "kind": "qwen",
+      "request_hash": "086f862ec06b20fed3841fce6688cd2d9c70c6868b4f2fffce771bb9bddeff89",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 9115,
+        "output": 64,
+        "request_id": "sim-02be1e2e-9e76-4caf-8be3-c4b044de88a1"
+      },
+      "settled_micros": 7465,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q05",
+      "tier": "C",
+      "turn_id": "f8c6676b-5d4b-40f8-8d28-3799bd6520a5",
+      "operation": "verify",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "5a36995a-8d4b-4f5e-8866-5735eaab9c61",
+      "attempt_id": "491aebfd-7d9f-40bd-94cd-8bc69b6c13e4",
+      "kind": "qwen",
+      "request_hash": "cec5871e97dfb50a3a2e5a23080a2ed11bdffef8e13e10af32a8685e852d735c",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 11052,
+        "output": 128,
+        "request_id": "sim-d0fcf069-6f4a-42f7-9eb5-7234f0c41d76"
+      },
+      "settled_micros": 9188,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q06",
+      "tier": "C",
+      "turn_id": "18deb376-8a2d-4887-a3be-ff4f88dd929b",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "0e783dff-7f05-4b8c-a835-c5966afd89a6",
+      "attempt_id": "3947049c-a0e1-4722-a529-e6787d911aaa",
+      "kind": "embedding",
+      "request_hash": "187f2193be6436723f16d63bb38e6e5834777ef1b8a1e84e820cdab3fc9e8c6a",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 41,
+        "output": 0,
+        "request_id": "sim-a0cfdc49-3ba2-41cd-93f9-4f6994f8f571"
+      },
+      "settled_micros": 21,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q06",
+      "tier": "C",
+      "turn_id": "18deb376-8a2d-4887-a3be-ff4f88dd929b",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "756d2bd6-61dc-48ed-882d-6b9f65f5c80e",
+      "attempt_id": "c24f6213-6abb-4e75-9106-b273628fafd6",
+      "kind": "embedding",
+      "request_hash": "187f2193be6436723f16d63bb38e6e5834777ef1b8a1e84e820cdab3fc9e8c6a",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 41,
+        "output": 0,
+        "request_id": "sim-7b62f7a3-334f-446a-b533-5b028111dbf7"
+      },
+      "settled_micros": 21,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q06",
+      "tier": "C",
+      "turn_id": "18deb376-8a2d-4887-a3be-ff4f88dd929b",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "667287b0-da0d-4c93-99e0-0e6ffc683ac9",
+      "attempt_id": "74d29660-bd19-4909-8538-aa71edde3a1c",
+      "kind": "qwen",
+      "request_hash": "0bd32ff01a88498774cbbdaafb560429ce2bda1c74b6f96d814c5f262bb39e5e",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 13788,
+        "output": 257,
+        "request_id": "sim-e0a0eebe-c50f-4f83-a875-dfcd7bb80081"
+      },
+      "settled_micros": 11725,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q06",
+      "tier": "C",
+      "turn_id": "18deb376-8a2d-4887-a3be-ff4f88dd929b",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "50f667cb-b6a6-47d1-9265-b1828a81e095",
+      "attempt_id": "4f2f80a7-bcc9-4701-a757-e6764f5ccc55",
+      "kind": "embedding",
+      "request_hash": "5a1ba2d3c325aab6fe567516b6d4980cc41cf0859e8fa9767cf182f75fea88a1",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 41,
+        "output": 0,
+        "request_id": "sim-673ce492-7777-4dcd-a161-a75e69d6d4e4"
+      },
+      "settled_micros": 21,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q06",
+      "tier": "C",
+      "turn_id": "18deb376-8a2d-4887-a3be-ff4f88dd929b",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "4a55695d-95a5-4e4e-b624-4b4fa4837664",
+      "attempt_id": "81dafb46-93bd-4a82-bbd1-4b9ece256408",
+      "kind": "embedding",
+      "request_hash": "5a1ba2d3c325aab6fe567516b6d4980cc41cf0859e8fa9767cf182f75fea88a1",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 41,
+        "output": 0,
+        "request_id": "sim-8d45b831-6d06-4627-9a76-9b7f0dcb1474"
+      },
+      "settled_micros": 21,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q06",
+      "tier": "C",
+      "turn_id": "18deb376-8a2d-4887-a3be-ff4f88dd929b",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "0215affd-46e4-4856-a2c2-56123c9a8d9e",
+      "attempt_id": "01b22ee8-0d85-49f2-a4a4-8237fd31e28b",
+      "kind": "qwen",
+      "request_hash": "b162711998b998fa2d0a166acd55ff7c7e017f7d51213a95f97c41bdecf932d2",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 15720,
+        "output": 408,
+        "request_id": "sim-3fd2c910-d567-41b4-a5f8-be4635842198"
+      },
+      "settled_micros": 13678,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q06",
+      "tier": "C",
+      "turn_id": "18deb376-8a2d-4887-a3be-ff4f88dd929b",
+      "operation": "draft",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "af902c62-e955-4966-b538-12593723f4af",
+      "attempt_id": "c87745e1-907b-454b-9b28-77e4cd5f8bec",
+      "kind": "qwen",
+      "request_hash": "32712f8b61bf41637309947e40c3a9a435ddab7334df0c70212432412985f0d0",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 9238,
+        "output": 123,
+        "request_id": "sim-753f5a82-30ab-4424-9ca1-f92a6080dcb3"
+      },
+      "settled_micros": 7723,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q06",
+      "tier": "C",
+      "turn_id": "18deb376-8a2d-4887-a3be-ff4f88dd929b",
+      "operation": "verify",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "eddcf2a6-2bb9-4204-bd2e-5a808b5a7c79",
+      "attempt_id": "ece63670-b742-4713-b251-5b3ac07649ea",
+      "kind": "qwen",
+      "request_hash": "65a650c24efcf24bdb5a7777e5df8e026b2916a6f74c781d06b58167a1d21a3b",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 11195,
+        "output": 249,
+        "request_id": "sim-628c28b5-b78b-46d2-9bda-ecc3aa31f3d9"
+      },
+      "settled_micros": 9629,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q07",
+      "tier": "C",
+      "turn_id": "4f8258e3-5e5f-4b33-b7ec-33d4b9919338",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "bb139180-37df-46da-aad3-04b3c9163620",
+      "attempt_id": "d08ccd22-3717-436c-baf1-ae3f66145b97",
+      "kind": "embedding",
+      "request_hash": "998b69123315edbd286b53ca1fd191da99726a2ea51f3375cf589edce896f0da",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-76528095-70bb-4403-8bfb-73ab46676f45"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q07",
+      "tier": "C",
+      "turn_id": "4f8258e3-5e5f-4b33-b7ec-33d4b9919338",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "7b624ed0-61bf-4e7f-962f-9c7c645f3b18",
+      "attempt_id": "8dfed8fe-93cf-4dad-83f8-e6281593f4a0",
+      "kind": "embedding",
+      "request_hash": "998b69123315edbd286b53ca1fd191da99726a2ea51f3375cf589edce896f0da",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-b27ae5be-a7c8-4062-822a-e0e7c4bf4208"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q07",
+      "tier": "C",
+      "turn_id": "4f8258e3-5e5f-4b33-b7ec-33d4b9919338",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "8d22cb3f-d268-4963-9242-2aad10077780",
+      "attempt_id": "1f126e24-8fb1-42f1-bf38-d1508b8488bc",
+      "kind": "qwen",
+      "request_hash": "dc1e7fce739fe62783abc89c9ae7ed39c698c4f9fbb961fada48aa2b67941167",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 11948,
+        "output": 262,
+        "request_id": "sim-fedad5ea-ceb2-4c47-ba39-b6596fd2824e"
+      },
+      "settled_micros": 10266,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q07",
+      "tier": "C",
+      "turn_id": "4f8258e3-5e5f-4b33-b7ec-33d4b9919338",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "bedd7978-b965-4350-990d-cd635842d122",
+      "attempt_id": "37a3a154-2d92-48c1-aefd-9e270993c0eb",
+      "kind": "embedding",
+      "request_hash": "763a1fc1c42dfdbe84db04d6a4c0fb5fb32f4ab78f9ac921f8ab956da401153e",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-67702342-7e73-4194-a641-8322ce2a0ec2"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q07",
+      "tier": "C",
+      "turn_id": "4f8258e3-5e5f-4b33-b7ec-33d4b9919338",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "a6f59c16-e9bc-41de-b8cd-5376778b969c",
+      "attempt_id": "0214bfcd-80d4-4641-a61a-4b86223e585c",
+      "kind": "embedding",
+      "request_hash": "763a1fc1c42dfdbe84db04d6a4c0fb5fb32f4ab78f9ac921f8ab956da401153e",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-f4f84829-cef8-474a-914d-eac55d9e4e79"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q07",
+      "tier": "C",
+      "turn_id": "4f8258e3-5e5f-4b33-b7ec-33d4b9919338",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "9b7c409d-c680-491e-8070-bab505fa8f5c",
+      "attempt_id": "b82f9002-6c96-4cd1-b194-73ef65e41e3e",
+      "kind": "qwen",
+      "request_hash": "01a43aec42bbc014fe057d82020608ab98fb1d78e8cdd5b8b4be9390391655c5",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 13730,
+        "output": 334,
+        "request_id": "sim-2e3e84cb-2e95-4e5a-a7a7-94f230ba5b1f"
+      },
+      "settled_micros": 11886,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q07",
+      "tier": "C",
+      "turn_id": "4f8258e3-5e5f-4b33-b7ec-33d4b9919338",
+      "operation": "draft",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "dcb9a6a2-aae3-4a72-be7a-82c746ed6a20",
+      "attempt_id": "2bdd0f9c-9c4e-4736-8ff9-3d94744fbd6a",
+      "kind": "qwen",
+      "request_hash": "d2cc5ba24304072639911ccd64e968f6ae7bd79700dc679449e126ff1c26bcd9",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 7162,
+        "output": 77,
+        "request_id": "sim-efa898bf-4a78-4f6d-9f47-4462dc3835b8"
+      },
+      "settled_micros": 5938,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q07",
+      "tier": "C",
+      "turn_id": "4f8258e3-5e5f-4b33-b7ec-33d4b9919338",
+      "operation": "verify",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "0e7aae76-81b2-416d-8c41-ecabadf15c8d",
+      "attempt_id": "882d45b9-658a-4aaf-9271-ed3728fc47ba",
+      "kind": "qwen",
+      "request_hash": "256c80f42413e61218c17658ce4fb4728639973de0360985106ec32314d19e71",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 8860,
+        "output": 140,
+        "request_id": "sim-d406357f-b41f-4bd8-951e-6b5694081022"
+      },
+      "settled_micros": 7466,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q08",
+      "tier": "C",
+      "turn_id": "469ad39c-d277-4f4a-a971-9358b2eed450",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "67e3b2f0-2c1a-47d9-bb9a-8a964481e5c6",
+      "attempt_id": "dcab0cd5-a839-4f09-93fb-788e941f722a",
+      "kind": "embedding",
+      "request_hash": "d822625318d8d8d673ac5dbfca81079a3fa26a7d97b175c4bde019eba5061dea",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-29dd3eb9-29de-43df-ab8c-5171b75bd532"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q08",
+      "tier": "C",
+      "turn_id": "469ad39c-d277-4f4a-a971-9358b2eed450",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "77bbe984-f7e6-4880-8587-d09930b3496f",
+      "attempt_id": "1a7495c4-8c68-493d-a4c4-1c8ad876b9f6",
+      "kind": "embedding",
+      "request_hash": "d822625318d8d8d673ac5dbfca81079a3fa26a7d97b175c4bde019eba5061dea",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-5ceb012d-4c07-4cd3-8873-e972c39e7509"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q08",
+      "tier": "C",
+      "turn_id": "469ad39c-d277-4f4a-a971-9358b2eed450",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "a1c2f488-3a5a-40d1-9da2-a240450a152a",
+      "attempt_id": "732963c2-4810-4751-bdd1-6c326c2bb89f",
+      "kind": "embedding",
+      "request_hash": "998b69123315edbd286b53ca1fd191da99726a2ea51f3375cf589edce896f0da",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-3fb6007c-0c69-4aff-9316-a930d600ece8"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q08",
+      "tier": "C",
+      "turn_id": "469ad39c-d277-4f4a-a971-9358b2eed450",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "dfc92369-0c81-428b-a1ef-965207366e0d",
+      "attempt_id": "e8eba495-6687-411e-a979-2033506725d5",
+      "kind": "embedding",
+      "request_hash": "998b69123315edbd286b53ca1fd191da99726a2ea51f3375cf589edce896f0da",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-2ef743ab-1bd7-405b-9f7c-3f17b64240db"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q08",
+      "tier": "C",
+      "turn_id": "469ad39c-d277-4f4a-a971-9358b2eed450",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "1c6cd729-956e-4f06-9211-458b120bc7b8",
+      "attempt_id": "2c20f4df-9a16-4d49-aff3-bdd6c6bdd9f4",
+      "kind": "qwen",
+      "request_hash": "16cd52d9b5b094d096a74a4fee5781bc341116c73486db4b300f69f6da77b4f5",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 15573,
+        "output": 425,
+        "request_id": "sim-3580285e-701d-4c96-b609-f470fee52e6c"
+      },
+      "settled_micros": 13606,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q08",
+      "tier": "C",
+      "turn_id": "469ad39c-d277-4f4a-a971-9358b2eed450",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "6f8a2448-d1c5-4fb2-827c-c1002771967a",
+      "attempt_id": "3ade1f70-5378-481c-b8d4-d3a407749e42",
+      "kind": "embedding",
+      "request_hash": "e335ba7b1a683ce978e46ecc8e8ef31bd3db150edefa63c87776502438101acd",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-b6478b12-894c-406b-bee9-35792b2fc502"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q08",
+      "tier": "C",
+      "turn_id": "469ad39c-d277-4f4a-a971-9358b2eed450",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "d7955d8a-715a-454e-927d-99e996a77488",
+      "attempt_id": "0e7a9db5-c6bc-4d5b-a6f1-d3040ac23c6a",
+      "kind": "embedding",
+      "request_hash": "e335ba7b1a683ce978e46ecc8e8ef31bd3db150edefa63c87776502438101acd",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-fc174c4d-cfda-4082-827d-75c96f16dd36"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q08",
+      "tier": "C",
+      "turn_id": "469ad39c-d277-4f4a-a971-9358b2eed450",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "89fbda0f-c96d-4a26-a161-2096337e90ba",
+      "attempt_id": "691424bd-c08b-455a-83c8-ce90897fbb0d",
+      "kind": "embedding",
+      "request_hash": "763a1fc1c42dfdbe84db04d6a4c0fb5fb32f4ab78f9ac921f8ab956da401153e",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-0366c00f-6f4d-45e6-91b5-2a3dc9325c6b"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q08",
+      "tier": "C",
+      "turn_id": "469ad39c-d277-4f4a-a971-9358b2eed450",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "41318368-a248-4650-81ad-3c5d2ad11d04",
+      "attempt_id": "cd5c31de-bbb7-4469-ab74-f95d4d9a8737",
+      "kind": "embedding",
+      "request_hash": "763a1fc1c42dfdbe84db04d6a4c0fb5fb32f4ab78f9ac921f8ab956da401153e",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-a6757c17-af18-4f1f-a574-9c73a883ab62"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q08",
+      "tier": "C",
+      "turn_id": "469ad39c-d277-4f4a-a971-9358b2eed450",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "bf21cc49-06d0-4f27-ac94-fd4aae309948",
+      "attempt_id": "63c4f684-9483-4c7e-9cb3-f6dd0c3ec945",
+      "kind": "qwen",
+      "request_hash": "77666ebeea07e0d513ba37a443ef89d612bbb94849871f9599c93c0cd7d12a90",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 19287,
+        "output": 649,
+        "request_id": "sim-7a4df07f-5e20-4478-9f4e-93e71fac4255"
+      },
+      "settled_micros": 17182,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q08",
+      "tier": "C",
+      "turn_id": "469ad39c-d277-4f4a-a971-9358b2eed450",
+      "operation": "draft",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "78a4f2af-ec15-4257-8635-d318b04c084c",
+      "attempt_id": "3d7ac25e-d5c3-4000-81f6-283ac6201a52",
+      "kind": "qwen",
+      "request_hash": "bb1d7be2dfc2615a39ffa97f2028a51a9303a4be2e74799a4c473d0732fcd0c5",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 12821,
+        "output": 135,
+        "request_id": "sim-7216245f-b8f6-4a95-a399-2c75c76084be"
+      },
+      "settled_micros": 10622,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q08",
+      "tier": "C",
+      "turn_id": "469ad39c-d277-4f4a-a971-9358b2eed450",
+      "operation": "verify",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "c0366dc2-644f-4f5d-b87e-af2fd10ba704",
+      "attempt_id": "29238543-3315-4605-a268-89488fd35d05",
+      "kind": "qwen",
+      "request_hash": "4be8e7f026c8eb8c36ee19cff303d0613ad71e10e8753e23ac549c170804af06",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 15359,
+        "output": 262,
+        "request_id": "sim-cfaa33d8-9878-4b78-a0ce-aff365ef8139"
+      },
+      "settled_micros": 12995,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q09",
+      "tier": "C",
+      "turn_id": "a3e9b531-9e90-4873-a9b8-f1560adc6183",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "9c985af1-97f8-4240-b881-446562619021",
+      "attempt_id": "5da53c48-f0d1-4c42-90a6-3ec6b52a81f2",
+      "kind": "embedding",
+      "request_hash": "4e3bb665da89f7d7d5a2699cd9741717e95593ce946ec88aaa7215c1ed8558f2",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-e7c879bb-d5e2-4f6d-9d94-bb41ffd78420"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q09",
+      "tier": "C",
+      "turn_id": "a3e9b531-9e90-4873-a9b8-f1560adc6183",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "14d8c202-1fee-4157-9f8a-932bd0c64819",
+      "attempt_id": "cbe15bb0-5bfc-41ab-b9c9-6b652045cd38",
+      "kind": "embedding",
+      "request_hash": "4e3bb665da89f7d7d5a2699cd9741717e95593ce946ec88aaa7215c1ed8558f2",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-8321d24f-9d11-4964-b0bc-84d4b4e77377"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q09",
+      "tier": "C",
+      "turn_id": "a3e9b531-9e90-4873-a9b8-f1560adc6183",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "27070b88-563b-4168-91cd-7ce156c9df55",
+      "attempt_id": "d8edb5e8-927f-4fe6-a62d-f3f71ef82319",
+      "kind": "qwen",
+      "request_hash": "c44aae37951bc14f170134343761d7d3633ddf122cd490a585f9b1984616a4b7",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 11969,
+        "output": 96,
+        "request_id": "sim-c77fbff4-9443-45c9-91f3-c04bea5d094c"
+      },
+      "settled_micros": 9835,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q10",
+      "tier": "C",
+      "turn_id": "ca26f1fe-cf08-425a-9f81-fa3a871187f1",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "989b8be1-b11f-4492-bff6-3285cbeb6562",
+      "attempt_id": "dc728d1a-b8a8-4c79-8780-0b7446973d9e",
+      "kind": "embedding",
+      "request_hash": "6a6a8375bc0f2984a58859f15ff6e59a74cf8db92d9c94c06efcde21ab8e1fe6",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 58,
+        "output": 0,
+        "request_id": "sim-9d6c6e9b-f22a-420e-9a71-b6b373738535"
+      },
+      "settled_micros": 29,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q10",
+      "tier": "C",
+      "turn_id": "ca26f1fe-cf08-425a-9f81-fa3a871187f1",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "c48729a8-6480-40a6-93eb-192a04378e4b",
+      "attempt_id": "0d136705-813b-4b0b-8c28-d607ec474eca",
+      "kind": "embedding",
+      "request_hash": "6a6a8375bc0f2984a58859f15ff6e59a74cf8db92d9c94c06efcde21ab8e1fe6",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 58,
+        "output": 0,
+        "request_id": "sim-5194e83c-31fa-4303-b836-ecd640f9644f"
+      },
+      "settled_micros": 29,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q10",
+      "tier": "C",
+      "turn_id": "ca26f1fe-cf08-425a-9f81-fa3a871187f1",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "360a1389-f169-4d81-b352-eaf85c98bc1e",
+      "attempt_id": "474b3d5c-c4cb-483b-b109-de080b1b82ae",
+      "kind": "qwen",
+      "request_hash": "1f319da9a07060a90fe6a60b529fbb48eaad198fb21c2385799ac0a7ed09b7fb",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 10190,
+        "output": 98,
+        "request_id": "sim-20a2c109-d481-4d1a-a413-c4c26fc545ce"
+      },
+      "settled_micros": 8417,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q11",
+      "tier": "C",
+      "turn_id": "f90a6843-9e3b-4fda-9b72-d5368c0ac39f",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "e9608e9a-39a7-485d-9d2e-19fb846b8326",
+      "attempt_id": "b6b7b677-d2e8-46d0-9570-271073689dd9",
+      "kind": "embedding",
+      "request_hash": "187f2193be6436723f16d63bb38e6e5834777ef1b8a1e84e820cdab3fc9e8c6a",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 41,
+        "output": 0,
+        "request_id": "sim-e9577f16-0cd0-44eb-81bc-8593b6dd1813"
+      },
+      "settled_micros": 21,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q11",
+      "tier": "C",
+      "turn_id": "f90a6843-9e3b-4fda-9b72-d5368c0ac39f",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "b0976ccd-1a60-4e47-acce-347d0a231c90",
+      "attempt_id": "dbc9d82a-c256-4b6b-b11a-ba59a489be6a",
+      "kind": "embedding",
+      "request_hash": "187f2193be6436723f16d63bb38e6e5834777ef1b8a1e84e820cdab3fc9e8c6a",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 41,
+        "output": 0,
+        "request_id": "sim-ef34207c-12c8-41da-9258-fa9165919f17"
+      },
+      "settled_micros": 21,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q11",
+      "tier": "C",
+      "turn_id": "f90a6843-9e3b-4fda-9b72-d5368c0ac39f",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "a77cf00c-2d56-4c75-9d11-b4a7b4ceb4c1",
+      "attempt_id": "a926b6a5-08b7-4e86-a49c-676081df8dd3",
+      "kind": "qwen",
+      "request_hash": "6a8ac8b5566be177d6af2eef5c1463d75034aef106582b650d1a1bc6c6ba7193",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 13827,
+        "output": 257,
+        "request_id": "sim-aeb3e4e8-a575-491c-ab90-e4626384f288"
+      },
+      "settled_micros": 11756,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q11",
+      "tier": "C",
+      "turn_id": "f90a6843-9e3b-4fda-9b72-d5368c0ac39f",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "df62788e-3d81-4c25-b5b0-e5d0a0bd6f9f",
+      "attempt_id": "efc5d022-877b-4286-814b-1f83f29d6d8a",
+      "kind": "embedding",
+      "request_hash": "5a1ba2d3c325aab6fe567516b6d4980cc41cf0859e8fa9767cf182f75fea88a1",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 41,
+        "output": 0,
+        "request_id": "sim-f85251f3-d9af-4d94-9bd4-08adb6a32550"
+      },
+      "settled_micros": 21,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q11",
+      "tier": "C",
+      "turn_id": "f90a6843-9e3b-4fda-9b72-d5368c0ac39f",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "013608fc-3afa-47fa-98f7-78f7dbf14f34",
+      "attempt_id": "a6252cb2-0a03-466c-adc9-fcee970f23a6",
+      "kind": "embedding",
+      "request_hash": "5a1ba2d3c325aab6fe567516b6d4980cc41cf0859e8fa9767cf182f75fea88a1",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 41,
+        "output": 0,
+        "request_id": "sim-ba512714-d44c-466b-adeb-9c6bf63d0210"
+      },
+      "settled_micros": 21,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q11",
+      "tier": "C",
+      "turn_id": "f90a6843-9e3b-4fda-9b72-d5368c0ac39f",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "cc0becbf-b909-4629-b44e-9fa84a724b2e",
+      "attempt_id": "34cb87e5-d29b-41ad-8388-7b2dbe1c6df0",
+      "kind": "qwen",
+      "request_hash": "37d82a1339918d33de80c6937986d83225c5e83ad2cb5a995fa685cd90d140c4",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 15759,
+        "output": 408,
+        "request_id": "sim-aaeed524-4d53-4027-8180-22aa5e8bcb07"
+      },
+      "settled_micros": 13709,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q11",
+      "tier": "C",
+      "turn_id": "f90a6843-9e3b-4fda-9b72-d5368c0ac39f",
+      "operation": "draft",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "ef038fd8-fd61-46af-9e5c-56fe9ec7c360",
+      "attempt_id": "9a632d29-8047-40bb-b9bc-4eb8e8222605",
+      "kind": "qwen",
+      "request_hash": "52728b7b45e2b495f368444f651885cf7783be982a87dd8e73a781c73a463dfb",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 9277,
+        "output": 123,
+        "request_id": "sim-df05a0c8-2092-454d-9d27-9e7de6a28d37"
+      },
+      "settled_micros": 7754,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q11",
+      "tier": "C",
+      "turn_id": "f90a6843-9e3b-4fda-9b72-d5368c0ac39f",
+      "operation": "verify",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "dfac9a60-dd62-4bd8-9549-d87c4d3c0b90",
+      "attempt_id": "0c11023a-fc3d-4f35-8756-422aad1a870d",
+      "kind": "qwen",
+      "request_hash": "ad50f0f0bad2185f3c1571b39f3f882c3954f5bd4a42e1ec45bded54d18f82e1",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 11234,
+        "output": 249,
+        "request_id": "sim-12f2fb51-a5c7-47d4-9c48-41f23608e2d6"
+      },
+      "settled_micros": 9660,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q12",
+      "tier": "C",
+      "turn_id": "9eb9ad47-3ce4-4b97-820d-216e6adf0fe8",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "0934c4eb-1465-4127-9835-b34ba6a0260f",
+      "attempt_id": "5b5c0d5c-e442-4608-81fc-8f661c0f1528",
+      "kind": "embedding",
+      "request_hash": "d822625318d8d8d673ac5dbfca81079a3fa26a7d97b175c4bde019eba5061dea",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-e6a97e2e-f1dd-4f03-8231-a091eb62cdf2"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q12",
+      "tier": "C",
+      "turn_id": "9eb9ad47-3ce4-4b97-820d-216e6adf0fe8",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "e36db500-c8f4-471e-8805-44e04c917677",
+      "attempt_id": "506d7f32-e06c-4b25-80ea-5aa448debdf6",
+      "kind": "embedding",
+      "request_hash": "d822625318d8d8d673ac5dbfca81079a3fa26a7d97b175c4bde019eba5061dea",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-e9da905f-d0f3-47e8-8b0c-8d112d979429"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q12",
+      "tier": "C",
+      "turn_id": "9eb9ad47-3ce4-4b97-820d-216e6adf0fe8",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "e7a814e9-994b-46b8-ad21-ec89a1893b4b",
+      "attempt_id": "8de161af-4f9c-48a8-a32d-753c92007a71",
+      "kind": "qwen",
+      "request_hash": "dc1e4d9acb242649bf291f5779ad40aaf152269a0ffa5a9b61a8f234408e46b2",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 13811,
+        "output": 187,
+        "request_id": "sim-9cc036c1-cb14-4770-89dc-08de51c0bfc0"
+      },
+      "settled_micros": 11554,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q12",
+      "tier": "C",
+      "turn_id": "9eb9ad47-3ce4-4b97-820d-216e6adf0fe8",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "73ffb317-fe8f-45b7-adec-2caa15078280",
+      "attempt_id": "f20a3574-d761-492b-a2f4-52a0f12b92da",
+      "kind": "embedding",
+      "request_hash": "e335ba7b1a683ce978e46ecc8e8ef31bd3db150edefa63c87776502438101acd",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-b2c9274f-9992-4da5-9481-9cc3eb096b3e"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q12",
+      "tier": "C",
+      "turn_id": "9eb9ad47-3ce4-4b97-820d-216e6adf0fe8",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "ac4bb979-e47b-4e4e-b5f6-6eff5de87a15",
+      "attempt_id": "5511afd9-2798-41c8-a2b4-c9ff26ba74f6",
+      "kind": "embedding",
+      "request_hash": "e335ba7b1a683ce978e46ecc8e8ef31bd3db150edefa63c87776502438101acd",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-aa7da829-78f0-4297-94c9-6943eb356ba3"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q12",
+      "tier": "C",
+      "turn_id": "9eb9ad47-3ce4-4b97-820d-216e6adf0fe8",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "0e23e984-e060-4517-a22e-3836c5163a64",
+      "attempt_id": "53907c04-3788-474f-99be-5146e274ed1d",
+      "kind": "qwen",
+      "request_hash": "f3b5e0ca3232a9dc1f6f15ed7755e46de4ec8a6ac2b63d130c73feb5c2483855",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 15743,
+        "output": 338,
+        "request_id": "sim-b169d00e-bc08-4580-b45a-b419316543d1"
+      },
+      "settled_micros": 13507,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q12",
+      "tier": "C",
+      "turn_id": "9eb9ad47-3ce4-4b97-820d-216e6adf0fe8",
+      "operation": "draft",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "50ab16d3-a8ca-4271-8861-e82d36f04917",
+      "attempt_id": "9f993a34-9f5f-4e1e-a9f3-b413a774cdea",
+      "kind": "qwen",
+      "request_hash": "f43c4f4011a6f87d307385aa34e7f7970a6e57652cb6c4d39c05c86328a36e72",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 9148,
+        "output": 64,
+        "request_id": "sim-19ff8700-f0f8-4c5a-ace4-86d9ead52df3"
+      },
+      "settled_micros": 7492,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q12",
+      "tier": "C",
+      "turn_id": "9eb9ad47-3ce4-4b97-820d-216e6adf0fe8",
+      "operation": "verify",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "4afd5023-121b-4b9d-8600-9e100404b759",
+      "attempt_id": "170fd9eb-635d-4518-9ba9-6d89d2eba77d",
+      "kind": "qwen",
+      "request_hash": "94dded4bc0a458a2441bf87b48d5084456a00ea8a1f5310bd72a3f972d4265f3",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 10859,
+        "output": 128,
+        "request_id": "sim-9f5109c9-47e2-497b-b8ce-85b2d5196b77"
+      },
+      "settled_micros": 9033,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q12",
+      "tier": "C",
+      "turn_id": "9eb9ad47-3ce4-4b97-820d-216e6adf0fe8",
+      "operation": "business_plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "356e7545-1591-4135-848c-cab2a92bec99",
+      "attempt_id": "ec78fd8b-7b63-4b89-9e67-42f06583d985",
+      "kind": "qwen",
+      "request_hash": "0e14e444447c2d90b1785ebbfb6b3bc477612a7b73fbd9e9a49aa84ed86c00c8",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 3908,
+        "output": 121,
+        "request_id": "sim-69034a43-b85d-46f3-a3b0-1fbe7112b972"
+      },
+      "settled_micros": 3454,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q01",
+      "tier": "A",
+      "turn_id": "71ec56f7-580a-4172-bfc8-abf3e5388a8f",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "d51a6908-3c4a-43a7-a2ee-1dc6722fbc80",
+      "attempt_id": "cf07a001-54fb-447e-9f0f-7c0b8ad91641",
+      "kind": "embedding",
+      "request_hash": "3649166e7f42460e58060c241975ead69a20aeddd563dcc703d73dc7ea548b56",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 48,
+        "output": 0,
+        "request_id": "sim-e242ce5e-7902-4d8a-b804-38f2c256aa73"
+      },
+      "settled_micros": 24,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q01",
+      "tier": "A",
+      "turn_id": "71ec56f7-580a-4172-bfc8-abf3e5388a8f",
+      "operation": "faq_verify",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "0eadf82d-7a43-48d8-819b-6952429d4a6f",
+      "attempt_id": "1038d14e-201c-4b54-9fdb-85e52cc50917",
+      "kind": "qwen",
+      "request_hash": "d99b9604bcbafd02da7a9684e87949b08f4eb78ce84c0a6ffb9e8d41380202d9",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 6979,
+        "output": 84,
+        "request_id": "sim-c45be012-c299-4d69-90f7-50e2900edcc9"
+      },
+      "settled_micros": 5810,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q05",
+      "tier": "A",
+      "turn_id": "edbb5c11-720a-4434-a279-08a677549dbd",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "58c524c9-db33-420f-b17a-857f63a20f60",
+      "attempt_id": "52971042-2dc4-4241-bdc4-f9e145fc6dea",
+      "kind": "embedding",
+      "request_hash": "3efee5a4ed25e676ea306ba7ae0b46029a4c2580b1c176e6d116986a3cee8981",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 30,
+        "output": 0,
+        "request_id": "sim-d36754ac-140a-4384-90a3-b1fe6f9a0491"
+      },
+      "settled_micros": 15,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q05",
+      "tier": "A",
+      "turn_id": "edbb5c11-720a-4434-a279-08a677549dbd",
+      "operation": "faq_verify",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "701f3a22-b52c-44fa-a4f7-0e2ca050cd0b",
+      "attempt_id": "5cd76cd2-7073-4fae-881e-ba2e2affe486",
+      "kind": "qwen",
+      "request_hash": "8c34aeb928856fa504bcf66a8c08c274a0d2785584047a664340548f86f13cb2",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 6961,
+        "output": 50,
+        "request_id": "sim-913f57ce-dbe7-40cd-b724-723659c248b8"
+      },
+      "settled_micros": 5704,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q09",
+      "tier": "A",
+      "turn_id": "b963f57e-46d1-4cf8-81e1-ccc577cb7a79",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "272ccc10-c3e8-4459-97fd-2ae41a6d8a8e",
+      "attempt_id": "4fd31a3d-6118-4234-9805-c060feb55aa7",
+      "kind": "embedding",
+      "request_hash": "36b4e1b629bd6f296ddf4e5cf74af1760a01eae9caf589b24aa2b2e86a5f945c",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 27,
+        "output": 0,
+        "request_id": "sim-68cdb344-32e2-498f-a0d1-6179c9636ce3"
+      },
+      "settled_micros": 14,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q09",
+      "tier": "A",
+      "turn_id": "b963f57e-46d1-4cf8-81e1-ccc577cb7a79",
+      "operation": "faq_verify",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "c1231ccb-1e0a-46e7-88ef-3bacc878b1cb",
+      "attempt_id": "e4fc1ff4-783c-48fd-905d-c032b7f5c17a",
+      "kind": "qwen",
+      "request_hash": "7491145ddd195a415c0a7cac6ec8736d3515a509d59382fd96c20df8cbd1418c",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 6958,
+        "output": 50,
+        "request_id": "sim-b9dddb1a-adb6-4e12-82cc-c5d81d4b340d"
+      },
+      "settled_micros": 5702,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q01",
+      "tier": "B",
+      "turn_id": "98e1e12b-e263-40d2-8ff3-6fc1ab32038c",
+      "operation": "business_plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "9c4d6074-13ab-4bee-b258-d431bc52c699",
+      "attempt_id": "2c1a2621-a145-4e1d-8bbb-09a62e39c704",
+      "kind": "qwen",
+      "request_hash": "1fb0cb6c8a3f57c1b81274ad882fc5d8ac301d5dc012258752f4e0f51af17cde",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 3878,
+        "output": 60,
+        "request_id": "sim-28a5f6ca-74fa-4d07-b7d3-2085329d7590"
+      },
+      "settled_micros": 3265,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q01",
+      "tier": "B",
+      "turn_id": "98e1e12b-e263-40d2-8ff3-6fc1ab32038c",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "b8ce4047-2b8a-4dcf-97c1-0874724d3b81",
+      "attempt_id": "b032dbf3-adb5-499a-8e8c-087c13ac8cb3",
+      "kind": "embedding",
+      "request_hash": "3649166e7f42460e58060c241975ead69a20aeddd563dcc703d73dc7ea548b56",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 48,
+        "output": 0,
+        "request_id": "sim-fae6293c-cd16-4208-ae99-317e51e1cfc3"
+      },
+      "settled_micros": 24,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q01",
+      "tier": "B",
+      "turn_id": "98e1e12b-e263-40d2-8ff3-6fc1ab32038c",
+      "operation": "faq_verify",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "b790935a-b7a4-434a-8ba8-16ddfd906408",
+      "attempt_id": "9549a4ac-e447-487c-b755-3f435e3a1b4b",
+      "kind": "qwen",
+      "request_hash": "d99b9604bcbafd02da7a9684e87949b08f4eb78ce84c0a6ffb9e8d41380202d9",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 6979,
+        "output": 84,
+        "request_id": "sim-577c2e7e-da3c-4a98-aab4-f15ed9584d02"
+      },
+      "settled_micros": 5810,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q05",
+      "tier": "B",
+      "turn_id": "f7d074dd-6285-4e47-8900-fb67e567bd82",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "92862aa1-972b-48d1-94d9-4906f6baaf45",
+      "attempt_id": "680ba12b-fa42-43ce-827b-4010cef90486",
+      "kind": "embedding",
+      "request_hash": "d822625318d8d8d673ac5dbfca81079a3fa26a7d97b175c4bde019eba5061dea",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-dfd445c0-de54-43c0-ae9b-083ca37bf55f"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q05",
+      "tier": "B",
+      "turn_id": "f7d074dd-6285-4e47-8900-fb67e567bd82",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "2115da29-b449-4540-8f0d-aa42898c3002",
+      "attempt_id": "5163349f-9f3d-4005-ab98-e7eee9a2d20c",
+      "kind": "embedding",
+      "request_hash": "d822625318d8d8d673ac5dbfca81079a3fa26a7d97b175c4bde019eba5061dea",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-eed33127-f869-4144-a9f2-a88a484b9a01"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q05",
+      "tier": "B",
+      "turn_id": "f7d074dd-6285-4e47-8900-fb67e567bd82",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "b457afb9-243c-4b7c-b209-29a27fb92200",
+      "attempt_id": "5c9cb07c-e0eb-4f14-a32f-769ba88392e6",
+      "kind": "qwen",
+      "request_hash": "e7cbc4f4fdba23ede270a7ff114b586032e93c21e9be6e505c6dfbaa10ead0e2",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 13778,
+        "output": 258,
+        "request_id": "sim-631a79b2-badc-4e35-a4e4-c3a3f357f0eb"
+      },
+      "settled_micros": 11719,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q09",
+      "tier": "B",
+      "turn_id": "30189279-157d-4651-aeb1-5031dda75bf5",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "d3fccea9-37dc-4c04-8ee7-8d4ca2472cab",
+      "attempt_id": "4207e0df-e255-48a8-832c-3fa30839101c",
+      "kind": "embedding",
+      "request_hash": "4e3bb665da89f7d7d5a2699cd9741717e95593ce946ec88aaa7215c1ed8558f2",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-619b1f4e-77c4-465f-af41-05973136326a"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q09",
+      "tier": "B",
+      "turn_id": "30189279-157d-4651-aeb1-5031dda75bf5",
+      "operation": "query",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "771d361f-97d3-44f9-bb3c-1f40acd72875",
+      "attempt_id": "05ebf7a3-63eb-47c0-bf18-9109f1d63031",
+      "kind": "embedding",
+      "request_hash": "4e3bb665da89f7d7d5a2699cd9741717e95593ce946ec88aaa7215c1ed8558f2",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 4096,
+      "status": "settled",
+      "usage": {
+        "input": 10,
+        "output": 0,
+        "request_id": "sim-7a789243-9828-4b1a-90d0-33b6274adc9e"
+      },
+      "settled_micros": 5,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    },
+    {
+      "case_id": "Q09",
+      "tier": "B",
+      "turn_id": "30189279-157d-4651-aeb1-5031dda75bf5",
+      "operation": "plan",
+      "qwen_limit": 5,
+      "embedding_limit": 12,
+      "call_id": "1d512d17-09a3-4225-826c-5d8960baa872",
+      "attempt_id": "67deef83-e48c-418b-864d-312c6c84743b",
+      "kind": "qwen",
+      "request_hash": "c44aae37951bc14f170134343761d7d3633ddf122cd490a585f9b1984616a4b7",
+      "policy_hash": "24c3ef4ffcedb4f20b7a41bc83f4a7774853e9778f2cb4887e6eaf68afbeb6f5",
+      "reserved_micros": 1147341,
+      "status": "settled",
+      "usage": {
+        "input": 11969,
+        "output": 96,
+        "request_id": "sim-136f074e-f100-412f-95ed-3e7f93a33c19"
+      },
+      "settled_micros": 9835,
+      "usage_kind": "synthetic_test_oracle_not_provider_measurement"
+    }
+  ],
+  "ledger_inheritance": {
+    "inherited_batches": [],
+    "old_halts_modified": false,
+    "simulation_only": true
+  },
+  "evidence_directory": "work/knowledge/k5",
+  "rehearsal_directory": "work/knowledge/k5/rehearsal/7c858333-3413-45e9-b7d2-dfc9ad8ba7ad",
+  "limitations": [
+    "Fake transport proves protocol, budgets and gates only; not real semantics, injection resistance, latency or billing.",
+    "Supplier-compatible token counting is an injected preflight contract. Synthetic oracle is never accepted as actual provider billing; live tokenizer/proof must be checked before any paid dispatch.",
+    "Ordinary app keeps K4 Mock guard and rejects KNOWLEDGE_LIVE_ENABLED=true without a separately installed paid runtime. No online dispatcher/claimed paid ledger exists in this delivery.",
+    "45/58/103 is a rehearsed path, not a guarantee for real model output; new queries or calls beyond frozen item/global limits must stop, never silently expand.",
+    "Candidate model alias must match response model; specification/price/model drift stops before further dispatch."
+  ],
+  "freeze_digest": "2b1e52a48098df1f6a772dc84244d4bc9c32bb7bc233ad1e9e8d7bcd7d4cf48c"
+}

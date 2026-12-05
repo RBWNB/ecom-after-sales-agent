@@ -31,6 +31,7 @@ from after_sales_agent.rag import FAQRetriever, create_faq_retriever
 from after_sales_agent.knowledge_retrieval import resolve_entities
 from after_sales_agent.knowledge_graph import build_knowledge_graph
 from after_sales_agent.knowledge_budget import BudgetedModelAdapter, budgeted
+from after_sales_agent.knowledge_routing import knowledge_precheck_without_extra_policy
 from after_sales_agent.execution import bounded, execute, failure, execution_window, operation_id_for, remaining_seconds
 from after_sales_agent.memory import build_model_context, compact, mark_policy_history, safe_value
 from after_sales_agent.planning import PlanStep, TaskPlan, deterministic_plan, validate_plan
@@ -416,6 +417,10 @@ def build_graph(
             ]
         else:
             plan, adjustments, plan_events = await propose_plan(state)
+        if knowledge_precheck_without_extra_policy(query,state.get('knowledge_state') or {},plan,route):
+            # C111: no added policy question; Java and HITL still execute the same validated business steps.
+            plan.needs_faq=False
+            plan_events.append(_event('plan_validated',corrections=['knowledge_precheck_without_extra_policy'],summary='知识分支已核验，明确预检由Java处理'))
         required_tools = [step.tool for step in plan.steps]
         payload = {"faq_query_required": plan.needs_faq,
             "faq_support_status": "pending" if plan.needs_faq else "not_checked",

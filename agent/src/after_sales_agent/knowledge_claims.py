@@ -99,7 +99,7 @@ def supported_claims(facts, entities, aspects):
     choices = []
     requested = set(entities.get('products', []) + entities.get('materials', []))
     predicates = {'material': {'uses_material', 'composition'}, 'care': {'drying', 'washing'},
-                  'drying': {'drying'}, 'size': {'size'}, 'policy': {'policy'}}
+                  'drying': {'drying'}, 'composition': {'composition'}, 'size': {'size'}, 'policy': {'policy'}}
     wanted = set().union(*(predicates.get(aspect, set()) for aspect in aspects))
     for identifier, fact in facts.items():
         if fact['predicate'] not in wanted:
@@ -166,8 +166,16 @@ def render_claim(claim, facts, evidence):
     return f"资料记载：“{quote}”"
 
 
-def covered_aspects(claims, facts, aspects):
+def covered_aspects(claims, facts, aspects, entities=None):
     """A drying question cannot be marked covered by an unrelated washing conclusion."""
-    groups={'material':{'uses_material','composition'},'care':{'washing','drying'},'drying':{'drying'},'size':{'size'},'policy':{'policy'}}
+    groups={'material':{'uses_material','composition'},'care':{'washing','drying'},'drying':{'drying'},'composition':{'composition'},'size':{'size'},'policy':{'policy'}}
     present={facts[c['fact_id']]['predicate'] for c in claims}
-    return {aspect for aspect in aspects if present & groups.get(aspect,set())}
+    if entities is None:
+        return {aspect for aspect in aspects if present & groups.get(aspect,set())}
+    targets=entities.get('products',[]) or entities.get('materials',[]) or ['shop']
+    covered=set()
+    for aspect in aspects:
+        required=['shop'] if aspect=='policy' else targets
+        if all(any(c['subject']==target and facts[c['fact_id']]['predicate'] in groups.get(aspect,set())
+                   for c in claims) for target in required): covered.add(aspect)
+    return covered

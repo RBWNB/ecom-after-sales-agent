@@ -88,6 +88,9 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
             flow['entities'] = {k: entities[k] for k in ('products', 'materials')}
             terms = catalog.get('aspect_terms', {})
             aspects = [key for key, words in terms.items() if any(word.casefold() in clean.casefold() for word in words)]
+            if (entities['materials'] and not entities['products'] and any(a in aspects for a in ('care','drying'))
+                    and not re.search(r'(?:是什么(?:材料|面料|布料)|哪种(?:材料|面料|布料)|何种(?:材料|面料|布料)|用什么|什么成分)',clean)):
+                aspects=[a for a in aspects if a!='material']
             flow['aspects'] = aspects or ['material']
             # Preserve the existing deterministic pure-policy route and ordinary social/business messages.
             if (not entities['intended'] and not re.search(r'是什么做的|是什么材料|用什么材料', clean)
@@ -151,6 +154,7 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
                     flow['evidence'][identifier] = proposed
                     flow['budget']['tokens']=max(flow['budget']['tokens'],context_tokens)
                     flow['budget']['evidence_tokens']=context_tokens
+                    if context_tokens>=limits.tokens: flow['budget']['exhausted']='tokens'
                     flow['evidence_refs'].append({**item['card'], 'evidence_id': identifier})
                 if flow['budget'].get('exhausted'):
                     break
@@ -172,7 +176,7 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
             for proposed in decision.facts:
                 fact = bind_fact(proposed.model_dump(), flow['evidence']); flow['facts'][fact_id(fact)] = fact
             choices = supported_claims(flow['facts'], flow['entities'], flow['aspects'])
-            covered = covered_aspects(choices,flow['facts'],flow['aspects'])
+            covered = covered_aspects(choices,flow['facts'],flow['aspects'],flow['entities'])
             flow['missing_aspects'] = [a for a in flow['aspects'] if a not in covered]
             for identifier, fact in flow['facts'].items():
                 if fact['predicate']=='uses_material':
@@ -218,7 +222,7 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
             choices=supported_claims(flow['facts'], flow['entities'], flow['aspects'])
             if not choices:
                 flow.update(phase='publish',status='missing_evidence'); return {'knowledge_state':flow}
-            result=KnowledgeDraft.model_validate(await call(flow,'draft',dict(choices=choices,evidence=flow['evidence'])))
+            result=KnowledgeDraft.model_validate(await call(flow,'draft',dict(query=flow['query'],choices=choices,evidence=flow['evidence'])))
             claims=[]
             for claim in result.claims:
                 binding={k:v for k,v in claim.model_dump().items() if k!='claim_id'}
@@ -233,7 +237,7 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
     async def verify(state):
         flow=deepcopy(state['knowledge_state'])
         try:
-            review=KnowledgeReview.model_validate(await call(flow,'verify',dict(claims=flow['claims'],facts=flow['facts'],
+            review=KnowledgeReview.model_validate(await call(flow,'verify',dict(query=flow['query'],claims=flow['claims'],facts=flow['facts'],
                 evidence=flow['evidence'],entities=flow['entities'],aspects=flow['aspects'])))
             accepted=[];seen=set()
             for item in review.reviews:
@@ -245,7 +249,7 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
                     accepted.append(claim)
             flow['accepted_claims']=accepted
             flow['rejected_claims']=len(flow['claims'])-len(accepted)+flow.get('draft_rejected',0)
-            covered=covered_aspects(accepted,flow['facts'],flow['aspects'])
+            covered=covered_aspects(accepted,flow['facts'],flow['aspects'],flow['entities'])
             flow['missing_aspects']=[a for a in flow['aspects'] if a not in covered]
             flow.update(phase='publish',status=('partial' if flow['missing_aspects'] or flow['rejected_claims'] else 'verified') if accepted else 'missing_evidence')
         except KnowledgeLimit:

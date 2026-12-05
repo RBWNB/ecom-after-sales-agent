@@ -108,7 +108,7 @@ class OfflineFAQEmbedder:
 def configure_offline_faq(retriever):
     """The K3 Fake runtime cannot accidentally use a real or historical FAQ target."""
     if (retriever.config.model!='fake-knowledge-v1' or retriever.config.dimension!=1024
-            or not retriever.config.collection.startswith(('knowledge_k3_verify_faq_','knowledge_k4_verify_faq_')) or retriever.chroma_url):
+            or not retriever.config.collection.startswith(('knowledge_k3_verify_faq_','knowledge_k4_verify_faq_','knowledge_k5_verify_faq_')) or retriever.chroma_url):
         raise ValueError('KNOWLEDGE_FAKE_FAQ_TARGET_REQUIRED')
     retriever.embedder=OfflineFAQEmbedder()
     return retriever
@@ -258,7 +258,7 @@ class KnowledgeRetriever:
                         'doc_id':target['chunk_id'],'version':row['version_id'],'source':locator_label(target['locator'])}
                 selected.append({'card':public_card(card),'reference':row,'target':target['chunk_id'],
                     **({'context':{'text':target['text'],'hash':target.get('hash',row['hash']),
-                        'metadata':row.get('source_metadata',{}),'locator':target.get('locator',{}),
+                        'metadata':({'title':row['faq'].title,'questions':row['faq'].questions,'tags':row['faq'].tags} if row['source_type']=='faq' else row.get('source_metadata',{})),'locator':target.get('locator',{}),
                         'start':start}} if include_context else {})})
             if not await self.revalidate(selected,entities): raise ValueError('KNOWLEDGE_FINAL_VALIDATION_FAILED')
             return {'sources':[s['card'] for s in selected],'tokens':used,'omitted':omitted,'candidate_count':len(fused),

@@ -21,12 +21,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  * @author FlnyXx
  * @version 1.0
  * @date 2026/12/05
- * @Description 仅在C99独立MySQL与Redis验证当前源核验、缓存故障和删除竞态，索引回执为合成替身。
+ * @Description 仅在明确的C99或K5独立MySQL与Redis验证当前源核验、缓存故障和删除竞态，索引回执为合成替身。
  */
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
     "knowledge.enabled=true","knowledge.search.enabled=true","knowledge.index.enabled=false",
-    "knowledge.scope-id=k3-search-tests","knowledge.poll-ms=3600000","knowledge.storage-path=./work/knowledge/test-originals",
-    "knowledge.redis.enabled=true","knowledge.redis.port=6339","knowledge.redis.timeout-ms=200",
+    "knowledge.scope-id=k3-search-tests","knowledge.poll-ms=3600000","knowledge.storage-path=${KNOWLEDGE_TEST_STORAGE_PATH:./work/knowledge/test-originals}",
+    "knowledge.redis.enabled=true","knowledge.redis.port=${KNOWLEDGE_TEST_REDIS_PORT:6339}","knowledge.redis.timeout-ms=200",
     "after-sales.auth.mode=sa-token","after-sales.auth.internal-token=knowledge-offline-service-token-1234567890",
     "after-sales.auth.admin-password=KnowledgeOfflineTest123!","faq.index.sync-enabled=false"})
 @ActiveProfiles("business-mysql")
@@ -43,7 +43,7 @@ class MysqlKnowledgeSearchTest {
     @MockitoSpyBean KnowledgeParentCache cache;
     private final List<String> documents=new ArrayList<>();
     private String actor() {return jdbc.queryForObject("SELECT account_id FROM portal_account WHERE role='ADMIN' LIMIT 1",String.class);}
-    @BeforeEach void independentOnly() throws Exception {try (var connection=jdbc.getDataSource().getConnection()) {assertThat(connection.getMetaData().getURL()).contains("127.0.0.1:3339/after_sales_knowledge_c99");}}
+    @BeforeEach void independentOnly() throws Exception {KnowledgeTestDatabase.assertIsolated(jdbc);}
     private String published() throws Exception {
         JsonNode fixture=json.readTree(getClass().getResourceAsStream("/knowledge-c104-fixture.json"));
         var meta=json.valueToTree(Map.of("request_id",UUID.randomUUID().toString(),"title","A17权威合成资料","category","材料", "product_refs",List.of("A17"),"material_refs",List.of("F03"),"aliases",List.of("春款"),"synthetic",false));
@@ -98,7 +98,7 @@ class MysqlKnowledgeSearchTest {
         long before=((Number)cache.stats().get("parent_reads")).longValue();JsonNode cold=items(body);
         assertThat(((Number)cache.stats().get("parent_reads")).longValue()-before).isEqualTo(1);
         JsonNode warm=items(body);assertThat(warm).isEqualTo(cold);assertThat(((Number)cache.stats().get("hits")).longValue()).isPositive();
-        RedisClient client=RedisClient.create("redis://127.0.0.1:6339");
+        RedisClient client=RedisClient.create("redis://127.0.0.1:"+KnowledgeTestDatabase.redisPort());
         try (var connection=client.connect()) {
             long ttl=connection.sync().ttl(key(id));assertThat(ttl).isBetween(1750L,1920L);
             var poison=cold.get(0).path("parent").deepCopy();((ObjectNode)poison).put("text","伪造正文");
@@ -115,7 +115,7 @@ class MysqlKnowledgeSearchTest {
     }
     @Test void actualRedisEvictionStillFallsBackAndRefillsSameVersion() throws Exception {
         String id=published();var body=request(id,true,"A17");JsonNode expected=items(body);
-        RedisClient client=RedisClient.create("redis://127.0.0.1:6339");
+        RedisClient client=RedisClient.create("redis://127.0.0.1:"+KnowledgeTestDatabase.redisPort());
         try (var connection=client.connect()) {
             var redis=connection.sync();String limit=redis.configGet("maxmemory").get("maxmemory");
             String memory=redis.info("memory");long used=Long.parseLong(memory.lines().filter(l->l.startsWith("used_memory:")).findFirst().orElseThrow().split(":")[1].trim());
@@ -151,11 +151,11 @@ class MysqlKnowledgeSearchTest {
         assertThat(items(body)).isEmpty();assertThat(service.detail(id).get("deleted")).isEqualTo(true);
     }
     private static void docker(String action) throws Exception {
-        var process=new ProcessBuilder("docker",action,"after-sales-knowledge-c99-redis-1").redirectErrorStream(true).start();
+        var process=new ProcessBuilder("docker",action,KnowledgeTestDatabase.redisContainer()).redirectErrorStream(true).start();
         assertThat(process.waitFor(20,TimeUnit.SECONDS)).isTrue();assertThat(process.exitValue()).isZero();
     }
     private static void awaitRedis() throws Exception {
-        RedisClient client=RedisClient.create(io.lettuce.core.RedisURI.create("redis://127.0.0.1:6339"));client.setDefaultTimeout(Duration.ofMillis(200));
+        RedisClient client=RedisClient.create(io.lettuce.core.RedisURI.create("redis://127.0.0.1:"+KnowledgeTestDatabase.redisPort()));client.setDefaultTimeout(Duration.ofMillis(200));
         try {
             for (int i=0;i<50;i++) {try (var c=client.connect()) {if ("PONG".equals(c.sync().ping())) return;} catch (RuntimeException unavailable) {Thread.sleep(100);}}
             throw new AssertionError("Independent Redis did not restart");

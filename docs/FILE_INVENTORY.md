@@ -34,8 +34,8 @@
 | 路径 | 用途 | 完成/验证状态 |
 |---|---|---|
 | [docs/KNOWLEDGE_RAG_PROPOSAL.md](KNOWLEDGE_RAG_PROPOSAL.md) | 店铺文档导入、版本/分块、混合检索、多跳及有据回答方案，含源码核对和公开原始资料 | C98 提案；C99 已采纳，原调研状态保留历史性质 |
-| [docs/KNOWLEDGE_RAG_PLAN.md](KNOWLEDGE_RAG_PLAN.md) | C99/C100 表/API/快照/限额与分片验收契约 | K1–K4完成，K5未实施 |
-| [docs/KNOWLEDGE_RAG_K5_LIVE_PLAN.md](KNOWLEDGE_RAG_K5_LIVE_PLAN.md) | K5付费小批前置门禁、18次分层对照设计、12题/合成语料/指标/调用与费用草案 | C109只确认对照设计；U15题单数字与真实派发仍待确认，未执行K5 |
+| [docs/KNOWLEDGE_RAG_PLAN.md](KNOWLEDGE_RAG_PLAN.md) | C99/C100 表/API/快照/限额与分片验收契约 | K1–K4完成，C110 K5无付费与离线准备完成，停在确认包 |
+| [docs/KNOWLEDGE_RAG_K5_LIVE_PLAN.md](KNOWLEDGE_RAG_K5_LIVE_PLAN.md) | K5付费小批前置门禁、18次分层对照设计、12题/合成语料/指标/调用与费用草案 | C109设计，C110/C111已完成新库无付费/真实接线Fake准备及冻结；U15题单数字与真实派发仍待逐项确认 |
 | [docs/KNOWLEDGE_RAG_REPORT.md](KNOWLEDGE_RAG_REPORT.md) | K1/K2实现、离线/独立MySQL/Chrome与双服务重启、发布/清理证据 | 含单轮混合检索、K4受控补查/逐结论门禁、浏览器与预算对账；Mock/Fake不证明真实效果 |
 | [docs/ADMIN_LOG_CENTER_PLAN.md](ADMIN_LOG_CENTER_PLAN.md) | 管理员登录、操作、智能体运行日志现状、页面/API/数据建议、口径与验收 | C96 实施范围与原方案 |
 | [docs/ADMIN_LOG_CENTER_REPORT.md](ADMIN_LOG_CENTER_REPORT.md) | 管理员日志中心实际接口、字段口径、V11 迁移及验收 | C96 登录模式 |

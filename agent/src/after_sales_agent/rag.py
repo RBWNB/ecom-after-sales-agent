@@ -69,21 +69,22 @@ class EmbeddingProviderError(RuntimeError):
 class DashScopeQueryEmbedder:
     """Query-only adapter for the selected Model Studio embedding model."""
 
-    def __init__(self, *, client_factory=None):
+    def __init__(self, *, client_factory=None, api_key=None, model=None, dimension=None, url=None):
         self.client_factory = client_factory or httpx.AsyncClient
+        self.api_key,self.model,self.dimension,self.url=api_key,model,dimension,url
 
     async def embed_query(self, query: str) -> list[float]:
-        api_key = os.getenv("DASHSCOPE_API_KEY")
+        api_key = self.api_key if self.api_key is not None else os.getenv("DASHSCOPE_API_KEY")
         if not api_key:
             raise RuntimeError("DASHSCOPE_API_KEY 未配置，FAQ 检索无法生成查询向量")
 
-        model = os.getenv("FAQ_EMBEDDING_MODEL", EMBEDDING_MODEL)
+        model = self.model or os.getenv("FAQ_EMBEDDING_MODEL", EMBEDDING_MODEL)
         payload = {
             "model": model,
             "input": {"texts": [query]},
             "parameters": {
                 "text_type": "query",
-                "dimension": int(os.getenv("FAQ_EMBEDDING_DIMENSION", str(EMBEDDING_DIMENSION))),
+                "dimension": self.dimension or int(os.getenv("FAQ_EMBEDDING_DIMENSION", str(EMBEDDING_DIMENSION))),
             },
         }
         timer = CallTimer(provider="alibaba_model_studio", model_name=model, call_type="QUERY_EMBEDDING")
@@ -91,7 +92,7 @@ class DashScopeQueryEmbedder:
         try:
             async with self.client_factory(timeout=45) as client:
                 response = await client.post(
-                    os.getenv("DASHSCOPE_EMBEDDING_URL", EMBEDDING_API_URL),
+                    self.url or os.getenv("DASHSCOPE_EMBEDDING_URL", EMBEDDING_API_URL),
                     json=payload,
                     headers={"Authorization": f"Bearer {api_key}"},
                 )

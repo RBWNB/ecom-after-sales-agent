@@ -71,18 +71,19 @@ def read_approved_demo_faqs() -> list[dict[str, Any]]:
 
 
 async def embed_documents(
-    client: httpx.AsyncClient, documents: list[str], api_key: str
+    client: httpx.AsyncClient, documents: list[str], api_key: str, *, model=None, dimension=None, url=None, batch_size=10
 ) -> list[list[float]]:
     vectors: list[list[float]] = []
-    model = os.getenv("FAQ_EMBEDDING_MODEL", EMBEDDING_MODEL)
-    dimension = int(os.getenv("FAQ_EMBEDDING_DIMENSION", str(EMBEDDING_DIMENSION)))
-    for offset in range(0, len(documents), 10):
-        batch = documents[offset : offset + 10]
+    model = model or os.getenv("FAQ_EMBEDDING_MODEL", EMBEDDING_MODEL)
+    dimension = dimension or int(os.getenv("FAQ_EMBEDDING_DIMENSION", str(EMBEDDING_DIMENSION)))
+    if type(batch_size) is not int or not 1<=batch_size<=10:raise ValueError("EMBEDDING_BATCH_INVALID")
+    for offset in range(0, len(documents), batch_size):
+        batch = documents[offset : offset + batch_size]
         timer = CallTimer(provider="alibaba_model_studio", model_name=model, call_type="INDEX_EMBEDDING")
         usage: dict[str, Any] = {}
         try:
             response = await client.post(
-                os.getenv("DASHSCOPE_EMBEDDING_URL", EMBEDDING_API_URL),
+                url or os.getenv("DASHSCOPE_EMBEDDING_URL", EMBEDDING_API_URL),
                 json={
                     "model": model,
                     "input": {"texts": batch},

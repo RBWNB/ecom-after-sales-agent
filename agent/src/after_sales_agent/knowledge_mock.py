@@ -3,12 +3,13 @@ import re
 from after_sales_agent.knowledge_claims import fact_id, supported_claims, claim_sources
 
 
-def extract_fixture_facts(evidence):
+def extract_fixture_facts(evidence, query=None):
     """Recognize explicit synthetic sentences only; never infer materials from a percentage or general knowledge."""
     facts = []
     for source_id, source in evidence.items():
         text = source['context']['text']; meta = source['context']['metadata']
-        if source['card']['source_type']=='faq' and text.startswith('店铺政策：') and len(text)<=240:
+        if (source['card']['source_type']=='faq' and text.startswith('店铺政策：') and len(text)<=240
+                and (query is None or all(term in text+' '+str(meta.get('title',''))+' '+str(meta.get('questions',''))+' '+str(meta.get('tags','')) for term in ('保修','运费','寄回','退换','退款') if term in query))):
             facts.append(dict(source_id=source_id,subject='shop',predicate='policy',value=text,start=0,end=len(text),applicability='subject'))
         products, materials = meta.get('product_refs', []), meta.get('material_refs', [])
         for subject in [*products, *materials]:
@@ -44,7 +45,7 @@ def extract_fixture_facts(evidence):
 def mock_knowledge(stage, payload):
     """Return schema-shaped test data through the existing Mock adapter, without model-call log fabrication."""
     if stage == 'plan':
-        proposals = extract_fixture_facts(payload['evidence'])
+        proposals = extract_fixture_facts(payload['evidence'],payload.get('query'))
         facts = {fact_id(f): f for f in proposals}
         explicit = payload['entities']['products'] or payload['entities']['materials']
         query = payload['query']
@@ -59,7 +60,7 @@ def mock_knowledge(stage, payload):
         return {'claims': [dict(claim_id=f'c{i+1}', **choice) for i, choice in enumerate(payload['choices'])]}
     if stage == 'verify':
         # Re-read the admitted originals independently of draft text/IDs and recompute permitted bindings.
-        facts = {fact_id(f): f for f in extract_fixture_facts(payload['evidence'])}
+        facts = {fact_id(f): f for f in extract_fixture_facts(payload['evidence'],payload.get('query'))}
         choices = supported_claims(facts, payload['entities'], payload['aspects'])
         reviews = []
         for claim in payload['claims']:

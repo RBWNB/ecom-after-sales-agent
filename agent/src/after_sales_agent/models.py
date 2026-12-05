@@ -77,8 +77,8 @@ class QwenPlusAdapter:
     capabilities = ModelCapabilities(tool_calling=True, streaming=True, structured_output=True)
 
     def __init__(self, *, http_async_client=None, http_client=None, max_output_tokens=None, api_key=None,
-                 disable_thinking=False, max_retries=1) -> None:
-        self.model = os.getenv("QWEN_MODEL", "qwen-plus")
+                 disable_thinking=False, max_retries=1, model=None, base_url=None) -> None:
+        self.model = model or os.getenv("QWEN_MODEL", "qwen-plus")
         api_key = os.getenv("DASHSCOPE_API_KEY") if api_key is None else api_key
         if not api_key:
             raise RuntimeError("AGENT_MODEL_PROVIDER=qwen 需要本机设置 DASHSCOPE_API_KEY 环境变量")
@@ -98,7 +98,7 @@ class QwenPlusAdapter:
         self._client = ChatOpenAI(
             model=self.model,
             api_key=api_key,
-            base_url=os.getenv(
+            base_url=base_url or os.getenv(
                 "DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"
             ),
             temperature=0,
@@ -111,6 +111,26 @@ class QwenPlusAdapter:
             method="json_mode",
             include_raw=True,
         )
+
+    async def knowledge(self, stage: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Prepare typed knowledge requests; the caller still needs independent transport/budget/runtime gates."""
+        from after_sales_agent.knowledge_claims import KNOWLEDGE_PROMPT, KnowledgeDecision, KnowledgeDraft, KnowledgeReview
+        schemas={'plan':KnowledgeDecision,'draft':KnowledgeDraft,'verify':KnowledgeReview}
+        if stage not in schemas:raise ValueError('KNOWLEDGE_STAGE_INVALID')
+        schema=schemas[stage]
+        prompt=KNOWLEDGE_PROMPT+'\n任务阶段：'+stage+'\n仅提取直接回应本题的事实；不相关政策不能覆盖缺口。\nJSON schema:'+json.dumps(schema.model_json_schema(),ensure_ascii=False)
+        timer=CallTimer(provider=self.provider,model_name=self.model,call_type='EVIDENCE_CHECK' if stage=='verify' else 'AGENT_CHAT')
+        usage={}
+        try:
+            result=await self._client.with_structured_output(schema,method='json_mode',include_raw=True).ainvoke([
+                SystemMessage(content=prompt),HumanMessage(content=json.dumps({k:v for k,v in payload.items() if k!='system'},ensure_ascii=False))])
+            usage=dict(getattr(result.get('raw'),'usage_metadata',None) or {})
+            parsed=result.get('parsed')
+            if not isinstance(parsed,schema):raise ValueError('KNOWLEDGE_SCHEMA_INVALID')
+        except BaseException as error:
+            timer.finish(usage=usage,error=error);raise
+        timer.finish(usage=usage)
+        return parsed.model_dump()
 
     async def invoke(self, messages: list[BaseMessage], tools: list[dict[str, Any]]) -> ModelResult:
         client = self._client.bind_tools(tools, tool_choice="auto") if tools else self._client

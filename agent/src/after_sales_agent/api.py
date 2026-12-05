@@ -62,6 +62,8 @@ class ResumeRequest(SessionRequest):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if os.getenv('KNOWLEDGE_LIVE_ENABLED','false')=='true':
+        raise RuntimeError('KNOWLEDGE_PAID_RUNTIME_NOT_INSTALLED')
     if os.getenv('KNOWLEDGE_ANSWER_ENABLED','false')=='true' and (
             os.getenv('AGENT_MODEL_PROVIDER','mock')!='mock' or os.getenv('KNOWLEDGE_SEARCH_ENABLED')!='true'):
         raise ValueError('KNOWLEDGE_MOCK_ANSWER_CONFIGURATION')

@@ -238,3 +238,16 @@ K4完成清单：
 用户提出付费小批须等K5新独立库无付费矩阵/浏览器/回归全部通过，先冻结题单/语料/指标/调用与整数微元预留、再明确确认并登记付费C项。完整增补见[独立方案](KNOWLEDGE_RAG_K5_LIVE_PLAN.md)。本轮只整理方案及官方规格，不实施K5环境或真实接线、不读Key、不执行真实调用。
 
 C109仅确认主方案12题＋A/B基线各3锚题、共18次运行的设计。12题三档全跑静态配额75Qwen超50，已不采用；18次静态草案49Qwen/58Embedding/107HTTP，仍未排练或确认。10元等硬限、具体模型/容量/费率策略及逐题费用估算尚未就绪，不能称预算已放行。当前维持K4交付、K5未实施，不复用C97或旧账本/Key授权。
+
+## 15. C110 K5无付费实施冻结（2026-12-05—06，第1–3步已完成）
+
+本轮执行K5_LIVE_PLAN第1–3步后停止。全新配置`.env.mysql.knowledge-k5`仅7个MySQL字段、project=after-sales-knowledge-k5-verify、database=after_sales_knowledge_k5_verify、MySQL3349、Redis6349。统一根Compose mysql模式，新命名卷；不读任何旧.env或API Key。应用独立18094/18095/15181、work/knowledge/k5、scope=knowledge-k5-browser、Fake collection=knowledge_k2_verify_k5_c110、FAQ=knowledge_k5_verify_faq_c110；V12不变，不新增业务表/依赖。
+
+无付费先在新库运行相关MySQL/Redis/索引/解析故障矩阵与全量回归，再浏览器全链路、旧版/在途删除、失效缓存、后台/索引部分失败、长句/表格/硬限与3轮/6查询/6000token实际压力。重复执行测试代码不是继承C99数据；测试数据库与Redis容器采用两套明确白名单、默认仍旧独立测试目标，新任务显式选K5。
+
+真实接线由新增独立KNOWLEDGE_LIVE_ENABLED=false开关和可核查的运行能力对象共同门禁；本轮只注入Fake transport/synthetic credential，不读取真实Key。现有Mock守卫继续保留，不能单靠环境开关直接联网。模型与Embedding共用逐HTTP预约/usage/halt机制；离线预约回执只为模拟，不创建或领用付费账本。Key加载函数仅准备，须在独立的完整付费授权材料和已领用账本核验后才可能执行，本轮无生产派发入口。
+
+准备独立新费用策略（候选模型/官方容量/费率重新核对、整数微元、max_retries=0、禁重定向/未知usage保留并halt），不复用旧qwen-plus费率。逐题真实代码+Fake响应排练C12/A3/B3，查明与49/58/107草案的差异；输出原文/快照/分块/FAQ、题单/配置/代码/提示词及费用摘要和停止边界，不把Fake usage写成真实账单或模型日志。全门禁、题单/模型/数字最终确认与付费C项仍在本轮范围外。
+
+
+C110最终：新K5库与独立Fake状态、无付费矩阵/浏览器/双服务与后台恢复、545项Agent/82项脚本/59项Java/44＋3项Node均零失败零跳过，构建通过；3轮/6查询/60块/6000token实际压力通过。C111窄范围混合预检省去重复FAQ，Java与显式确认不变。18次排练45Qwen/58Embedding（文档9）/103HTTP，冻结确认表见K5_LIVE_PLAN第9节，证据见报告第11节。服务已停，零真实调用/零申请/零工单；停在第3步，不进入付费C项/账本/派发。真实token计数/已领用账本/在线runtime须后续完整授权后复核安装，Fake不证明真实效果。
