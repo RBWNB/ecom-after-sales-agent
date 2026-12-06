@@ -3,20 +3,20 @@
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path')
 const {chromium}=require('../work/c78-browser/node_modules/playwright')
 const {prepareS6Timing,measureUiRequest}=require('./s6_eval_browser.cjs')
-const c114=process.argv.includes('--c114'),continued=c114||process.argv.includes('--continue')
-const root=path.resolve(__dirname,'..'),parent=path.join(root,'work/knowledge/k5-live-c112'),work=continued?path.join(root,'work/knowledge',c114?'k5-live-c114':'k5-live-c113'):parent,base='http://127.0.0.1:15182',agent='http://127.0.0.1:18097'
+const c115=process.argv.includes('--c115'),c114=c115||process.argv.includes('--c114'),continued=c114||process.argv.includes('--continue')
+const root=path.resolve(__dirname,'..'),parent=path.join(root,'work/knowledge/k5-live-c112'),work=continued?path.join(root,'work/knowledge',c115?'k5-live-c115':c114?'k5-live-c114':'k5-live-c113'):parent,base='http://127.0.0.1:15182',agent='http://127.0.0.1:18097'
 async function main(){
  const credentials=JSON.parse(await fs.readFile(path.join(root,'work/knowledge/k5/runtime.json'),'utf8'))
  const mapping=JSON.parse(await fs.readFile(path.join(parent,'sources.json'),'utf8')),freeze=JSON.parse(await fs.readFile(path.join(root,'scripts/fixtures/knowledge-k5/freeze.json'),'utf8'))
  const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--disable-gpu']})
- const result={authorization:c114?'C114':continued?'C113':'C112',freeze:freeze.freeze_digest,cases:[],page_errors:[],browser_external_requests:0,confirmation_clicked:false}
+ const result={authorization:c115?'C115':c114?'C114':continued?'C113':'C112',freeze:freeze.freeze_digest,cases:[],page_errors:[],browser_external_requests:0,confirmation_clicked:false}
  let page,active=null,control
  try{
   const context=await browser.newContext({viewport:{width:1360,height:1000}});page=await context.newPage();page.setDefaultTimeout(65000);await prepareS6Timing(page)
   page.on('pageerror',e=>result.page_errors.push(e.message));page.on('request',r=>{if(!['127.0.0.1','localhost'].includes(new URL(r.url()).hostname))result.browser_external_requests++})
   control=async(method,endpoint,body)=>{const r=await context.request.fetch(agent+'/internal/knowledge-live/'+endpoint,{method,headers:{'X-After-Sales-Internal':credentials.internal_token},data:body});assert.equal(r.status(),200);return r.json()}
   await page.goto(base);await page.getByLabel('账号',{exact:true}).fill(credentials.customer_username);await page.getByLabel('口令',{exact:true}).fill(credentials.customer_password);await page.getByRole('button',{name:'登录',exact:true}).click();await page.getByText('订单 OD20261015001',{exact:true}).waitFor()
-  const schedule=continued?freeze.questions.slice(c114?6:3):freeze.questions
+  const schedule=c115?[7,10,9].map(i=>freeze.questions[i]):continued?freeze.questions.slice(c114?6:3):freeze.questions
   for(let i=0;i<schedule.length;i++){
    const spec=schedule[i];active=await control('POST','open',{index:i});assert.equal(active.case,spec.case)
    const [session]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/agent/sessions'),page.getByRole('button',{name:'新会话',exact:true}).click()]);assert.equal(session.status(),200);const thread=(await session.json()).thread_id

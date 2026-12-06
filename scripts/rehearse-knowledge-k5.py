@@ -28,9 +28,12 @@ QUERIES=[
 async def main():
     from after_sales_agent.knowledge_live import reservation
     os.environ.update(AFTER_SALES_AUTH_MODE='sa-token',AFTER_SALES_INTERNAL_TOKEN=credentials()['internal_token'],JAVA_BUSINESS_API='http://127.0.0.1:18094')
-    c114=sys.argv[1:]==['--c114']
+    replay=sys.argv[1:]==['--c115-replay']
+    c115=replay or sys.argv[1:]==['--c115']
+    c114=c115 or sys.argv[1:]==['--c114']
     continued=c114 or sys.argv[1:]==['--continue']
-    directory=(WORK.parent/('k5-live-c114' if c114 else 'k5-live-c113')/'rehearsal') if continued else WORK/'rehearsal'/str(uuid.uuid4())
+    directory=(WORK.parent/('k5-live-c115' if c115 else 'k5-live-c114' if c114 else 'k5-live-c113')/'rehearsal') if continued else WORK/'rehearsal'/str(uuid.uuid4())
+    if replay:directory=directory.parent/'replay'
     directory.mkdir(parents=True,exist_ok=False)
     if continued:
         sys.path.insert(0,str(ROOT/'agent/tests'))
@@ -53,7 +56,7 @@ async def main():
             await embeddings.embed_documents([FAQSource.checked(current).document()])
     results=[]
     try:
-        for tier,numbers in [('C',range(7 if c114 else 4 if continued else 1,13)),('A',[1,5,9]),('B',[1,5,9])]:
+        for tier,numbers in ([('C',[7,8,10,11,1,2,3,4,5])] if replay else [('C',[8,11,10])] if c115 else [('C',range(7 if c114 else 4 if continued else 1,13)),('A',[1,5,9]),('B',[1,5,9])]):
             for number in numbers:
                 case='Q'+str(number).zfill(2);query=QUERIES[number-1];turn=str(uuid.uuid4());start=time.monotonic();before=len(journal.state['entries'])
                 faq=ChromaFAQRetriever(WORK/'faq-index',embedder=embeddings,authority=authority,
@@ -90,7 +93,7 @@ async def main():
                     'simulated_settled_micros':sum(r['settled_micros'] for r in rows),'local_elapsed_ms':round((time.monotonic()-start)*1000,2),
                     'call_ids':[r['call_id'] for r in rows],'answer':answer,'events':[{'type':e['type'],'tool':e.get('tool')} for e in state.get('events',[])]})
                 (directory/'results.json').write_text(json.dumps(results,ensure_ascii=False,indent=2))
-        entries=journal.state['entries'];assert len(results)==(12 if c114 else 15 if continued else 18) and not journal.state['halt']
+        entries=journal.state['entries'];assert len(results)==(9 if replay else 3 if c115 else 12 if c114 else 15 if continued else 18) and not journal.state['halt']
         summary={'schema':1,'mode':'offline_simulation','real_provider_http':0,'key_loaded':False,'paid_authorized':False,
             'runs':len(results),'policy':POLICY,'policy_hash':digest(POLICY),'planned_real_targets':planned_targets('pending_k5_confirmation'),
             'totals':{'qwen':sum(e['kind']=='qwen' for e in entries),'embedding':sum(e['kind']=='embedding' for e in entries),

@@ -15,7 +15,7 @@ from after_sales_agent.business_routing import resolve_business_plan
 from after_sales_agent.execution import remaining_seconds
 from after_sales_agent.knowledge_budget import KnowledgeLimits, KnowledgeLimit, EvidenceAllowance, check_deadline, budgeted
 from after_sales_agent.knowledge_claims import (KNOWLEDGE_PROMPT, KnowledgeDecision, KnowledgeDraft, KnowledgeReview,
-    KnowledgeBindingError, binding_schema_error, bind_fact, fact_id, supported_claims, claim_sources, conflicting, render_claim, covered_aspects, relation_candidates, source_spans)
+    KnowledgeBindingError, binding_schema_error, bind_fact, fact_id, supported_claims, claim_sources, conflicting, render_claim, covered_aspects, relation_candidates, source_spans, canonical_aspect)
 from after_sales_agent.knowledge_retrieval import resolve_entities, public_card
 from after_sales_agent.knowledge_paid_transport import stop_paid_model,check_paid_knowledge_outcome
 
@@ -192,7 +192,7 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
             except ValidationError as error:
                 raise binding_schema_error(error) from None
             followup_trace=[{'relation_id_sha256': __import__('hashlib').sha256(p.relation_id.encode()).hexdigest(),
-                'aspect': p.aspect if p.aspect in flow['catalog'].get('aspect_terms',{}) else 'unknown',
+                'aspect': canonical_aspect(p.aspect, flow['catalog'].get('aspect_terms',{})) or 'unknown',
                 'accepted':False,'reason':'not_eligible'} for p in decision.followups]
             flow['trace'][-1]['followups']=followup_trace
             for proposed in decision.facts:
@@ -209,7 +209,9 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
                     if binding not in flow['resolved_entities']: flow['resolved_entities'].append(binding)
             if conflicting(flow['facts'],choices):
                 flow.update(phase='publish', status='conflict', stop_reason='conflict')
-            elif decision.scope=='out_of_scope' and not any(flow['entities'].values()) and not choices:
+            elif (decision.scope=='out_of_scope' or ('policy' not in flow['aspects'] and set(flow['aspects']) & {'material','care','drying','composition','size'})) \
+                    and not any(flow['entities'].values()) and not choices:
+                # C115: an asked object absent from the shop catalog is a scope exit, not a missing-evidence refusal.
                 flow.update(phase='publish', status='out_of_scope', stop_reason='scope')
             else:
                 phase = 'draft'; reason = 'sufficient' if not flow['missing_aspects'] else 'missing_relation'
@@ -220,19 +222,20 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
                 elif multihop and flow['catalog'].get('capabilities',{}).get('multihop') and flow['missing_aspects']:
                     for proposal_index, proposal in enumerate(decision.followups):
                         observation=followup_trace[proposal_index]
+                        aspect=canonical_aspect(proposal.aspect, flow['catalog'].get('aspect_terms',{}))
                         relation = flow['facts'].get(proposal.relation_id)
                         if (relation is None or relation['predicate']!='uses_material' or relation['subject'] not in flow['entities']['products']
-                                or proposal.aspect not in flow['missing_aspects'] or proposal.aspect not in flow['catalog'].get('aspect_terms', {})):
+                                or aspect not in flow['missing_aspects'] or aspect not in flow['catalog'].get('aspect_terms', {})):
                             observation['reason']='relation_or_aspect_binding'
                             continue
-                        word=flow['catalog']['aspect_terms'][proposal.aspect][0]
+                        word=flow['catalog']['aspect_terms'][aspect][0]
                         query=relation['value']+' '+word
                         if any(q['query'].casefold().strip()==query.casefold().strip() for q in flow['subquestions']):
                             observation['reason']='repeated_query'
                             reason='repeated_query'; phase='draft'; break
                         if len(flow['subquestions'])>=limits.queries:
                             observation['reason']='queries'; reason='queries'; break
-                        flow['subquestions'].append(dict(query=query, aspect=proposal.aspect, target=relation['value'],
+                        flow['subquestions'].append(dict(query=query, aspect=aspect, target=relation['value'],
                             dependencies=[proposal.relation_id], state='pending', parallel=False))
                         observation.update(accepted=True,reason='admitted')
                         phase='retrieve'; reason=''
@@ -254,7 +257,8 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
             choices=supported_claims(flow['facts'], flow['entities'], flow['aspects'])
             if not choices:
                 flow.update(phase='publish',status='missing_evidence'); return {'knowledge_state':flow}
-            result=KnowledgeDraft.model_validate(await call(flow,'draft',dict(query=flow['query'],choices=choices,evidence=flow['evidence'])))
+            result=KnowledgeDraft.model_validate(await call(flow,'draft',dict(query=flow['query'],choices=choices,evidence=flow['evidence'],
+                required_subjects=flow['entities']['products'] or flow['entities']['materials'] or ['shop'])))
             claims=[]
             for claim in result.claims:
                 binding={k:v for k,v in claim.model_dump().items() if k!='claim_id'}

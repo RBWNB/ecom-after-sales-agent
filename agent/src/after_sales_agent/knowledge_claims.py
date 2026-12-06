@@ -75,7 +75,22 @@ PLAN_SOURCE_CONTRACT = """事实绑定约定：
 - 从 source_spans 原样复制同一项的 source_id、start、end。下标为 Python Unicode 字符偏移，end 不包含在引用中，不要自行数下标。
 - 文档 subject 必须逐字使用该来源 metadata 的商品或材料编号，完整引用须包含该编号。不要把「F03材料」、商品标题、店铺名当作编号。FAQ 的 subject 为 shop，仅可用于直接相关的政策。
 - 对材料洗护，引用保留整句适用范围、条件和限制。只对全部使用该材料的商品明确适用时用 material_users，仅纯料适用时用 pure_material_users。材料本身说明用 subject；不从材料名推导商品适用性。
-- 分别提取明确的洗涤与烘干事实。提议后续查询时只能引用 relation_candidates 中与已提议事实完全一致的 relation_id。没有支持的来源或关系就省略该事实或补查。"""
+- 分别提取明确的洗涤与烘干事实。提议后续查询时只能引用 relation_candidates 中与已提议事实完全一致的 relation_id。没有支持的来源或关系就省略该事实或补查。
+- composition 的 value 只用规范词 pure 或 blend：原文「纯」「纯料」「纯X制品」记 pure，「混纺」记 blend；含量百分比等其它描述保留原值，不得据此推断纯混。
+- followups 的 aspect 只能取 catalog aspect_terms 的键（如 material、care、drying、composition、size、policy）；洗护补查用 care 或 drying，禁止自造英文或近义词标签。
+- 并列比较多个商品时，每个被问商品都必须各起草一条结论；只答其中一部分视为不完整。
+- 被问对象不在店铺目录且不是政策问题时 scope 判 out_of_scope；目录内商品缺资料才判缺证。"""
+
+
+def canonical_aspect(raw, terms):
+    """Map a model aspect label onto catalog keys via catalog synonyms only; unknown labels stay unknown."""
+    if raw in terms:
+        return raw
+    folded = raw.casefold()
+    for key, words in terms.items():
+        if any(folded == word.casefold() for word in words):
+            return key
+    return None
 
 
 class KnowledgeBindingError(ValueError):
@@ -135,6 +150,18 @@ def bind_fact(fact, evidence):
                 or fact['subject'] not in quote or fact['value'] not in quote):
             raise KnowledgeBindingError('KNOWLEDGE_RELATION_BINDING',fact['source_id'],'subject/value','product and material bound in metadata and span',
                                         f'material_metadata_match={fact["value"] in meta.get("material_refs",[])}, value_in_span={fact["value"] in quote}')
+    if fact['predicate'] == 'composition':
+        # Percentages remain observations, never proof of purity. Canonical purity needs affirmative source text.
+        value = fact['value']
+        if not re.search(r'\d+(?:\.\d+)?\s*[%％]', value):
+            statement = re.search(re.escape(fact['subject']) + r'\s*(?:为|是)\s*(纯[^，。；：]*|混纺[^，。；：]*)', quote)
+            source_kind = ('blend' if statement.group(1).startswith('混纺') else 'pure') if statement else None
+            proposed_kind = 'blend' if value == 'blend' or '混纺' in value else 'pure' if value == 'pure' or '纯' in value else None
+            if proposed_kind and proposed_kind != source_kind:
+                raise KnowledgeBindingError('KNOWLEDGE_COMPOSITION_BINDING', fact['source_id'], 'value',
+                                            'explicit affirmative composition in source span', 'source composition does not match')
+            if proposed_kind:
+                fact['value'] = proposed_kind
     return fact
 
 

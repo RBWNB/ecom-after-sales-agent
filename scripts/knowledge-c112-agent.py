@@ -7,17 +7,18 @@ import sys
 import uvicorn
 
 root=Path(__file__).resolve().parents[1];sys.path.insert(0,str(root/'agent/src'))
-from after_sales_agent.knowledge_paid_budget import KnowledgePaidLedger,FREEZE
+from after_sales_agent.knowledge_paid_budget import KnowledgePaidLedger,FREEZE,batch_questions
 from after_sales_agent.knowledge_live import parse_knowledge_key,digest,POLICY
 from after_sales_agent.knowledge_paid_runtime import KnowledgePaidRuntime
 from after_sales_agent.api import app
 from fastapi import HTTPException
 
-c114=os.getenv('KNOWLEDGE_C114_CONTINUATION')=='true'
+c115=os.getenv('KNOWLEDGE_C115_CONTINUATION')=='true'
+c114=c115 or os.getenv('KNOWLEDGE_C114_CONTINUATION')=='true'
 continued=c114 or os.getenv('KNOWLEDGE_C113_CONTINUATION')=='true'
 parent=root/'work/knowledge/k5-live-c112'
-work=parent.with_name('k5-live-c114' if c114 else 'k5-live-c113') if continued else parent
-authorization='C114' if c114 else 'C113' if continued else 'C112'
+work=parent.with_name('k5-live-c115' if c115 else 'k5-live-c114' if c114 else 'k5-live-c113') if continued else parent
+authorization='C115' if c115 else 'C114' if c114 else 'C113' if continued else 'C112'
 freeze=json.loads((root/'scripts/fixtures/knowledge-k5/freeze.json').read_text())
 assert hashlib.sha256((root/'scripts/fixtures/knowledge-k5/corpus.json').read_bytes()).hexdigest()==freeze['corpus_sha256']
 assert freeze['freeze_digest']==FREEZE and digest({k:v for k,v in freeze.items() if k!='freeze_digest'})==FREEZE
@@ -39,11 +40,13 @@ assert all(os.getenv(k)==v for k,v in expected_env.items()),'C112_ENVIRONMENT_MI
 launch=json.loads((work/'launch-check.json').read_text())
 assert launch['authorization']==authorization and launch['freeze']==FREEZE and launch['offline_gates_passed'] is True and launch['tls_passed'] is True
 assert all(hashlib.sha256((root/name).read_bytes()).hexdigest()==value for name,value in launch['code_hashes'].items()),'C112_CODE_DRIFT'
+if c115:
+    assert launch['repair_digest']==digest({'authorization':authorization,'plan_contract':launch['plan_contract'],'code_hashes':launch['code_hashes']}), 'C115_REPAIR_DRIFT'
 if continued:
     from after_sales_agent.knowledge_claims import PLAN_SOURCE_CONTRACT
     assert launch['plan_contract']==digest(PLAN_SOURCE_CONTRACT), 'C113_PLAN_DRIFT'
     assert launch['policy']==digest(POLICY), 'C113_POLICY_DRIFT'
-    assert launch['schedule']==[[row['tier'],row['case']] for row in freeze['questions'][6 if c114 else 3:]], 'C113_SCHEDULE_DRIFT'
+    assert launch['schedule']==[[row['tier'],row['case']] for row in batch_questions(freeze,authorization)], 'C113_SCHEDULE_DRIFT'
     assert launch['source_mapping_sha']==hashlib.sha256((parent/'sources.json').read_bytes()).hexdigest()
     for name,checksum in launch['index_hashes'].items():
         assert hashlib.sha256((work/name).read_bytes()).hexdigest()==checksum, 'C113_INDEX_DRIFT'

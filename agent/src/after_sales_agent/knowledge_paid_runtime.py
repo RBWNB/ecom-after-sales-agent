@@ -12,7 +12,7 @@ from langchain_core.messages import AIMessage
 from langgraph.graph import StateGraph,START,END
 from after_sales_agent.call_logging import call_context,get_call_context
 from after_sales_agent.knowledge_live import POLICY,KnowledgeLiveError,_SCOPE
-from after_sales_agent.knowledge_paid_budget import KnowledgePaidLedger,FREEZE
+from after_sales_agent.knowledge_paid_budget import KnowledgePaidLedger,FREEZE,batch_questions
 from after_sales_agent.knowledge_paid_transport import (PaidScope,PaidKnowledgeTarget,PaidKnowledgeTransport,PaidKnowledgeModel,PaidEmbeddings,PaidWorkerVectors)
 from after_sales_agent.service_auth import java_client
 
@@ -95,7 +95,7 @@ class KnowledgePaidRuntime:
         if ledger.test_only:self.offline=True
         self.target=PaidKnowledgeTarget(ledger,'knowledge_k5_live_c112');self.target.verify()
         self.index_case=ContextVar('c112_index_case',default=None);self.current=None;self.cursor=0;self.clients=[];self.app=None;self.records=[]
-        self.schedule=[{'tier':r['tier'],'case':r['case'],'query':r['query']} for r in self.freeze['questions'][6 if ledger.authorization=='C114' else 3 if ledger.inheritance else 0:]]
+        self.schedule=[{'tier':r['tier'],'case':r['case'],'query':r['query']} for r in batch_questions(self.freeze,ledger.authorization)]
         self.embeddings=PaidEmbeddings(self)
     def verify_environment(self):
         required={'KNOWLEDGE_LIVE_ENABLED':'true','KNOWLEDGE_QUERY_MODE':'c112','KNOWLEDGE_INDEX_MODE':'c112','KNOWLEDGE_INDEX_COLLECTION':'knowledge_k5_live_c112',
@@ -208,7 +208,7 @@ class KnowledgePaidRuntime:
         if not self.ledger.active() or self.current is not None or index!=self.cursor or index>=len(self.schedule):raise KnowledgeLiveError('C112_CASE_ORDER')
         jobs=getattr(getattr(self.app.state,'conversations',None),'jobs',{})
         if jobs:raise KnowledgeLiveError('C112_CASE_BUSY')
-        if self.ledger.authorization=='C114':
+        if self.ledger.authorization in ('C114','C115'):
             gate=json.loads((self.work/'launch-check.json').read_text())
             projected=gate['per_case_rehearsal'][index]
             snapshot=self.ledger.snapshot();rows=snapshot['attempts']
@@ -227,8 +227,8 @@ class KnowledgePaidRuntime:
         if self.current is None or not self.current.get('dispatched'):raise KnowledgeLiveError('C112_CASE_NOT_DISPATCHED')
         log=await self.sink.flush()
         if not log['reconciled']:self.ledger.halt('C112_LOG_MISMATCH')
-        if not accepted and self.ledger.authorization!='C114':self.ledger.halt('C112_CASE_NOT_ACCEPTED')
-        if self.ledger.authorization=='C114':
+        if not accepted and self.ledger.authorization not in ('C114','C115'):self.ledger.halt('C112_CASE_NOT_ACCEPTED')
+        if self.ledger.authorization in ('C114','C115'):
             conversations=self.app.state.conversations
             snapshot=await conversations.graph.aget_state(conversations.config(self.current['thread_id']))
             flow=snapshot.values.get('knowledge_state') or {}

@@ -40,9 +40,9 @@ def predecessor_summary(path, sha256):
             db.row_factory = sqlite3.Row
             batch = db.execute('SELECT * FROM c112_batch WHERE id=1').fetchone()
             rows = db.execute('SELECT * FROM c112_http').fetchall()
-            inherited = json.loads(db.execute('SELECT record FROM c113_lineage WHERE id=1').fetchone()[0])['usage'] if batch and batch['authorization']=='C113' else dict.fromkeys(LIMITS,0)
-    if (batch is None or batch['authorization'] not in ('C112','C113') or batch['test_only'] or batch['state']!='HALTED'
-            or not batch['halt'] or batch['policy']!=digest(POLICY) or batch['freeze']!=FREEZE or batch['limits']!=digest(LIMITS)):
+            inherited = json.loads(db.execute('SELECT record FROM c113_lineage WHERE id=1').fetchone()[0])['usage'] if batch and batch['authorization'] in ('C113','C114') else dict.fromkeys(LIMITS,0)
+    if (batch is None or batch['authorization'] not in ('C112','C113','C114') or batch['test_only'] or batch['state'] not in ('HALTED','COMPLETE')
+            or (batch['state']=='HALTED' and not batch['halt']) or batch['policy']!=digest(POLICY) or batch['freeze']!=FREEZE or batch['limits']!=digest(LIMITS)):
         raise KnowledgeLiveError('C113_PARENT_BINDING')
     if any(row['state']!='SETTLED' or row['settled'] is None or not 0<=row['settled']<=row['reserved'] for row in rows):
         raise KnowledgeLiveError('C113_PARENT_NOT_SETTLED')
@@ -50,7 +50,7 @@ def predecessor_summary(path, sha256):
              'embedding':sum(r['kind']=='embedding' for r in rows), 'document':sum(r['operation']=='document' for r in rows),
              'micros':sum(r['settled'] for r in rows)}
     usage = {k:v+inherited[k] for k,v in usage.items()}
-    expected_usage = {'http':43,'qwen':17,'embedding':26,'document':9,'micros':60334} if batch['authorization']=='C113' else PARENT_USAGE
+    expected_usage = {'http':94,'qwen':38,'embedding':56,'document':9,'micros':145480} if batch['authorization']=='C114' else {'http':43,'qwen':17,'embedding':26,'document':9,'micros':60334} if batch['authorization']=='C113' else PARENT_USAGE
     if usage != expected_usage:
         raise KnowledgeLiveError('C113_PARENT_USAGE_MISMATCH')
     return {'run_id':str(uuid.UUID(batch['run_id'])), 'sha256':sha256, 'usage':usage, 'halt':batch['halt']}
@@ -67,9 +67,9 @@ class KnowledgePaidLedger:
         if continued and test_only:
             raise KnowledgeLiveError('C113_TEST_LINEAGE_FORBIDDEN')
         self.authorization = authorization or ('C113' if continued else 'C112')
-        if self.authorization not in ('C112','C113','C114') or (self.authorization=='C114' and not continued):
+        if self.authorization not in ('C112','C113','C114','C115') or (self.authorization in ('C114','C115') and not continued):
             raise KnowledgeLiveError('C114_LINEAGE_REQUIRED')
-        parent = base/('k5-live-c113' if self.authorization=='C114' else 'k5-live-c112')/'ledger/budget.sqlite'
+        parent = base/('k5-live-c114' if self.authorization=='C115' else 'k5-live-c113' if self.authorization=='C114' else 'k5-live-c112')/'ledger/budget.sqlite'
         expected = base/('k5-live-'+self.authorization.lower())/'ledger/budget.sqlite'
         if not test_only and (self.path!=expected or Path(path).is_symlink()):
             raise KnowledgeLiveError('C112_LEDGER_PATH')
@@ -158,3 +158,10 @@ class KnowledgePaidLedger:
             if db.execute("SELECT COUNT(*) FROM c112_http WHERE state!='SETTLED'").fetchone()[0]:raise KnowledgeLiveError('C112_UNSETTLED')
             db.execute("UPDATE c112_batch SET state='COMPLETE' WHERE state='ACTIVE'")
     def close(self):self.db.close()
+
+
+def batch_questions(freeze, authorization):
+    """Return only the user-approved ordered cases, preserving the original freeze and denominators."""
+    if authorization == 'C115':
+        return [freeze['questions'][i] for i in (7, 10, 9)]
+    return freeze['questions'][6 if authorization == 'C114' else 3 if authorization == 'C113' else 0:]
