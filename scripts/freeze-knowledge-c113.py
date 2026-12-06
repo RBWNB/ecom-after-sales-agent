@@ -4,14 +4,18 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import sys
 
 from after_sales_agent.knowledge_claims import PLAN_SOURCE_CONTRACT
 from after_sales_agent.knowledge_live import POLICY, digest, micros
 from after_sales_agent.knowledge_paid_budget import FREEZE, LIMITS, predecessor_digest, predecessor_summary
 from knowledge_k5_config import ROOT, sql
 
-PARENT=ROOT/'work/knowledge/k5-live-c112'
-WORK=PARENT.with_name('k5-live-c113')
+C114='--c114' in sys.argv
+AUTH='C114' if C114 else 'C113'
+SOURCE=ROOT/'work/knowledge/k5-live-c112'
+PARENT=SOURCE.with_name('k5-live-c113') if C114 else SOURCE
+WORK=SOURCE.with_name('k5-live-c114' if C114 else 'k5-live-c113')
 
 
 def sha(path):
@@ -23,13 +27,13 @@ def main():
     assert freeze['freeze_digest']==FREEZE==digest({k:v for k,v in freeze.items() if k!='freeze_digest'})
     assert digest(POLICY)==freeze['policy_hash']
     assert sha(ROOT/'scripts/fixtures/knowledge-k5/corpus.json')==freeze['corpus_sha256']
-    assert '| C113 |' in (ROOT/'docs/DECISIONS.md').read_text()
+    assert '| '+AUTH+' |' in (ROOT/'docs/DECISIONS.md').read_text()
     parent_path=PARENT/'ledger/budget.sqlite'
     parent=predecessor_summary(parent_path,predecessor_digest(parent_path))
-    schedule=[[row['tier'],row['case']] for row in freeze['questions'][3:]]
+    schedule=[[row['tier'],row['case']] for row in freeze['questions'][6 if C114 else 3:]]
     rehearsal=json.loads((WORK/'rehearsal/summary.json').read_text())
     assert rehearsal['real_provider_http']==0 and rehearsal['policy_hash']==digest(POLICY)
-    assert [[row['tier'],row['case']] for row in rehearsal['results']]==schedule and len(schedule)==15
+    assert [[row['tier'],row['case']] for row in rehearsal['results']]==schedule and len(schedule)==(12 if C114 else 15)
     totals=rehearsal['totals']
     take={'http':totals['http'],'qwen':totals['qwen'],'embedding':totals['embedding'],'document':totals['document_embedding']}
     assert take['document']==0
@@ -40,17 +44,21 @@ def main():
     peak=rehearsal['peak_pending_micros']
     if parent['usage']['micros']+worst_settled+peak>LIMITS['micros']:
         raise SystemExit('C113_REHEARSAL_EXCEEDS_MONEY')
-    replay=json.loads((WORK/'q04-replay.json').read_text())
-    assert replay['original_query']==freeze['questions'][3]['query'] and replay['replay_supplier_http']==0
-    assert replay['variants']['corrected']['status']=='verified'
-    browser=json.loads((WORK.parent/'k5/browser-c113-q04.json').read_text())
-    assert len(browser['turns'])==1 and browser['turns'][0]['status']=='verified' and browser['external_requests']==0
+    if not C114:
+        replay=json.loads((WORK/'q04-replay.json').read_text())
+        assert replay['original_query']==freeze['questions'][3]['query'] and replay['replay_supplier_http']==0
+        assert replay['variants']['corrected']['status']=='verified'
+        browser=json.loads((WORK.parent/'k5/browser-c113-q04.json').read_text())
+        assert len(browser['turns'])==1 and browser['turns'][0]['status']=='verified' and browser['external_requests']==0
     baseline={table:int(sql('SELECT COUNT(*) FROM '+table)) for table in ('ai_llm_call_log','refund_application','service_ticket','refund_preview')}
     parent_audit=json.loads((PARENT/'final-audit.json').read_text())
-    assert baseline==parent_audit['counts'] and baseline['ai_llm_call_log']==27
+    assert baseline==parent_audit['counts'] and baseline['ai_llm_call_log']==(43 if C114 else 27)
     assert baseline['refund_application']==baseline['service_ticket']==0
     present=set(sql('SELECT call_id FROM ai_llm_call_log').split())
-    assert present=={row['call_id'] for row in parent_audit['ledger']['attempts']}
+    expected={row['call_id'] for row in parent_audit['ledger']['attempts']}
+    if C114:
+        expected.update(row['call_id'] for row in json.loads((SOURCE/'final-audit.json').read_text())['ledger']['attempts'])
+    assert present==expected
     assert not (WORK/'ledger/budget.sqlite').exists()
     index_files={}
     for directory in ('index','faq-index'):
@@ -68,10 +76,10 @@ def main():
         'verify-knowledge-c112.py','verify_knowledge_c112_browser.cjs','s6_eval_browser.cjs','freeze-knowledge-c113.py'))
     paths.extend([ROOT/'scripts/fixtures/knowledge-k5/freeze.json',ROOT/'scripts/fixtures/knowledge-k5/corpus.json',
                   ROOT/'java-business-api/target/after-sales-business-api-0.1.0-SNAPSHOT.jar'])
-    tls=json.loads((PARENT/'tls-preflight.json').read_text())
+    tls=json.loads(((WORK if C114 else SOURCE)/'tls-preflight.json').read_text())
     assert tls['host']==POLICY['host'] and tls['provider_http']==0 and tls['tls']=='TLSv1.3'
-    gate={'authorization':'C113','freeze':FREEZE,'policy':digest(POLICY),'plan_contract':digest(PLAN_SOURCE_CONTRACT),
-          'schedule':schedule,'predecessor_sha':parent['sha256'],'source_mapping_sha':sha(PARENT/'sources.json'),
+    gate={'authorization':AUTH,'freeze':FREEZE,'policy':digest(POLICY),'plan_contract':digest(PLAN_SOURCE_CONTRACT),
+          'schedule':schedule,'per_case_rehearsal':[{k:row[k] for k in ('tier','case','http','qwen','embedding')} for row in rehearsal['results']],'predecessor_sha':parent['sha256'],'source_mapping_sha':sha(SOURCE/'sources.json'),
           'offline_gates_passed':True,'tls_passed':True,'baseline_counts':baseline,'rehearsal':take,
           'max_rehearsed_pending_micros':peak,'conservative_cumulative_micros':parent['usage']['micros']+worst_settled+peak,
           'code_hashes':{str(p.relative_to(ROOT)):sha(p) for p in paths},'index_hashes':index_files}

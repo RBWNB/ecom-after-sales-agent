@@ -40,7 +40,8 @@ def predecessor_summary(path, sha256):
             db.row_factory = sqlite3.Row
             batch = db.execute('SELECT * FROM c112_batch WHERE id=1').fetchone()
             rows = db.execute('SELECT * FROM c112_http').fetchall()
-    if (batch is None or batch['authorization']!='C112' or batch['test_only'] or batch['state']!='HALTED'
+            inherited = json.loads(db.execute('SELECT record FROM c113_lineage WHERE id=1').fetchone()[0])['usage'] if batch and batch['authorization']=='C113' else dict.fromkeys(LIMITS,0)
+    if (batch is None or batch['authorization'] not in ('C112','C113') or batch['test_only'] or batch['state']!='HALTED'
             or not batch['halt'] or batch['policy']!=digest(POLICY) or batch['freeze']!=FREEZE or batch['limits']!=digest(LIMITS)):
         raise KnowledgeLiveError('C113_PARENT_BINDING')
     if any(row['state']!='SETTLED' or row['settled'] is None or not 0<=row['settled']<=row['reserved'] for row in rows):
@@ -48,7 +49,9 @@ def predecessor_summary(path, sha256):
     usage = {'http':len(rows), 'qwen':sum(r['kind']=='qwen' for r in rows),
              'embedding':sum(r['kind']=='embedding' for r in rows), 'document':sum(r['operation']=='document' for r in rows),
              'micros':sum(r['settled'] for r in rows)}
-    if usage != PARENT_USAGE:
+    usage = {k:v+inherited[k] for k,v in usage.items()}
+    expected_usage = {'http':43,'qwen':17,'embedding':26,'document':9,'micros':60334} if batch['authorization']=='C113' else PARENT_USAGE
+    if usage != expected_usage:
         raise KnowledgeLiveError('C113_PARENT_USAGE_MISMATCH')
     return {'run_id':str(uuid.UUID(batch['run_id'])), 'sha256':sha256, 'usage':usage, 'halt':batch['halt']}
 
@@ -57,15 +60,17 @@ def now():return datetime.now(timezone.utc).isoformat()
 
 class KnowledgePaidLedger:
     """C112-only cumulative durable money/counts/halt; opening a different run never resets a claimed batch."""
-    def __init__(self,path,*,test_only=False,predecessor_sha256=None):
+    def __init__(self,path,*,test_only=False,predecessor_sha256=None,authorization=None):
         self.path=Path(path).resolve();self.test_only=test_only;self.lock=threading.RLock()
         base = Path(__file__).resolve().parents[3]/'work/knowledge'
         continued = predecessor_sha256 is not None
         if continued and test_only:
             raise KnowledgeLiveError('C113_TEST_LINEAGE_FORBIDDEN')
-        self.authorization = 'C113' if continued else 'C112'
-        parent = base/'k5-live-c112/ledger/budget.sqlite'
-        expected = base/('k5-live-c113' if continued else 'k5-live-c112')/'ledger/budget.sqlite'
+        self.authorization = authorization or ('C113' if continued else 'C112')
+        if self.authorization not in ('C112','C113','C114') or (self.authorization=='C114' and not continued):
+            raise KnowledgeLiveError('C114_LINEAGE_REQUIRED')
+        parent = base/('k5-live-c113' if self.authorization=='C114' else 'k5-live-c112')/'ledger/budget.sqlite'
+        expected = base/('k5-live-'+self.authorization.lower())/'ledger/budget.sqlite'
         if not test_only and (self.path!=expected or Path(path).is_symlink()):
             raise KnowledgeLiveError('C112_LEDGER_PATH')
         self.inheritance = predecessor_summary(parent,predecessor_sha256) if continued else None

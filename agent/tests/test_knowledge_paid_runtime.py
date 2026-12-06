@@ -140,3 +140,36 @@ class KnowledgePaidRuntimeTest(unittest.IsolatedAsyncioTestCase):
             from after_sales_agent.live_budget import BudgetError
             with self.assertRaisesRegex(BudgetError,'successor_already_claimed'):
                 module.KnowledgePaidLedger(child,predecessor_sha256=reference['sha256'])
+
+    async def test_c114_inherits_c113_and_preserves_remaining_caps(self):
+        from unittest.mock import patch
+        import uuid
+        from after_sales_agent import knowledge_paid_budget as module
+        root=Path(self.temp.name)
+        parent=root/'work/knowledge/k5-live-c113/ledger/budget.sqlite'
+        parent.parent.mkdir(parents=True)
+        reference={'run_id':str(uuid.uuid4()),'sha256':'b'*64,'usage':{'http':43,'qwen':17,'embedding':26,'document':9,'micros':60334},'halt':'semantic_stop'}
+        with patch.object(module,'__file__',str(root/'agent/src/pkg/budget.py')), patch.object(module,'predecessor_summary',return_value=reference):
+            child=module.KnowledgePaidLedger(root/'work/knowledge/k5-live-c114/ledger/budget.sqlite',predecessor_sha256=reference['sha256'],authorization='C114')
+            try:
+                self.assertEqual(child.inherited,reference['usage'])
+                child.claim()
+                child.inherited['http']=120
+                with self.assertRaisesRegex(KnowledgeLiveError,'HTTP_LIMIT'):
+                    child.reserve(call_id='x',kind='embedding',operation='query',case_id='Q07',tier='C',turn_id=None,thread_id=None,node='query',request_hash='a'*64)
+                self.assertEqual(child.snapshot()['attempts'],[])
+            finally:child.close()
+
+    async def test_c114_semantic_mismatch_continues_but_service_halt_remains(self):
+        from after_sales_agent.knowledge_paid_transport import check_paid_knowledge_outcome,stop_paid_model
+        runtime=self.runtime();model=runtime.create_model_adapter()
+        try:
+            runtime.current={'tier':'C','case':'Q07'}
+            runtime.ledger.authorization='C114'
+            check_paid_knowledge_outcome(model,'missing_evidence')
+            self.assertTrue(runtime.ledger.active())
+            stop_paid_model(model,'C112_KNOWLEDGE_SERVICE_OR_GATE_FAILURE')
+            self.assertFalse(runtime.ledger.active())
+        finally:
+            for client in runtime.clients:await client.aclose()
+            runtime.sync_client.close()

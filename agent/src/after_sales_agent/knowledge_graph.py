@@ -61,7 +61,16 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
     async def call(flow, stage, payload):
         check_deadline(flow)
         payload = {'system': KNOWLEDGE_PROMPT, **payload}
-        return await asyncio.wait_for(adapter.knowledge(stage, payload), timeout=min(remaining_seconds(), flow['deadline_at'] - time.time()))
+        result = await asyncio.wait_for(adapter.knowledge(stage, payload), timeout=min(remaining_seconds(), flow['deadline_at'] - time.time()))
+        # Private bounded structural observations only. No free-text model reasoning or document body.
+        import hashlib
+        raw = json.dumps(result, ensure_ascii=False, sort_keys=True, default=str)
+        flow.setdefault('trace', []).append({'stage': stage, 'round': flow['rounds'],
+            'response_sha256': hashlib.sha256(raw.encode()).hexdigest(),
+            'fields': sorted(k for k in result if k in ('facts','followups','scope','claims','reviews')) if isinstance(result,dict) else [],
+            'source_ids': sorted(flow.get('evidence',{})),
+            'counts': {k:len(result[k]) for k in ('facts','followups','claims','reviews') if isinstance(result,dict) and isinstance(result.get(k),list)}})
+        return result
 
     async def prepare(state):
         previous = state.get('knowledge_state') or {}
@@ -182,6 +191,10 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
                 decision = KnowledgeDecision.model_validate(proposal)
             except ValidationError as error:
                 raise binding_schema_error(error) from None
+            followup_trace=[{'relation_id_sha256': __import__('hashlib').sha256(p.relation_id.encode()).hexdigest(),
+                'aspect': p.aspect if p.aspect in flow['catalog'].get('aspect_terms',{}) else 'unknown',
+                'accepted':False,'reason':'not_eligible'} for p in decision.followups]
+            flow['trace'][-1]['followups']=followup_trace
             for proposed in decision.facts:
                 fact = bind_fact(proposed.model_dump(), flow['evidence']); flow['facts'][fact_id(fact)] = fact
             choices = supported_claims(flow['facts'], flow['entities'], flow['aspects'])
@@ -205,18 +218,23 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
                 elif flow['budget'].get('exhausted'): reason = flow['budget']['exhausted']
                 elif flow['rounds'] >= limits.rounds: reason = 'rounds'
                 elif multihop and flow['catalog'].get('capabilities',{}).get('multihop') and flow['missing_aspects']:
-                    for proposal in decision.followups:
+                    for proposal_index, proposal in enumerate(decision.followups):
+                        observation=followup_trace[proposal_index]
                         relation = flow['facts'].get(proposal.relation_id)
                         if (relation is None or relation['predicate']!='uses_material' or relation['subject'] not in flow['entities']['products']
                                 or proposal.aspect not in flow['missing_aspects'] or proposal.aspect not in flow['catalog'].get('aspect_terms', {})):
+                            observation['reason']='relation_or_aspect_binding'
                             continue
                         word=flow['catalog']['aspect_terms'][proposal.aspect][0]
                         query=relation['value']+' '+word
                         if any(q['query'].casefold().strip()==query.casefold().strip() for q in flow['subquestions']):
+                            observation['reason']='repeated_query'
                             reason='repeated_query'; phase='draft'; break
-                        if len(flow['subquestions'])>=limits.queries: reason='queries'; break
+                        if len(flow['subquestions'])>=limits.queries:
+                            observation['reason']='queries'; reason='queries'; break
                         flow['subquestions'].append(dict(query=query, aspect=proposal.aspect, target=relation['value'],
                             dependencies=[proposal.relation_id], state='pending', parallel=False))
+                        observation.update(accepted=True,reason='admitted')
                         phase='retrieve'; reason=''
                 flow.update(phase=phase, stop_reason=reason)
         except KnowledgeLimit as error:
@@ -225,6 +243,7 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
             # This field stays in private checkpoint state and is never projected into SSE events.
             if isinstance(error, KnowledgeBindingError):
                 flow['assessment_diagnostic'] = dict(error.detail)
+                flow.setdefault('trace',[]).append({'stage':'assess','rejection':dict(error.detail)})
             stop_paid_model(adapter,'C112_KNOWLEDGE_SERVICE_OR_GATE_FAILURE')
             flow.update(phase='publish', status='unavailable', stop_reason='assessment_failure')
         return {'knowledge_state': flow}
@@ -261,6 +280,9 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
                 if (item.entity_supported and item.conditions_supported and item.combination_supported
                         and item.source_ids==claim_sources(claim,flow['facts'])):
                     accepted.append(claim)
+            flow.setdefault('trace',[]).append({'stage':'verify_binding','accepted':len(accepted),'rejected':len(flow['claims'])-len(accepted),
+                'checks':[{'entity':r.entity_supported,'conditions':r.conditions_supported,'combination':r.combination_supported,
+                    'source_binding':r.source_ids==claim_sources(r.claim.model_dump(),flow['facts'])} for r in review.reviews]})
             flow['accepted_claims']=accepted
             flow['rejected_claims']=len(flow['claims'])-len(accepted)+flow.get('draft_rejected',0)
             covered=covered_aspects(accepted,flow['facts'],flow['aspects'],flow['entities'])

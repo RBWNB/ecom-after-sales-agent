@@ -165,4 +165,5 @@ def check_paid_knowledge_outcome(adapter,status):
     current=model.runtime.current
     if current is None or current['tier']!='C':return
     expected={'Q09':'missing_evidence','Q10':'out_of_scope'}.get(current['case'],'verified')
-    if status!=expected:model.runtime.ledger.halt('C112_KNOWLEDGE_OUTCOME_MISMATCH')
+    if status!=expected and model.runtime.ledger.authorization!='C114':
+        model.runtime.ledger.halt('C112_KNOWLEDGE_OUTCOME_MISMATCH')

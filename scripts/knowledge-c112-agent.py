@@ -13,10 +13,11 @@ from after_sales_agent.knowledge_paid_runtime import KnowledgePaidRuntime
 from after_sales_agent.api import app
 from fastapi import HTTPException
 
-continued=os.getenv('KNOWLEDGE_C113_CONTINUATION')=='true'
+c114=os.getenv('KNOWLEDGE_C114_CONTINUATION')=='true'
+continued=c114 or os.getenv('KNOWLEDGE_C113_CONTINUATION')=='true'
 parent=root/'work/knowledge/k5-live-c112'
-work=parent.with_name('k5-live-c113') if continued else parent
-authorization='C113' if continued else 'C112'
+work=parent.with_name('k5-live-c114' if c114 else 'k5-live-c113') if continued else parent
+authorization='C114' if c114 else 'C113' if continued else 'C112'
 freeze=json.loads((root/'scripts/fixtures/knowledge-k5/freeze.json').read_text())
 assert hashlib.sha256((root/'scripts/fixtures/knowledge-k5/corpus.json').read_bytes()).hexdigest()==freeze['corpus_sha256']
 assert freeze['freeze_digest']==FREEZE and digest({k:v for k,v in freeze.items() if k!='freeze_digest'})==FREEZE
@@ -42,11 +43,11 @@ if continued:
     from after_sales_agent.knowledge_claims import PLAN_SOURCE_CONTRACT
     assert launch['plan_contract']==digest(PLAN_SOURCE_CONTRACT), 'C113_PLAN_DRIFT'
     assert launch['policy']==digest(POLICY), 'C113_POLICY_DRIFT'
-    assert launch['schedule']==[[row['tier'],row['case']] for row in freeze['questions'][3:]], 'C113_SCHEDULE_DRIFT'
+    assert launch['schedule']==[[row['tier'],row['case']] for row in freeze['questions'][6 if c114 else 3:]], 'C113_SCHEDULE_DRIFT'
     assert launch['source_mapping_sha']==hashlib.sha256((parent/'sources.json').read_bytes()).hexdigest()
     for name,checksum in launch['index_hashes'].items():
         assert hashlib.sha256((work/name).read_bytes()).hexdigest()==checksum, 'C113_INDEX_DRIFT'
-ledger=KnowledgePaidLedger(work/'ledger/budget.sqlite',predecessor_sha256=launch['predecessor_sha'] if continued else None)
+ledger=KnowledgePaidLedger(work/'ledger/budget.sqlite',predecessor_sha256=launch['predecessor_sha'] if continued else None,authorization=authorization)
 ledger.claim()
 try:
     # This is the only actual Key-file reader in the C112 path; other dotenv fields are never loaded into the environment.

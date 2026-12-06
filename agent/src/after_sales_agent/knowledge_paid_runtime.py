@@ -87,7 +87,7 @@ class KnowledgePaidRuntime:
     """C112 claimed-ledger capability; expose only frozen cases and inspectable results, never credentials or free tools."""
     offline=False
     def __init__(self,root,ledger,api_key,mapping,*,inner=None):
-        self.root=Path(root);self.work=(ledger.path.parent/'test-runtime') if ledger.test_only else self.root/'work/knowledge'/('k5-live-c113' if ledger.inheritance else 'k5-live-c112')
+        self.root=Path(root);self.work=(ledger.path.parent/'test-runtime') if ledger.test_only else self.root/'work/knowledge'/('k5-live-'+ledger.authorization.lower())
         self.work.mkdir(parents=True,exist_ok=True,mode=0o700)
         self.ledger=ledger;self.api_key=api_key;self.mapping=mapping;self.inner=inner
         self.freeze=json.loads((self.root/'scripts/fixtures/knowledge-k5/freeze.json').read_text())
@@ -95,7 +95,7 @@ class KnowledgePaidRuntime:
         if ledger.test_only:self.offline=True
         self.target=PaidKnowledgeTarget(ledger,'knowledge_k5_live_c112');self.target.verify()
         self.index_case=ContextVar('c112_index_case',default=None);self.current=None;self.cursor=0;self.clients=[];self.app=None;self.records=[]
-        self.schedule=[{'tier':r['tier'],'case':r['case'],'query':r['query']} for r in self.freeze['questions'][3 if ledger.inheritance else 0:]]
+        self.schedule=[{'tier':r['tier'],'case':r['case'],'query':r['query']} for r in self.freeze['questions'][6 if ledger.authorization=='C114' else 3 if ledger.inheritance else 0:]]
         self.embeddings=PaidEmbeddings(self)
     def verify_environment(self):
         required={'KNOWLEDGE_LIVE_ENABLED':'true','KNOWLEDGE_QUERY_MODE':'c112','KNOWLEDGE_INDEX_MODE':'c112','KNOWLEDGE_INDEX_COLLECTION':'knowledge_k5_live_c112',
@@ -208,12 +208,32 @@ class KnowledgePaidRuntime:
         if not self.ledger.active() or self.current is not None or index!=self.cursor or index>=len(self.schedule):raise KnowledgeLiveError('C112_CASE_ORDER')
         jobs=getattr(getattr(self.app.state,'conversations',None),'jobs',{})
         if jobs:raise KnowledgeLiveError('C112_CASE_BUSY')
+        if self.ledger.authorization=='C114':
+            gate=json.loads((self.work/'launch-check.json').read_text())
+            projected=gate['per_case_rehearsal'][index]
+            snapshot=self.ledger.snapshot();rows=snapshot['attempts']
+            from after_sales_agent.knowledge_paid_budget import LIMITS
+            for kind in ('http','qwen','embedding'):
+                used=len(rows) if kind=='http' else sum(r['kind']==kind for r in rows)
+                if used+self.ledger.inherited[kind]+projected[kind]>LIMITS[kind]:
+                    self.ledger.halt('C114_NEXT_CASE_COUNT_LIMIT')
+                    raise KnowledgeLiveError('C114_NEXT_CASE_COUNT_LIMIT')
+            from after_sales_agent.knowledge_live import reservation
+            if snapshot['spent_or_reserved_micros']+reservation('qwen')>LIMITS['micros']:
+                self.ledger.halt('C114_NEXT_CASE_MONEY_LIMIT')
+                raise KnowledgeLiveError('C114_NEXT_CASE_MONEY_LIMIT')
         self.current=dict(self.schedule[index]);return self.current
     async def finish_case(self,accepted):
         if self.current is None or not self.current.get('dispatched'):raise KnowledgeLiveError('C112_CASE_NOT_DISPATCHED')
         log=await self.sink.flush()
         if not log['reconciled']:self.ledger.halt('C112_LOG_MISMATCH')
-        if not accepted:self.ledger.halt('C112_CASE_NOT_ACCEPTED')
+        if not accepted and self.ledger.authorization!='C114':self.ledger.halt('C112_CASE_NOT_ACCEPTED')
+        if self.ledger.authorization=='C114':
+            conversations=self.app.state.conversations
+            snapshot=await conversations.graph.aget_state(conversations.config(self.current['thread_id']))
+            flow=snapshot.values.get('knowledge_state') or {}
+            trace={k:flow.get(k) for k in ('trace','assessment_diagnostic','stop_reason','rounds','budget','missing_aspects')}
+            (self.work/('trace-'+str(self.cursor).zfill(2)+'.json')).write_text(json.dumps(trace,ensure_ascii=False,indent=2))
         self.work.joinpath('cases').mkdir(exist_ok=True)
         (self.work/'cases'/f'{self.cursor:02d}.json').write_text(json.dumps({'case':self.current,'accepted':accepted,'logs':log,'ledger':self.ledger.snapshot()},ensure_ascii=False,indent=2))
         self.cursor+=1;self.current=None

@@ -99,6 +99,8 @@ class KnowledgeMultihopTest(unittest.IsolatedAsyncioTestCase):
     def answer(self,result):return next(e for e in result['events'] if e['type']=='knowledge_answer')
     async def test_two_hop_relation_then_material_rule_with_both_bound_quotes(self):
         result=await self.ask('A17可以滚筒烘干吗？');flow=result['knowledge_state'];answer=self.answer(result)
+        self.assertTrue(any(p.get('accepted') for row in flow['trace'] for p in row.get('followups',[])))
+        self.assertFalse(any('trace' in e or 'response_sha256' in e for e in result['events']))
         self.assertEqual(answer['status'],'verified');self.assertEqual(flow['rounds'],2)
         self.assertEqual(self.adapter.calls,['plan','plan','draft','verify'])
         self.assertEqual({s['version_id'] for s in answer['citations']},{self.a,self.f})
