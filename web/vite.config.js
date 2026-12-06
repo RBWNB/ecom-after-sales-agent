@@ -1,8 +1,17 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { fileURLToPath } from 'node:url'
 
 export default defineConfig({
   plugins: [vue()],
+  build: {
+    rolldownOptions: {
+      input: {
+        portal: fileURLToPath(new URL('./index.html', import.meta.url)),
+        customerPrototype: fileURLToPath(new URL('./prototype/customer/index.html', import.meta.url)),
+      },
+    },
+  },
   envDir: process.env.S5_VITE_DISABLE_DOTENV === '1' ? false : undefined,
   server: {
     proxy: {
