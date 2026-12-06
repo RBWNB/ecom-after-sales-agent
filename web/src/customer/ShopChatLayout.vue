@@ -32,7 +32,7 @@ onMounted(() => { title.value?.focus({ preventScroll: true }); scrollToLatest() 
         <div class="welcome"><span class="agent-icon"><Headset /></span><div><small>{{ shop.name }} · 智能客服</small><p>{{ greeting }}</p></div></div>
         <div v-for="(line, index) in messages" :key="index" class="line" :class="line.who">
           <template v-if="line.who === 'system'"><span>{{ line.text }}</span></template>
-          <template v-else><small>{{ { user: '我', assistant: '智能客服', staff: '本店坐席' }[line.who] }}</small><p>{{ line.text }}</p><details v-for="(source, sourceIndex) in line.citations || []" :key="sourceIndex" class="chat-source"><summary>{{ source.title || '查看引用来源' }}</summary><p>{{ source.quote }}</p></details></template>
+          <template v-else><small>{{ { user: '我', assistant: '智能客服', staff: '本店坐席' }[line.who] }}</small><slot v-if="line.shipment" name="shipment" :snapshot="line.shipment" /><p v-else>{{ line.text }}</p><details v-for="(source, sourceIndex) in line.citations || []" :key="sourceIndex" class="chat-source"><summary>{{ source.title || '查看引用来源' }}</summary><p>{{ source.quote }}</p></details></template>
         </div>
       </div>
       <slot name="composer" />

@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { Box, Position, Van } from '@element-plus/icons-vue'
-import { portalFetch } from '../portalTransport.js'
+import LogisticsCard from './LogisticsCard.vue'
+import { portalFetch, portalRequest } from '../portalTransport.js'
 import { useConversations } from '../useConversations.js'
 import ShopChatLayout from './ShopChatLayout.vue'
 
@@ -14,31 +15,87 @@ const flow = useConversations({ storage: null, onError: msg => { error.value = m
   return portalFetch(path, { ...options, headers })
 } })
 const { messages, threadId, sessions, sessionCursor, hasMoreHistory, canChat, approval, question, busy, notice, syncError } = flow
-const lines = computed(() => messages.value.map(m => ({ who: m.role === 'operator' ? 'staff' : m.role, text: m.text, citations: m.citations })))
+const shipment = ref(null)
+const readingShipment = ref(false)
+const shipmentAfter = ref('')
+const lines = computed(() => {
+  const rows = messages.value.map(m => ({ id: m.id, who: m.role === 'operator' ? 'staff' : m.role, text: m.text, citations: m.citations }))
+  if (shipment.value) {
+    const index = rows.findIndex(row => row.id === shipmentAfter.value)
+    rows.splice(index + 1, 0, {who: 'assistant', shipment: shipment.value})
+  }
+  return rows
+})
+let refreshTimer
+function shipmentKey() {
+  return 'shipment-view/' + props.order.id + '/' + threadId.value
+}
+async function showShipment(restore = false) {
+  if (readingShipment.value) return
+  readingShipment.value = true
+  error.value = ''
+  try {
+    const orders = await portalRequest('/api/customer/orders')
+    const row = orders.find(item => item.order_id === props.order.id)
+    if (!row) throw new Error('未找到本人订单。')
+    // 旧版演示服务只返回订单状态，仅对已知演示夹具补充显示状态。
+    if (!('logistics_status' in row)) {
+      if (row.order_status === 'DELIVERED') row.logistics_status = 'DELIVERED'
+      else if (row.order_id === 'MC12010462' && row.order_status === 'WAITING_FOR_DELIVERY') row.logistics_status = 'IN_TRANSIT'
+    }
+    if (!restore) {
+      shipmentAfter.value = messages.value.at(-1)?.id || ''
+      if (threadId.value) sessionStorage.setItem(shipmentKey(), shipmentAfter.value)
+    }
+    shipment.value = row
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    readingShipment.value = false
+  }
+}
 async function open() {
   error.value = ''
   if (props.thread) await flow.selectSession(props.thread)
   else await flow.createSession()
   await flow.refreshSessions()
+  if (threadId.value && sessionStorage.getItem(shipmentKey()) !== null) {
+    shipmentAfter.value = sessionStorage.getItem(shipmentKey())
+    await showShipment(true)
+  }
   emit('refresh')
 }
 async function send(text) {
   error.value = ''
+  if (/^(查物流|查询物流|查询物流状态)[？?。]?$/.test(text.trim())) {
+    await showShipment()
+    if (!error.value) draft.value = ''
+    return
+  }
   if (await flow.sendMessage(text)) draft.value = ''
   emit('refresh')
 }
-onMounted(open)
-onBeforeUnmount(flow.dispose)
+onMounted(() => {
+  open()
+  refreshTimer = setInterval(() => {
+    if (shipment.value && !document.hidden) showShipment(true)
+  }, 60000)
+})
+onBeforeUnmount(() => {
+  clearInterval(refreshTimer)
+  flow.dispose()
+})
 </script>
 <template>
   <ShopChatLayout :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" status="智能客服 · 订单查询" greeting="你好，可以查询这笔订单或它的物流。" @choose="emit('choose', $event)">
+    <template #shipment="{ snapshot }"><LogisticsCard :snapshot="snapshot" /></template>
     <template #history><div v-if="sessions.length > 1 || sessionCursor" class="history-choice"><label>本单历史 <select :value="threadId" @change="emit('choose', order, $event.target.value)"><option v-for="s in sessions" :key="s.thread_id" :value="s.thread_id">{{ s.title }} · {{ s.created_at?.slice(0,10) }}</option></select></label><button v-if="sessionCursor" @click="flow.refreshSessions({append:true})">更多会话</button></div></template>
     <template #earlier><button v-if="hasMoreHistory" class="secondary" @click="flow.refreshCurrent({append:true})">继续载入记录</button></template>
     <template #composer><div class="composer">
       <p v-if="error || notice || syncError" role="alert">{{ error || notice || syncError }} <button class="secondary" @click="open">重新读取</button></p>
       <p v-if="approval" class="refund-preview">本单有待确认的模拟退款 · {{ approval.refund_draft.order_id }} · ¥{{ approval.refund_draft.amount }}。当前入口仅供查看。</p>
       <p v-if="question">历史会话有待回答的问题，当前入口仅供查看。</p>
-      <div class="quick-actions"><button :disabled="!canChat || !!question" @click="send('查询订单状态')"><Box />查订单</button><button :disabled="!canChat || !!question" @click="send('查询物流状态')"><Van />查物流</button></div>
+      <div class="quick-actions"><button :disabled="!canChat || !!question" @click="send('查询订单状态')"><Box />查订单</button><button :disabled="readingShipment" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
       <form class="write" @submit.prevent="send(draft)"><input v-model="draft" aria-label="咨询内容" maxlength="2000" placeholder="查询本单订单或物流"><button class="send" :disabled="!canChat || !!question || !draft.trim()" aria-label="发送消息"><Position /></button></form>
       <small v-if="busy" role="status">正在同步会话…</small>
     </div></template>

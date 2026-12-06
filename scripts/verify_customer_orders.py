@@ -92,7 +92,11 @@ def main():
             login(lin, "buyer-lin", passwords["buyer-lin"])
             login(zhou, "buyer-zhou", passwords["buyer-zhou"])
             assert [r["order_id"] for r in zhou.get("/api/customer/orders").raise_for_status().json()] == ["MC12010999"]
-            assert len(lin.get("/api/customer/orders").raise_for_status().json()) == 3
+            orders = lin.get("/api/customer/orders").raise_for_status().json()
+            assert len(orders) == 3
+            assert all(row["last_event_at"].endswith("Z") and row["last_event_summary"] for row in orders)
+            lamp_order = next(row for row in orders if row["order_id"] == "MC12010462")
+            assert lamp_order["logistics_status"] == "IN_TRANSIT"
             def scope(order): return {"X-After-Sales-Order": order}
             order = scope("QH12050318")
             thread = lin.post("/api/agent/sessions", headers=order).raise_for_status().json()["thread_id"]
