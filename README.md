@@ -13,7 +13,7 @@
 
 这是一个模拟完整电商售后场景的项目：客户在聊天窗口里说"快递没收到，帮我退款并投诉"，系统会查询订单和物流、检索售后政策并给出带引用的回答，符合退款条件时生成退款草稿，等客户明确确认后才真正提交；客户明确要求投诉或转人工时，系统创建工单或进入人工排队，由坐席领取后实时聊天。
 
-系统由三个服务组成：Vue 前端、Java 业务服务、Python 智能体，MySQL 和 Chroma 由 Docker Compose 提供。默认使用 Mock 模型，不需要任何 API Key 就能离线跑通全部流程。所有订单、物流、退款均为合成演示数据，不接真实支付和物流。
+系统由三个服务组成：Vue 前端、Java 业务服务、Python 智能体，MySQL、Chroma 和 Redis 由 Docker Compose 提供。默认使用 Mock 模型，不需要任何 API Key 就能离线跑通全部流程。所有订单、物流、退款均为合成演示数据，不接真实支付和物流。
 
 ## 功能特性
 
@@ -21,10 +21,12 @@
 
 - 订单 / 物流查询，多轮对话，会话历史刷新和重启后可恢复
 - FAQ 政策问答：RAG 检索 + 证据支持度分级 + 原文引用
+- 文档知识问答：混合召回 + 来源卡原文引用 + 追问，受控多跳跨文档推理逐结论核验（能力默认关闭）
 - 退款预检 → 草稿确认（HITL）→ 幂等提交，金额由服务端计算，客户只能改原因和备注
 - 明确投诉自动建单，支持"退款并投诉"组合诉求，确认后返回双回执
 - 会话内申请转人工，排队等待坐席接入
 - 退款确认卡置顶固定并带阶段进度视图，关键操作不会被消息流刷走
+- 移动端窄屏与无障碍细节修正，退款事实与恢复入口更清晰
 
 **坐席端**
 
@@ -39,6 +41,7 @@
 - 客户 / 坐席账号管理（Sa-Token 登录，角色隔离）
 - 跨用户对话记录分页查阅，每次查阅写入审计
 - 日志中心：登录、业务操作、智能体运行、模型调用四类日志分页查询，运行可关联调用明细与公开执行事件，读取留审计
+- 文档知识库：TXT / MD / DOCX / PDF 上传、禁网容器解析与预览确认、父子分块整版发布、版本管理与逻辑删除
 - FAQ 知识库维护：新增、查看、删除，向量索引增量同步与失败重试
 
 ## 系统架构
@@ -49,7 +52,8 @@ flowchart LR
     J -->|"SSE 事件代理"| A["Python 智能体<br/>FastAPI + LangGraph"]
     A -->|"内部工具调用"| J
     J --> DB[("MySQL 8.4<br/>订单 / 账号 / 退款 / 工单")]
-    A --> CH[("Chroma<br/>FAQ 向量索引")]
+    J --> RD[("Redis 7.4<br/>父段缓存，可重建")]
+    A --> CH[("Chroma<br/>FAQ / 文档向量索引")]
     A --> SQ[("SQLite<br/>会话 checkpoint")]
     A -.->|"可选，默认 Mock"| LLM["Qwen / DashScope"]
 ```
@@ -61,6 +65,8 @@ flowchart LR
 - FAQ 的证据核验与业务核验相互独立，回答引用必须来自本轮检索到的真实原文
 - 写入操作带幂等键和审计，结果未知时暂停等待核对，不自动重提
 - 人工与 AI 两渠道退款共用同一审核队列，顾客补充产生版本，批准前在订单锁内复验金额与规则
+- 文档解析在禁网、只读、无特权的 Linux 容器内执行；知识结论逐条门禁，缺证移除、冲突失败关闭，输出前 Java 最后复核
+- Redis 只做可重建的父段缓存，不承载会话状态、向量或消息队列
 
 ## 技术栈
 
@@ -69,7 +75,7 @@ flowchart LR
 | 前端 | Vue 3 + Element Plus + Vite | 3.5 / 2.14 / 8.3 |
 | 业务服务 | Spring Boot WebFlux + MyBatis-Plus + Sa-Token + Flyway | 3.5.16 / 3.5.17 / 1.46 |
 | 智能体 | FastAPI + LangGraph（SQLite checkpoint） | 0.143 / 1.2 |
-| 存储 | MySQL（业务数据）+ Chroma（FAQ 向量） | 8.4.13 / 1.5.9 |
+| 存储 | MySQL（业务数据）+ Chroma（FAQ / 文档向量）+ Redis（父段缓存） | 8.4.13 / 1.5.9 / 7.4.12 |
 | 模型 | Qwen Plus + text-embedding-v4（可选，默认 Mock） | DashScope |
 | 运行时 | JDK 21 · Python 3.13.16 · Node 24.19.0 | 见 `.python-version` / `.nvmrc` |
 
@@ -108,7 +114,7 @@ test -e .env || cp deploy/release.env.example .env
 docker compose up -d --wait --wait-timeout 120
 ```
 
-启动 MySQL 和 Chroma 并等待健康检查通过。业务表由 Java 启动时通过 Flyway 自动创建或升级。迁移与逐版说明集中在 [db/migrations.sql](java-business-api/src/main/resources/db/migrations.sql)。
+启动 MySQL、Chroma 和 Redis 并等待健康检查通过。业务表由 Java 启动时通过 Flyway 自动创建或升级，迁移与逐版说明集中在 [db/migrations.sql](java-business-api/src/main/resources/db/migrations.sql)。
 
 ### 4. 启动三个应用
 
@@ -129,6 +135,7 @@ docker compose up -d --wait --wait-timeout 120
 | Agent 健康检查 | http://127.0.0.1:8000/health |
 | MySQL | 127.0.0.1:3309，库名 `after_sales_v10` |
 | Chroma | http://127.0.0.1:8001/ |
+| Redis | 127.0.0.1:6379，仅父段缓存，可随时重建 |
 
 ### 默认账号与演示流程
 
@@ -137,6 +144,7 @@ docker compose up -d --wait --wait-timeout 120
 3. 另开一个浏览器（或无痕窗口）登录客户，发送"快递没收到，帮我退款并投诉"：先出现金额只读的退款草稿，确认后拿到退款 + 工单双回执，刷新页面数据仍在
 4. 客户在同一会话里申请人工；登录坐席，在"人工接待"领取会话即可实时聊天，也可以在共享队列里推进工单状态
 5. 坐席在接待中发送人工退款表单，或在"退款审核"领取队列（通过 / 驳回 / 退回补充）；管理员在"日志中心"查看四类日志
+6. 管理员在"知识库"上传文档并确认发布；按下文开关启用知识能力后，客户可问文档问题并拿到来源卡与追问
 
 ## 默认 Mock 与真实模型
 
@@ -144,14 +152,18 @@ docker compose up -d --wait --wait-timeout 120
 
 要接入真实 Qwen 和 DashScope Embedding，使用开发入口配置 `agent/.env`（Embedding 调用会计费），具体配置见[架构文档](docs/ARCHITECTURE.md)。仓库还保留了无需 Docker 的内存演示入口 `./scripts/run-demo.sh`（固定演示身份），适合快速体验 AI 对话流程。
 
+## 文档知识能力开关
+
+文档知识能力默认关闭，索引发布、检索回答、多跳补查各有独立开关：Java 侧 `knowledge.enabled` / `knowledge.answer.enabled` / `knowledge.multihop.enabled` 与 Agent 侧 `KNOWLEDGE_ANSWER_ENABLED` / `KNOWLEDGE_MULTIHOP_ENABLED` 须两端一致，且要求登录模式。关闭回答时保留单轮来源卡，关闭多跳时仍可单轮核验；索引"已发布"不等于可回答。当前回答路径只允许 Mock，真实模型调用须另行授权，不能靠打开开关启动付费调用。配置与验收边界见[知识库实施记录](docs/KNOWLEDGE_RAG_REPORT.md)。
+
 ## 目录结构
 
 ```
 ├── web/                  # Vue 前端：客户聊天、坐席工作台、管理后台
 ├── java-business-api/    # Java 业务服务：权限、事务、Flyway 迁移、WebSocket
-├── agent/                # Python 智能体：LangGraph、RAG、工具执行、checkpoint
+├── agent/                # Python 智能体：LangGraph、RAG、知识子图、工具执行、checkpoint
 ├── scripts/              # 启动、验证与评测脚本
-├── deploy/               # 端口模板与部署配置
+├── deploy/               # 端口模板、部署配置与禁网解析镜像
 ├── docs/                 # 架构、决策记录与阶段报告
 └── docker-compose.yml    # 唯一 Compose，MySQL + Chroma + Redis
 ```
@@ -169,7 +181,7 @@ docker compose up -d --wait --wait-timeout 120
 | [v1.0 版本说明](docs/RELEASE_V1.0.md) | v1.0 功能范围、环境基线与验收记录 |
 | [客服退款表单与统一审核](docs/STAFF_REFUND_REVIEW_REPORT.md) | v1.1 人工表单、审核队列与验收证据 |
 | [管理员日志中心](docs/ADMIN_LOG_CENTER_REPORT.md) | v1.1 四类日志、关联明细与读取审计 |
-| [文档知识库 K1–K4](docs/KNOWLEDGE_RAG_REPORT.md) | 可选导入、双索引发布、K3混合检索与K4受控依赖补查/逐结论门禁；默认关闭，Mock/Fake不证明真实语义效果，K5未开始 |
+| [文档知识库实施记录](docs/KNOWLEDGE_RAG_REPORT.md) | v1.2 导入、父子分块、混合召回、受控多跳与真实小批边界 |
 | [架构基线](docs/ARCHITECTURE.md) | 技术版本、图流程、API 与数据库设计 |
 | [项目范围](docs/PROJECT_BRIEF.md) | 需求、MVP 与完成状态 |
 | [S7 操作手册](docs/S7_RUNBOOK.md) | 部署、备份与恢复 |
@@ -179,21 +191,15 @@ docker compose up -d --wait --wait-timeout 120
 
 - 本项目为毕业设计演示系统，所有业务数据均为合成数据，退款不涉及真实资金
 - 默认只绑定本机回环地址，公网部署需要自行补充 HTTPS、会话与多实例方案
-- 版本以 tag 标记：`v1.0.0` 为首发基线，当前 `v1.1.0` 新增人工退款表单与统一审核、管理员日志中心和界面升级
+- 版本以 tag 标记：`v1.0.0` 为首发基线，`v1.1.0` 新增人工退款审核与日志中心，当前 `v1.2.0` 新增文档知识库（导入 / 父子分块 / 混合召回 / 受控多跳）、Redis 父段缓存与移动端体验修正
 
-## S7 演示组一次启动（C106/C107）
+## 演示组一次启动（S7）
 
-已有 `after-sales-s7-demo` 命名卷实例用下面命令，同时管理 MySQL、Chroma、Redis；Vue/Java/Agent继续手动启动。仓库仅保留根目录一份Compose，启动与恢复脚本按模式读取同一文件。
+已有命名卷演示实例可用下面的命令同时管理 MySQL、Chroma、Redis；Vue / Java / Agent 仍手动启动。仓库只保留根目录一份 Compose，启动与恢复脚本按模式读取同一文件。
 
 ```bash
 python3 scripts/s7.py up
 python3 scripts/s7.py status
 ```
 
-默认回环端口3309/8001/6379，Redis只是可重建父段缓存。`docker compose up` 仍用于上文发布版的after-sales-v10/data布局，不能当作S7命名卷实例的替代命令。旧配置迁移及备份恢复见[S7操作手册](docs/S7_RUNBOOK.md#统一配置与旧入口迁移c107)。
-
-## 文档问答 K4（无付费验证能力）
-
-K4默认关闭。Agent的 `KNOWLEDGE_ANSWER_ENABLED`、`KNOWLEDGE_MULTIHOP_ENABLED` 与Java的 `knowledge.answer.enabled`、`knowledge.multihop.enabled` 分别控制回答门禁和依赖补查，均须在知识检索开启后显式配置。关闭回答保留K3单轮来源卡，关闭多跳仍可单轮核验。当前回答路径只允许Mock，真实Qwen/Embedding须另批，不能通过开启开关启动付费调用。
-
-本轮独立复验入口为 `scripts/knowledge-k4-server.py`（Java18092/Agent18093/Web15180）、`scripts/prepare-knowledge-k4.py`、`scripts/verify_knowledge_k4_browser.cjs` 和 `scripts/verify-knowledge-k4-evidence.py`，仅使用C99配置与work/knowledge/k4状态。准备脚本会经Java创建合成资料，浏览器restore会创建一条模拟退款预检并停在确认前；不要指向日常演示库。实际结果、首跑失败及未覆盖边界见[报告第10节](docs/KNOWLEDGE_RAG_REPORT.md#10-c108-k4受控多跳与回答门禁2026-12-05)。K5完整验收尚未开始。
+默认回环端口 3309 / 8001 / 6379，Redis 只是可重建父段缓存。`docker compose up` 用于上文发布版的 `after-sales-v10` / `data` 布局，不能当作命名卷实例的替代命令。旧配置迁移及备份恢复见 [S7 操作手册](docs/S7_RUNBOOK.md#统一配置与旧入口迁移c107)。
