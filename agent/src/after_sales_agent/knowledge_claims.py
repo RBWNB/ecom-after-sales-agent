@@ -1,6 +1,7 @@
 """Typed facts, bounded source spans and claim rendering. A model label cannot release free text."""
 from __future__ import annotations
 import hashlib
+import re
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -68,6 +69,35 @@ class KnowledgeReview(StrictKnowledgeModel):
     reviews: list[ClaimReview] = Field(max_length=12)
 
 
+
+# These instructions describe the existing typed and semantic gates.
+PLAN_SOURCE_CONTRACT = """事实绑定约定：
+- 从 source_spans 原样复制同一项的 source_id、start、end。下标为 Python Unicode 字符偏移，end 不包含在引用中，不要自行数下标。
+- 文档 subject 必须逐字使用该来源 metadata 的商品或材料编号，完整引用须包含该编号。不要把「F03材料」、商品标题、店铺名当作编号。FAQ 的 subject 为 shop，仅可用于直接相关的政策。
+- 对材料洗护，引用保留整句适用范围、条件和限制。只对全部使用该材料的商品明确适用时用 material_users，仅纯料适用时用 pure_material_users。材料本身说明用 subject；不从材料名推导商品适用性。
+- 分别提取明确的洗涤与烘干事实。提议后续查询时只能引用 relation_candidates 中与已提议事实完全一致的 relation_id。没有支持的来源或关系就省略该事实或补查。"""
+
+
+class KnowledgeBindingError(ValueError):
+    """Safe private rejection detail. Raw model values and source text never enter this record."""
+
+    def __init__(self, code, source_id, field, expected, actual):
+        super().__init__(code)
+        self.detail = {'code':code,'source_id':source_id if isinstance(source_id,str) and re.fullmatch(r'e[1-9][0-9]{0,5}',source_id) else None,
+                       'field':field,'expected':expected,'actual':actual}
+
+
+def binding_schema_error(error):
+    """Summarize one structural error without Pydantic's raw input or exception text."""
+    if not hasattr(error,'errors'):
+        return KnowledgeBindingError('KNOWLEDGE_PLAN_SCHEMA',None,'plan','typed decision','invalid response')
+    first=next(iter(error.errors(include_url=False, include_input=False, include_context=False)),{})
+    allowed={'scope','facts','followups','source_id','subject','predicate','value','start','end','applicability','relation_id','aspect','claims','reviews'}
+    field='.'.join(str(part) if isinstance(part,int) or part in allowed else '<unknown>' for part in first.get('loc',())) or 'plan'
+    kind=first.get('type','invalid')
+    safe_kind=kind if isinstance(kind,str) and re.fullmatch(r'[a-z_]{1,60}',kind) else 'invalid'
+    return KnowledgeBindingError('KNOWLEDGE_PLAN_SCHEMA',None,field,'schema constraint',safe_kind)
+
 def fact_id(fact):
     return 'f' + hashlib.sha256(KnowledgeFact.model_validate(fact).model_dump_json().encode()).hexdigest()[:20]
 
@@ -77,20 +107,34 @@ def bind_fact(fact, evidence):
     fact = KnowledgeFact.model_validate(fact).model_dump()
     source = evidence.get(fact['source_id'])
     if source is None:
-        raise ValueError('KNOWLEDGE_FACT_SOURCE')
+        raise KnowledgeBindingError('KNOWLEDGE_FACT_SOURCE',fact['source_id'],'source_id','admitted source ID',f'absent from {len(evidence)} sources')
     text = source['context']['text']; meta = source['context']['metadata']
     if not 0 <= fact['start'] < fact['end'] <= len(text) or fact['end'] - fact['start'] > 240:
-        raise ValueError('KNOWLEDGE_FACT_SPAN')
+        raise KnowledgeBindingError('KNOWLEDGE_FACT_SPAN',fact['source_id'],'start/end',f'valid span within {len(text)} characters and at most 240 wide',f'start={fact["start"]}, end={fact["end"]}')
     quote = text[fact['start']:fact['end']]
     allowed = meta.get('product_refs', []) + meta.get('material_refs', [])
     if source['card']['source_type'] == 'faq':
         allowed = ['shop']
     if fact['subject'] not in allowed or fact['subject'] != 'shop' and fact['subject'] not in quote:
-        raise ValueError('KNOWLEDGE_FACT_ENTITY')
+        raise KnowledgeBindingError('KNOWLEDGE_FACT_ENTITY',fact['source_id'],'subject',f'exact admitted identity in quote ({len(allowed)} candidates)',
+                                    f'length={len(fact["subject"])}, metadata_match={fact["subject"] in allowed}, quote_match={fact["subject"] in quote}')
+    if fact['predicate'] in {'drying','washing'}:
+        for sentence in re.finditer(r'[^。！？\n]+[。！？]?', text):
+            if not sentence.start() <= fact['start'] < sentence.end():
+                continue
+            full=sentence.group()
+            if re.search(r'仅适用于纯|适用于所有',full):
+                allowed_mode='pure_material_users' if '仅适用于纯' in full else 'material_users'
+                if fact['applicability']!=allowed_mode or (fact['start'],fact['end'])!=(sentence.start(),sentence.end()):
+                    raise KnowledgeBindingError('KNOWLEDGE_FACT_CONDITION',fact['source_id'],'applicability/start/end',
+                                                f'{allowed_mode} with full source sentence',
+                                                f'{fact["applicability"]}, start={fact["start"]}, end={fact["end"]}')
+            break
     if fact['predicate'] == 'uses_material':
         if (fact['subject'] not in meta.get('product_refs', []) or fact['value'] not in meta.get('material_refs', [])
                 or fact['subject'] not in quote or fact['value'] not in quote):
-            raise ValueError('KNOWLEDGE_RELATION_BINDING')
+            raise KnowledgeBindingError('KNOWLEDGE_RELATION_BINDING',fact['source_id'],'subject/value','product and material bound in metadata and span',
+                                        f'material_metadata_match={fact["value"] in meta.get("material_refs",[])}, value_in_span={fact["value"] in quote}')
     return fact
 
 

@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 import time
+import sys
 import uuid
 from pathlib import Path
 import httpx
@@ -27,13 +28,18 @@ QUERIES=[
 async def main():
     from after_sales_agent.knowledge_live import reservation
     os.environ.update(AFTER_SALES_AUTH_MODE='sa-token',AFTER_SALES_INTERNAL_TOKEN=credentials()['internal_token'],JAVA_BUSINESS_API='http://127.0.0.1:18094')
-    directory=WORK/'rehearsal'/str(uuid.uuid4());directory.mkdir(parents=True)
+    continued=sys.argv[1:]==['--continue']
+    directory=(WORK.parent/'k5-live-c113'/'rehearsal') if continued else WORK/'rehearsal'/str(uuid.uuid4())
+    directory.mkdir(parents=True,exist_ok=False)
+    if continued:
+        sys.path.insert(0,str(ROOT/'agent/tests'))
+        from test_conversations import FakeJava
     journal=SimulationJournal(directory/'http.simulation.json');wire=KnowledgeFakeWire()
     embeddings=PreparedEmbeddings(journal,httpx.MockTransport(wire),supplier_token_count=synthetic_token_count,enabled=True)
     adapter=OfflineKnowledgeWireAdapter(journal,httpx.MockTransport(wire),supplier_token_count=synthetic_token_count,enabled=True)
     evidence=json.loads((WORK/'free-evidence.json').read_text());fixtures=json.loads((WORK/'fixtures.json').read_text())
     # Serialized document HTTP is rehearsed from actually parsed/chunked authoritative snapshots, without writing real vectors.
-    for identifier,source in evidence['documents'].items():
+    for identifier,source in (() if continued else evidence['documents'].items()):
         children=[row for row in source['chunks'] if row['parent_id']]
         assert len(children)==1
         with simulation_scope(SimulationScope(identifier,'INDEX','index-'+identifier,'document')):
@@ -41,11 +47,12 @@ async def main():
     authority=JavaFAQAuthority('http://127.0.0.1:18094')
     current=await authority.source(fixtures['faq']['faq_id'])
     from after_sales_agent.faq_contracts import FAQSource
-    with simulation_scope(SimulationScope('F01','INDEX','index-F01','document')):
-        await embeddings.embed_documents([FAQSource.checked(current).document()])
+    if not continued:
+        with simulation_scope(SimulationScope('F01','INDEX','index-F01','document')):
+            await embeddings.embed_documents([FAQSource.checked(current).document()])
     results=[]
     try:
-        for tier,numbers in [('C',range(1,13)),('A',[1,5,9]),('B',[1,5,9])]:
+        for tier,numbers in [('C',range(4 if continued else 1,13)),('A',[1,5,9]),('B',[1,5,9])]:
             for number in numbers:
                 case='Q'+str(number).zfill(2);query=QUERIES[number-1];turn=str(uuid.uuid4());start=time.monotonic();before=len(journal.state['entries'])
                 faq=ChromaFAQRetriever(WORK/'faq-index',embedder=embeddings,authority=authority,
@@ -63,7 +70,8 @@ async def main():
                         retriever=KnowledgeRetriever(WORK/'index','knowledge_k2_verify_k5_c110',ROOT/'work/knowledge/tokenizers/cl100k_base.tiktoken',faq,
                             embedder=PreparedSyncVectors(embeddings))
                         graph=build_graph(adapter,MemorySaver(),faq_retriever=faq,knowledge_retriever=retriever,
-                            knowledge_answer_enabled=True,knowledge_multihop_enabled=tier=='C')
+                            knowledge_answer_enabled=True,knowledge_multihop_enabled=tier=='C',
+                            business_client_factory=FakeJava().client if continued else None)
                         state=await graph.ainvoke({'messages':[HumanMessage(content=query)],'planning_query':query,
                             'user_id':'demo-user','order_id':'OD20261015001','thread_id':turn,'turn_id':turn,'task_id':turn,'final_answer':''},
                             {'configurable':{'thread_id':turn},'recursion_limit':100})
@@ -81,15 +89,16 @@ async def main():
                     'simulated_settled_micros':sum(r['settled_micros'] for r in rows),'local_elapsed_ms':round((time.monotonic()-start)*1000,2),
                     'call_ids':[r['call_id'] for r in rows],'answer':answer,'events':[{'type':e['type'],'tool':e.get('tool')} for e in state.get('events',[])]})
                 (directory/'results.json').write_text(json.dumps(results,ensure_ascii=False,indent=2))
-        entries=journal.state['entries'];assert len(results)==18 and not journal.state['halt']
+        entries=journal.state['entries'];assert len(results)==(15 if continued else 18) and not journal.state['halt']
         summary={'schema':1,'mode':'offline_simulation','real_provider_http':0,'key_loaded':False,'paid_authorized':False,
-            'runs':18,'policy':POLICY,'policy_hash':digest(POLICY),'planned_real_targets':planned_targets('pending_k5_confirmation'),
+            'runs':len(results),'policy':POLICY,'policy_hash':digest(POLICY),'planned_real_targets':planned_targets('pending_k5_confirmation'),
             'totals':{'qwen':sum(e['kind']=='qwen' for e in entries),'embedding':sum(e['kind']=='embedding' for e in entries),
                 'document_embedding':sum(e['operation']=='document' for e in entries),'http':len(entries),
                 'simulated_settled_micros':sum(e['settled_micros'] for e in entries)},'results':results,
             'peak_pending_micros':journal.state.get('peak_pending_micros'),'max_single_reservation_micros':max(e['reserved_micros'] for e in entries),'journal':str(directory/'http.simulation.json')}
-        (directory/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2));(WORK/'rehearsal-latest.json').write_text(json.dumps({'directory':str(directory)}))
-        print(json.dumps({'directory':str(directory),'totals':summary['totals'],'runs':18}))
+        (directory/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2))
+        if not continued:(WORK/'rehearsal-latest.json').write_text(json.dumps({'directory':str(directory)}))
+        print(json.dumps({'directory':str(directory),'totals':summary['totals'],'runs':len(results)}))
     finally:await adapter.aclose()
 
 if __name__=='__main__':asyncio.run(main())

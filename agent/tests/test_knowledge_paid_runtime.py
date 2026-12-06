@@ -114,3 +114,29 @@ class KnowledgePaidRuntimeTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(KnowledgeLiveError, 'DOCUMENT_RETRY_FORBIDDEN'):
             self.entry(call_id='second', **document)
         self.assertEqual(len(self.ledger.snapshot()['attempts']), 1)
+
+    async def test_continuation_inherits_caps_and_cannot_fork(self):
+        from unittest.mock import patch
+        import uuid
+        from after_sales_agent import knowledge_paid_budget as module
+
+        root=Path(self.temp.name)
+        parent=root/'work/knowledge/k5-live-c112/ledger/budget.sqlite'
+        parent.parent.mkdir(parents=True)
+        child=root/'work/knowledge/k5-live-c113/ledger/budget.sqlite'
+        reference={'run_id':str(uuid.uuid4()),'sha256':'a'*64,'usage':dict(module.PARENT_USAGE),'halt':'parent_halted'}
+        with patch.object(module,'__file__',str(root/'agent/src/pkg/budget.py')), patch.object(module,'predecessor_summary',return_value=reference):
+            continuation=module.KnowledgePaidLedger(child,predecessor_sha256=reference['sha256'])
+            try:
+                self.assertEqual(continuation.snapshot()['spent_or_reserved_micros'],26759)
+                continuation.claim()
+                with self.assertRaisesRegex(KnowledgeLiveError,'C113_INDEX_READ_ONLY'):
+                    continuation.reserve(call_id='index',kind='embedding',operation='document',case_id='D01',
+                                         tier='INDEX',turn_id=None,thread_id=None,node='index',request_hash='a'*64)
+                self.assertEqual(continuation.snapshot()['attempts'],[])
+            finally:
+                continuation.close()
+            child.rename(child.with_name('prior.sqlite'))
+            from after_sales_agent.live_budget import BudgetError
+            with self.assertRaisesRegex(BudgetError,'successor_already_claimed'):
+                module.KnowledgePaidLedger(child,predecessor_sha256=reference['sha256'])

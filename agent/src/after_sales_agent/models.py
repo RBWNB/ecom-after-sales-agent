@@ -114,19 +114,23 @@ class QwenPlusAdapter:
 
     async def knowledge(self, stage: str, payload: dict[str, Any]) -> dict[str, Any]:
         """Prepare typed knowledge requests; the caller still needs independent transport/budget/runtime gates."""
-        from after_sales_agent.knowledge_claims import KNOWLEDGE_PROMPT, KnowledgeDecision, KnowledgeDraft, KnowledgeReview
+        from after_sales_agent.knowledge_claims import KNOWLEDGE_PROMPT, PLAN_SOURCE_CONTRACT, KnowledgeDecision, KnowledgeDraft, KnowledgeReview, binding_schema_error
         schemas={'plan':KnowledgeDecision,'draft':KnowledgeDraft,'verify':KnowledgeReview}
         if stage not in schemas:raise ValueError('KNOWLEDGE_STAGE_INVALID')
         schema=schemas[stage]
         prompt=KNOWLEDGE_PROMPT+'\n任务阶段：'+stage+'\n仅提取直接回应本题的事实；不相关政策不能覆盖缺口。\nJSON schema:'+json.dumps(schema.model_json_schema(),ensure_ascii=False)
         timer=CallTimer(provider=self.provider,model_name=self.model,call_type='EVIDENCE_CHECK' if stage=='verify' else 'AGENT_CHAT')
+        if stage=='plan':prompt+='\n'+PLAN_SOURCE_CONTRACT
         usage={}
         try:
             result=await self._client.with_structured_output(schema,method='json_mode',include_raw=True).ainvoke([
                 SystemMessage(content=prompt),HumanMessage(content=json.dumps({k:v for k,v in payload.items() if k!='system'},ensure_ascii=False))])
             usage=dict(getattr(result.get('raw'),'usage_metadata',None) or {})
             parsed=result.get('parsed')
-            if not isinstance(parsed,schema):raise ValueError('KNOWLEDGE_SCHEMA_INVALID')
+            if not isinstance(parsed,schema):
+                failure=result.get('parsing_error')
+                original=getattr(failure,'__cause__',None) or failure
+                raise binding_schema_error(original) from None
         except BaseException as error:
             timer.finish(usage=usage,error=error);raise
         timer.finish(usage=usage)

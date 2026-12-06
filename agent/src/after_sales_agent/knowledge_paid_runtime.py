@@ -87,7 +87,7 @@ class KnowledgePaidRuntime:
     """C112 claimed-ledger capability; expose only frozen cases and inspectable results, never credentials or free tools."""
     offline=False
     def __init__(self,root,ledger,api_key,mapping,*,inner=None):
-        self.root=Path(root);self.work=(ledger.path.parent/'test-runtime') if ledger.test_only else self.root/'work/knowledge/k5-live-c112'
+        self.root=Path(root);self.work=(ledger.path.parent/'test-runtime') if ledger.test_only else self.root/'work/knowledge'/('k5-live-c113' if ledger.inheritance else 'k5-live-c112')
         self.work.mkdir(parents=True,exist_ok=True,mode=0o700)
         self.ledger=ledger;self.api_key=api_key;self.mapping=mapping;self.inner=inner
         self.freeze=json.loads((self.root/'scripts/fixtures/knowledge-k5/freeze.json').read_text())
@@ -95,7 +95,7 @@ class KnowledgePaidRuntime:
         if ledger.test_only:self.offline=True
         self.target=PaidKnowledgeTarget(ledger,'knowledge_k5_live_c112');self.target.verify()
         self.index_case=ContextVar('c112_index_case',default=None);self.current=None;self.cursor=0;self.clients=[];self.app=None;self.records=[]
-        self.schedule=[{'tier':r['tier'],'case':r['case'],'query':r['query']} for r in self.freeze['questions']]
+        self.schedule=[{'tier':r['tier'],'case':r['case'],'query':r['query']} for r in self.freeze['questions'][3 if ledger.inheritance else 0:]]
         self.embeddings=PaidEmbeddings(self)
     def verify_environment(self):
         required={'KNOWLEDGE_LIVE_ENABLED':'true','KNOWLEDGE_QUERY_MODE':'c112','KNOWLEDGE_INDEX_MODE':'c112','KNOWLEDGE_INDEX_COLLECTION':'knowledge_k5_live_c112',
@@ -193,7 +193,7 @@ class KnowledgePaidRuntime:
         from after_sales_agent.knowledge_index import KnowledgeIndexBuilder,authority
         import after_sales_agent.knowledge_index as module
         previous=module._builder
-        module._builder=C112IndexBuilder(self,KnowledgeIndexBuilder(self.work/'index','knowledge_k5_live_c112',authority,
+        module._builder=None if self.ledger.inheritance else C112IndexBuilder(self,KnowledgeIndexBuilder(self.work/'index','knowledge_k5_live_c112',authority,
             self.root/'work/knowledge/tokenizers/cl100k_base.tiktoken',embedder=PaidWorkerVectors(self.embeddings,document=True),target=self.target))
         try:yield self
         finally:
@@ -205,7 +205,7 @@ class KnowledgePaidRuntime:
                 if not client.is_closed:await client.aclose()
             if hasattr(self,'sync_client'):self.sync_client.close()
     async def open_case(self,index):
-        if not self.ledger.active() or self.current is not None or index!=self.cursor:raise KnowledgeLiveError('C112_CASE_ORDER')
+        if not self.ledger.active() or self.current is not None or index!=self.cursor or index>=len(self.schedule):raise KnowledgeLiveError('C112_CASE_ORDER')
         jobs=getattr(getattr(self.app.state,'conversations',None),'jobs',{})
         if jobs:raise KnowledgeLiveError('C112_CASE_BUSY')
         self.current=dict(self.schedule[index]);return self.current

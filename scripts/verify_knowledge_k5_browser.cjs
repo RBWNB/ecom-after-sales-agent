@@ -80,6 +80,14 @@ async function main(){
    const mixed=await ask('水杯是什么材料，同时帮我查订单状态');assert.equal(mixed.status,'out_of_scope');assert.ok(mixed.events.some(e=>e.type==='tool_result'&&e.tool==='query_order'))
    const ambiguous=await ask('春款用什么材料？');assert.equal(ambiguous.status,'clarification')
    await page.screenshot({path:path.join(work,'clarification-before-restart.png'),fullPage:true});result.pending_question_saved=true
+  }else if(phase==='c113-q04'){
+   await fresh()
+   const care=await ask('F03材料的洗护要求是什么？')
+   assert.equal(care.status,'verified')
+   assert.ok(care.content.includes('禁止滚筒烘干') && care.content.includes('建议低温清洗'))
+   assert.equal(care.citations.length,2)
+   assert.ok(care.citations.every(c=>c.title==='F03统一洗护' && c.quote.includes('适用于所有使用F03的商品')))
+   await page.screenshot({path:path.join(work,'c113-q04-desktop.png'),fullPage:true})
   }else if(phase==='c111'){
    const thread_id=await fresh();await fs.writeFile(path.join(work,'c111-state.json'),JSON.stringify({thread_id}))
    const care=await ask('F03材料的洗护要求是什么？');assert.equal(care.status,'verified');assert.equal(care.rounds.length,1);assert.equal(care.rounds[0].queries,1)

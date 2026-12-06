@@ -9,8 +9,10 @@ import httpx
 from knowledge_k5_config import ROOT,credentials,sql
 from after_sales_agent.chroma_client import open_chroma
 
-work=ROOT/'work/knowledge/k5-live-c112';mode=sys.argv[1] if len(sys.argv)>1 else 'final'
-mapping=json.loads((work/'sources.json').read_text());creds=credentials()
+parent=ROOT/'work/knowledge/k5-live-c112'
+work=parent.with_name('k5-live-c113') if '--continue' in sys.argv else parent
+mode=next((arg for arg in sys.argv[1:] if arg!='--continue'),'final')
+mapping=json.loads((parent/'sources.json').read_text());creds=credentials()
 def ledger():
     path=work/'ledger/budget.sqlite'
     if not path.exists():return None

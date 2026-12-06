@@ -3,20 +3,22 @@
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path')
 const {chromium}=require('../work/c78-browser/node_modules/playwright')
 const {prepareS6Timing,measureUiRequest}=require('./s6_eval_browser.cjs')
-const root=path.resolve(__dirname,'..'),work=path.join(root,'work/knowledge/k5-live-c112'),base='http://127.0.0.1:15182',agent='http://127.0.0.1:18097'
+const continued=process.argv.includes('--continue')
+const root=path.resolve(__dirname,'..'),parent=path.join(root,'work/knowledge/k5-live-c112'),work=continued?path.join(root,'work/knowledge/k5-live-c113'):parent,base='http://127.0.0.1:15182',agent='http://127.0.0.1:18097'
 async function main(){
  const credentials=JSON.parse(await fs.readFile(path.join(root,'work/knowledge/k5/runtime.json'),'utf8'))
- const mapping=JSON.parse(await fs.readFile(path.join(work,'sources.json'),'utf8')),freeze=JSON.parse(await fs.readFile(path.join(root,'scripts/fixtures/knowledge-k5/freeze.json'),'utf8'))
+ const mapping=JSON.parse(await fs.readFile(path.join(parent,'sources.json'),'utf8')),freeze=JSON.parse(await fs.readFile(path.join(root,'scripts/fixtures/knowledge-k5/freeze.json'),'utf8'))
  const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--disable-gpu']})
- const result={authorization:'C112',freeze:freeze.freeze_digest,cases:[],page_errors:[],browser_external_requests:0,confirmation_clicked:false}
+ const result={authorization:continued?'C113':'C112',freeze:freeze.freeze_digest,cases:[],page_errors:[],browser_external_requests:0,confirmation_clicked:false}
  let page,active=null,control
  try{
   const context=await browser.newContext({viewport:{width:1360,height:1000}});page=await context.newPage();page.setDefaultTimeout(65000);await prepareS6Timing(page)
   page.on('pageerror',e=>result.page_errors.push(e.message));page.on('request',r=>{if(!['127.0.0.1','localhost'].includes(new URL(r.url()).hostname))result.browser_external_requests++})
   control=async(method,endpoint,body)=>{const r=await context.request.fetch(agent+'/internal/knowledge-live/'+endpoint,{method,headers:{'X-After-Sales-Internal':credentials.internal_token},data:body});assert.equal(r.status(),200);return r.json()}
   await page.goto(base);await page.getByLabel('账号',{exact:true}).fill(credentials.customer_username);await page.getByLabel('口令',{exact:true}).fill(credentials.customer_password);await page.getByRole('button',{name:'登录',exact:true}).click();await page.getByText('订单 OD20261015001',{exact:true}).waitFor()
-  for(let i=0;i<freeze.questions.length;i++){
-   const spec=freeze.questions[i];active=await control('POST','open',{index:i});assert.equal(active.case,spec.case)
+  const schedule=continued?freeze.questions.slice(3):freeze.questions
+  for(let i=0;i<schedule.length;i++){
+   const spec=schedule[i];active=await control('POST','open',{index:i});assert.equal(active.case,spec.case)
    const [session]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/agent/sessions'),page.getByRole('button',{name:'新会话',exact:true}).click()]);assert.equal(session.status(),200);const thread=(await session.json()).thread_id
    const before=await control('GET','evidence');const start=performance.now();await page.locator('textarea').fill(spec.query)
    const [response,timing]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/agent/chat'),measureUiRequest(page,{kind:'chat',threadId:thread,expectedMessage:spec.query,timeoutMs:60000},()=>page.getByRole('button',{name:'发送',exact:true}).click())]);assert.equal(response.status(),200)
@@ -33,7 +35,11 @@ async function main(){
     if(expected)assert.ok(answer.content.includes(expected),spec.case+' expected fact absent')
     if(['Q09','Q10'].includes(spec.case)){assert.equal(answer.status,spec.case==='Q09'?'missing_evidence':'out_of_scope');assert.equal(answer.citations.length,0)}
     if(spec.case==='Q03')assert.ok(answer.content.includes('混纺'))
-    if(spec.case==='Q04')assert.ok(answer.content.includes('禁止滚筒烘干'))
+    if(spec.case==='Q04'){
+     assert.ok(answer.content.includes('禁止滚筒烘干'))
+     assert.ok(answer.content.includes('适用于所有使用F03的商品'))
+     assert.ok(answer.citations.length>=2 && answer.citations.every(c=>c.version_id===mapping.documents.D02.version_id))
+    }
     if(spec.case==='Q08')assert.ok(answer.content.includes('允许滚筒烘干'))
     const versions={Q05:['D01','D02'],Q06:['D01','D02'],Q07:['D06','D04'],Q08:['D01','D02','D06','D04'],Q11:['D01','D02'],Q12:['D01','D02']}[spec.case]
     if(versions)assert.deepEqual(new Set(answer.citations.map(c=>c.version_id)),new Set(versions.map(k=>mapping.documents[k].version_id)))

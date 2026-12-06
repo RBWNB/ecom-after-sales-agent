@@ -15,7 +15,7 @@ from after_sales_agent.business_routing import resolve_business_plan
 from after_sales_agent.execution import remaining_seconds
 from after_sales_agent.knowledge_budget import KnowledgeLimits, KnowledgeLimit, EvidenceAllowance, check_deadline, budgeted
 from after_sales_agent.knowledge_claims import (KNOWLEDGE_PROMPT, KnowledgeDecision, KnowledgeDraft, KnowledgeReview,
-    bind_fact, fact_id, supported_claims, claim_sources, conflicting, render_claim, covered_aspects, relation_candidates, source_spans)
+    KnowledgeBindingError, binding_schema_error, bind_fact, fact_id, supported_claims, claim_sources, conflicting, render_claim, covered_aspects, relation_candidates, source_spans)
 from after_sales_agent.knowledge_retrieval import resolve_entities, public_card
 from after_sales_agent.knowledge_paid_transport import stop_paid_model,check_paid_knowledge_outcome
 
@@ -174,8 +174,14 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
     async def assess(state):
         flow = deepcopy(state['knowledge_state'])
         try:
-            decision = KnowledgeDecision.model_validate(await call(flow, 'plan', dict(query=flow['query'], catalog=flow['catalog'],
-                evidence=flow['evidence'], entities=flow['entities'], aspects=flow['aspects'],relation_candidates=relation_candidates(flow['evidence']),source_spans=source_spans(flow['evidence']))))
+            proposal = await call(flow, 'plan', dict(query=flow['query'], catalog=flow['catalog'],
+                evidence=flow['evidence'], entities=flow['entities'], aspects=flow['aspects'],
+                relation_candidates=relation_candidates(flow['evidence']), source_spans=source_spans(flow['evidence'])))
+            from pydantic import ValidationError
+            try:
+                decision = KnowledgeDecision.model_validate(proposal)
+            except ValidationError as error:
+                raise binding_schema_error(error) from None
             for proposed in decision.facts:
                 fact = bind_fact(proposed.model_dump(), flow['evidence']); flow['facts'][fact_id(fact)] = fact
             choices = supported_claims(flow['facts'], flow['entities'], flow['aspects'])
@@ -215,7 +221,10 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
                 flow.update(phase=phase, stop_reason=reason)
         except KnowledgeLimit as error:
             flow.update(phase='draft', stop_reason=str(error))
-        except Exception:
+        except Exception as error:
+            # This field stays in private checkpoint state and is never projected into SSE events.
+            if isinstance(error, KnowledgeBindingError):
+                flow['assessment_diagnostic'] = dict(error.detail)
             stop_paid_model(adapter,'C112_KNOWLEDGE_SERVICE_OR_GATE_FAILURE')
             flow.update(phase='publish', status='unavailable', stop_reason='assessment_failure')
         return {'knowledge_state': flow}

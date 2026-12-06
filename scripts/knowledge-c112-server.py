@@ -7,22 +7,25 @@ import sys
 import time
 from knowledge_k5_config import ROOT,settings,credentials
 
-work=ROOT/'work/knowledge/k5-live-c112';work.mkdir(parents=True,exist_ok=True,mode=0o700)
-live=sys.argv[1:]==['live']
-if sys.argv[1:] not in (['stage'],['live']):raise SystemExit('Choose stage or live')
+continued=sys.argv[1:]==['continue']
+live=sys.argv[1:] in (['live'],['continue'])
+if sys.argv[1:] not in (['stage'],['live'],['continue']):raise SystemExit('Choose stage, live or continue')
+parent=ROOT/'work/knowledge/k5-live-c112'
+work=parent.with_name('k5-live-c113') if continued else parent
+work.mkdir(parents=True,exist_ok=True,mode=0o700)
 creds=credentials();values=settings()
 env={k:os.environ[k] for k in ('PATH','HOME','JAVA_HOME','TMPDIR') if k in os.environ}
 env.update(values,AFTER_SALES_AUTH_MODE='sa-token',AFTER_SALES_INTERNAL_TOKEN=creds['internal_token'],AFTER_SALES_ADMIN_PASSWORD=creds['admin_password'],
-    AGENT_MODEL_PROVIDER='qwen' if live else 'mock',FAQ_INDEX_SYNC_ENABLED='true' if live else 'false',KNOWLEDGE_ENABLED='true',
+    AGENT_MODEL_PROVIDER='qwen' if live else 'mock',FAQ_INDEX_SYNC_ENABLED='true' if live and not continued else 'false',KNOWLEDGE_ENABLED='true',
     KNOWLEDGE_SEARCH_ENABLED='true' if live else 'false',KNOWLEDGE_ANSWER_ENABLED='true' if live else 'false',KNOWLEDGE_MULTIHOP_ENABLED='true' if live else 'false',
     KNOWLEDGE_LIVE_ENABLED='true' if live else 'false',KNOWLEDGE_QUERY_MODE='c112',KNOWLEDGE_INDEX_MODE='c112',KNOWLEDGE_INDEX_PATH=str(work/'index'),
     KNOWLEDGE_INDEX_COLLECTION='knowledge_k5_live_c112',KNOWLEDGE_TOKENIZER_PATH=str(ROOT/'work/knowledge/tokenizers/cl100k_base.tiktoken'),
     FAQ_COLLECTION_NAME='knowledge_k5_live_faq_c112',FAQ_EMBEDDING_MODEL='text-embedding-v4',FAQ_EMBEDDING_DIMENSION='1024',FAQ_CHROMA_PATH=str(work/'faq-index'),
-    JAVA_BUSINESS_API='http://127.0.0.1:18096',PYTHON_AGENT_URL='http://127.0.0.1:18097',AGENT_CHECKPOINT_DB=str(work/'checkpoints.sqlite'),
+    KNOWLEDGE_C113_CONTINUATION='true' if continued else 'false',JAVA_BUSINESS_API='http://127.0.0.1:18096',PYTHON_AGENT_URL='http://127.0.0.1:18097',AGENT_CHECKPOINT_DB=str(work/'checkpoints.sqlite'),
     AI_CALL_LOG_ENABLED='true' if live else 'false',ANONYMIZED_TELEMETRY='False',S5_VITE_DISABLE_DOTENV='1',VITE_JAVA_PROXY='http://127.0.0.1:18096')
 commands=[['java','-jar',str(ROOT/'java-business-api/target/after-sales-business-api-0.1.0-SNAPSHOT.jar'),'--spring.profiles.active=business-mysql','--server.port=18096','--server.address=127.0.0.1',
-    '--knowledge.enabled=true','--knowledge.scope-id=knowledge-k5-live-c112','--knowledge.storage-path='+str(work/'originals'),
-    '--knowledge.index.enabled='+str(live).lower(),'--knowledge.index.mode=c112','--knowledge.index.collection=knowledge_k5_live_c112',
+    '--knowledge.enabled=true','--knowledge.scope-id=knowledge-k5-live-c112','--knowledge.storage-path='+str(parent/'originals'),
+    '--knowledge.index.enabled='+str(live and not continued).lower(),'--knowledge.index.mode=c112','--knowledge.index.collection=knowledge_k5_live_c112',
     '--knowledge.search.enabled='+str(live).lower(),'--knowledge.answer.enabled='+str(live).lower(),'--knowledge.multihop.enabled='+str(live).lower(),
     '--knowledge.redis.enabled=true','--knowledge.redis.port=6349','--knowledge.search.scope-subjects=本店商品,服装,针织衫,衣服',
     '--knowledge.search.intent-terms=材料,材质,面料,布料,洗护,清洗,政策,尺寸,长度,规格,说明',
@@ -47,7 +50,7 @@ try:
                 except OSError:time.sleep(.2)
             else:raise RuntimeError('C112_AGENT_STARTUP_REJECTED')
     (work/'launcher.pid').write_text(str(os.getpid()))
-    print('C112 '+('live (claimed ledger required)' if live else 'stage (no Key/provider)')+': 18096 / 18097 / 15182',flush=True)
+    print(('C113' if continued else 'C112')+' '+('live (claimed ledger required)' if live else 'stage (no Key/provider)')+': 18096 / 18097 / 15182',flush=True)
     while all(p.poll() is None for p in processes):time.sleep(.5)
 finally:
     for p in processes:
