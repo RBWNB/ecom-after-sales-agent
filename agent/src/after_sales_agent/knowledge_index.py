@@ -45,9 +45,14 @@ class FakeKnowledgeEmbedder:
 
 class KnowledgeIndexBuilder:
     """Serialize version writes through actual thread completion; recheck Java before and after mutation."""
-    def __init__(self, root, collection, authority, encoding_path, *, embedder=None, fault=None):
-        if not collection.startswith('knowledge_k2_verify_') or not all(c.isalnum() or c=='_' for c in collection):
+    def __init__(self, root, collection, authority, encoding_path, *, embedder=None, fault=None, target=None):
+        if target is not None:
+            from after_sales_agent.knowledge_paid_transport import PaidKnowledgeTarget
+            if not isinstance(target,PaidKnowledgeTarget) or collection!=target.collection:raise ValueError('KNOWLEDGE_PAID_TARGET_REQUIRED')
+            target.verify()
+        if target is None and (not collection.startswith('knowledge_k2_verify_') or not all(c.isalnum() or c=='_' for c in collection)):
             raise ValueError('KNOWLEDGE_FAKE_TARGET_REQUIRED')
+        self.target=target
         self.root=Path(root)
         self.collection=collection
         self.authority=authority
@@ -56,9 +61,10 @@ class KnowledgeIndexBuilder:
         self.fault=fault or (lambda stage: None)
         self.locks={}
         self.capacity=asyncio.Semaphore(2)
-        self.fingerprint=f'knowledge-v1|parser-v1|{SPLIT_VERSION}|fake-knowledge-v1|1024|cosine|{collection}|lexical-v1'
+        self.fingerprint=target.fingerprint if target is not None else f'knowledge-v1|parser-v1|{SPLIT_VERSION}|fake-knowledge-v1|1024|cosine|{collection}|lexical-v1'
 
     async def checked(self, request):
+        if self.target is not None:self.target.verify()
         source=await self.authority(request.version_id, 'DELETE' if request.action=='DELETE' else 'INDEX')
         if (request.fingerprint!=self.fingerprint or source['fingerprint']!=request.fingerprint
                 or source['lease_token']!=request.lease_token or source['task_state']!='RUNNING'):
@@ -71,8 +77,9 @@ class KnowledgeIndexBuilder:
 
     def _vectors(self):
         collection=open_chroma(str(self.root/'chroma')).get_or_create_collection(self.collection,
-            metadata={'hnsw:space':'cosine','index_fingerprint':self.fingerprint,'test_only':True})
-        if collection.metadata.get('index_fingerprint')!=self.fingerprint:
+            metadata={'hnsw:space':'cosine','index_fingerprint':self.fingerprint,'test_only':self.target is None or self.target.ledger.test_only})
+        if (collection.metadata.get('index_fingerprint')!=self.fingerprint or self.target is not None
+                and bool(collection.metadata.get('test_only',False))!=self.target.ledger.test_only):
             raise ValueError('KNOWLEDGE_INDEX_CONFIG_MISMATCH')
         return collection
 
@@ -163,8 +170,10 @@ async def authority(version, kind):
 @router.post('/internal/admin/knowledge/index')
 async def index_source(request: IndexRequest):
     global _builder
+    live_target=getattr(_builder,'target',None)
+    live=live_target is not None and live_target.verify()
     if (os.getenv('KNOWLEDGE_ENABLED','false')!='true' or internal_token() is None
-            or os.getenv('KNOWLEDGE_INDEX_MODE','disabled')!='fake'):
+            or os.getenv('KNOWLEDGE_INDEX_MODE','disabled')!=('c112' if live else 'fake')):
         raise HTTPException(404,'KNOWLEDGE_INDEX_DISABLED')
     try:
         if _builder is None:

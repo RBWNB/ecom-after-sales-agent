@@ -15,8 +15,9 @@ from after_sales_agent.business_routing import resolve_business_plan
 from after_sales_agent.execution import remaining_seconds
 from after_sales_agent.knowledge_budget import KnowledgeLimits, KnowledgeLimit, EvidenceAllowance, check_deadline, budgeted
 from after_sales_agent.knowledge_claims import (KNOWLEDGE_PROMPT, KnowledgeDecision, KnowledgeDraft, KnowledgeReview,
-    bind_fact, fact_id, supported_claims, claim_sources, conflicting, render_claim, covered_aspects)
+    bind_fact, fact_id, supported_claims, claim_sources, conflicting, render_claim, covered_aspects, relation_candidates, source_spans)
 from after_sales_agent.knowledge_retrieval import resolve_entities, public_card
+from after_sales_agent.knowledge_paid_transport import stop_paid_model,check_paid_knowledge_outcome
 
 SAFE_MESSAGES = {
     'missing_evidence': '抱歉，目前检索到的本店资料还不足以核实这个问题，我暂时无法给出可靠结论。您可以补充具体商品编号或请管理员补充资料。',
@@ -112,6 +113,7 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
                             aspect=aspect, target=target, dependencies=[], state='pending', parallel=True))
                 flow['missing_aspects'] = list(flow['aspects'])
         except Exception:
+            stop_paid_model(adapter,'C112_KNOWLEDGE_SERVICE_OR_GATE_FAILURE')
             flow.update(phase='publish', status='unavailable', stop_reason='service_failure')
         return {'knowledge_state': flow, 'execution_budget': execution}
 
@@ -165,6 +167,7 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
         except KnowledgeLimit as error:
             flow.update(phase='draft', stop_reason=str(error))
         except Exception:
+            stop_paid_model(adapter,'C112_KNOWLEDGE_SERVICE_OR_GATE_FAILURE')
             flow.update(phase='publish', status='unavailable', stop_reason='service_failure')
         return {'knowledge_state': flow, 'events': events}
 
@@ -172,7 +175,7 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
         flow = deepcopy(state['knowledge_state'])
         try:
             decision = KnowledgeDecision.model_validate(await call(flow, 'plan', dict(query=flow['query'], catalog=flow['catalog'],
-                evidence=flow['evidence'], entities=flow['entities'], aspects=flow['aspects'])))
+                evidence=flow['evidence'], entities=flow['entities'], aspects=flow['aspects'],relation_candidates=relation_candidates(flow['evidence']),source_spans=source_spans(flow['evidence']))))
             for proposed in decision.facts:
                 fact = bind_fact(proposed.model_dump(), flow['evidence']); flow['facts'][fact_id(fact)] = fact
             choices = supported_claims(flow['facts'], flow['entities'], flow['aspects'])
@@ -213,6 +216,7 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
         except KnowledgeLimit as error:
             flow.update(phase='draft', stop_reason=str(error))
         except Exception:
+            stop_paid_model(adapter,'C112_KNOWLEDGE_SERVICE_OR_GATE_FAILURE')
             flow.update(phase='publish', status='unavailable', stop_reason='assessment_failure')
         return {'knowledge_state': flow}
 
@@ -231,6 +235,7 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
         except KnowledgeLimit:
             flow.update(phase='publish',status='missing_evidence',stop_reason='model_draft')
         except Exception:
+            stop_paid_model(adapter,'C112_KNOWLEDGE_SERVICE_OR_GATE_FAILURE')
             flow.update(phase='publish',status='unavailable',stop_reason='draft_failure')
         return {'knowledge_state':flow}
 
@@ -255,6 +260,7 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
         except KnowledgeLimit:
             flow.update(phase='publish',status='missing_evidence',stop_reason='model_verify')
         except Exception:
+            stop_paid_model(adapter,'C112_KNOWLEDGE_SERVICE_OR_GATE_FAILURE')
             flow.update(phase='publish',status='unavailable',stop_reason='verification_failure')
         return {'knowledge_state':flow}
 
@@ -285,7 +291,9 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
                         card=public_card({**item['card'],'quote':quote})
                         if card not in sources: sources.append(card)
             except Exception:
+                stop_paid_model(adapter,'C112_KNOWLEDGE_FINAL_VALIDATION_FAILURE')
                 status='unavailable';message=SAFE_MESSAGES[status];sources=[];flow['stop_reason']='final_validation_failure'
+        check_paid_knowledge_outcome(adapter,status)
         flow.update(status=status,phase='complete',closed=True)
         # Prompt and unrestricted proposal data never become checkpoint reasoning fields.
         events=[event('knowledge_evidence_result',schema=1,status=status,missing_aspects=flow.get('missing_aspects',[]),summary='逐项核验本轮结论与来源'),

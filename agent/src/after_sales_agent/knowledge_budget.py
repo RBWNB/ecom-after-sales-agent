@@ -121,5 +121,6 @@ class BudgetedModelAdapter:
     async def knowledge(self, stage, payload):
         charge(stage)
         if self.adapter.provider != 'mock':
-            raise ValueError('KNOWLEDGE_MOCK_ADAPTER_REQUIRED')
+            from after_sales_agent.knowledge_paid_transport import authorized_model
+            if not authorized_model(self.adapter):raise ValueError('KNOWLEDGE_MOCK_ADAPTER_REQUIRED')
         return await self.adapter.knowledge(stage, payload)

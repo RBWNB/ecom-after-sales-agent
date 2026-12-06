@@ -38,3 +38,32 @@ class KnowledgeRoutingTest(unittest.IsolatedAsyncioTestCase):
         result=await self.fixture.ask('F03材料的洗护要求是什么？');answer=self.fixture.answer(result)
         self.assertEqual(answer['status'],'verified');self.assertEqual(len(result['knowledge_state']['subquestions']),1)
         self.assertIn('禁止滚筒烘干',answer['content']);self.assertIn('建议低温清洗',answer['content'])
+
+    async def test_planner_receives_stable_ids_but_candidates_do_not_authorize_a_relation(self):
+        from after_sales_agent.knowledge_claims import fact_id
+        seen=[]
+        def hook(stage,payload,result):
+            if stage=='plan':
+                candidates=payload['relation_candidates'];seen.extend(candidates)
+                for candidate in candidates:self.assertEqual(candidate['relation_id'],fact_id(candidate['candidate_fact']))
+                if candidates and result['followups']:
+                    # Test-only planner selects an offered ID; it does not calculate any cryptographic ID itself.
+                    result['followups'][0]['relation_id']=candidates[0]['relation_id']
+            return result
+        self.fixture.adapter.hook=hook
+        result=await self.fixture.ask('A17可以烘干吗？')
+        self.assertEqual(self.fixture.answer(result)['status'],'verified');self.assertEqual(result['knowledge_state']['rounds'],2);self.assertTrue(seen)
+        def missing_fact(stage,payload,result):
+            if stage=='plan':result['facts']=[]
+            return result
+        self.fixture.adapter.hook=missing_fact
+        missing=await self.fixture.ask('A17可以烘干吗？')
+        self.assertEqual(self.fixture.answer(missing)['status'],'missing_evidence');self.assertEqual(missing['knowledge_state']['rounds'],1)
+
+    async def test_code_spans_are_contiguous_and_bounded(self):
+        from after_sales_agent.knowledge_claims import source_spans
+        source={'e1':{'context':{'text':'A17使用F03材料。材料说明。'}}}
+        spans=source_spans(source);self.assertEqual(len(spans),2)
+        for item in spans:self.assertEqual(item['text'],source[item['source_id']]['context']['text'][item['start']:item['end']])
+        source['e1']['context']['text']='甲'*50000
+        spans=source_spans(source);self.assertEqual(len(spans),120);self.assertTrue(all(len(s['text'])<=240 for s in spans))

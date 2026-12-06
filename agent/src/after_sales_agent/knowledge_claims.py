@@ -179,3 +179,40 @@ def covered_aspects(claims, facts, aspects, entities=None):
         if all(any(c['subject']==target and facts[c['fact_id']]['predicate'] in groups.get(aspect,set())
                    for c in claims) for target in required): covered.add(aspect)
     return covered
+
+
+def relation_candidates(evidence):
+    """Offer stable IDs for bounded metadata/span candidates, without treating co-occurrence as an established relation.
+
+    The planner must still propose the full fact. Only bind_fact plus its exact hash can admit the referenced ID;
+    neither this list nor a material appearing in metadata authorizes a follow-up or final conclusion on its own.
+    """
+    import re
+    result=[]
+    for source_id,item in evidence.items():
+        if item['card']['source_type']!='document':continue
+        text=item['context']['text'];metadata=item['context']['metadata']
+        for sentence in re.finditer(r'[^。！？\n]+[。！？]?',text):
+            if len(sentence.group())>240:continue
+            for product in metadata.get('product_refs',[]):
+                for material in metadata.get('material_refs',[]):
+                    if product not in sentence.group() or material not in sentence.group():continue
+                    fact=dict(source_id=source_id,subject=product,predicate='uses_material',value=material,
+                              start=sentence.start(),end=sentence.end(),applicability='subject')
+                    result.append({'relation_id':fact_id(fact),'candidate_fact':fact,'candidate_only':True})
+                    if len(result)>=120:return result
+    return result
+
+
+def source_spans(evidence):
+    """Number bounded continuous original spans in code, so models can copy offsets instead of counting Unicode characters."""
+    import re
+    result=[]
+    for source_id,item in evidence.items():
+        text=item['context']['text']
+        for sentence in re.finditer(r'[^。！？\n]+[。！？]?',text):
+            for start in range(sentence.start(),sentence.end(),240):
+                end=min(start+240,sentence.end())
+                result.append({'source_id':source_id,'start':start,'end':end,'text':text[start:end]})
+                if len(result)>=120:return result
+    return result

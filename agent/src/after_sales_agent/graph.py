@@ -267,7 +267,8 @@ def build_graph(
 ):
     answers = os.getenv('KNOWLEDGE_ANSWER_ENABLED','false')=='true' if knowledge_answer_enabled is None else knowledge_answer_enabled
     hops = os.getenv('KNOWLEDGE_MULTIHOP_ENABLED','false')=='true' if knowledge_multihop_enabled is None else knowledge_multihop_enabled
-    if hops and not answers or answers and (knowledge_retriever is None or adapter.provider!='mock'):
+    from after_sales_agent.knowledge_paid_transport import authorized_model
+    if hops and not answers or answers and (knowledge_retriever is None or adapter.provider!='mock' and not authorized_model(adapter)):
         raise ValueError('KNOWLEDGE_MOCK_ANSWER_CONFIGURATION')
     if answers: adapter=BudgetedModelAdapter(adapter)
     java_api = os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/")
@@ -357,6 +358,8 @@ def build_graph(
                                      summary="代码守卫已核验授权、白名单与依赖"))
                 return plan, adjustments, events
             except Exception as error:
+                from after_sales_agent.knowledge_paid_transport import stop_paid_model
+                stop_paid_model(adapter,'C112_PLAN_GUARD_FAILED')
                 if adjustments >= 1 or remaining_seconds() <= 0:
                     plan = TaskPlan(goal=query[:500], intent="clarify", question="当前无法可靠规划这次操作，请稍后重新描述诉求。")
                     events.append(_event("plan_validated", reason_code="plan_unavailable", summary="计划未通过校验，未执行新操作"))

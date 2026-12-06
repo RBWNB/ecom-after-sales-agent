@@ -62,10 +62,13 @@ class ResumeRequest(SessionRequest):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if os.getenv('KNOWLEDGE_LIVE_ENABLED','false')=='true':
+    from after_sales_agent.knowledge_paid_runtime import KnowledgePaidRuntime
+    runtime=getattr(getattr(app,'state',None),'acceptance_runtime',None)
+    live=isinstance(runtime,KnowledgePaidRuntime) and runtime.ledger.active()
+    if os.getenv('KNOWLEDGE_LIVE_ENABLED','false')=='true' and not live:
         raise RuntimeError('KNOWLEDGE_PAID_RUNTIME_NOT_INSTALLED')
     if os.getenv('KNOWLEDGE_ANSWER_ENABLED','false')=='true' and (
-            os.getenv('AGENT_MODEL_PROVIDER','mock')!='mock' or os.getenv('KNOWLEDGE_SEARCH_ENABLED')!='true'):
+            os.getenv('AGENT_MODEL_PROVIDER','mock')!='mock' and not live or os.getenv('KNOWLEDGE_SEARCH_ENABLED')!='true'):
         raise ValueError('KNOWLEDGE_MOCK_ANSWER_CONFIGURATION')
     internal_token()
     runtime = getattr(app.state, "acceptance_runtime", None)
@@ -91,7 +94,7 @@ async def lifespan(app: FastAPI):
                     retriever = create_faq_retriever()
                     if runtime:
                         retriever = runtime.prepare_retriever(retriever)
-                    if os.getenv('KNOWLEDGE_SEARCH_ENABLED')=='true':
+                    if os.getenv('KNOWLEDGE_SEARCH_ENABLED')=='true' and not live:
                         if os.getenv('KNOWLEDGE_QUERY_MODE')!='fake': raise ValueError('KNOWLEDGE_FAKE_SEARCH_REQUIRED')
                         retriever=configure_offline_faq(retriever)
                         await asyncio.to_thread(lambda:open_chroma(retriever.path).get_or_create_collection(
@@ -100,11 +103,11 @@ async def lifespan(app: FastAPI):
                                                             config=retriever.config, chroma_url=retriever.chroma_url)
                     if runtime:
                         app.state.faq_sync = runtime.prepare_synchronizer(app.state.faq_sync)
-                    if os.getenv('KNOWLEDGE_SEARCH_ENABLED')=='true': app.state.faq_sync.embedder=OfflineFAQEmbedder()
+                    if os.getenv('KNOWLEDGE_SEARCH_ENABLED')=='true' and not live: app.state.faq_sync.embedder=OfflineFAQEmbedder()
                     options = {"business_client_factory": runtime.business_client} if runtime else {}
-                    knowledge=create_knowledge_retriever(retriever)
+                    knowledge=runtime.create_knowledge_retriever(retriever) if live else create_knowledge_retriever(retriever)
                     if knowledge is not None: options['knowledge_retriever']=knowledge
-                    graph = build_graph(adapter, saver, faq_retriever=retriever, session_store=store, **options)
+                    graph = runtime.build_graph(adapter,saver,retriever,store,knowledge) if live else build_graph(adapter, saver, faq_retriever=retriever, session_store=store, **options)
                     java_api = os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/")
                     async def preview_status(payload):
                         client_factory = runtime.business_client if runtime else java_client

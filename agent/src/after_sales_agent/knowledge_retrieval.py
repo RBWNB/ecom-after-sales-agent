@@ -116,20 +116,25 @@ def configure_offline_faq(retriever):
 
 class KnowledgeRetriever:
     """Bounded local derived-index reads, Java admission before RRF, and final source/quote revalidation."""
-    def __init__(self,root,collection,vocabulary,faq,*,authority=None,encoding=None,max_tokens=6000,embedder=None):
-        if not collection.startswith('knowledge_k2_verify_') or not 1<=max_tokens<=6000:
+    def __init__(self,root,collection,vocabulary,faq,*,authority=None,encoding=None,max_tokens=6000,embedder=None,target=None):
+        if target is not None:
+            from after_sales_agent.knowledge_paid_transport import PaidKnowledgeTarget
+            if not isinstance(target,PaidKnowledgeTarget) or collection!=target.collection:raise ValueError('KNOWLEDGE_PAID_TARGET_REQUIRED')
+            target.verify()
+        if target is None and not collection.startswith('knowledge_k2_verify_') or not 1<=max_tokens<=6000:
             raise ValueError('KNOWLEDGE_FAKE_TARGET_REQUIRED')
+        self.target=target
         self.root=Path(root);self.collection=collection;self.faq=faq
         self.authority=authority or JavaKnowledgeAuthority()
         self.encoding=encoding or load_local_encoding(vocabulary)
         self.max_tokens=max_tokens;self.embedder=embedder or FakeKnowledgeEmbedder()
-        self.fingerprint=f'knowledge-v1|parser-v1|split-c104-v1|fake-knowledge-v1|1024|cosine|{collection}|lexical-v1'
+        self.fingerprint=target.fingerprint if target is not None else f'knowledge-v1|parser-v1|split-c104-v1|fake-knowledge-v1|1024|cosine|{collection}|lexical-v1'
         self.capacity=asyncio.Semaphore(2)
 
     def vectors(self,query,catalog):
         if not catalog['items']: return []
         collection=open_chroma(str(self.root/'chroma')).get_collection(self.collection,embedding_function=None)
-        if collection.metadata.get('index_fingerprint')!=self.fingerprint: raise ValueError('KNOWLEDGE_INDEX_TARGET_CHANGED')
+        if (collection.metadata.get('index_fingerprint')!=self.fingerprint or self.target is not None and bool(collection.metadata.get('test_only',False))!=self.target.ledger.test_only): raise ValueError('KNOWLEDGE_INDEX_TARGET_CHANGED')
         versions={x['version_id']:x for x in catalog['items']}
         result=collection.query(query_embeddings=self.embedder.embed([query]),n_results=10,
             where={'version_id':{'$in':list(versions)}},include=['metadatas','distances'])
