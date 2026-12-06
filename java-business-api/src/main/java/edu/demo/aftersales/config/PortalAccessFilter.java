@@ -29,6 +29,8 @@ import reactor.core.scheduler.Scheduler;
 @ConditionalOnProperty(name = "after-sales.auth.mode", havingValue = "sa-token")
 public class PortalAccessFilter implements WebFilter {
     public static final String INTERNAL_HEADER = "X-After-Sales-Internal";
+    public static final String ORDER_HEADER = "X-After-Sales-Order";
+    public static final String LOOKUP_ONLY = "portal.lookupOnly";
     public static final String COOKIE = "after_sales_session";
     public static final String ACTOR = "portal.actor";
     public static final String CUSTOMER_SCOPE = "portal.customerScope";
@@ -84,9 +86,23 @@ public class PortalAccessFilter implements WebFilter {
             if (!permitted(path, account.role())) {
                 return HttpStatus.FORBIDDEN;
             }
+            boolean catalog = PortalAccounts.CUSTOMER.equals(account.role()) && accounts.customerOrdersEnabled();
+            if (under(path, "/api/customer") && !catalog) return HttpStatus.NOT_FOUND;
+            if (catalog && (under(path, "/api/handoffs") || under(path, "/api/refund-forms")
+                    || under(path, "/api/agent") && !(under(path, "/api/agent/sessions") || path.equals("/api/agent/chat")))) {
+                return HttpStatus.FORBIDDEN;
+            }
             if (PortalAccounts.CUSTOMER.equals(account.role()) && (under(path, "/api/agent")
                     || under(path, "/api/handoffs") || under(path, "/api/refund-forms"))) {
-                String order = accounts.firstOrder(account.customerId());
+                String order;
+                if (catalog) {
+                    String selected = exchange.getRequest().getHeaders().getFirst(ORDER_HEADER);
+                    if (selected == null || selected.isBlank() || selected.length() > 40) return HttpStatus.BAD_REQUEST;
+                    order = accounts.ownedOrder(account.customerId(), selected);
+                    exchange.getAttributes().put(LOOKUP_ONLY, true);
+                } else {
+                    order = accounts.firstOrder(account.customerId());
+                }
                 if (order == null) {
                     return HttpStatus.NOT_FOUND;
                 }
@@ -112,7 +128,7 @@ public class PortalAccessFilter implements WebFilter {
             return true;
         }
         return switch (role) {
-            case PortalAccounts.CUSTOMER -> under(path, "/api/agent") || under(path, "/api/handoffs")
+            case PortalAccounts.CUSTOMER -> under(path, "/api/customer") || under(path, "/api/agent") || under(path, "/api/handoffs")
                     || under(path, "/api/refund-forms");
             case PortalAccounts.AGENT -> under(path, "/api/tickets") || under(path, "/api/staff/refund-reviews")
                     || under(path, "/api/staff/refund-forms")

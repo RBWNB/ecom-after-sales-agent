@@ -47,6 +47,19 @@ class SessionStoreTest(unittest.IsolatedAsyncioTestCase):
         self.store = SessionStore(self.path, clock=lambda: self.now)
         await self.store.initialize()
 
+    async def test_order_directory_filters_before_paging_and_concurrent_open_is_atomic(self):
+        await self.session("first")
+        await self.store.create_session(owner_id="customer", order_id="second", thread_id="z")
+        await self.session("other", "another-owner")
+        page = await self.store.list_sessions("customer", order_id="order-one", limit=1)
+        self.assertEqual([row["thread_id"] for row in page["items"]], ["first"])
+        self.assertIsNone(page["next_cursor"])
+        opened = await asyncio.gather(*(self.store.create_session(owner_id="customer", order_id="third", reopen=True)
+                                        for _ in range(4)))
+        self.assertEqual(len({row["thread_id"] for row in opened}), 1)
+        self.assertEqual({row["order_id"] for row in await self.store.recent_order_sessions("customer")},
+                         {"order-one", "second", "third"})
+
     async def test_directory_ownership_stable_paging_and_reads_do_not_refresh_activity(self):
         await self.session("a")
         await self.session("b")

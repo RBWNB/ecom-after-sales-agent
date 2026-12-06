@@ -51,6 +51,21 @@ class PortalAccessFilterTest {
     }
 
     @Test
+    void storePortalRequiresAnOwnedOrderAndKeepsCaseWritesClosed() {
+        when(accounts.authenticate(COOKIE)).thenReturn(actor(PortalAccounts.CUSTOMER));
+        when(accounts.customerOrdersEnabled()).thenReturn(true);
+        when(accounts.ownedOrder("customer-a", "second")).thenReturn("second");
+        assertEquals(HttpStatus.BAD_REQUEST, run(request(HttpMethod.GET, "/api/agent/sessions")).getResponse().getStatusCode());
+        assertEquals(HttpStatus.NOT_FOUND, run(request(HttpMethod.GET, "/api/agent/sessions")
+                .header(PortalAccessFilter.ORDER_HEADER, "foreign")).getResponse().getStatusCode());
+        var accepted = run(request(HttpMethod.GET, "/api/agent/sessions").header(PortalAccessFilter.ORDER_HEADER, "second"));
+        assertEquals(new PortalAccessFilter.CustomerScope("customer-a", "second"), PortalAccessFilter.customer(accepted));
+        assertEquals(HttpStatus.FORBIDDEN, run(request(HttpMethod.POST, "/api/agent/resume")
+                .header("X-After-Sales-Request", "1").header(PortalAccessFilter.ORDER_HEADER, "second"))
+                .getResponse().getStatusCode());
+    }
+
+    @Test
     void knowledgeImportIsAdministratorOnly() {
         for (String role : new String[]{PortalAccounts.CUSTOMER, PortalAccounts.AGENT}) {
             when(accounts.authenticate(COOKIE)).thenReturn(actor(role));

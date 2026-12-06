@@ -26,6 +26,8 @@ from after_sales_agent.retention import RetentionWorker
 from after_sales_agent.run_logging import report_run
 from after_sales_agent.handoffs import HandoffClient
 from after_sales_agent.service_auth import ServiceAuthMiddleware, internal_token, java_client
+from after_sales_agent.business_routing import is_direct_fact_lookup
+from after_sales_agent.execution import order_lookup_only
 from after_sales_agent.session_store import SessionStore
 from after_sales_agent.knowledge_import import router as knowledge_router
 from after_sales_agent.knowledge_index import router as knowledge_index_router
@@ -42,6 +44,9 @@ class SessionRequest(BaseModel):
 
 
 class ChatRequest(SessionRequest):
+    """Java 代理固定身份；分店查询模式在任务执行器限制工具范围。"""
+
+    order_lookup_only: bool = False
     run_id: UUID | None = None
     message: str = Field(min_length=1, max_length=2000)
     thread_id: str | None = Field(default=None, min_length=1, max_length=80, pattern=THREAD_PATTERN)
@@ -258,6 +263,18 @@ async def request_handoff(request: HandoffRequest):
             raise HTTPException(error.response.status_code, "人工接待申请未完成") from None
 
 
+@app.post("/internal/storefront/open")
+async def open_order_session(request: SessionRequest):
+    from after_sales_agent.conversations import public_session
+    row = await app.state.session_store.create_session(owner_id=request.user_id, order_id=request.order_id, reopen=True)
+    return public_session(row)
+
+
+@app.get("/internal/storefront/recent")
+async def recent_order_sessions(user_id: str):
+    return await app.state.session_store.recent_order_sessions(user_id)
+
+
 @app.post("/agent/sessions")
 async def create_session(request: SessionRequest):
     runtime = getattr(app.state, "acceptance_runtime", None)
@@ -309,9 +326,15 @@ def stream(events):
 @app.post("/agent/chat/stream")
 async def chat_stream(request: ChatRequest):
     runtime = getattr(app.state, "acceptance_runtime", None)
-    with (runtime.admit(operation="chat", request=request) if runtime else nullcontext()):
-        return stream(await app.state.conversations.chat(message=request.message, thread_id=request.thread_id,
-            owner=request.user_id, order=request.order_id, version=request.state_version, question_id=request.question_id, run_id=request.run_id))
+    if request.order_lookup_only and (not request.thread_id or not is_direct_fact_lookup(request.message)):
+        raise HTTPException(422, "当前可查询订单或物流")
+    token = order_lookup_only.set(request.order_lookup_only)
+    try:
+        with (runtime.admit(operation="chat", request=request) if runtime else nullcontext()):
+            return stream(await app.state.conversations.chat(message=request.message, thread_id=request.thread_id,
+                owner=request.user_id, order=request.order_id, version=request.state_version, question_id=request.question_id, run_id=request.run_id))
+    finally:
+        order_lookup_only.reset(token)
 
 
 @app.post("/agent/resume")

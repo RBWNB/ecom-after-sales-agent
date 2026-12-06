@@ -8,6 +8,7 @@ export default defineConfig({
     rolldownOptions: {
       input: {
         portal: fileURLToPath(new URL('./index.html', import.meta.url)),
+        customer: fileURLToPath(new URL('./customer/index.html', import.meta.url)),
         customerPrototype: fileURLToPath(new URL('./prototype/customer/index.html', import.meta.url)),
       },
     },

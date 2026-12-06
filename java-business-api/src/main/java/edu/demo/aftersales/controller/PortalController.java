@@ -82,10 +82,26 @@ public class PortalController {
         return Mono.fromCallable(() -> {
             Map<String, Object> profile = publicAccount(actor);
             if (actor.customerId() != null) {
+                profile.put("customer_orders_enabled", accounts.customerOrdersEnabled());
                 profile.put("order_id", accounts.firstOrder(actor.customerId()));
             }
             return profile;
         }).subscribeOn(scheduler);
+    }
+
+    @GetMapping("/api/customer/orders")
+    public Mono<List<Map<String, Object>>> orders(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
+        return Mono.fromCallable(() -> accounts.customerOrders(actor.customerId())).subscribeOn(scheduler);
+    }
+
+    @GetMapping("/api/customer/recent")
+    public Mono<List<JsonNode>> recentOrders(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
+        var owned = Mono.fromCallable(() -> accounts.customerOrders(actor.customerId()).stream()
+                .map(row -> row.get("order_id").toString()).collect(java.util.stream.Collectors.toSet()))
+                .subscribeOn(scheduler);
+        return owned.flatMap(ids -> agent.get().uri(uri -> uri.path("/internal/storefront/recent")
+                .queryParam("user_id", actor.customerId()).build()).retrieve().bodyToFlux(JsonNode.class)
+                .filter(item -> ids.contains(item.path("order_id").asText())).collectList());
     }
 
     @GetMapping("/api/admin/accounts")

@@ -35,7 +35,9 @@ public class AgentSessionController {
     @PostMapping
     public Flux<DataBuffer> create(ServerWebExchange exchange) {
         var customer = PortalAccessFilter.customer(exchange);
-        return proxy(agentClient.post().uri("/agent/sessions")
+        String path = Boolean.TRUE.equals(exchange.getAttribute(PortalAccessFilter.LOOKUP_ONLY))
+                ? "/internal/storefront/open" : "/agent/sessions";
+        return proxy(agentClient.post().uri(path)
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue(Map.of("user_id", customer.userId(), "order_id", customer.orderId())), exchange.getResponse());
     }

@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS app_sessions (
     last_event_sequence INTEGER NOT NULL DEFAULT 0, projection_cursor TEXT
 );
 CREATE INDEX IF NOT EXISTS app_sessions_owner_activity ON app_sessions(owner_id, last_activity_at DESC, thread_id DESC);
+CREATE INDEX IF NOT EXISTS app_sessions_order_activity ON app_sessions(owner_id, order_id, last_activity_at DESC, thread_id DESC);
 CREATE INDEX IF NOT EXISTS app_sessions_retention ON app_sessions(last_activity_at, status);
 CREATE TABLE IF NOT EXISTS app_public_events (
     thread_id TEXT NOT NULL REFERENCES app_sessions(thread_id) ON DELETE CASCADE,
@@ -208,12 +209,19 @@ class SessionStore:
         if row["status"] in {SessionStatus.DELETING, SessionStatus.QUARANTINED} or row["migration_protected"]:
             raise SessionBusy()
 
-    async def create_session(self, *, owner_id: str, order_id: str, title: str = "新会话", thread_id: str | None = None) -> dict[str, Any]:
+    async def create_session(self, *, owner_id: str, order_id: str, title: str = "新会话", thread_id: str | None = None, reopen: bool = False) -> dict[str, Any]:
         if not owner_id or not order_id:
             raise OwnershipDenied()
         thread_id = thread_id or str(uuid.uuid4())
         now = self._now()
         async with self._transaction() as db:
+            if reopen:
+                # 同一事务中查找与插入，刷新、双击或双标签页均复用本单最近的会话。
+                existing = await self._one(
+                    "SELECT * FROM app_sessions WHERE owner_id=? AND order_id=? AND status!=? "
+                    "ORDER BY last_activity_at DESC,thread_id DESC LIMIT 1", (owner_id, order_id, SessionStatus.DELETING))
+                if existing:
+                    return self._session_dict(existing)
             if await self._one("SELECT 1 FROM app_deleted_sessions WHERE thread_id=?", (thread_id,)):
                 raise SessionNotFound()
             if await self._one("SELECT 1 FROM app_sessions WHERE thread_id=?", (thread_id,)):
@@ -225,10 +233,23 @@ class SessionStore:
         async with self._db_lock:
             return self._session_dict(await self._session(thread_id, owner_id, include_deleting=include_deleting))
 
-    async def list_sessions(self, owner_id: str, *, cursor: str | None = None, limit: int = 20) -> dict[str, Any]:
+    async def recent_order_sessions(self, owner_id: str) -> list[dict]:
+        async with self._db_lock:
+            rows = await self._all("""
+                SELECT order_id,thread_id,title,last_activity_at FROM (
+                    SELECT order_id,thread_id,title,last_activity_at,
+                           ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY last_activity_at DESC,thread_id DESC) AS rank
+                    FROM app_sessions WHERE owner_id=? AND status!=?
+                ) WHERE rank=1 ORDER BY last_activity_at DESC,thread_id DESC""", (owner_id, SessionStatus.DELETING))
+            return [dict(row) for row in rows]
+
+    async def list_sessions(self, owner_id: str, *, order_id: str | None = None, cursor: str | None = None, limit: int = 20) -> dict[str, Any]:
         limit = max(1, min(limit, 100))
         args: tuple[Any, ...] = (owner_id, SessionStatus.DELETING)
         condition = ""
+        if order_id is not None:
+            condition = " AND order_id=?"
+            args += (order_id,)
         if cursor:
             try:
                 decoded = json.loads(base64.urlsafe_b64decode(cursor.encode()).decode())
@@ -238,7 +259,7 @@ class SessionStore:
                 utc_datetime(activity)
             except (ValueError, TypeError, UnicodeError):
                 raise InvalidCursor() from None
-            condition = " AND (last_activity_at<? OR (last_activity_at=? AND thread_id<?))"
+            condition += " AND (last_activity_at<? OR (last_activity_at=? AND thread_id<?))"
             args += (activity, activity, thread)
         async with self._db_lock:
             rows = await self._all("SELECT * FROM app_sessions WHERE owner_id=? AND status!=?" + condition + " ORDER BY last_activity_at DESC,thread_id DESC LIMIT ?", (*args, limit + 1))

@@ -59,6 +59,10 @@ public class AgentProxyController {
         if (request.get("thread_id") instanceof String threadId && !threadId.isBlank()) {
             payload.put("thread_id", threadId);
         }
+        if (Boolean.TRUE.equals(exchange.getAttribute(PortalAccessFilter.LOOKUP_ONLY))) {
+            if (!payload.containsKey("thread_id")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            payload.put("order_lookup_only", true);
+        }
         copyFields(request, payload, "question_id", "state_version");
         if (handoffs != null && payload.get("thread_id") instanceof String thread) {
             return Mono.fromCallable(() -> handoffs.current(customer.userId(), thread))

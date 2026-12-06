@@ -16,6 +16,8 @@ spring:
 agent:
   base-url: ${PYTHON_AGENT_URL:http://127.0.0.1:8000}
 after-sales:
+  customer-orders:
+    enabled: ${AFTER_SALES_CUSTOMER_ORDERS_ENABLED:false}
   auth:
     mode: ${AFTER_SALES_AUTH_MODE:demo}
     internal-token: ${AFTER_SALES_INTERNAL_TOKEN:}

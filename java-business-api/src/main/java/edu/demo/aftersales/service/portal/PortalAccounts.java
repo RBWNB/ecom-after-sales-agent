@@ -11,6 +11,7 @@ import java.util.UUID;
 
 import cn.dev33.satoken.stp.StpUtil;
 import edu.demo.aftersales.entity.PortalAccount;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -171,6 +172,29 @@ public class PortalAccounts {
                 String.class, id, CUSTOMER, AGENT).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "账号不存在");
         }
+    }
+
+    @Value("${after-sales.customer-orders.enabled:false}")
+    private boolean customerOrdersEnabled;
+
+    public boolean customerOrdersEnabled() {
+        return customerOrdersEnabled;
+    }
+
+    public List<Map<String, Object>> customerOrders(String customerId) {
+        return jdbc.queryForList("""
+                SELECT o.order_id, o.item_name, CAST(o.paid_amount AS CHAR) AS amount, o.order_status,
+                       DATE_FORMAT(o.paid_at, '%Y-%m-%d') AS paid_date,
+                       s.shop_id, s.display_name AS shop_name, d.variant, d.photo_key
+                  FROM sales_order o LEFT JOIN store_order_detail d ON d.order_id=o.order_id
+                  LEFT JOIN service_shop s ON s.shop_id=d.shop_id
+                 WHERE o.customer_id=? ORDER BY o.paid_at DESC, o.order_id DESC
+                """, customerId);
+    }
+
+    public String ownedOrder(String customerId, String orderId) {
+        return jdbc.queryForList("SELECT order_id FROM sales_order WHERE customer_id=? AND order_id=?",
+                String.class, customerId, orderId).stream().findFirst().orElse(null);
     }
 
     public String firstOrder(String customerId) {

@@ -1,0 +1,18 @@
+-- 仅由独立演示启动器在新库执行，测试账号随后绑定到这两名顾客。
+START TRANSACTION;
+INSERT INTO customer_account(customer_id,display_name,status,created_at) VALUES
+('store-customer-a','小林','ACTIVE',UTC_TIMESTAMP()),('store-customer-b','小周','ACTIVE',UTC_TIMESTAMP());
+INSERT INTO service_shop(shop_id,display_name) VALUES ('qinghe','青禾数码'),('muchuan','木川家居');
+INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at) VALUES
+('QH12050318','store-customer-a','云听 Air 无线降噪耳机',329,'DELIVERED','2026-12-05',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+('QH12020826','store-customer-a','原野 68 无线机械键盘',459,'DELIVERED','2026-12-02',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+('MC12010462','store-customer-a','林间 LED 阅读台灯',219,'WAITING_FOR_DELIVERY','2026-12-01',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+('MC12010999','store-customer-b','林间 LED 阅读台灯',219,'DELIVERED','2026-12-01',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+INSERT INTO store_order_detail VALUES
+('QH12050318','qinghe','云雾白 · 标准版','earbuds'),('QH12020826','qinghe','燕麦色 · 线性轴','keyboard'),
+('MC12010462','muchuan','鼠尾草绿 · 可调光','lamp'),('MC12010999','muchuan','鼠尾草绿 · 可调光','lamp');
+INSERT INTO order_logistics(order_id,logistics_status,last_event_at,last_event_summary,updated_at)
+SELECT order_id, IF(order_status='DELIVERED','DELIVERED','IN_TRANSIT'), UTC_TIMESTAMP(),
+       IF(order_status='DELIVERED','模拟包裹已签收','模拟包裹运输中'), UTC_TIMESTAMP()
+FROM sales_order WHERE customer_id IN ('store-customer-a','store-customer-b');
+COMMIT;

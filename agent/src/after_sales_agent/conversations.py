@@ -12,7 +12,7 @@ from langchain_core.messages import HumanMessage
 from langgraph.types import Command, Overwrite
 
 from after_sales_agent.call_logging import call_context
-from after_sales_agent.execution import execution_window
+from after_sales_agent.execution import execution_window, order_lookup_only
 from after_sales_agent.business_routing import requested_ticket_kind
 from after_sales_agent.graph import approval_has_pending_complaint, has_pending_interrupt, stream_graph
 from after_sales_agent.history_projection import project_approval, project_operation
@@ -165,11 +165,11 @@ class Conversations:
         return public_session(await self.store.create_session(owner_id=owner, order_id=order))
 
     async def listing(self, owner, order, *, cursor=None, limit=20):
-        result = await self.store.list_sessions(owner, cursor=cursor, limit=limit)
+        result = await self.store.list_sessions(owner, order_id=order, cursor=cursor, limit=limit)
         if order is None:
             items = [{**public_session(item), "order_id": item["order_id"]} for item in result["items"]]
         else:
-            items = [public_session(item) for item in result["items"] if item["order_id"] == order]
+            items = [public_session(item) for item in result["items"]]
         return {"items": items, "next_cursor": result["next_cursor"]}
 
     async def approval_view(self, session, values):
@@ -255,6 +255,8 @@ class Conversations:
                 raise SessionBusy("请先确认或取消当前退款表单")
             values = snapshot.values or {}
             question = values.get("pending_question")
+            if order_lookup_only.get() and (question or session.get("pending_approval") or session["status"] == "WAITING_APPROVAL"):
+                raise SessionBusy("当前会话有待处理事项，分店查询入口仅供查看")
             if question_id and (not question or question_id != question.get("question_id")):
                 raise VersionConflict()
             continuing = bool(question) and (question.get("kind") != "ticket_matter" or matter_choice(message))

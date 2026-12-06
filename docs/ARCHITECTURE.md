@@ -306,3 +306,11 @@ Redis7.4.12镜像摘要、Lettuce6.6.0.RELEASE和redis-authx-core0.1.1-beta2锁�
 LangGraph知识子图与主图共享受限checkpoint及调用额度，按prepare/retrieve/assess/draft/verify/publish处理。Java目录增加可信范围/方面词表和默认关闭的answer/multihop能力；同文档版本固定于本轮目录，不用元数据或相似度代替原文关系。结构化claim只选择本轮事实及关系ID，逐项复核实体/限定/组合后由代码从规范文本取连续引文，输出前再次Java验证。知识与业务上下文隔离，原HITL与权威写入规则不变。
 
 统一上限为3轮/6查询/60去重块/6000完整证据JSON本地token、plan3/draft1/verify1、min(60秒,原窗口剩余)，包含旧节点同类适配器尝试。knowledge_answer为schema=1白名单事件；没有公开自由推理链。真实模型在本轮配置阶段即拒绝，不把Mock标签当真实语义效果。具体默认、无付费证据与K5接续边界见知识库报告第10节。
+
+### V13 顾客订单与会话
+
+登录模式的 V13 追加店铺及订单展示映射，旧订单允许没有店铺信息。独立部署设置 `AFTER_SALES_CUSTOMER_ORDERS_ENABLED=true` 后，顾客从登录页进入 `/customer/`。管理员、坐席沿用现有入口。顾客模式按部署启用，默认关闭。
+
+Java 根据登录身份列出 `GET /api/customer/orders`。打开订单时用请求头 `X-After-Sales-Order` 指定候选订单，Java 按本人重新核对，再向 Agent 提供权威身份与订单。Agent 在一个 SQLite 写事务中打开或新建本单最近会话。历史查询先过滤顾客及订单再分页，详情继续核对两者。`GET /api/customer/recent` 将每笔订单最近会话与现有归属相交，页面按店展示入口。
+
+本阶段启用的工具为订单与物流只读查询，执行器在派发前按本轮模式限制。已有审批随原单公开快照恢复。分店人工与退款写入留到坐席权限切片。入口、复跑方式与演示凭据位置见 [README](../README.md#顾客多店订单联调)。

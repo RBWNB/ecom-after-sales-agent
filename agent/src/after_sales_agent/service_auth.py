@@ -42,7 +42,7 @@ class ServiceAuthMiddleware:
             root = path.split("/", 2)[1:2]
             if root in (["agent"], ["internal"]):
                 token = internal_token()
-                if token is None and path.startswith("/internal/admin/"):
+                if token is None and path.startswith(("/internal/admin/", "/internal/storefront/")):
                     await JSONResponse({"detail": "Not Found"}, status_code=404)(scope, receive, send)
                     return
                 if token is not None and not compare_digest(

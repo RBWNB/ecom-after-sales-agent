@@ -1,7 +1,8 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ArrowRight, Box, ChatDotRound, CircleCheck, Document, Headset, Search, Shop, SwitchButton, User, Van } from '@element-plus/icons-vue'
+import { ArrowRight, Box, ChatDotRound, Document, Headset, SwitchButton, User } from '@element-plus/icons-vue'
 import { orders, shops } from './orders.js'
+import OrderDirectory from '../../src/customer/OrderDirectory.vue'
 import OrderChat from './OrderChat.vue'
 import iconLicense from './icons-LICENSE.txt?url&no-inline'
 
@@ -31,13 +32,8 @@ watch(threads, () => {
 
 const route = ref('orders')
 const heading = ref(null)
-const query = ref('')
-const filter = ref('全部')
-const filters = ['全部', '运输中', '已签收']
 const currentOrder = computed(() => orders.find(order => route.value === 'chat/' + order.id))
 const tab = computed(() => currentOrder.value ? 'messages' : route.value)
-const visibleOrders = computed(() => orders.filter(order => (filter.value === '全部' || order.status === filter.value)
-  && [order.id, order.name, shops[order.shop].name].some(field => field.toLowerCase().includes(query.value.trim().toLowerCase()))))
 const recent = computed(() => {
   const sorted = orders.filter(order => threads[order.id].updated)
     .sort((a, b) => threads[b.id].updated - threads[a.id].updated)
@@ -93,20 +89,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', syncRoute))
 
     <OrderChat v-if="currentOrder" :key="currentOrder.id" :order="currentOrder" :thread="threads[currentOrder.id]" @change="recordChange" @choose="openChat" />
 
-    <main v-else-if="tab === 'orders'" class="workspace">
-      <div class="page-heading"><div><h1 ref="heading" tabindex="-1">我的订单</h1><p>{{ orders.length }} 笔模拟订单 · {{ Object.keys(shops).length }} 家店铺</p></div>
-        <label class="search-field"><Search /><input v-model="query" type="search" aria-label="搜索商品、店铺或订单号" placeholder="搜索商品、店铺或订单号"></label>
-      </div>
-      <div class="order-filters" role="group" aria-label="订单状态"><button v-for="item in filters" :key="item" :class="{ chosen: filter === item }" :aria-pressed="filter === item" @click="filter = item">{{ item }}<span>{{ item === '全部' ? orders.length : orders.filter(o => o.status === item).length }}</span></button></div>
-      <div class="order-list">
-        <article v-for="order in visibleOrders" :key="order.id" class="order-card">
-          <header><div class="shop-name"><Shop />{{ shops[order.shop].name }}</div><span class="order-status" :class="{ shipping: order.status === '运输中' }"><component :is="order.status === '运输中' ? Van : CircleCheck" />{{ order.status }}</span></header>
-          <div class="order-body"><img :src="order.photo" :alt="order.name" width="104" height="104"><div class="product-info"><h2>{{ order.name }}</h2><p>{{ order.variant }}</p><small>数量 1</small></div><strong class="price"><span>¥</span>{{ order.price }}</strong></div>
-          <footer><span class="order-meta"><time :datetime="order.date">{{ order.day }}</time><i></i><span>{{ order.id }}</span></span><button class="contact" @click="openChat(order)"><ChatDotRound />联系店铺客服</button></footer>
-        </article>
-        <div v-if="!visibleOrders.length" class="empty"><Search /><h2>没有找到相关订单</h2><button class="secondary" @click="query = ''; filter = '全部'">查看全部订单</button></div>
-      </div>
-    </main>
+    <OrderDirectory v-else-if="tab === 'orders'" :orders="orders" :shops="shops" @choose="openChat" />
 
     <main v-else-if="tab === 'messages'" class="workspace"><div class="page-heading"><div><h1 ref="heading" tabindex="-1">客服消息</h1><p>最近联系的店铺</p></div></div>
       <section class="list-panel"><button v-for="order in recent" :key="order.shop" class="contact-row" @click="openChat(order)"><span class="seal large" :class="shops[order.shop].color">{{ shops[order.shop].monogram }}</span><span class="row-copy"><strong>{{ shops[order.shop].name }}</strong><small>{{ lastMessage(order) }}</small></span><time>{{ shortDate(threads[order.id].updated) }}</time><ArrowRight /></button></section>

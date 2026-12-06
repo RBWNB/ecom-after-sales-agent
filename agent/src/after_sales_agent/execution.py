@@ -16,6 +16,7 @@ from after_sales_agent.tool_registry import Effect, ToolSpec
 from after_sales_agent.business_routing import user_requested_human, user_requested_refund_check
 from langchain_core.messages import HumanMessage
 
+order_lookup_only = ContextVar("order_lookup_only", default=False)
 _deadline: ContextVar[float | None] = ContextVar("execution_deadline", default=None)
 
 _PREVIEW_REJECTIONS = {
@@ -94,6 +95,8 @@ def operation_id_for(state: dict[str, Any], tool: str) -> str:
 async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, Any],
                   call: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]],
                   store: Any = None) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    if order_lookup_only.get() and spec.name not in {"query_order", "query_logistics"}:
+        return failure("operation_blocked"), {}, []
     if spec.authorization in ("refund_intent", "explicit_human_request"):
         # Re-evaluate the user text at dispatch, including old checkpoints.
         query = state.get("planning_query") or next((str(m.content) for m in reversed(

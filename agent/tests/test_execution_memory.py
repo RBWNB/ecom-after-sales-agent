@@ -9,7 +9,7 @@ from unittest.mock import patch
 import httpx
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from after_sales_agent.execution import execute, execution_window
+from after_sales_agent.execution import execute, execution_window, order_lookup_only
 from after_sales_agent.memory import build_model_context, compact
 from after_sales_agent.session_store import SessionStore
 from after_sales_agent.tool_registry import REGISTRY
@@ -28,6 +28,18 @@ class ExecutionContractTest(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.store.close()
         self.directory.cleanup()
+
+    async def test_storefront_capability_stops_case_writes_before_dispatch(self):
+        async def unexpected(path, body):
+            self.fail("只读订单会话派发了写工具")
+        token = order_lookup_only.set(True)
+        try:
+            for name in ("refund_preview", "submit_refund", "create_ticket", "cancel_refund"):
+                result, _, _ = await execute(REGISTRY.get(name), {}, state=self.state, call=unexpected, store=self.store)
+                self.assertEqual(result["error"], "operation_blocked")
+            self.assertFalse(await self.store.list_operations("thread-one"))
+        finally:
+            order_lookup_only.reset(token)
 
     async def test_ticket_uses_real_store_group_and_commits_intent_before_dispatch(self):
         payload = {"user_id": "demo-user", "order_id": "order-one", "idempotency_key": "ticket-original-key"}

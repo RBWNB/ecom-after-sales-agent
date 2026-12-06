@@ -675,3 +675,20 @@ CREATE TABLE knowledge_task (
     CONSTRAINT fk_knowledge_task_version FOREIGN KEY (version_id) REFERENCES knowledge_version(version_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 -- @end
+
+-- V13 登录顾客订单目录。归属不明的旧订单保留原记录，店铺和图片仅按明确映射展示。
+-- @migration portal V13__store_order_catalog.sql
+CREATE TABLE service_shop (
+    shop_id VARCHAR(40) NOT NULL PRIMARY KEY,
+    display_name VARCHAR(120) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE store_order_detail (
+    order_id VARCHAR(40) NOT NULL PRIMARY KEY,
+    shop_id VARCHAR(40) NOT NULL,
+    variant VARCHAR(120) NOT NULL DEFAULT '',
+    photo_key VARCHAR(40) NULL,
+    CONSTRAINT fk_store_detail_order FOREIGN KEY (order_id) REFERENCES sales_order(order_id),
+    CONSTRAINT fk_store_detail_shop FOREIGN KEY (shop_id) REFERENCES service_shop(shop_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+-- @end

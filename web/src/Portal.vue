@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import App from './App.vue'
 import AdminWorkspace from './AdminWorkspace.vue'
 import { portalRequest, SESSION_ENDED } from './portalTransport.js'
@@ -9,6 +9,10 @@ const profile = ref(null)
 const busy = ref(false)
 const ready = ref(false)
 const error = ref('')
+
+watch(profile, actor => {
+  if (actor?.role === 'CUSTOMER' && actor.customer_orders_enabled) location.replace('/customer/')
+}, { flush: 'sync' })
 
 function sessionEnded() {
   profile.value = null
@@ -87,6 +91,7 @@ onBeforeUnmount(() => window.removeEventListener(SESSION_ENDED, sessionEnded))
   <template v-else>
     <aside v-if="error" class="portal-session-error" role="alert">{{ error }}</aside>
     <AdminWorkspace v-if="profile.role === 'ADMIN'" :profile="profile" @logout="logout" />
+    <main v-else-if="profile.customer_orders_enabled" class="portal-entry" role="status">正在打开我的订单…</main>
     <main v-else-if="profile.role === 'CUSTOMER' && !profile.order_id" class="portal-entry">
       <section class="portal-login panel">
         <h1>暂无可查询的订单</h1>
