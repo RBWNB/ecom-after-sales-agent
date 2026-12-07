@@ -59,7 +59,7 @@ public class StaffRefundForms {
         var room = handoffs.requireOperator(actor, handoff);
         String owner = value(room, "customer_id");
         String thread = value(room, "thread_id");
-        String order = orderFor(owner);
+        String order = orderFor(room, owner);
         var owned = orders.selectOwnedOrderForUpdate(order, owner);
         String key = operationKey(actor, request);
         String hash = reviews.hash(List.of(handoff, order));
@@ -142,7 +142,7 @@ public class StaffRefundForms {
     public Map<String, Object> facts(PortalAccount actor, String handoff) {
         var room = handoffs.requireOperator(actor, handoff);
         String owner = value(room, "customer_id");
-        String orderId = orderFor(owner);
+        String orderId = orderFor(room, owner);
         var order = orders.selectOwnedOrder(orderId, owner);
         var shipment = logistics.selectById(orderId);
         var now = LocalDateTime.now(ZoneOffset.UTC);
@@ -156,10 +156,22 @@ public class StaffRefundForms {
         return result;
     }
 
-    private String orderFor(String owner) {
-        return jdbc.queryForList("""
-                select order_id from sales_order where customer_id=? order by order_id limit 1
-                """, String.class, owner).stream().findFirst().orElseThrow(() -> new ResponseStatusException(NOT_FOUND));
+    /** 接待关联的工单确定订单。旧版无订单工单仅在顾客确有唯一订单时兼容。 */
+    private String orderFor(Map<String, Object> room, String owner) {
+        var linked = jdbc.queryForList("""
+                select distinct t.order_id from live_handoff_ticket l join service_ticket t using(ticket_id)
+                where l.handoff_id=? and t.customer_id=? and t.order_id is not null limit 2
+                """, String.class, room.get("id"), owner);
+        if (linked.isEmpty() && room.get("shop_id") == null) {
+            linked = jdbc.queryForList("select order_id from sales_order where customer_id=? limit 2",
+                    String.class, owner);
+        }
+        if (linked.size() != 1) throw conflict("无法确定本次接待的订单");
+        String order = linked.getFirst();
+        if (room.get("shop_id") != null && jdbc.queryForList(
+                "select order_id from store_order_detail where order_id=? and shop_id=?",
+                String.class, order, room.get("shop_id")).isEmpty()) throw new ResponseStatusException(NOT_FOUND);
+        return order;
     }
 
     /** Agent 在会话锁中调用，短期凭据仅经内部响应返回。 */

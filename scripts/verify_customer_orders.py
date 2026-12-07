@@ -116,10 +116,11 @@ def main():
             assert snapshot["approval"]["refund_draft"]["amount"] == "219.00"
             assert lin.get("/api/agent/sessions/" + historical, headers=order).status_code in (403, 404)
             assert lin.post("/api/agent/chat", headers=lamp, json={"thread_id":historical,"message":"查询物流状态"}).status_code == 409
-            subprocess.run([node, str(ROOT / "scripts/verify_customer_orders.cjs")], check=True, cwd=run, env={
-                **base, "STORE_WEB":web, "STORE_PASSWORD":passwords["buyer-lin"],
-                "S6_PLAYWRIGHT_MODULE":os.environ["S6_PLAYWRIGHT_MODULE"],
-                "S6_CHROMIUM_EXECUTABLE":os.environ["S6_CHROMIUM_EXECUTABLE"]})
+            browser_command = [node, str(ROOT / "scripts/verify_customer_orders.cjs")]
+            browser_env = {**base, "STORE_WEB":web, "STORE_PASSWORD":passwords["buyer-lin"],
+                           "S6_PLAYWRIGHT_MODULE":os.environ["S6_PLAYWRIGHT_MODULE"],
+                           "S6_CHROMIUM_EXECUTABLE":os.environ["S6_CHROMIUM_EXECUTABLE"]}
+            subprocess.run(browser_command, check=True, cwd=run, env=browser_env)
             for table in ("service_ticket", "refund_application", "refund_preview", "ai_llm_call_log"):
                 assert sql(f"SELECT COUNT(*) FROM {table}") == "0", table
             staff = []
@@ -133,6 +134,10 @@ def main():
                 assert actor.patch(assign, json={"shop_id":shop}).status_code == 403
                 admin.patch(assign, json={"shop_id":shop}).raise_for_status()
                 staff.append((actor,assign))
+            subprocess.run([*browser_command, "reception"], check=True, cwd=run,
+                           env={**browser_env, "STORE_STAFF_PASSWORD":passwords["qinghe-one"]})
+            assert sql("SELECT COUNT(*) FROM ai_llm_call_log") == "0"
+            assert sql("SELECT COUNT(*) FROM staff_refund_form") == "0"
             room = lin.post("/api/handoffs", headers=order,
                 json={"thread_id":thread, "request_id":str(uuid4())}).raise_for_status().json()["id"]
             def waiting(actor):

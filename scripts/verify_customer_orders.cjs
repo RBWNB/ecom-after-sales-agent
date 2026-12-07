@@ -21,9 +21,49 @@ async function ask(page, label, expectedText) {
   if (expectedText) assert.match(await reply.innerText(), expectedText)
   await page.waitForFunction(() => !document.querySelector('.composer [role=status]'))
 }
+async function verifyReception(browser) {
+  const buyer = await browser.newPage({viewport:{width:390,height:844}})
+  const staff = await browser.newPage({viewport:{width:1157,height:795}})
+  const button = (page, name) => page.getByRole('button',{name,exact:true})
+  await signIn(buyer)
+  await staff.goto(base)
+  await staff.locator('[name=username]').fill('qinghe-one')
+  await staff.locator('[name=password]').fill(process.env.STORE_STAFF_PASSWORD)
+  await button(staff,'登录').click()
+  await button(staff,'工单').click()
+  await buyer.locator('.order-card').filter({hasText:'键盘'}).getByRole('button').click()
+  await button(buyer,'转人工').click()
+  const badge = staff.locator('.waiting-badge')
+  await badge.filter({hasText:/^1$/}).waitFor()
+  await button(staff,'接待').click()
+  await button(staff,'接入').click()
+  await badge.waitFor({state:'detached'})
+  await buyer.getByText('本店坐席接待中',{exact:true}).waitFor()
+  await buyer.getByLabel('咨询内容').fill('请帮我核对键盘订单')
+  await button(buyer,'发送消息').click()
+  await staff.getByLabel('人工接待消息').getByText('请帮我核对键盘订单',{exact:false}).last().waitFor()
+  await button(staff,'会话详情').click()
+  const details = staff.getByRole('dialog',{name:'会话详情'})
+  await button(details,'核对订单与物流').click()
+  await details.getByText(/QH12020826.*键盘/).waitFor()
+  const [refund] = await Promise.all([
+    staff.waitForResponse(response => response.request().method() === 'POST' &&
+      new URL(response.url()).pathname.startsWith('/api/staff/refund-forms/handoffs/')),
+    button(details,'发送退款表单').click(),
+  ])
+  assert.equal(refund.status(),409)
+  await button(details,'关闭').click()
+  await staff.getByLabel('回复客户').fill('已核对，是您的键盘订单。')
+  await button(staff,'发送回复').click()
+  await buyer.getByText('已核对，是您的键盘订单。',{exact:true}).waitFor()
+  await button(staff,'结束接待').click()
+  await staff.locator('.ticket-detail-heading').filter({hasText:'QH12020826'}).waitFor()
+  await button(buyer,'转人工').waitFor()
+}
 async function main() {
   const browser = await chromium.launch({executablePath:process.env.S6_CHROMIUM_EXECUTABLE})
   try {
+    if (process.argv[2] === 'reception') return await verifyReception(browser)
     const ctx = await browser.newContext({viewport:{width:1440,height:900}})
     const page = await ctx.newPage()
     const errors = []
