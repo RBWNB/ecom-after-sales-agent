@@ -3,7 +3,7 @@ import { computed, ref, onBeforeUnmount, watch } from 'vue'
 import route from './hangzhou-route.json'
 import basemap from './hangzhou-basemap.png'
 import track from './hangzhou-track.json'
-import { Van } from '@element-plus/icons-vue'
+import { Aim, Minus, Plus, Van } from '@element-plus/icons-vue'
 
 const props = defineProps({ snapshot: { type: Object, required: true } })
 const labels = { IN_TRANSIT: '运输中', STALLED: '物流停滞', DELIVERED: '已签收' }
@@ -46,6 +46,87 @@ function replay() {
   }
   frame = requestAnimationFrame(draw)
 }
+// 视口与路线进度独立，拖动和缩放只改变地图的观察范围。
+const viewport = ref(null)
+const camera = ref({x: 0, y: 0, zoom: 1})
+const dragging = ref(false)
+const pointers = new Map()
+const viewBox = computed(() => {
+  const {x, y, zoom} = camera.value
+  return [x, y, 410 / zoom, 356 / zoom].join(' ')
+})
+// 高德静态底图为 GCJ-02 墨卡托、13 级，中心纬度 30.271°。
+const metersPerUnit = 40075016.686 * Math.cos(30.271 * Math.PI / 180) / (256 * 2 ** 13)
+const scaleMeters = computed(() => camera.value.zoom < 2 ? 1000 : 500)
+const scaleWidth = computed(() => scaleMeters.value / metersPerUnit / (410 / camera.value.zoom) * 100)
+function setCamera(x, y, zoom) {
+  camera.value = {
+    x: Math.min(410 - 410 / zoom, Math.max(0, x)),
+    y: Math.min(356 - 356 / zoom, Math.max(0, y)),
+    zoom,
+  }
+}
+function zoomAt(factor, anchor = {x: 0.5, y: 0.5}) {
+  const {x, y, zoom} = camera.value
+  const next = Math.min(4, Math.max(1, zoom * factor))
+  setCamera(x + anchor.x * (410 / zoom - 410 / next),
+    y + anchor.y * (356 / zoom - 356 / next), next)
+}
+function resetMap() {
+  camera.value = {x: 0, y: 0, zoom: 1}
+}
+function localPoint(event) {
+  const rect = viewport.value.getBoundingClientRect()
+  return {x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height}
+}
+function gesture() {
+  const values = [...pointers.values()]
+  if (values.length === 1) return {...values[0], distance: 0}
+  return {
+    x: (values[0].x + values[1].x) / 2,
+    y: (values[0].y + values[1].y) / 2,
+    distance: Math.hypot((values[0].x - values[1].x) * 410, (values[0].y - values[1].y) * 356),
+  }
+}
+function pointerDown(event) {
+  if (event.pointerType === 'mouse' && event.button !== 0) return
+  viewport.value.setPointerCapture(event.pointerId)
+  pointers.set(event.pointerId, localPoint(event))
+  dragging.value = true
+}
+function pointerMove(event) {
+  if (!pointers.has(event.pointerId)) return
+  const before = gesture()
+  pointers.set(event.pointerId, localPoint(event))
+  const after = gesture()
+  const {x, y, zoom} = camera.value
+  const next = before.distance > 0 ? Math.min(4, Math.max(1, zoom * after.distance / before.distance)) : zoom
+  setCamera(x + before.x * 410 / zoom - after.x * 410 / next,
+    y + before.y * 356 / zoom - after.y * 356 / next, next)
+}
+function pointerUp(event) {
+  pointers.delete(event.pointerId)
+  dragging.value = pointers.size > 0
+}
+function wheel(event) {
+  if (!event.ctrlKey && !event.metaKey) return
+  event.preventDefault()
+  zoomAt(Math.exp(-event.deltaY * 0.005), localPoint(event))
+}
+function keydown(event) {
+  const {x, y, zoom} = camera.value
+  switch (event.key) {
+    case '+': case '=': zoomAt(1.5); break
+    case '-': zoomAt(1 / 1.5); break
+    case 'Home': resetMap(); break
+    case 'ArrowLeft': setCamera(x - 30 / zoom, y, zoom); break
+    case 'ArrowRight': setCamera(x + 30 / zoom, y, zoom); break
+    case 'ArrowUp': setCamera(x, y - 30 / zoom, zoom); break
+    case 'ArrowDown': setCamera(x, y + 30 / zoom, zoom); break
+    default: return
+  }
+  event.preventDefault()
+}
 watch(status, stopReplay)
 onBeforeUnmount(stopReplay)
 </script>
@@ -54,7 +135,12 @@ onBeforeUnmount(stopReplay)
   <article class="shipment" aria-label="模拟物流地图">
     <header><span><Van />模拟物流</span><strong>{{ labels[status] || '暂无轨迹' }}</strong></header>
     <template v-if="hasRoute">
-      <svg class="route" viewBox="0 0 410 356" role="img" :aria-label="`杭州模拟运输路线，进度 ${Math.round(fraction * 100)}%`">
+      <div class="map-panel">
+      <div ref="viewport" class="map-viewport" :class="{dragging}" tabindex="0" role="group"
+        aria-label="物流地图，可拖动，按加减号缩放，方向键移动，Home 查看全程"
+        @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp"
+        @pointercancel="pointerUp" @lostpointercapture="pointerUp" @wheel="wheel" @keydown="keydown">
+      <svg class="route" :viewBox="viewBox" role="img" :aria-label="`杭州模拟运输路线，进度 ${Math.round(fraction * 100)}%`">
         <image :href="basemap" width="410" height="356"/>
         <g fill="none" stroke-linecap="round" stroke-linejoin="round">
           <polyline :points="points" stroke="white" stroke-width="9"/>
@@ -67,6 +153,18 @@ onBeforeUnmount(stopReplay)
         </g>
         <circle :cx="position[0]" :cy="position[1]" r="8" fill="#b33d32" stroke="white" stroke-width="4"/>
       </svg>
+      </div>
+      <div class="map-controls" aria-label="地图控制">
+        <button aria-label="放大地图" :disabled="camera.zoom >= 4" @click="zoomAt(1.5)"><Plus /></button>
+        <button aria-label="缩小地图" :disabled="camera.zoom <= 1" @click="zoomAt(1 / 1.5)"><Minus /></button>
+        <button aria-label="查看全程" title="查看全程" @click="resetMap"><Aim /></button>
+      </div>
+      <div class="map-scale" :style="{width: scaleWidth + '%'}" aria-label="地图比例尺">
+        {{ scaleMeters === 1000 ? '1 公里' : '500 米' }}
+      </div>
+      <a class="map-credit" href="https://www.amap.com/" target="_blank" rel="noopener noreferrer">高德地图</a>
+      </div>
+      <div class="map-hint">拖动查看 · 双指或按钮缩放</div>
       <div class="mileage"><span>模拟行程 <b>{{ Math.round(fraction * 100) }}%</b></span>
         <span>{{ (route.distanceMeters * fraction / 1000).toFixed(1) }} / {{ (route.distanceMeters / 1000).toFixed(1) }} 公里</span></div>
       <div class="meter" aria-hidden="true"><i :style="{width: fraction * 100 + '%'}"/></div>
@@ -89,7 +187,22 @@ onBeforeUnmount(stopReplay)
 .meter {height:4px;background:#e7e6e2;border-radius:3px;margin:0 14px;overflow:hidden}
 .meter i {height:100%;display:block;background:#b33d32}
 .replay {min-height:44px;margin-left:14px;color:#80352e;font-size:.8rem}
-.route {display:block;width:100%;height:auto}
+.map-panel {position:relative;background:#f1f2e9}
+.map-viewport {aspect-ratio:410 / 356;overflow:hidden;touch-action:none;cursor:grab}
+.map-viewport.dragging {cursor:grabbing}
+.map-viewport:focus-visible {outline:3px solid var(--accent,#a44437);outline-offset:-3px}
+.route {display:block;width:100%;height:100%;user-select:none;pointer-events:none}
+.map-controls {position:absolute;right:8px;top:8px;display:flex;flex-direction:column;background:white;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.map-controls button {width:44px;height:44px;display:grid;place-items:center}
+.map-controls button + button {border-top:1px solid var(--line)}
+.map-controls button:hover:not(:disabled) {background:#f4e4dc}
+.map-controls button:disabled {opacity:.4;cursor:default}
+.map-controls button:focus-visible {outline:2px solid var(--accent,#a44437);outline-offset:-3px}
+.map-controls svg {width:18px;height:18px}
+.map-scale {position:absolute;left:10px;bottom:9px;border:solid #333;border-width:0 2px 2px;text-align:center;color:#222;font-size:10px;background:#ffffffe8;pointer-events:none}
+.map-credit {position:absolute;bottom:6px;right:8px;background:white;color:#333;font-size:10px;padding:2px 4px}
+.map-hint {font-size:.75rem;color:var(--muted);padding:8px 14px 0}
+
 .caption,.shipment small {color:var(--muted);font-size:.75rem}
 .caption {padding-bottom:0}
 .event,.itinerary {font-size:.875rem;line-height:1.6}

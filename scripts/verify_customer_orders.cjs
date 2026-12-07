@@ -66,6 +66,12 @@ async function main() {
     await phone.getByRole('dialog').getByRole('button',{name:/耳机/}).click()
     await phone.locator('.line.assistant').filter({hasText:'329'}).last().waitFor()
     await ask(phone,'查物流',/物流|签收|DELIVERED/)
+    const map = phone.locator('.shipment')
+    const track = map.locator('.route')
+    await map.getByRole('button',{name:'放大地图',exact:true}).click()
+    assert.notEqual(await track.getAttribute('viewBox'),'0 0 410 356')
+    await map.getByRole('button',{name:'查看全程',exact:true}).click()
+    assert.equal(await track.getAttribute('viewBox'),'0 0 410 356')
     assert.deepEqual(errors,[])
     await mobile.close()
   } finally { await browser.close() }
