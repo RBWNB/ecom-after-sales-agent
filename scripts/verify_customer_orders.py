@@ -69,7 +69,7 @@ def main():
                 "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             }, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "14"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "15"
             sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
                 "after_sales_agent.api:app", "--port", str(ports[1]), "--no-access-log"], {
@@ -134,8 +134,30 @@ def main():
                 assert actor.patch(assign, json={"shop_id":shop}).status_code == 403
                 admin.patch(assign, json={"shop_id":shop}).raise_for_status()
                 staff.append((actor,assign))
+            key = str(uuid4())
+            entry = "/api/staff/shop-faqs/qinghe/" + key
+            draft = {"revision":0, "question":"如何保养耳机？", "answer":"用干布擦拭。"}
+            seat, peer, outsider = [pair[0] for pair in staff]
+            assert seat.put(entry, json=draft).status_code == 204
+            assert peer.put(entry, json=draft).status_code == 204
+            assert outsider.get("/api/staff/shop-faqs/qinghe").status_code == 403
+            assert outsider.put(entry, json=draft).status_code == 403
+            assert outsider.delete(entry, params={"revision":1}).status_code == 403
+            for endpoint in ("/api/faqs", "/api/admin/knowledge", "/api/staff/shop-faqs/qinghe"):
+                assert admin.get(endpoint).status_code == 403
+            edited = {**draft, "revision":1, "answer":"用柔软干布擦拭耳机。"}
+            assert peer.put(entry, json=edited).status_code == 204
+            assert seat.put(entry, json=edited).status_code == 409
+            assert seat.delete(entry, params={"revision":1}).status_code == 409
+            customer_faq = "/api/customer/orders/QH12050318/faqs"
+            assert lin.get(customer_faq).json()[0]["answer"] == edited["answer"]
+            assert zhou.get(customer_faq).status_code == 404
+            assert not lin.get("/api/customer/orders/MC12010462/faqs").json()
             subprocess.run([*browser_command, "reception"], check=True, cwd=run,
                            env={**browser_env, "STORE_STAFF_PASSWORD":passwords["qinghe-one"]})
+            assert peer.delete(entry, params={"revision":2}).status_code == 204
+            assert seat.put(entry, json=draft).status_code == 409
+            assert not lin.get(customer_faq).json()
             assert sql("SELECT COUNT(*) FROM ai_llm_call_log") == "0"
             assert sql("SELECT COUNT(*) FROM staff_refund_form") == "0"
             room = lin.post("/api/handoffs", headers=order,
@@ -156,7 +178,7 @@ def main():
             assert winner.get("/api/handoffs/" + room + "/events").status_code == 403
             assert room in waiting(staff[codes.index(409)][0])
             admin.patch(assign, json={"shop_id":"qinghe"}).raise_for_status()
-            print("V14、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            print("V15、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve:
                 credentials = run / "customer-login.txt"
                 with open(credentials, "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as file:

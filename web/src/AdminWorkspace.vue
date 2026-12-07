@@ -131,7 +131,7 @@ onMounted(() => perform(async () => {
       <nav class="surface-nav" aria-label="管理入口">
         <button :class="{ active: view === 'accounts' }" @click="view = 'accounts'">账号与对话</button>
         <button :class="{ active: view === 'logs' }" @click="view = 'logs'">日志中心</button>
-        <button :class="{ active: view === 'faqs' }" @click="view = 'faqs'">知识库</button>
+        <button v-if="!profile.shop_mode" :class="{ active: view === 'faqs' }" @click="view = 'faqs'">知识库</button>
       </nav>
       <div class="topbar-meta">{{ profile.display_name }}
         <button class="quiet-button" @click="$emit('logout')">退出登录</button>

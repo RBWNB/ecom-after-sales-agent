@@ -706,3 +706,17 @@ UPDATE live_handoff h JOIN (
     GROUP BY l.handoff_id HAVING COUNT(*)=COUNT(d.shop_id) AND COUNT(DISTINCT d.shop_id)=1
 ) s ON s.handoff_id=h.id SET h.shop_id=s.shop_id;
 -- @end
+
+-- @migration portal V15__shop_faq.sql
+CREATE TABLE shop_faq (
+    faq_id CHAR(36) PRIMARY KEY,
+    shop_id VARCHAR(40) NOT NULL,
+    question VARCHAR(200) NOT NULL,
+    answer TEXT NOT NULL,
+    revision INT NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    deleted BOOLEAN NOT NULL DEFAULT false,
+    INDEX idx_shop_faq_list(shop_id,updated_at),
+    FOREIGN KEY (shop_id) REFERENCES service_shop(shop_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+-- @end

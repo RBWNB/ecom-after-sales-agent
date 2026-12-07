@@ -3,6 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { Box, Position, Van } from '@element-plus/icons-vue'
 import { useHandoff } from '../useHandoff.js'
 import OrderReply from './OrderReply.vue'
+import ShopFaqs from '../ShopFaqs.vue'
 import LogisticsCard from './LogisticsCard.vue'
 import { portalFetch, portalRequest } from '../portalTransport.js'
 import { useConversations } from '../useConversations.js'
@@ -29,6 +30,7 @@ async function reception() {
   } catch (e) {error.value = e.message}
   finally {requesting.value = false}
 }
+const faqDialog = ref(null), faqOpen = ref(false)
 const shipment = ref(null)
 const readingShipment = ref(false)
 const shipmentAfter = ref('')
@@ -120,9 +122,16 @@ onBeforeUnmount(() => {
       <p v-if="error || notice || syncError" role="alert">{{ error || notice || syncError }} <button class="secondary" @click="open">重新读取</button></p>
       <p v-if="approval" class="refund-preview">本单有待确认的模拟退款 · {{ approval.refund_draft.order_id }} · ¥{{ approval.refund_draft.amount }}。当前入口仅供查看。</p>
       <p v-if="question">历史会话有待回答的问题，当前入口仅供查看。</p>
-      <div class="quick-actions"><button v-if="shopMode && shopOrders[0]?.shopRegistered && room?.status !== 'ACTIVE'" :disabled="requesting || busy || !!approval || !!question || !threadId" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="!canChat || !!question" @click="send('查询订单状态')"><Box />查订单</button><button :disabled="readingShipment" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
+      <dialog ref="faqDialog" class="shop-faq-dialog" aria-label="本店常见问题" @close="faqOpen=false">
+        <header><strong>本店常见问题</strong><button class="secondary" @click="faqDialog.close()">关闭</button></header>
+        <ShopFaqs v-if="faqOpen" :order="order.id" /></dialog>
+      <div class="quick-actions"><button v-if="shopMode && order.shopRegistered" @click="faqOpen=true; faqDialog.showModal()">本店常见问题</button><button v-if="shopMode && shopOrders[0]?.shopRegistered && room?.status !== 'ACTIVE'" :disabled="requesting || busy || !!approval || !!question || !threadId" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="!canChat || !!question" @click="send('查询订单状态')"><Box />查订单</button><button :disabled="readingShipment" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
       <form class="write" @submit.prevent="send(draft)"><input v-model="draft" aria-label="咨询内容" maxlength="2000" placeholder="查询本单订单或物流"><button class="send" :disabled="(human ? !connected || !!pending : !canChat || !!question) || !draft.trim()" aria-label="发送消息"><Position /></button></form>
       <small v-if="busy" role="status">正在同步会话…</small>
     </div></template>
   </ShopChatLayout>
 </template>
+
+<style scoped>
+.shop-faq-dialog{width:min(520px,94vw);max-height:80dvh;overflow:auto;border:0;border-radius:16px;padding:16px}.shop-faq-dialog::backdrop{background:#16211955}.shop-faq-dialog header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+</style>
