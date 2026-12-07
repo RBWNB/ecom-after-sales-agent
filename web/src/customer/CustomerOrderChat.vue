@@ -1,12 +1,14 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { Box, Position, Van } from '@element-plus/icons-vue'
+import { useHandoff } from '../useHandoff.js'
+import OrderReply from './OrderReply.vue'
 import LogisticsCard from './LogisticsCard.vue'
 import { portalFetch, portalRequest } from '../portalTransport.js'
 import { useConversations } from '../useConversations.js'
 import ShopChatLayout from './ShopChatLayout.vue'
 
-const props = defineProps({ order: Object, shop: Object, shopOrders: Array, thread: String })
+const props = defineProps({ order: Object, shopMode:Boolean, shop: Object, shopOrders: Array, thread: String })
 const emit = defineEmits(['choose','refresh'])
 const draft = ref(''), error = ref('')
 const flow = useConversations({ storage: null, onError: msg => { error.value = msg }, fetchImpl(path, options = {}) {
@@ -15,6 +17,18 @@ const flow = useConversations({ storage: null, onError: msg => { error.value = m
   return portalFetch(path, { ...options, headers })
 } })
 const { messages, threadId, sessions, sessionCursor, hasMoreHistory, canChat, approval, question, busy, notice, syncError } = flow
+const handoff = useHandoff(props.shopMode ? {role:'CUSTOMER'} : null, threadId, msg => {error.value = msg},
+  () => flow.refreshCurrent({quiet:true}), props.order.id)
+const { active: room, live: human, connected, events: humanEvents, pending } = handoff
+const requesting = ref(false)
+async function reception() {
+  requesting.value = true
+  try {
+    if (human.value) await handoff.action(room.value.id,'cancel')
+    else await handoff.request()
+  } catch (e) {error.value = e.message}
+  finally {requesting.value = false}
+}
 const shipment = ref(null)
 const readingShipment = ref(false)
 const shipmentAfter = ref('')
@@ -23,6 +37,12 @@ const lines = computed(() => {
   if (shipment.value) {
     const index = rows.findIndex(row => row.id === shipmentAfter.value)
     rows.splice(index + 1, 0, {who: 'assistant', shipment: shipment.value})
+  }
+  const saved = new Set(rows.map(row => row.id))
+  for (const event of humanEvents.value) {
+    if (!saved.has('handoff:' + event.event_id)) rows.push({
+      who: {CUSTOMER:'user', AGENT:'staff', SYSTEM:'system'}[event.sender_role], text:event.content
+    })
   }
   return rows
 })
@@ -67,6 +87,10 @@ async function open() {
 }
 async function send(text) {
   error.value = ''
+  if (human.value) {
+    if (handoff.send(text)) draft.value = ''
+    return
+  }
   if (/^(查物流|查询物流|查询物流状态)[？?。]?$/.test(text.trim())) {
     await showShipment()
     if (!error.value) draft.value = ''
@@ -87,7 +111,8 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <ShopChatLayout :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" status="智能客服 · 订单查询" greeting="你好，可以查询这笔订单或它的物流。" @choose="emit('choose', $event)">
+  <ShopChatLayout :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '智能客服 · 订单查询'" greeting="你好，可以查询这笔订单或它的物流。" @choose="emit('choose', $event)">
+    <template #reply="{line}"><OrderReply :text="line.text" :order="order" /></template>
     <template #shipment="{ snapshot }"><LogisticsCard :snapshot="snapshot" /></template>
     <template #history><div v-if="sessions.length > 1 || sessionCursor" class="history-choice"><label>本单历史 <select :value="threadId" @change="emit('choose', order, $event.target.value)"><option v-for="s in sessions" :key="s.thread_id" :value="s.thread_id">{{ s.title }} · {{ s.created_at?.slice(0,10) }}</option></select></label><button v-if="sessionCursor" @click="flow.refreshSessions({append:true})">更多会话</button></div></template>
     <template #earlier><button v-if="hasMoreHistory" class="secondary" @click="flow.refreshCurrent({append:true})">继续载入记录</button></template>
@@ -95,8 +120,8 @@ onBeforeUnmount(() => {
       <p v-if="error || notice || syncError" role="alert">{{ error || notice || syncError }} <button class="secondary" @click="open">重新读取</button></p>
       <p v-if="approval" class="refund-preview">本单有待确认的模拟退款 · {{ approval.refund_draft.order_id }} · ¥{{ approval.refund_draft.amount }}。当前入口仅供查看。</p>
       <p v-if="question">历史会话有待回答的问题，当前入口仅供查看。</p>
-      <div class="quick-actions"><button :disabled="!canChat || !!question" @click="send('查询订单状态')"><Box />查订单</button><button :disabled="readingShipment" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
-      <form class="write" @submit.prevent="send(draft)"><input v-model="draft" aria-label="咨询内容" maxlength="2000" placeholder="查询本单订单或物流"><button class="send" :disabled="!canChat || !!question || !draft.trim()" aria-label="发送消息"><Position /></button></form>
+      <div class="quick-actions"><button v-if="shopMode && shopOrders[0]?.shopRegistered && room?.status !== 'ACTIVE'" :disabled="requesting || busy || !!approval || !!question || !threadId" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="!canChat || !!question" @click="send('查询订单状态')"><Box />查订单</button><button :disabled="readingShipment" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
+      <form class="write" @submit.prevent="send(draft)"><input v-model="draft" aria-label="咨询内容" maxlength="2000" placeholder="查询本单订单或物流"><button class="send" :disabled="(human ? !connected || !!pending : !canChat || !!question) || !draft.trim()" aria-label="发送消息"><Position /></button></form>
       <small v-if="busy" role="status">正在同步会话…</small>
     </div></template>
   </ShopChatLayout>

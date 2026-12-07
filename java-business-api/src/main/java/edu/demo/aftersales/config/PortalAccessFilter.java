@@ -88,7 +88,7 @@ public class PortalAccessFilter implements WebFilter {
             }
             boolean catalog = PortalAccounts.CUSTOMER.equals(account.role()) && accounts.customerOrdersEnabled();
             if (under(path, "/api/customer") && !catalog) return HttpStatus.NOT_FOUND;
-            if (catalog && (under(path, "/api/handoffs") || under(path, "/api/refund-forms")
+            if (catalog && (under(path, "/api/refund-forms")
                     || under(path, "/api/agent") && !(under(path, "/api/agent/sessions") || path.equals("/api/agent/chat")))) {
                 return HttpStatus.FORBIDDEN;
             }
@@ -97,6 +97,11 @@ public class PortalAccessFilter implements WebFilter {
                 String order;
                 if (catalog) {
                     String selected = exchange.getRequest().getHeaders().getFirst(ORDER_HEADER);
+                    if (under(path, "/api/handoffs") && !"/api/handoffs".equals(path)) {
+                        exchange.getAttributes().put(ACTOR, account);
+                        exchange.getAttributes().put(CUSTOMER_SCOPE, new CustomerScope(account.customerId(), null));
+                        return HttpStatus.OK;
+                    }
                     if (selected == null || selected.isBlank() || selected.length() > 40) return HttpStatus.BAD_REQUEST;
                     order = accounts.ownedOrder(account.customerId(), selected);
                     exchange.getAttributes().put(LOOKUP_ONLY, true);

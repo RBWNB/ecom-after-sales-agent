@@ -77,7 +77,7 @@ onBeforeUnmount(() => { window.removeEventListener('hashchange', route); window.
     <aside class="rail"><nav aria-label="顾客服务导航"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :class="{ active: tab === n.id }" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}</a></nav>
       <div v-if="contacts.length" class="rail-recents"><h2>最近联系</h2><button v-for="c in contacts" :key="c.order.shop" class="rail-shop" @click="choose(c.order,c.thread_id)"><span class="seal" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span>{{ c.order.shopName }}</button></div>
     </aside>
-    <CustomerOrderChat v-if="active" :key="hash" :order="active" :shop="shops[active.shop]" :shop-orders="orders.filter(o => o.shop === active.shop)" :thread="thread" @choose="choose" @refresh="refreshHistory" />
+    <CustomerOrderChat v-if="active" :key="hash" :shop-mode="account.shop_mode" :order="active" :shop="shops[active.shop]" :shop-orders="orders.filter(o => o.shop === active.shop)" :thread="thread" @choose="choose" @refresh="refreshHistory" />
     <main v-else-if="hash.startsWith('chat/')" class="empty"><h1>未找到本人订单</h1><a class="contact" href="#orders">返回我的订单</a></main>
     <OrderDirectory v-else-if="tab === 'orders'" :orders="orders" :shops="shops" @choose="choose" />
     <main v-else-if="tab === 'messages'" class="workspace"><div class="page-heading"><h1>客服消息</h1></div>

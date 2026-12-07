@@ -111,10 +111,25 @@ public class PortalController {
         }
         return Mono.<Map<String, Object>>fromCallable(() -> {
             List<PortalAccount> rows = accounts.list(offset, 21);
-            return Map.of("items", rows.stream().limit(20).map(PortalController::publicAccount).toList(),
+            return Map.of("items", rows.stream().limit(20).map(this::publicAccount).toList(),
                     "has_more", rows.size() > 20);
         }).subscribeOn(scheduler);
     }
+
+    @GetMapping("/api/admin/shops")
+    public Mono<List<Map<String,Object>>> shops() {
+        return Mono.fromCallable(accounts::shops).subscribeOn(scheduler);
+    }
+
+    @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.NO_CONTENT)
+    @PatchMapping("/api/admin/accounts/{id}/shop")
+    public Mono<Void> shop(@PathVariable String id, @Valid @RequestBody ShopAssignment request,
+            @RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
+        return Mono.fromRunnable(() -> accounts.assignShop(id, request.shop_id(), actor)).subscribeOn(scheduler).then();
+    }
+
+    /** 管理员选择一个已登记的店铺。 */
+    public record ShopAssignment(@NotBlank @Size(max=40) String shop_id) {}
 
     @GetMapping("/api/admin/customers/unbound")
     public Mono<List<Map<String, Object>>> unboundCustomers() {
@@ -125,7 +140,7 @@ public class PortalController {
     public Mono<ResponseEntity<Map<String, Object>>> create(@Valid @RequestBody AccountCreate request,
             @RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
         return Mono.fromCallable(() -> ResponseEntity.status(HttpStatus.CREATED).body(publicAccount(accounts.create(
-                request.username(), request.displayName(), request.password(), request.role(), request.customerId(), actor))))
+                request.username(), request.displayName(), request.password(), request.role(), request.customerId(), request.shop_id(), actor))))
                 .subscribeOn(scheduler);
     }
 
@@ -176,7 +191,7 @@ public class PortalController {
                 .maxAge(Duration.ofSeconds(seconds)).build();
     }
 
-    private static Map<String, Object> publicAccount(PortalAccount account) {
+    private Map<String, Object> publicAccount(PortalAccount account) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", account.id());
         result.put("username", account.username());
@@ -184,6 +199,9 @@ public class PortalController {
         result.put("role", account.role());
         result.put("customer_id", account.customerId());
         result.put("enabled", account.enabled());
+        result.put("shop_mode", accounts.customerOrdersEnabled());
+        if (accounts.customerOrdersEnabled() && "AGENT".equals(account.role()))
+            result.put("shop_id", accounts.assignedShop(account.id()));
         return result;
     }
 
@@ -194,7 +212,7 @@ public class PortalController {
                                 @JsonProperty("display_name") @NotBlank @Size(max = 120) String displayName,
                                 @NotBlank @Size(min = 12, max = 128) String password,
                                 @NotBlank @Size(max = 24) String role,
-                                @JsonProperty("customer_id") @Size(max = 64) String customerId) {
+                                @JsonProperty("customer_id") @Size(max = 64) String customerId, @Size(max=40) String shop_id) {
     }
 
     public record AccountStatus(@NotNull Boolean enabled) {

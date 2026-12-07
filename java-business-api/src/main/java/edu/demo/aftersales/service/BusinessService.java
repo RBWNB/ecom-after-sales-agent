@@ -23,7 +23,7 @@ public interface BusinessService {
     List<Map<String, Object>> listTickets();
     Map<String, Object> updateTicketStatus(String ticketId, String nextStatus);
 
-    default List<Map<String, Object>> listSharedTickets() {
+    default List<Map<String, Object>> listSharedTickets(String operator) {
         return listTickets();
     }
 

@@ -36,6 +36,9 @@ public class LiveHandoffs {
         this.jdbc = jdbc;
     }
 
+    @org.springframework.beans.factory.annotation.Value("${after-sales.customer-orders.enabled:false}")
+    private boolean scoped;
+
     public Flux<String> changes() {
         return changes.asFlux();
     }
@@ -97,8 +100,16 @@ public class LiveHandoffs {
         var active = current(draft.customerId(), thread);
         String id = active.isEmpty() ? UUID.randomUUID().toString() : active.get("id").toString();
         if (active.isEmpty()) {
-            jdbc.update("insert into live_handoff(id,customer_id,thread_id,status) values(?,?,?,'WAITING')", id,
-                    draft.customerId(), thread);
+            if (scoped) {
+                int inserted = jdbc.update("insert into live_handoff(id,customer_id,thread_id,status,shop_id) "
+                        + "select ?,?,?,'WAITING',d.shop_id from store_order_detail d join sales_order o using(order_id) "
+                        + "where o.customer_id=? and o.order_id=?", id, draft.customerId(), thread,
+                        draft.customerId(), draft.orderId());
+                if (inserted != 1) throw new ResponseStatusException(CONFLICT, "订单尚未登记店铺");
+            } else {
+                jdbc.update("insert into live_handoff(id,customer_id,thread_id,status) values(?,?,?,'WAITING')",
+                        id, draft.customerId(), thread);
+            }
         }
         jdbc.update("insert into live_handoff_ticket values(?,?) on duplicate key update "
                     + "ticket_id=live_handoff_ticket.ticket_id",
@@ -124,7 +135,9 @@ public class LiveHandoffs {
 
     private void participant(PortalAccount actor, Map<String, Object> h) {
         require(("CUSTOMER".equals(actor.role()) && actor.customerId().equals(h.get("customer_id")))
-                || ("AGENT".equals(actor.role()) && actor.id().equals(h.get("operator_id"))));
+                || ("AGENT".equals(actor.role()) && actor.id().equals(h.get("operator_id"))
+                    && (!scoped || jdbc.queryForObject("select count(*) from portal_account where account_id=? "
+                            + "and enabled and shop_id=?", Integer.class, actor.id(), h.get("shop_id")) == 1)));
     }
 
     public List<Map<String, Object>> queue(PortalAccount actor) {
@@ -135,14 +148,22 @@ public class LiveHandoffs {
                         order by e.seq desc limit 1) as latest_note
                 from live_handoff h join live_handoff_ticket l on l.handoff_id=h.id
                 join service_ticket t on t.ticket_id=l.ticket_id
-                where h.status='WAITING' or (h.status='ACTIVE' and h.operator_id=?)
+                where (h.status='WAITING' or (h.status='ACTIVE' and h.operator_id=?))
+                  and (?=false or h.shop_id=(select shop_id from portal_account where account_id=? and enabled))
                 order by h.created_at,h.id,t.created_at
-                """, actor.id());
+                """, actor.id(), scoped, actor.id());
     }
 
     @Transactional
     public Map<String, Object> transition(PortalAccount actor, String id, String action, BusinessService business) {
+        String shop = null;
+        if (scoped && "claim".equals(action)) {
+            require("AGENT".equals(actor.role()));
+            shop = jdbc.queryForObject("select shop_id from portal_account where account_id=? and enabled for update",
+                    String.class, actor.id());
+        }
         var h = row(id, true);
+        if (scoped && "claim".equals(action)) require(shop != null && shop.equals(h.get("shop_id")));
         String status = h.get("status").toString();
         String next;
         String text;
@@ -254,9 +275,14 @@ public class LiveHandoffs {
                                         + "l.ticket_id=t.ticket_id where l.handoff_id=? and t.issue_type='COMPLAINT'",
                             Integer.class, id)
                     > 0;
-            if (!complaint)
-                business.createTicket(Map.of("user_id", actor.customerId(), "agent_thread_id", h.get("thread_id"),
+            if (!complaint) {
+                var request = new java.util.HashMap<String,Object>(Map.of("user_id", actor.customerId(), "agent_thread_id", h.get("thread_id"),
                         "issue_type", "投诉", "customer_goal", text, "idempotency_key", "complaint:" + client));
+                if (scoped) request.put("order_id", jdbc.queryForObject("select t.order_id from live_handoff_ticket l "
+                        + "join service_ticket t using(ticket_id) where l.handoff_id=? and t.order_id is not null limit 1",
+                        String.class, id));
+                business.createTicket(request);
+            }
         }
         return seq;
     }
@@ -328,6 +354,14 @@ public class LiveHandoffs {
                     customer, thread);
         }
         jdbc.update("delete from live_handoff where customer_id=? and thread_id=?", customer, thread);
+    }
+
+    public void requireTicketShop(String operator, String ticket) {
+        if (!scoped || operator == null) return;
+        var shops = jdbc.queryForList("select shop_id from portal_account where account_id=? and enabled for update", operator);
+        require(!shops.isEmpty() && jdbc.queryForObject("select count(*) from service_ticket t join store_order_detail d "
+                + "on d.order_id=t.order_id where t.ticket_id=? and d.shop_id=?", Integer.class,
+                ticket, shops.getFirst().get("shop_id")) == 1);
     }
 
     public boolean openTicket(String ticket) {

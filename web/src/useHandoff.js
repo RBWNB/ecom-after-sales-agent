@@ -2,7 +2,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { portalRequest } from './portalTransport.js'
 
 /** 单连接保留已确认的序号；丢失回执时沿用原消息编号重发。 */
-export function useHandoff(profile, threadId, onError, onHistory) {
+export function useHandoff(profile, threadId, onError, onHistory, orderId) {
   const customer = profile?.role === 'CUSTOMER'
   const operator = profile?.role === 'AGENT'
   const active = ref(null)
@@ -102,7 +102,7 @@ export function useHandoff(profile, threadId, onError, onHistory) {
     if (!thread) return
     requestKey ||= crypto.randomUUID()
     const room = await portalRequest('/api/handoffs', {
-      method: 'POST', body: { thread_id: thread, request_id: requestKey },
+      method: 'POST', headers:orderId ? {'X-After-Sales-Order':orderId} : {}, body: { thread_id: thread, request_id: requestKey },
     })
     if (thread !== threadId.value) return
     requestKey = null

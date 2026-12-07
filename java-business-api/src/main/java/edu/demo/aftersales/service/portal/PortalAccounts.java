@@ -134,7 +134,7 @@ public class PortalAccounts {
     }
 
     @Transactional
-    public PortalAccount create(String username, String name, String password, String role, String customerId, PortalAccount actor) {
+    public PortalAccount create(String username, String name, String password, String role, String customerId, String shopId, PortalAccount actor) {
         if (CUSTOMER.equals(role)) {
             if (customerId == null) {
                 customerId = "customer-" + UUID.randomUUID();
@@ -147,6 +147,10 @@ public class PortalAccounts {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择客户或坐席及对应账号资料");
         }
         PortalAccount account = insert(username, name, password, role, customerId);
+        if (AGENT.equals(role) && customerOrdersEnabled) {
+            if (shopId == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择负责店铺");
+            assignShop(account.id(), shopId, actor);
+        }
         PortalAudit.operation(jdbc, actor.id(), account.customerId(), "CREATE_ACCOUNT", "ACCOUNT",
                 account.id(), null, null);
         return account;
@@ -193,6 +197,28 @@ public class PortalAccounts {
                   LEFT JOIN order_logistics l ON l.order_id=o.order_id
                  WHERE o.customer_id=? ORDER BY o.paid_at DESC, o.order_id DESC
                 """, customerId);
+    }
+
+    public List<Map<String, Object>> shops() {
+        return jdbc.queryForList("select shop_id,display_name from service_shop order by display_name");
+    }
+
+    public String assignedShop(String id) {
+        return jdbc.queryForObject("select shop_id from portal_account where account_id=?", String.class, id);
+    }
+
+    @Transactional
+    public void assignShop(String id, String shop, PortalAccount admin) {
+        if (!customerOrdersEnabled || !ADMIN.equals(admin.role())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        var old = jdbc.queryForList("select shop_id from portal_account where account_id=? and role='AGENT' for update", id);
+        if (old.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if (jdbc.queryForObject("select count(*) from service_shop where shop_id=?", Integer.class, shop) != 1)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (shop.equals(old.getFirst().get("shop_id"))) return;
+        handoffs.requeueDisabled(id);
+        reviews.releaseDisabled(id);
+        jdbc.update("update portal_account set shop_id=? where account_id=?", shop, id);
+        PortalAudit.operation(jdbc, admin.id(), null, "ASSIGN_AGENT_SHOP", "ACCOUNT", id, null, null);
     }
 
     public String ownedOrder(String customerId, String orderId) {

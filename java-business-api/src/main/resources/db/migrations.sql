@@ -692,3 +692,17 @@ CREATE TABLE store_order_detail (
     CONSTRAINT fk_store_detail_shop FOREIGN KEY (shop_id) REFERENCES service_shop(shop_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 -- @end
+
+-- @migration portal V14__shop_reception.sql
+ALTER TABLE portal_account ADD COLUMN shop_id VARCHAR(40) NULL,
+    ADD FOREIGN KEY (shop_id) REFERENCES service_shop(shop_id);
+ALTER TABLE live_handoff ADD COLUMN shop_id VARCHAR(40) NULL,
+    ADD INDEX idx_shop_waiting(shop_id,status,created_at),
+    ADD FOREIGN KEY (shop_id) REFERENCES service_shop(shop_id);
+UPDATE live_handoff h JOIN (
+    SELECT l.handoff_id, MIN(d.shop_id) shop_id FROM live_handoff_ticket l
+    JOIN service_ticket t ON t.ticket_id=l.ticket_id
+    LEFT JOIN store_order_detail d ON d.order_id=t.order_id
+    GROUP BY l.handoff_id HAVING COUNT(*)=COUNT(d.shop_id) AND COUNT(DISTINCT d.shop_id)=1
+) s ON s.handoff_id=h.id SET h.shop_id=s.shop_id;
+-- @end

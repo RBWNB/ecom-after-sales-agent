@@ -4,11 +4,21 @@ import AdminLogCenter from './AdminLogCenter.vue'
 import KnowledgeLibrary from './KnowledgeLibrary.vue'
 import { portalRequest } from './portalTransport.js'
 
-defineProps({ profile: { type: Object, required: true } })
+const props = defineProps({ profile: { type: Object, required: true } })
 defineEmits(['logout'])
 const view = ref('accounts')
 const accounts = ref([])
 const unbound = ref([])
+const shops = ref([])
+async function assignShop(account, select) {
+  const shop = select.value
+  select.value = account.shop_id || ''
+  await perform(async () => {
+    await portalRequest('/api/admin/accounts/' + account.id + '/shop', { method:'PATCH', body:{shop_id:shop} })
+    account.shop_id = shop
+    notice.value = '店铺分配已保存。'
+  })
+}
 const offset = ref(0)
 const hasMoreAccounts = ref(false)
 const customer = ref(null)
@@ -18,7 +28,7 @@ const selectedThread = ref(null)
 const messages = ref([])
 const messageSequence = ref(0)
 const hasMoreMessages = ref(false)
-const form = reactive({ role: 'CUSTOMER', username: '', name: '', password: '', customerId: '' })
+const form = reactive({ role: 'CUSTOMER', username: '', name: '', password: '', customerId: '', shopId: '' })
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -48,10 +58,11 @@ async function createAccount() {
     try {
       await portalRequest('/api/admin/accounts', { method: 'POST', body: {
         role: form.role, username: form.username, display_name: form.name, password: form.password,
+        shop_id: form.role === 'AGENT' && props.profile.shop_mode ? form.shopId : null,
         customer_id: form.role === 'CUSTOMER' && form.customerId ? form.customerId : null,
       } })
       const role = form.role
-      Object.assign(form, { role, username: '', name: '', password: '', customerId: '' })
+      Object.assign(form, { role, username: '', name: '', password: '', customerId: '', shopId: '' })
       await Promise.all([loadAccounts(0), loadUnbound()])
       notice.value = '账号已创建。'
     } finally {
@@ -104,7 +115,10 @@ async function loadMessages(threadId, append = false) {
   hasMoreMessages.value = page.has_more
 }
 
-onMounted(() => perform(() => Promise.all([loadAccounts(), loadUnbound()])))
+onMounted(() => perform(async () => {
+  await Promise.all([loadAccounts(), loadUnbound()])
+  if (props.profile.shop_mode) shops.value = await portalRequest('/api/admin/shops')
+}))
 </script>
 
 <template>
@@ -138,6 +152,11 @@ onMounted(() => perform(() => Promise.all([loadAccounts(), loadUnbound()])))
             <label>账号 <input v-model="form.username" autocomplete="off" minlength="3" maxlength="64" required></label>
             <label>显示名称 <input v-model="form.name" maxlength="120" required></label>
             <label>初始口令 <input v-model="form.password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+            <label v-if="form.role === 'AGENT' && profile.shop_mode">负责店铺
+              <select v-model="form.shopId" required><option value="" disabled>选择店铺</option>
+                <option v-for="shop in shops" :key="shop.shop_id" :value="shop.shop_id">{{ shop.display_name }}</option>
+              </select>
+            </label>
             <label v-if="form.role === 'CUSTOMER'">客户业务档案
               <select v-model="form.customerId">
                 <option value="">建立新档案</option>
@@ -150,6 +169,12 @@ onMounted(() => perform(() => Promise.all([loadAccounts(), loadUnbound()])))
             <li v-for="account in accounts" :key="account.id">
               <div><strong>{{ account.display_name }}</strong><small>{{ account.username }} · {{ account.role === 'AGENT' ? '坐席' : '客户' }} · {{ account.enabled ? '启用' : '停用' }}</small></div>
               <div class="portal-list-actions">
+                <label v-if="profile.shop_mode && account.role === 'AGENT'">负责店铺
+                  <select :value="account.shop_id || ''" :disabled="busy" @change="assignShop(account,$event.target)">
+                    <option value="" disabled>待分配</option>
+                    <option v-for="shop in shops" :key="shop.shop_id" :value="shop.shop_id">{{ shop.display_name }}</option>
+                  </select>
+                </label>
                 <button v-if="account.customer_id" class="quiet-button" :disabled="busy" @click="openCustomer(account)">查看对话</button>
                 <button class="quiet-button" :disabled="busy" @click="toggleAccount(account)">{{ account.enabled ? '停用' : '启用' }}</button>
               </div>

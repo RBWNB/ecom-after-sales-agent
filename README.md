@@ -205,9 +205,9 @@ python3 scripts/s7.py status
 默认回环端口 3309 / 8001 / 6379，Redis 只是可重建父段缓存。`docker compose up` 用于上文发布版的 `after-sales-v10` / `data` 布局，不能当作命名卷实例的替代命令。旧配置迁移及备份恢复见 [S7 操作手册](docs/S7_RUNBOOK.md#统一配置与旧入口迁移c107)。
 ### 顾客多店订单联调
 
-登录顾客可从自己的模拟订单打开店铺客服，查询订单或物流，从「客服消息」恢复会话。启用此阶段的独立部署使用 `AFTER_SALES_CUSTOMER_ORDERS_ENABLED=true`，需要登录模式、V13 和与该业务库配套的独立 Agent 状态。切换只影响顾客入口。待确认退款以只读历史卡显示。
+登录顾客可从自己的模拟订单打开店铺客服，查询订单或物流，从「客服消息」恢复会话。启用此阶段的独立部署使用 `AFTER_SALES_CUSTOMER_ORDERS_ENABLED=true`，需要登录模式、V14 和与该业务库配套的独立 Agent 状态。管理员创建坐席时选择一家店，也可在账号列表调店。顾客可从登记店铺的订单转人工，同店坐席共享等待记录，领取后由一人接待。调店时仍在接待的顾客回到原店等待队列。待确认退款以只读历史卡显示。
 
-本机复跑使用已配置的 Java 21、仓库锁定的 Node、Agent 虚拟环境、本地 MySQL 8.4.13 镜像、Chrome 和 Playwright。先构建 Java JAR，再执行以下命令；将两个浏览器环境变量指向本机安装。启动器运行 Mock、创建独立库和两名模拟顾客。通过后访问终端打印的网址，用所示私有文件里的顾客账号登录。
+本机复跑使用已配置的 Java 21、仓库锁定的 Node、Agent 虚拟环境、本地 MySQL 8.4.13 镜像、Chrome 和 Playwright。先构建 Java JAR，再执行以下命令；将两个浏览器环境变量指向本机安装。启动器运行 Mock、创建独立库和两名模拟顾客。通过后访问终端打印的网址，用所示私有文件里的顾客账号登录。同目录的 `staff-login.txt` 保存本次管理员、两名青禾坐席、一名木川坐席和顾客的登录资料。可用 `--base-port` 指定连续三个端口的起点。
 
 ~~~bash
 java-business-api/mvnw -f java-business-api/pom.xml -DskipTests package

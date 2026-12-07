@@ -1,4 +1,5 @@
 """在新 MySQL 和 Agent SQLite 中验证买家按订单咨询；--serve 保留本机预览至 Ctrl-C。"""
+from concurrent.futures import ThreadPoolExecutor
 import argparse
 import asyncio
 from contextlib import ExitStack, suppress
@@ -33,10 +34,11 @@ async def seed_historical_card(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serve", action="store_true")
+    parser.add_argument("--base-port", type=int, default=18260)
     args = parser.parse_args()
     if not __debug__:
         raise RuntimeError("验证需要启用断言")
-    ports = (18260, 18261, 18262)
+    ports = tuple(range(args.base_port, args.base_port + 3))
     base, node = child_environment(ports)
     api, agent, web = [f"http://127.0.0.1:{p}" for p in ports]
     jar, = (ROOT / "java-business-api/target").glob("after-sales-business-api-*.jar")
@@ -67,7 +69,7 @@ def main():
                 "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             }, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "13"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "14"
             sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
                 "after_sales_agent.api:app", "--port", str(ports[1]), "--no-access-log"], {
@@ -105,7 +107,7 @@ def main():
             for actor, other in [(lin, "QH12020826"), (zhou,"MC12010999")]:
                 assert actor.get("/api/agent/sessions/" + thread, headers=scope(other)).status_code in (403,404)
             assert lin.post("/api/agent/resume", headers=order, json={}).status_code == 403
-            assert lin.post("/api/handoffs", headers=order, json={}).status_code == 403
+            assert lin.post("/api/handoffs", headers=order, json={}).status_code == 400
             assert lin.post("/api/agent/chat", headers=order, json={"thread_id":thread,"message":"帮我提交退款"}).status_code == 422
             assert not zhou.get("/api/customer/recent").raise_for_status().json()
             historical = asyncio.run(seed_historical_card(run / "store.sqlite"))
@@ -120,11 +122,43 @@ def main():
                 "S6_CHROMIUM_EXECUTABLE":os.environ["S6_CHROMIUM_EXECUTABLE"]})
             for table in ("service_ticket", "refund_application", "refund_preview", "ai_llm_call_log"):
                 assert sql(f"SELECT COUNT(*) FROM {table}") == "0", table
-            print("V13、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            staff = []
+            for name, shop in [("qinghe-one","qinghe"),("qinghe-two","qinghe"),("muchuan-one","muchuan")]:
+                passwords[name] = secrets.token_urlsafe(16)
+                row = admin.post("/api/admin/accounts", json={"username":name, "display_name":name,
+                    "role":"AGENT", "shop_id":shop, "password":passwords[name]}).raise_for_status().json()
+                assign = "/api/admin/accounts/" + row["id"] + "/shop"
+                actor = client()
+                login(actor, name, passwords[name])
+                assert actor.patch(assign, json={"shop_id":shop}).status_code == 403
+                admin.patch(assign, json={"shop_id":shop}).raise_for_status()
+                staff.append((actor,assign))
+            room = lin.post("/api/handoffs", headers=order,
+                json={"thread_id":thread, "request_id":str(uuid4())}).raise_for_status().json()["id"]
+            def waiting(actor):
+                return [r["id"] for r in actor.get("/api/handoffs/queue").raise_for_status().json()]
+            claim = "/api/handoffs/" + room + "/claim"
+            assert all(room in waiting(actor) for actor, _ in staff[:2])
+            other = staff[2][0]
+            assert room not in waiting(other) and other.post(claim).status_code == 403
+            assert not other.get("/api/tickets").raise_for_status().json()
+            with ThreadPoolExecutor(2) as pool:
+                codes = list(pool.map(lambda pair: pair[0].post(claim).status_code, staff[:2]))
+            assert sorted(codes) == [200,409], codes
+            winner, assign = staff[codes.index(200)]
+            admin.patch(assign, json={"shop_id":"muchuan"}).raise_for_status()
+            assert room not in waiting(winner)
+            assert winner.get("/api/handoffs/" + room + "/events").status_code == 403
+            assert room in waiting(staff[codes.index(409)][0])
+            admin.patch(assign, json={"shop_id":"qinghe"}).raise_for_status()
+            print("V14、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve:
                 credentials = run / "customer-login.txt"
                 with open(credentials, "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as file:
                     file.write(f"{web}\n账号 buyer-lin\n口令 {passwords['buyer-lin']}\n")
+                with open(run / "staff-login.txt", "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as file:
+                    for name, password in [("admin", admin_password), *passwords.items()]:
+                        file.write(f"{name} {password}\n")
                 print(f"预览 {web} · 本机顾客登录资料 {credentials}", flush=True)
                 while True:
                     time.sleep(60)

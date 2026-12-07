@@ -62,6 +62,15 @@ public class RefundReviews {
         this.json = json;
     }
 
+    @org.springframework.beans.factory.annotation.Value("${after-sales.customer-orders.enabled:false}")
+    private boolean scoped;
+
+    private void requireShop(PortalAccount actor, Map<String,Object> review) {
+        if (scoped && jdbc.queryForObject("select count(*) from store_order_detail d join portal_account p "
+                + "on p.shop_id=d.shop_id where d.order_id=? and p.account_id=? and p.enabled",
+                Integer.class, review.get("order_id"), actor.id()) != 1) throw new ResponseStatusException(NOT_FOUND);
+    }
+
     public List<Map<String, Object>> queue(PortalAccount actor, String before) {
         requireAgent(actor);
         return jdbc.queryForList("""
@@ -69,10 +78,12 @@ public class RefundReviews {
                        r.created_at
                 from refund_review r where (r.reviewer_id=? or
                     (r.reviewer_id is null and r.status in ('PENDING_REVIEW','NEEDS_INFO')))
+                    and (?=false or exists(select 1 from refund_application a join store_order_detail d using(order_id)
+                        join portal_account p on p.shop_id=d.shop_id where a.refund_id=r.refund_id and p.account_id=? and p.enabled))
                     and (? is null or (r.created_at,r.refund_id) <
                         (select x.created_at,x.refund_id from refund_review x where x.refund_id=?))
                 order by r.created_at desc,r.refund_id desc limit 50
-                """, actor.id(), before, before);
+                """, actor.id(), scoped, actor.id(), before, before);
     }
 
     public List<Map<String, Object>> customerList(PortalAccount actor, String thread, String order) {
@@ -133,6 +144,7 @@ public class RefundReviews {
     public Map<String, Object> claim(PortalAccount actor, String id, long version, UUID request) {
         lockEnabledAgent(actor);
         var review = read(id, true);
+        requireShop(actor, review);
         String key = operationKey(actor, request);
         String hash = hash(List.of(id, version));
         var prior = receipts.find(value(review, "customer_id"), "CLAIM_REFUND_REVIEW", key, hash);
@@ -432,8 +444,9 @@ public class RefundReviews {
         if (!"AGENT".equals(actor.role())) throw new ResponseStatusException(FORBIDDEN);
     }
 
-    private static void requireReviewer(PortalAccount actor, Map<String, Object> review) {
+    private void requireReviewer(PortalAccount actor, Map<String, Object> review) {
         requireAgent(actor);
+        requireShop(actor, review);
         if (!actor.id().equals(review.get("reviewer_id"))) throw new ResponseStatusException(NOT_FOUND);
     }
 

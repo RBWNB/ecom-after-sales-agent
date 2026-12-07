@@ -18,7 +18,7 @@ export async function portalRequest(path, options = {}) {
     ...request,
     cache: 'no-store',
     ...(body === undefined ? {} : {
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...Object.fromEntries(new Headers(request.headers)), 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }),
   })

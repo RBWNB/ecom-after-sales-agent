@@ -40,7 +40,7 @@ public class TicketController {
     @GetMapping
     public Mono<List<Map<String, Object>>> listTickets(
             @RequestAttribute(name = PortalAccessFilter.ACTOR, required = false) PortalAccount actor) {
-        return Mono.fromCallable(actor == null ? businessService::listTickets : businessService::listSharedTickets)
+        return Mono.fromCallable(() -> actor == null ? businessService.listTickets() : businessService.listSharedTickets(actor.id()))
                 .subscribeOn(jdbcBlockingScheduler);
     }
 

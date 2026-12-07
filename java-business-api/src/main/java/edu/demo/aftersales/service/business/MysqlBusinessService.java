@@ -220,8 +220,8 @@ public class MysqlBusinessService implements BusinessService {
     }
 
     @Override
-    public List<Map<String, Object>> listSharedTickets() {
-        return ticketService.listSharedTickets();
+    public List<Map<String, Object>> listSharedTickets(String operator) {
+        return ticketService.listSharedTickets(operator);
     }
 
     @Override

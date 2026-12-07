@@ -135,6 +135,7 @@ public class MysqlTicketTransaction {
     @Transactional
     public ServiceTicket advanceStatus(String ticketId, String nextStatus, String operatorId,
                                        String conclusion, String note) {
+        if (handoffs != null) handoffs.requireTicketShop(operatorId, ticketId);
         ServiceTicket entry = ticketMapper.selectById(ticketId);
         requireVisible(entry, operatorId);
         // 事项绑定创建后保持不变。先读取归属和锁顺序，再锁定最新状态。
