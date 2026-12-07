@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Headset, Tickets, Wallet, ArrowLeft } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { approvalPreviewStatus, businessReceipt, canConfirmApproval, eventTimeLabel, previewStatusTitle } from './conversationTransport.js'
 import { SESSION_REFERENCE_KEY, useConversations } from './useConversations.js'
@@ -30,7 +31,23 @@ const activeView = ref(props.profile?.role === 'AGENT' ? 'tickets' : 'chat')
 const historyOpen = ref(true)
 const timelineOpen = ref(true)
 const techOpen = ref(false)
-const staffTab = ref('ticket')
+const isStaff = props.profile?.role === 'AGENT'
+const staffTab = ref(isStaff ? 'inbox' : 'ticket')
+const sections = [{id:'inbox',label:'接待',icon:Headset},{id:'ticket',label:'工单',icon:Tickets},{id:'review',label:'退款审核',icon:Wallet}]
+const mobileDetail = ref(false)
+const changingRoom = ref(false)
+const roomMessages = ref(null)
+const replyField = ref(null)
+function changeSection(id) {
+  staffTab.value = id
+  mobileDetail.value = false
+  if (id === 'ticket') refreshTickets()
+}
+function openTicket(id) {
+  selectedTicketId.value = id
+  staffTab.value = 'ticket'
+  mobileDetail.value = true
+}
 const clock = ref(Date.now())
 const tickets = ref([])
 const ticketsLoading = ref(false)
@@ -58,6 +75,11 @@ const waitingRooms = computed(() => {
   return [...rooms.values()]
 })
 const operatorDraft = ref('')
+watch(() => reception.value?.id, () => { operatorDraft.value = '' })
+watch(() => humanEvents.value.length, async () => {
+  await nextTick()
+  if (roomMessages.value) roomMessages.value.scrollTop = roomMessages.value.scrollHeight
+})
 const visibleMessages = computed(() => {
   const saved = new Set(messages.value.map(message => message.id))
   const local = humanEvents.value.filter(event => !saved.has('handoff:' + event.event_id)).map(event => ({
@@ -70,11 +92,23 @@ const roleLabel = message => message.sender_name || ({ assistant: '售后 Agent'
 const canSend = computed(() => draft.value.trim().length > 0 && (inReception.value
   ? roomConnected.value && !sendingHuman.value : canChat.value))
 async function receptionAction(id, action) {
+  if (changingRoom.value) return
+  changingRoom.value = true
+  const ticket = handoffContext.value[0]?.ticket_id
   try {
     if (action === 'request') await handoff.request()
     else await handoff.action(id, action)
-    if (props.profile?.role === 'AGENT') await refreshTickets()
+    if (isStaff) {
+      await refreshTickets()
+      if (action === 'end' && ticket) openTicket(ticket)
+      if (action === 'claim') {
+        mobileDetail.value = true
+        await nextTick()
+        replyField.value?.focus({preventScroll:true})
+      }
+    }
   } catch (error) { ElMessage.error(error.message) }
+  finally { changingRoom.value = false }
 }
 
 async function sendRefundForm() {
@@ -354,13 +388,13 @@ watch(selectedTicketId, () => {
 </script>
 
 <template>
-  <main class="page-shell">
+  <main class="page-shell" :class="{'staff-shell':isStaff}">
     <header class="topbar">
       <div class="brand-lockup">
-        <div class="brand-mark">售</div>
+        <div class="brand-mark"><Headset v-if="isStaff" width="21"/><template v-else>售</template></div>
         <div>
-          <div class="brand-title">售后智能客服</div>
-          <div class="brand-subtitle">LangGraph 多工具 Agent 可行性 Demo</div>
+          <div class="brand-title">{{ isStaff ? '有应 · 坐席工作台' : '售后智能客服' }}</div>
+          <div v-if="!isStaff" class="brand-subtitle">LangGraph 多工具 Agent 可行性 Demo</div>
         </div>
       </div>
     <nav v-if="!profile" class="surface-nav" aria-label="工作台">
@@ -538,19 +572,23 @@ watch(selectedTicketId, () => {
       </aside>
     </section>
 
-  <section v-else-if="activeView === 'tickets'" class="tickets-layout">
-    <aside class="panel ticket-queue">
-      <section v-if="profile" class="handoff-queue">
-        <h2>人工接待</h2>
+  <template v-else-if="activeView === 'tickets'">
+  <nav v-if="isStaff" class="staff-sections" aria-label="坐席工作区"><button v-for="section in sections" :key="section.id" :aria-pressed="staffTab === section.id" @click="changeSection(section.id)"><component :is="section.icon"/>{{ section.label }}</button></nav>
+  <section class="tickets-layout" :class="{'mobile-detail': mobileDetail, 'review-only': staffTab === 'review'}">
+    <aside v-if="staffTab !== 'review'" class="panel ticket-queue">
+      <section v-if="isStaff && staffTab === 'inbox'" class="handoff-queue">
+        <h2>接待队列</h2>
         <p v-if="waitingRooms.length">{{ waitingRooms.filter(room => room.status === 'WAITING').length }} 位客户等待接入</p>
         <p v-if="!waitingRooms.length">暂无等待接入的客户</p>
         <article v-for="item in waitingRooms" :key="item.id">
+          <small>{{ item.status === 'WAITING' ? '待接入' : '我接待中' }} · {{ tickets.find(t => t.ticket_id === item.ticket_id)?.order_id || item.ticket_id }}</small>
           <strong>{{ item.goals.join(' · ') }}</strong>
           <time>{{ formatDate(item.created_at) }}</time>
           <p v-if="item.latest_note">{{ item.latest_note }}</p>
-          <button class="quiet-button" @click="receptionAction(item.id, 'claim')">{{ item.status === 'ACTIVE' ? '打开聊天' : '接入' }}</button>
+          <button class="quiet-button" :disabled="changingRoom" @click="receptionAction(item.id, 'claim')">{{ item.status === 'ACTIVE' ? '打开聊天' : '接入' }}</button>
         </article>
       </section>
+      <template v-if="staffTab === 'ticket'">
       <div class="panel-heading ticket-queue-heading">
         <div><h1>坐席待办</h1><p>{{ openTicketCount }} 项待处理或处理中</p></div>
         <button class="quiet-button" :disabled="ticketsLoading" @click="refreshTickets">刷新</button>
@@ -563,50 +601,49 @@ watch(selectedTicketId, () => {
         :key="ticket.ticket_id"
         class="ticket-row"
         :class="{ selected: selectedTicketId === ticket.ticket_id }"
-        @click="selectedTicketId = ticket.ticket_id"
+        @click="openTicket(ticket.ticket_id)"
       >
         <div class="ticket-row-top"><span class="ticket-type">{{ ticket.type }}</span><span class="ticket-priority" :class="ticket.priority === '高' ? 'priority-high' : ''">{{ ticket.priority }}优先级</span></div>
         <strong>{{ ticket.customer_goal }}</strong>
         <div class="ticket-row-bottom"><span class="ticket-status" :class="ticketStatusClasses[ticket.status]">{{ ticket.status }}</span><span>{{ ticket.ticket_id }}</span></div>
       </button>
+      </template>
     </aside>
 
     <section class="panel ticket-detail">
-      <div v-if="profile?.role === 'AGENT'" class="inner-tabs">
-        <button :class="{ active: staffTab === 'ticket' }" @click="staffTab = 'ticket'">工单详情</button>
-        <button :class="{ active: staffTab === 'review' }" @click="staffTab = 'review'">退款审核</button>
-      </div>
+      <button v-if="isStaff && mobileDetail" class="staff-back" @click="mobileDetail=false"><ArrowLeft/>返回{{ staffTab === 'ticket' ? '工单列表' : '接待队列' }}</button>
       <div v-show="staffTab === 'review'">
         <RefundReviewDesk v-if="profile?.role === 'AGENT'" />
       </div>
-      <div v-show="staffTab === 'ticket'" class="ticket-detail-body">
-      <section v-if="profile && reception && inReception" id="current-reception" class="operator-chat">
-        <header><h2>与客户对话</h2>
+      <div v-show="staffTab !== 'review'" class="ticket-detail-body">
+      <section v-if="staffTab === 'inbox' && reception && inReception" id="current-reception" class="operator-chat">
+        <header><h2>与客户对话</h2><small>{{ roomConnected ? '已连接' : '连接中…' }}</small></header>
+        <details><summary>订单与售后操作</summary>
           <button class="quiet-button" type="button" @click="loadReceptionFacts">核对订单与物流</button>
           <button class="quiet-button" :disabled="sendingRefundForm || reception.status !== 'ACTIVE'" @click="sendRefundForm">发送退款表单</button>
-          <button class="quiet-button" @click="receptionAction(reception.id,'end')">结束接待</button>
-        </header>
+
         <p v-if="receptionFacts">{{ receptionFacts.order_id }} · {{ receptionFacts.item }} ·
           ¥{{ receptionFacts.paid_amount }} · {{ receptionFacts.decision_message }}</p>
         <button v-for="form in openRefundForms" :key="form.form_id" class="quiet-button" type="button"
           :disabled="sendingRefundForm" @click="withdrawRefundForm(form)">撤回退款表单 · {{ form.order_id }}</button>
-        <details><summary>本次接待上下文</summary>
+        </details>
+        <details open :key="reception.id"><summary>本次接待上下文</summary>
           <article v-for="ticket in handoffContext" :key="ticket.ticket_id"><strong>{{ ticket.customer_goal }}</strong>
             <p>{{ ticket.facts }}</p><p>{{ ticket.completed_actions }}</p>
             <p v-for="(line, index) in ticket.conversation" :key="index">{{ line.role }} · {{ line.content }}</p></article>
         </details>
-        <ul aria-live="polite"><li v-for="event in humanEvents" :key="event.seq"><strong>{{ event.sender_name }}</strong> {{ event.content }}</li></ul>
+        <ul ref="roomMessages" aria-label="人工接待消息" aria-live="polite"><li v-for="event in humanEvents" :key="event.seq" :class="event.sender_role"><strong>{{ event.sender_name }}</strong> {{ event.content }}</li></ul>
         <form @submit.prevent="handoff.send(operatorDraft) && (operatorDraft = '')">
-          <input v-model="operatorDraft" aria-label="回复客户" maxlength="2000" placeholder="回复客户…" />
+          <input ref="replyField" v-model="operatorDraft" aria-label="回复客户" maxlength="2000" placeholder="回复客户…" />
           <button class="primary-button" :disabled="!roomConnected || sendingHuman || !operatorDraft.trim()">发送回复</button>
         </form>
+        <button class="end-room quiet-button" :disabled="changingRoom" @click="receptionAction(reception.id,'end')">结束接待</button>
       </section>
-      <template v-if="selectedTicket">
+      <div v-else-if="staffTab === 'inbox'" class="staff-welcome"><Headset/><h2>选择要接待的客户</h2><p>从队列接入后，即可查看咨询记录并回复。</p></div>
+      <template v-if="staffTab === 'ticket' && selectedTicket">
           <div class="panel-heading ticket-detail-heading">
           <div><div class="ticket-kicker">{{ selectedTicket.ticket_id }} · {{ selectedTicket.type }}</div><h1>{{ selectedTicket.customer_goal }}</h1><p>用户 {{ selectedTicket.user_id }}<template v-if="selectedTicket.order_id"> · 订单 {{ selectedTicket.order_id }}</template> · 创建于 {{ formatDate(selectedTicket.created_at) }}<template v-if="selectedTicket.previous_ticket_id"> · 关联前单 {{ selectedTicket.previous_ticket_id }}</template></p></div>
-          <button v-if="nextTicketStatus" class="primary-button"
-            :disabled="Boolean(profile && nextTicketStatus === '已处理' && !ticketConclusion.trim())"
-            @click="advanceTicket">{{ nextTicketStatus === '处理中' ? '开始处理' : '标记已处理' }}</button>
+
         </div>
         <div class="ticket-detail-content">
           <div v-if="selectedTicket.resolution?.conclusion" class="summary-card">
@@ -617,6 +654,9 @@ watch(selectedTicketId, () => {
             <label>工单处理结论<textarea v-model="ticketConclusion" maxlength="500" rows="2" /></label>
             <label>内部备注<textarea v-model="ticketInternalNote" maxlength="500" rows="2" /></label>
           </div>
+          <button v-if="nextTicketStatus" class="primary-button"
+            :disabled="Boolean(profile && nextTicketStatus === '已处理' && !ticketConclusion.trim())"
+            @click="advanceTicket">{{ nextTicketStatus === '处理中' ? '开始处理' : '标记已处理' }}</button>
           <div class="ticket-summary-grid">
             <article class="summary-card"><span>建单时业务事实</span><p>{{ selectedTicket.facts || '暂无已查询事实' }}</p></article>
             <article class="summary-card"><span>建单时 Agent 已完成</span><p>{{ selectedTicket.completed_actions || '已记录用户售后诉求' }}</p></article>
@@ -644,7 +684,7 @@ watch(selectedTicketId, () => {
           <div class="ticket-meta-strip"><span>优先级：{{ selectedTicket.priority }}</span><span class="ticket-status" :class="ticketStatusClasses[selectedTicket.status]">{{ selectedTicket.status }}</span><span>最近更新：{{ formatDate(selectedTicket.updated_at) }}</span></div>
         </div>
       </template>
-      <div v-else class="ticket-detail-empty">
+      <div v-else-if="staffTab === 'ticket'" class="ticket-detail-empty">
         <div class="empty-mark">工</div>
         <h2>{{ ticketsError ? '工单暂不可用' : '选择一项工单' }}</h2>
         <p v-if="ticketsError">{{ ticketsError }}</p>
@@ -658,9 +698,10 @@ watch(selectedTicketId, () => {
     </section>
   </section>
 
+  </template>
   <KeepAlive><FaqMaintenance v-if="activeView === 'faqs'" /></KeepAlive>
 
-    <footer class="page-footer"><span>毕业设计最小验证原型</span><span>前端 → Java 业务 API → Python LangGraph → Java 业务工具</span></footer>
+    <footer v-if="!isStaff" class="page-footer"><span>毕业设计最小验证原型</span><span>前端 → Java 业务 API → Python LangGraph → Java 业务工具</span></footer>
   </main>
 </template>
 
@@ -684,4 +725,16 @@ watch(selectedTicketId, () => {
 .operator-chat details article {padding:8px 0;border-top:1px solid var(--border)}
 .message-row.system .bubble {background:var(--surface-2);color:var(--text-2)}
 .message-row.operator .bubble {background:var(--success-soft);border-color:var(--success-border);color:var(--text-1)}
+
+.staff-shell {max-width:1440px;background:#f7f7f5;color:#222621;--primary:#a43b30;--primary-soft:#f8eae5;--border:#e3e4df;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+.staff-shell .brand-mark,.staff-shell .primary-button{background:#a43b30;color:white}
+.staff-sections{display:flex;align-self:flex-start;gap:2px;background:#eaeae7;padding:4px;border-radius:12px}
+.staff-sections button,.staff-back{display:inline-flex;align-items:center;gap:7px;padding:0 16px;min-height:42px;background:transparent;border:0;border-radius:9px;color:inherit;cursor:pointer}
+.staff-sections svg,.staff-back svg{width:17px}.staff-sections button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #151c201a;font-weight:650}
+.staff-shell .panel{border-radius:16px;background:white}.staff-shell .tickets-layout{grid-template-columns:minmax(255px,1fr) minmax(0,2.3fr)}
+.staff-shell .review-only{grid-template-columns:1fr}.staff-welcome{margin:auto;text-align:center;padding:48px 16px;color:#68706a}.staff-welcome svg{width:36px;color:#a43b30}.staff-welcome h2{font-size:20px;color:#272c28}
+.staff-shell .handoff-queue{padding:20px}.staff-shell .handoff-queue article{display:grid;grid-template-columns:1fr auto}.handoff-queue article small,.handoff-queue article p{grid-column:1/-1}.handoff-queue article button{justify-self:start}
+.staff-shell .operator-chat{display:flex;flex-direction:column;padding:20px;min-height:430px;gap:8px}.operator-chat ul{flex:1;min-height:110px;max-height:42vh}.operator-chat li{align-self:flex-start;max-width:86%}.operator-chat li.AGENT{align-self:flex-end;background:#f8eae5}.operator-chat li.SYSTEM{align-self:center;color:#69706b;background:transparent;border:0}.operator-chat li.SYSTEM strong{display:none}
+.staff-shell .operator-chat details{margin:0;padding:8px 0;border-bottom:1px solid var(--border)}.operator-chat summary{cursor:pointer}.operator-chat .end-room{align-self:flex-end}.staff-back{display:none}
+@media(max-width:760px){.staff-shell .tickets-layout{display:block;min-height:0}.staff-shell .ticket-queue{min-height:0;max-height:none}.staff-shell .ticket-detail{min-height:0}.staff-shell .tickets-layout:not(.mobile-detail):not(.review-only) .ticket-detail,.staff-shell .mobile-detail .ticket-queue{display:none}.staff-back{display:inline-flex}.staff-shell .operator-chat{padding:12px}.staff-sections{align-self:stretch}.staff-sections button{flex:1;justify-content:center;padding:0 7px}}
 </style>
