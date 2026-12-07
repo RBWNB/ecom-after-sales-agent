@@ -1,35 +1,39 @@
 <script setup>
 import { computed, ref, onBeforeUnmount, watch } from 'vue'
-import route from './hangzhou-route.json'
-import basemap from './hangzhou-basemap.png'
-import track from './hangzhou-track.json'
+import { demoRoutes } from './demo-routes.js'
 import { Aim, Minus, Plus, Van } from '@element-plus/icons-vue'
 
 const props = defineProps({ snapshot: { type: Object, required: true } })
+const route = computed(() => demoRoutes[props.snapshot.order_id])
+const track = computed(() => route.value?.track || [])
 const labels = { IN_TRANSIT: '运输中', STALLED: '物流停滞', DELIVERED: '已签收' }
 const status = computed(() => props.snapshot.logistics_status)
 const delivered = computed(() => status.value === 'DELIVERED')
-const hasRoute = computed(() => ['QH12050318','QH12020826','MC12010462','MC12010999'].includes(props.snapshot.order_id)
+const hasRoute = computed(() => !!route.value
   && Object.hasOwn(labels, status.value))
 const eventTime = computed(() => props.snapshot.last_event_at
   ? new Intl.DateTimeFormat('zh-CN', {dateStyle:'short', timeStyle:'short'}).format(new Date(props.snapshot.last_event_at)) : '')
 // 按轨迹累计长度截取已走路段，图标和读数使用同一个模拟里程。
-const distances = [0]
-for (let i = 1; i < track.length; i++) {
-  distances.push(distances[i - 1] + Math.hypot(track[i][0] - track[i - 1][0], track[i][1] - track[i - 1][1]))
-}
-const total = distances.at(-1)
+const distances = computed(() => {
+  const values = [0]
+  for (let i = 1; i < track.value.length; i++) {
+    values.push(values[i - 1] + Math.hypot(track.value[i][0] - track.value[i - 1][0],
+      track.value[i][1] - track.value[i - 1][1]))
+  }
+  return values
+})
+const total = computed(() => distances.value.at(-1))
 const stage = computed(() => delivered.value ? 1 : 0.62)
 const playback = ref(null)
 const fraction = computed(() => playback.value ?? stage.value)
 const position = computed(() => {
-  const distance = total * fraction.value
-  const i = Math.max(1, distances.findIndex(end => end >= distance))
-  const t = (distance - distances[i - 1]) / (distances[i] - distances[i - 1])
-  return track[i].map((n, axis) => track[i - 1][axis] + (n - track[i - 1][axis]) * t)
+  const distance = total.value * fraction.value
+  const i = Math.max(1, distances.value.findIndex(end => end >= distance))
+  const t = (distance - distances.value[i - 1]) / (distances.value[i] - distances.value[i - 1])
+  return track.value[i].map((n, axis) => track.value[i - 1][axis] + (n - track.value[i - 1][axis]) * t)
 })
-const points = track.map(p => p.join(',')).join(' ')
-const pins = [{ at: track[0], label: '发' }, { at: track.at(-1), label: '收' }]
+const points = computed(() => track.value.map(p => p.join(',')).join(' '))
+const pins = computed(() => [{ at: track.value[0], label: '发' }, { at: track.value.at(-1), label: '收' }])
 let frame
 function stopReplay() {
   cancelAnimationFrame(frame)
@@ -55,10 +59,14 @@ const viewBox = computed(() => {
   const {x, y, zoom} = camera.value
   return [x, y, 410 / zoom, 356 / zoom].join(' ')
 })
-// 高德静态底图为 GCJ-02 墨卡托、13 级，中心纬度 30.271°。
-const metersPerUnit = 40075016.686 * Math.cos(30.271 * Math.PI / 180) / (256 * 2 ** 13)
-const scaleMeters = computed(() => camera.value.zoom < 2 ? 1000 : 500)
-const scaleWidth = computed(() => scaleMeters.value / metersPerUnit / (410 / camera.value.zoom) * 100)
+// 比例尺随每张底图的中心纬度、地图级别及当前视口计算。
+const metersPerUnit = computed(() => 40075016.686 * Math.cos(route.value.latitude * Math.PI / 180) / (256 * 2 ** route.value.zoom))
+const scaleMeters = computed(() => {
+  const target = metersPerUnit.value * 90 / camera.value.zoom
+  const power = 10 ** Math.floor(Math.log10(target))
+  return [5, 2, 1].map(n => n * power).find(n => n <= target) || power / 2
+})
+const scaleWidth = computed(() => scaleMeters.value / metersPerUnit.value / (410 / camera.value.zoom) * 100)
 function setCamera(x, y, zoom) {
   camera.value = {
     x: Math.min(410 - 410 / zoom, Math.max(0, x)),
@@ -128,6 +136,7 @@ function keydown(event) {
   event.preventDefault()
 }
 watch(status, stopReplay)
+watch(() => props.snapshot.order_id, () => { stopReplay(); resetMap() })
 onBeforeUnmount(stopReplay)
 </script>
 
@@ -140,8 +149,8 @@ onBeforeUnmount(stopReplay)
         aria-label="物流地图，可拖动，按加减号缩放，方向键移动，Home 查看全程"
         @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp"
         @pointercancel="pointerUp" @lostpointercapture="pointerUp" @wheel="wheel" @keydown="keydown">
-      <svg class="route" :viewBox="viewBox" role="img" :aria-label="`杭州模拟运输路线，进度 ${Math.round(fraction * 100)}%`">
-        <image :href="basemap" width="410" height="356"/>
+      <svg class="route" :viewBox="viewBox" role="img" :aria-label="`${route.city}模拟运输路线，进度 ${Math.round(fraction * 100)}%`">
+        <image :href="route.basemap" width="410" height="356"/>
         <g fill="none" stroke-linecap="round" stroke-linejoin="round">
           <polyline :points="points" stroke="white" stroke-width="9"/>
           <polyline :points="points" stroke="#acb8bc" stroke-width="6"/>
@@ -160,18 +169,18 @@ onBeforeUnmount(stopReplay)
         <button aria-label="查看全程" title="查看全程" @click="resetMap"><Aim /></button>
       </div>
       <div class="map-scale" :style="{width: scaleWidth + '%'}" aria-label="地图比例尺">
-        {{ scaleMeters === 1000 ? '1 公里' : '500 米' }}
+        {{ scaleMeters >= 1000 ? scaleMeters / 1000 + ' 公里' : scaleMeters + ' 米' }}
       </div>
       <a class="map-credit" href="https://www.amap.com/" target="_blank" rel="noopener noreferrer">高德地图</a>
       </div>
-      <div class="map-hint">拖动查看 · 双指或按钮缩放</div>
+      <div class="map-hint">{{ route.city }} · 拖动查看 · 双指或按钮缩放</div>
       <div class="mileage"><span>模拟行程 <b>{{ Math.round(fraction * 100) }}%</b></span>
         <span>{{ (route.distanceMeters * fraction / 1000).toFixed(1) }} / {{ (route.distanceMeters / 1000).toFixed(1) }} 公里</span></div>
       <div class="meter" aria-hidden="true"><i :style="{width: fraction * 100 + '%'}"/></div>
       <button class="replay" @click="replay">{{ playback === null ? '回放已走路线' : '结束回放' }}</button>
     </template>
     <div v-if="snapshot.last_event_summary || eventTime || !hasRoute" class="event">{{ snapshot.last_event_summary || (hasRoute ? '' : '本单暂时没有可展示的物流路线。') }}<small v-if="eventTime">最近更新 {{ eventTime }}</small></div>
-    <details v-if="hasRoute"><summary>查看路线详情</summary><div class="itinerary">城东演示仓 → {{ route.roads.join(' → ') }} → 湖滨演示收货点<small>高德驾车规划 · 约 {{ (route.distanceMeters / 1000).toFixed(1) }} 公里</small><a :href="route.mapUrl" target="_blank" rel="noopener noreferrer">在高德地图查看路线 ↗</a></div></details>
+    <details v-if="hasRoute"><summary>查看路线详情</summary><div class="itinerary">{{ route.originLabel }} → {{ route.roads.join(' → ') }} → {{ route.destinationLabel }}<small>高德驾车规划 · 约 {{ (route.distanceMeters / 1000).toFixed(1) }} 公里</small><a :href="route.mapUrl" target="_blank" rel="noopener noreferrer">在高德地图查看路线 ↗</a></div></details>
   </article>
 </template>
 
