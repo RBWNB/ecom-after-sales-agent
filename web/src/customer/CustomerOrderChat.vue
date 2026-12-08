@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { Box, Position, Van } from '@element-plus/icons-vue'
 import { useHandoff } from '../useHandoff.js'
+import { stopLabel } from './demo-routes.js'
 import OrderReply from './OrderReply.vue'
 import ShopFaqs from '../ShopFaqs.vue'
 import LogisticsCard from './LogisticsCard.vue'
@@ -34,6 +35,30 @@ const faqDialog = ref(null), faqOpen = ref(false)
 const shipment = ref(null)
 const readingShipment = ref(false)
 const shipmentAfter = ref('')
+const address = ref(null)
+const addressPath = '/api/customer/orders/' + encodeURIComponent(props.order.id) + '/address'
+let addressSequence = 0, addressAvailable = true
+async function refreshAddress() {
+  if (!addressAvailable || !props.shopMode || !props.order.shopRegistered) return
+  const sequence = ++addressSequence
+  try {
+    const data = await portalRequest(addressPath)
+    if (sequence === addressSequence) address.value = data
+  } catch (e) {
+    // 旧版预览服务仍提供聊天和物流，但没有改址接口。
+    if (e.status === 404) { addressAvailable = false; return }
+    throw e
+  }
+}
+async function applyAddress(stop) {
+  try {
+    await portalRequest(addressPath,{method:'POST',body:{stop}})
+    await refreshAddress()
+  } catch (e) {
+    error.value = e.status === 409 ? '订单或改址申请已变化，请核对最新状态。' : e.message
+    await refreshAddress().catch(() => {})
+  }
+}
 const lines = computed(() => {
   const rows = messages.value.map(m => ({ id: m.id, who: m.role === 'operator' ? 'staff' : m.role, text: m.text, citations: m.citations }))
   if (shipment.value) {
@@ -46,9 +71,16 @@ const lines = computed(() => {
       who: {CUSTOMER:'user', AGENT:'staff', SYSTEM:'system'}[event.sender_role], text:event.content
     })
   }
+  for (const entry of [...(address.value?.requests ?? [])].reverse()) {
+    const place = stopLabel(props.order.id, entry.requested_stop)
+    const text = entry.status === 'PENDING' ? '已申请改送至' + place + '，等待本店审核。'
+      : entry.status === 'APPROVED' ? '改址已通过，收货点已更新为' + place + '。'
+      : '改址未通过 · ' + entry.reason
+    rows.push({id:'address-' + entry.id, who:'system',text})
+  }
   return rows
 })
-let refreshTimer
+let addressTimer, refreshTimer
 function shipmentKey() {
   return 'shipment-view/' + props.order.id + '/' + threadId.value
 }
@@ -103,11 +135,15 @@ async function send(text) {
 }
 onMounted(() => {
   open()
+  const pollAddress = () => refreshAddress().catch(e => {error.value = e.message})
+  pollAddress()
+  addressTimer = setInterval(() => { if (!document.hidden) pollAddress() },5000)
   refreshTimer = setInterval(() => {
     if (shipment.value && !document.hidden) showShipment(true)
   }, 60000)
 })
 onBeforeUnmount(() => {
+  clearInterval(addressTimer)
   clearInterval(refreshTimer)
   flow.dispose()
 })
@@ -115,7 +151,7 @@ onBeforeUnmount(() => {
 <template>
   <ShopChatLayout :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '智能客服 · 订单查询'" greeting="你好，可以问我商品使用、保养或本单物流的问题。" @choose="emit('choose', $event)">
     <template #reply="{line}"><OrderReply :text="line.text" :order="order" /></template>
-    <template #shipment="{ snapshot }"><LogisticsCard :snapshot="snapshot" /></template>
+    <template #shipment="{ snapshot }"><LogisticsCard :snapshot="snapshot" :address="address" @apply="applyAddress" /></template>
     <template #history><div v-if="sessions.length > 1 || sessionCursor" class="history-choice"><label>本单历史 <select :value="threadId" @change="emit('choose', order, $event.target.value)"><option v-for="s in sessions" :key="s.thread_id" :value="s.thread_id">{{ s.title }} · {{ s.created_at?.slice(0,10) }}</option></select></label><button v-if="sessionCursor" @click="flow.refreshSessions({append:true})">更多会话</button></div></template>
     <template #earlier><button v-if="hasMoreHistory" class="secondary" @click="flow.refreshCurrent({append:true})">继续载入记录</button></template>
     <template #composer><div class="composer">

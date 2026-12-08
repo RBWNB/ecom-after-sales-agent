@@ -8,7 +8,7 @@ INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,
 ('QH12020826','store-customer-a','原野 68 无线机械键盘',459,'DELIVERED','2026-12-02',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
 ('MC12010462','store-customer-a','林间 LED 阅读台灯',219,'WAITING_FOR_DELIVERY','2026-12-01',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
 ('MC12010999','store-customer-b','林间 LED 阅读台灯',219,'DELIVERED','2026-12-01',UTC_TIMESTAMP(),UTC_TIMESTAMP());
-INSERT INTO store_order_detail VALUES
+INSERT INTO store_order_detail(order_id,shop_id,variant,photo_key) VALUES
 ('QH12050318','qinghe','云雾白 · 标准版','earbuds'),('QH12020826','qinghe','燕麦色 · 线性轴','keyboard'),
 ('MC12010462','muchuan','鼠尾草绿 · 可调光','lamp'),('MC12010999','muchuan','鼠尾草绿 · 可调光','lamp');
 INSERT INTO order_logistics(order_id,logistics_status,last_event_at,last_event_summary,updated_at)

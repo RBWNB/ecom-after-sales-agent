@@ -141,7 +141,7 @@ def main():
                 "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             }, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "15"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "16"
             sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
                 "after_sales_agent.api:app", "--port", str(ports[1]), "--no-access-log"], {
@@ -206,6 +206,27 @@ def main():
                 assert actor.patch(assign, json={"shop_id":shop}).status_code == 403
                 admin.patch(assign, json={"shop_id":shop}).raise_for_status()
                 staff.append((actor,assign))
+            address = "/api/customer/orders/MC12010462/address"
+            queue = "/api/staff/address-requests"
+            assert zhou.get(address).status_code == 404
+            assert lin.post("/api/customer/orders/QH12050318/address",json={"stop":82}).status_code == 409
+            assert lin.post(address,json={"stop":82}).status_code == 204
+            assert lin.post(address,json={"stop":91}).status_code == 409
+            assert not staff[0][0].get(queue).raise_for_status().json()
+            review = queue + "/" + str(staff[2][0].get(queue).raise_for_status().json()[0]["id"])
+            approval = {"approve":True,"reason":""}
+            assert staff[0][0].post(review,json=approval).status_code == 404
+            reviewer = staff[2][0]
+            assert reviewer.post(review,json={"approve":False,"reason":""}).status_code == 400
+            sql("UPDATE order_logistics SET logistics_status='OUT_FOR_DELIVERY' WHERE order_id='MC12010462'")
+            assert reviewer.post(review,json=approval).status_code == 409
+            assert reviewer.post(review,json={"approve":False,"reason":"包裹已进入派送阶段"}).status_code == 204
+            assert lin.get(address).json()["stop"] == 100
+            sql("UPDATE order_logistics SET logistics_status='IN_TRANSIT' WHERE order_id='MC12010462'")
+            assert reviewer.post(review,json=approval).status_code == 409
+            subprocess.run([*browser_command,"address"],check=True,cwd=run,
+                           env={**browser_env,"STORE_STAFF_PASSWORD":passwords["muchuan-one"]})
+            assert lin.get(address).json()["stop"] == 82
             if args.documents:
                 verify_shop_documents(staff,lin,zhou,args.live_shop_rag)
             key = str(uuid4())
@@ -252,7 +273,7 @@ def main():
             assert winner.get("/api/handoffs/" + room + "/events").status_code == 403
             assert room in waiting(staff[codes.index(409)][0])
             admin.patch(assign, json={"shop_id":"qinghe"}).raise_for_status()
-            print("V15、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            print("V16、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve:
                 credentials = run / "customer-login.txt"
                 with open(credentials, "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as file:

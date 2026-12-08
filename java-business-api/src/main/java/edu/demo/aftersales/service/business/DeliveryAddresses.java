@@ -1,0 +1,103 @@
+package edu.demo.aftersales.service.business;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * @author FlnyXx
+ * @version 1.0
+ * @date 2026/12/08
+ * @Description 按订单和坐席归属审核模拟收货点，核准与更新终点在同一事务内完成。
+ */
+@Service
+@ConditionalOnProperty(name="after-sales.auth.mode", havingValue="sa-token")
+public class DeliveryAddresses {
+    private final JdbcTemplate jdbc;
+    // 预置路线上的三个收货点，以原路线累计距离百分比定位。
+    private static final Set<Integer> STOPS = Set.of(82, 91, 100);
+    private static final Set<String> ROUTES = Set.of("MC12010462","MC12010999","QH12050318","QH12020826");
+
+    public DeliveryAddresses(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+
+    private Map<String,Object> order(String id, String owner, boolean lock) {
+        String query = """
+                select d.delivery_stop,d.shop_id,o.customer_id,o.order_status,l.logistics_status
+                from store_order_detail d join sales_order o using(order_id)
+                left join order_logistics l using(order_id) where d.order_id=?
+                """;
+        if (owner != null) query += " and o.customer_id=?";
+        if (lock) query += " for update";
+        var rows = owner == null ? jdbc.queryForList(query,id) : jdbc.queryForList(query,id,owner);
+        if (rows.isEmpty())
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return rows.getFirst();
+    }
+
+    private boolean eligible(String id, Map<String,Object> row) {
+        String state = String.valueOf(row.get("order_status"));
+        String logistics = String.valueOf(row.get("logistics_status"));
+        return ROUTES.contains(id) && Set.of("WAITING_FOR_SHIPMENT","WAITING_FOR_DELIVERY","PAID").contains(state)
+                && Set.of("null","NOT_SHIPPED","PENDING","IN_TRANSIT","STALLED").contains(logistics);
+    }
+
+    @Transactional(readOnly=true)
+    public Map<String,Object> customer(String owner, String id) {
+        var row = order(id,owner,false);
+        return Map.of("stop",row.get("delivery_stop"),"eligible",eligible(id,row),"requests",jdbc.queryForList("""
+                select id,previous_stop,requested_stop,status,reason from delivery_address_request
+                where order_id=? order by id desc
+                """,id));
+    }
+
+    @Transactional
+    public void apply(String owner, String id, int stop) {
+        var row = order(id,owner,true);
+        if (!STOPS.contains(stop)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (!eligible(id,row) || row.get("delivery_stop").equals(stop)
+                || jdbc.queryForObject("select count(*) from delivery_address_request where order_id=? and status='PENDING'",Integer.class,id)>0)
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        jdbc.update("""
+                insert into delivery_address_request(order_id,previous_stop,requested_stop,created_at)
+                values(?,?,?,utc_timestamp(6))
+                """,id,row.get("delivery_stop"),stop);
+    }
+
+    public List<Map<String,Object>> queue(String actor) {
+        return jdbc.queryForList("""
+                select r.id,r.order_id,r.previous_stop,r.requested_stop,o.item_name from delivery_address_request r
+                join store_order_detail d using(order_id) join sales_order o using(order_id)
+                join portal_account a on a.shop_id=d.shop_id and a.enabled
+                where a.account_id=? and r.status='PENDING' order by r.id
+                """,actor);
+    }
+
+    @Transactional
+    public void review(String actor, long request, boolean approve, String reason) {
+        var requests = jdbc.queryForList("""
+                select r.order_id from delivery_address_request r join store_order_detail d using(order_id)
+                join portal_account a on a.shop_id=d.shop_id and a.enabled
+                where a.account_id=? and r.id=? for update
+                """,String.class,actor,request);
+        if (requests.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        String id = requests.getFirst();
+        var row = order(id,null,true);
+        if (approve && !eligible(id,row)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (!approve && reason.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (jdbc.update("""
+                update delivery_address_request set status=?,reviewer=?,reason=?,reviewed_at=utc_timestamp(6)
+                where id=? and status='PENDING'
+                """,approve?"APPROVED":"REJECTED",actor,reason.strip(),request)!=1)
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (approve) jdbc.update("""
+                update store_order_detail d join delivery_address_request r on r.order_id=d.order_id
+                set d.delivery_stop=r.requested_stop where r.id=?
+                """,request);
+    }
+}

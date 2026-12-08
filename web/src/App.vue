@@ -7,6 +7,7 @@ import { SESSION_REFERENCE_KEY, useConversations } from './useConversations.js'
 import KnowledgeLibrary from './KnowledgeLibrary.vue'
 import FaqMaintenance from './FaqMaintenance.vue'
 import CustomerRefundForms from './CustomerRefundForms.vue'
+import AddressReview from './AddressReview.vue'
 import RefundReviewDesk from './RefundReviewDesk.vue'
 import { refundRequest } from './refundReviewTransport.js'
 import { useHandoff } from './useHandoff.js'
@@ -35,7 +36,7 @@ const techOpen = ref(false)
 const isStaff = props.profile?.role === 'AGENT'
 const staffTab = ref(isStaff ? 'inbox' : 'ticket')
 const sections = [{id:'inbox',label:'接待',icon:Headset},{id:'ticket',label:'工单',icon:Tickets},{id:'review',label:'退款审核',icon:Wallet}]
-if (props.profile?.shop_mode && isStaff) sections.push({id:'knowledge',label:'本店语料',icon:Notebook})
+if (props.profile?.shop_mode && isStaff) sections.push({id:'address',label:'改址审核',icon:Tickets},{id:'knowledge',label:'本店语料',icon:Notebook})
 const mobileDetail = ref(false)
 const changingRoom = ref(false)
 const roomMessages = ref(null)
@@ -580,7 +581,8 @@ watch(selectedTicketId, () => {
   <template v-else-if="activeView === 'tickets'">
   <nav v-if="isStaff" class="staff-sections" aria-label="坐席工作区"><button v-for="section in sections" :key="section.id" :aria-pressed="staffTab === section.id" @click="changeSection(section.id)"><component :is="section.icon"/>{{ section.label }}<span v-if="section.id === 'inbox' && pendingRooms.length" :key="pendingIds" class="waiting-badge" aria-hidden="true">{{ pendingRooms.length }}</span></button>
     <span role="status" class="sr-queue">{{ pendingRooms.length ? pendingRooms.length + ' 位客户等待接入' : '暂无待接入客户' }}</span></nav>
-  <KnowledgeLibrary staff v-if="staffTab === 'knowledge'" :shop="profile.shop_id" />
+  <AddressReview v-if="staffTab === 'address'" />
+  <KnowledgeLibrary staff v-else-if="staffTab === 'knowledge'" :shop="profile.shop_id" />
   <section v-else class="tickets-layout" :class="{'mobile-detail': mobileDetail, 'review-only': staffTab === 'review'}">
     <aside v-if="staffTab !== 'review'" class="panel ticket-queue">
       <section v-if="isStaff && staffTab === 'inbox'" class="handoff-queue">

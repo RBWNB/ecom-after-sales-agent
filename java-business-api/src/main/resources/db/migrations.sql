@@ -720,3 +720,20 @@ CREATE TABLE shop_faq (
     FOREIGN KEY (shop_id) REFERENCES service_shop(shop_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 -- @end
+
+-- @migration portal V16__delivery_address_review.sql
+ALTER TABLE store_order_detail ADD COLUMN delivery_stop INT NOT NULL DEFAULT 100;
+CREATE TABLE delivery_address_request (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    order_id VARCHAR(40) NOT NULL,
+    previous_stop INT NOT NULL,
+    requested_stop INT NOT NULL,
+    status VARCHAR(12) NOT NULL DEFAULT 'PENDING',
+    reviewer VARCHAR(80),
+    reason VARCHAR(300) NOT NULL DEFAULT '',
+    created_at DATETIME(6) NOT NULL,
+    reviewed_at DATETIME(6),
+    FOREIGN KEY (order_id) REFERENCES store_order_detail(order_id),
+    INDEX idx_address_order(order_id,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- @end

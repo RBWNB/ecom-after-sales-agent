@@ -1,11 +1,14 @@
 <script setup>
 import { computed, ref, onBeforeUnmount, watch } from 'vue'
-import { demoRoutes } from './demo-routes.js'
+import { demoRoutes, stopLabel, trackToStop } from './demo-routes.js'
 import { Aim, Minus, Plus, Van } from '@element-plus/icons-vue'
 
-const props = defineProps({ snapshot: { type: Object, required: true } })
+const props = defineProps({ snapshot: { type: Object, required: true }, address:Object })
+const emit = defineEmits(['apply'])
+const editing = ref(false), selected = ref(null)
+const stop = computed(() => props.address?.stop ?? 100)
 const route = computed(() => demoRoutes[props.snapshot.order_id])
-const track = computed(() => route.value?.track || [])
+const track = computed(() => trackToStop(route.value?.track || [],stop.value))
 const labels = { IN_TRANSIT: '运输中', STALLED: '物流停滞', DELIVERED: '已签收' }
 const status = computed(() => props.snapshot.logistics_status)
 const delivered = computed(() => status.value === 'DELIVERED')
@@ -23,7 +26,7 @@ const distances = computed(() => {
   return values
 })
 const total = computed(() => distances.value.at(-1))
-const stage = computed(() => delivered.value ? 1 : 0.62)
+const stage = computed(() => delivered.value ? 1 : 62 / stop.value)
 const playback = ref(null)
 const fraction = computed(() => playback.value ?? stage.value)
 const position = computed(() => {
@@ -175,16 +178,30 @@ onBeforeUnmount(stopReplay)
       </div>
       <div class="map-hint">{{ route.city }} · 拖动查看 · 双指或按钮缩放</div>
       <div class="mileage"><span>模拟行程 <b>{{ Math.round(fraction * 100) }}%</b></span>
-        <span>{{ (route.distanceMeters * fraction / 1000).toFixed(1) }} / {{ (route.distanceMeters / 1000).toFixed(1) }} 公里</span></div>
+        <span>{{ (route.distanceMeters * stop / 100 * fraction / 1000).toFixed(1) }} / {{ (route.distanceMeters * stop / 100 / 1000).toFixed(1) }} 公里</span></div>
       <div class="meter" aria-hidden="true"><i :style="{width: fraction * 100 + '%'}"/></div>
       <button class="replay" @click="replay">{{ playback === null ? '回放已走路线' : '结束回放' }}</button>
     </template>
     <div v-if="snapshot.last_event_summary || eventTime || !hasRoute" class="event">{{ snapshot.last_event_summary || (hasRoute ? '' : '本单暂时没有可展示的物流路线。') }}<small v-if="eventTime">最近更新 {{ eventTime }}</small></div>
-    <details v-if="hasRoute"><summary>查看路线详情</summary><div class="itinerary">{{ route.originLabel }} → {{ route.roads.join(' → ') }} → {{ route.destinationLabel }}<small>高德驾车规划 · 约 {{ (route.distanceMeters / 1000).toFixed(1) }} 公里</small><a :href="route.mapUrl" target="_blank" rel="noopener noreferrer">在高德地图查看路线 ↗</a></div></details>
+    <details v-if="hasRoute"><summary>查看路线详情</summary><div class="itinerary">{{ route.originLabel }} → <template v-if="stop === 100">{{ route.roads.join(' → ') }} → </template>{{ stopLabel(snapshot.order_id,stop) }}<small>高德驾车规划 · 约 {{ (route.distanceMeters * stop / 100 / 1000).toFixed(1) }} 公里</small><a v-if="stop === 100" :href="route.mapUrl" target="_blank" rel="noopener noreferrer">在高德地图查看路线 ↗</a></div></details>
+    <section v-if="address && route" class="destination">
+      <span>收货点 · {{ stopLabel(snapshot.order_id,stop) }}</span>
+      <p v-if="address.requests[0]?.status === 'PENDING'">等待本店审核 · {{ stopLabel(snapshot.order_id,address.requests[0].requested_stop) }}</p>
+      <template v-else-if="address.eligible">
+        <button v-if="!editing" class="secondary" @click="editing=true; selected=null">申请改址</button>
+        <form v-else @submit.prevent="emit('apply',selected); editing=false">
+          <label>新收货点<select v-model="selected" required><option disabled :value="null">请选择</option>
+            <option v-for="n in [82,91,100].filter(n=>n!==stop)" :key="n" :value="n">{{ stopLabel(snapshot.order_id,n) }}</option></select></label>
+          <button type="button" class="secondary" @click="editing=false">取消</button>
+          <button class="primary-button" :disabled="!selected">提交申请</button>
+        </form>
+      </template>
+    </section>
   </article>
 </template>
 
 <style scoped>
+.destination{padding:12px 14px;border-top:1px solid var(--line);display:grid;gap:8px;font-size:.875rem}.destination button{justify-self:start}.destination form{display:flex;flex-wrap:wrap;gap:6px}.destination label{width:100%}.destination select{margin-left:8px;max-width:90%}
 .shipment {width:min(410px,65vw);background:var(--paper,#fff);border:1px solid var(--line);border-radius:3px 14px 14px;overflow:hidden;margin-top:4px}
 .shipment header,.caption,.event,.itinerary,.shipment summary {padding:10px 14px}
 .shipment header,.shipment header span,.caption {display:flex;align-items:center;gap:6px}
