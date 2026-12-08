@@ -35,7 +35,7 @@ public class KnowledgeIndexTransactions {
     @Transactional
     public Map<String,Object> claim() {
         var now=now();
-        var rows=jdbc.queryForList("SELECT t.task_id,v.version_id,v.document_id FROM knowledge_task t JOIN knowledge_version v ON v.version_id=t.version_id JOIN knowledge_document d ON d.document_id=v.document_id WHERE d.scope_id=? AND t.kind IN ('INDEX','DELETE') AND (t.target_fingerprint IS NULL OR t.target_fingerprint=?) AND (t.state='PENDING' OR (t.state='RUNNING' AND t.lease_until<?)) ORDER BY CASE WHEN t.kind='DELETE' THEN 0 ELSE 1 END,t.updated_at,t.task_id LIMIT 1",library.scope,settings.fingerprint,now);
+        var rows=jdbc.queryForList("SELECT t.task_id,v.version_id,v.document_id FROM knowledge_task t JOIN knowledge_version v ON v.version_id=t.version_id JOIN knowledge_document d ON d.document_id=v.document_id WHERE d.scope_id=? AND t.kind IN ('INDEX','DELETE') AND (t.target_fingerprint IS NULL OR t.target_fingerprint=?) AND (t.state='PENDING' OR (t.state='RUNNING' AND t.lease_until<?)) ORDER BY CASE WHEN t.kind='DELETE' THEN 0 ELSE 1 END,t.updated_at,t.task_id LIMIT 1",library.scope(),settings.fingerprint,now);
         if (rows.isEmpty()) return null;
         var candidate=rows.getFirst();lock((String)candidate.get("document_id"));
         var task=jdbc.queryForMap("SELECT * FROM knowledge_task WHERE task_id=? FOR UPDATE",candidate.get("task_id"));
@@ -132,7 +132,7 @@ public class KnowledgeIndexTransactions {
         return rows.isEmpty()?null:rows.getFirst();
     }
     private void active(Map<String,Object> claim) { if (matching(claim)==null) throw new IllegalStateException("索引租约已变化"); }
-    private Map<String,Object> lock(String id) { return jdbc.queryForMap("SELECT * FROM knowledge_document WHERE document_id=? AND scope_id=? FOR UPDATE",id,library.scope); }
+    private Map<String,Object> lock(String id) { return jdbc.queryForMap("SELECT * FROM knowledge_document WHERE document_id=? AND scope_id=? FOR UPDATE",id,library.scope()); }
     private void cleanup(String id,String target) {
         if (target!=null) jdbc.update("INSERT IGNORE INTO knowledge_task(task_id,version_id,kind,state,target_fingerprint,updated_at) VALUES(?,?,'DELETE','PENDING',?,?)",UUID.randomUUID().toString(),id,target,now());
     }

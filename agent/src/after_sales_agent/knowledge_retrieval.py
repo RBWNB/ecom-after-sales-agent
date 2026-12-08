@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextvars import ContextVar
 from collections import Counter
 import hashlib
 import json
@@ -17,6 +18,8 @@ from after_sales_agent.knowledge_index import FakeKnowledgeEmbedder
 from after_sales_agent.knowledge_lexical import canonical_hash, lexical_tokens
 from after_sales_agent.faq_contracts import FAQSource, JavaFAQAuthority, citation_reference
 from after_sales_agent.service_auth import java_client
+
+shop_order = ContextVar('knowledge_shop_order', default=None)
 
 REFERENCE_FIELDS=('document_id','version_id','chunk_id','hash','index_fingerprint','manifest_hash')
 CARD_FIELDS=('source_type','document_id','version_id','chunk_id','hash','title','locator','quote','synthetic',
@@ -90,7 +93,9 @@ class JavaKnowledgeAuthority:
     def __init__(self,transport=None): self.transport=transport
     async def request(self,method,path,**kwargs):
         async with java_client(base_url=os.getenv('JAVA_BUSINESS_API','http://127.0.0.1:8080'),timeout=10,transport=self.transport) as client:
-            response=await client.request(method,'/internal/knowledge/'+path,**kwargs)
+            scope = shop_order.get()
+            headers = {'X-Knowledge-Owner':scope[0], 'X-Knowledge-Order':scope[1]} if scope else {}
+            response=await client.request(method,'/internal/knowledge/'+path,headers=headers,**kwargs)
             response.raise_for_status();return response.json()
     async def catalog(self): return await self.request('GET','catalog')
     async def validate(self,refs,entities,expand=False):
@@ -220,6 +225,8 @@ class KnowledgeRetriever:
             if any(s['index_fingerprint']!=self.fingerprint for s in catalog['items']): raise ValueError('KNOWLEDGE_TARGET_MISMATCH')
             query=expanded_query(query,catalog)
             async def vector_lane():
+                if shop_order.get():
+                    return await asyncio.to_thread(self.vectors,query,catalog)
                 docs,faqs=await asyncio.gather(asyncio.to_thread(self.vectors,query,catalog),self.faq.search(query,top_k=3))
                 faq_refs=[{'source_type':'faq',**citation_reference(c.model_dump())} for c in faqs]
                 combined=[]
@@ -228,7 +235,7 @@ class KnowledgeRetriever:
                         if rank<len(lane): combined.append(lane[rank])
                 return combined[:10]
             async def lexical_lane():
-                return await asyncio.to_thread(self.lexical,query,catalog,await self.faq_sources())
+                return await asyncio.to_thread(self.lexical,query,catalog,[] if shop_order.get() else await self.faq_sources())
             lanes=await asyncio.gather(vector_lane(),lexical_lane())
             admitted=await asyncio.gather(*(self.admit(lane,entities) for lane in lanes))
             fused=rrf(admitted)

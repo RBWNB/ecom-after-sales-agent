@@ -1,10 +1,12 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, nextTick } from 'vue'
+import ShopFaqs from './ShopFaqs.vue'
 import FaqMaintenance from './FaqMaintenance.vue'
 import { portalFetch } from './portalTransport.js'
 import { createKnowledgeTransport, knowledgeMetadata, knowledgeStates, validateKnowledgeFile } from './knowledgeTransport.js'
 
-const api = createKnowledgeTransport(portalFetch)
+const props = defineProps({shop:String, staff:Boolean})
+const api = createKnowledgeTransport(portalFetch, props.staff ? '/api/staff/knowledge/' + encodeURIComponent(props.shop) : undefined)
 const tab = ref('faq')
 const enabled = ref(false)
 const items = ref([])
@@ -133,16 +135,18 @@ onBeforeUnmount(() => { disposed = true; controller.abort(); clearInterval(timer
 
 <template>
   <div>
-    <nav v-if="enabled" class="knowledge-tabs" aria-label="知识类型">
-      <button class="quiet-button" :aria-pressed="tab === 'faq'" @click="tab = 'faq'">FAQ 与政策</button>
+    <nav v-if="enabled || staff" class="knowledge-tabs" aria-label="知识类型">
+      <button class="quiet-button" :aria-pressed="tab === 'faq'" @click="tab = 'faq'">{{ staff ? '店铺问答' : 'FAQ 与政策' }}</button>
       <button class="quiet-button" :aria-pressed="tab === 'documents'" @click="tab = 'documents'">文档资料</button>
     </nav>
-    <FaqMaintenance v-if="tab === 'faq'" />
+    <ShopFaqs v-if="staff && tab === 'faq'" :shop="shop"/>
+    <FaqMaintenance v-else-if="tab === 'faq'" />
     <section v-else class="knowledge-workspace" aria-label="店铺文档资料">
       <div class="faq-intro"><div><h1>文档资料</h1><p>上传商品说明、材料或政策并核对解析内容。索引发布后，检索与回答能力需单独开启。</p></div></div>
       <p v-if="error" class="conversation-notice error-notice" role="alert">{{ error }}</p>
       <p v-if="notice" class="conversation-notice" role="status">{{ notice }}</p>
-      <div class="knowledge-columns">
+      <p v-if="staff && !enabled && !loading">文档服务尚未启用或暂不可用。</p>
+      <div v-if="enabled" class="knowledge-columns">
         <section class="panel portal-card">
           <h2>{{ documentId ? '上传新版本' : '上传文档' }}</h2>
           <p>支持 TXT、Markdown、DOCX、文字型 PDF，最大 10 MiB。暂不支持扫描件；请重点核对表格和单位。</p>

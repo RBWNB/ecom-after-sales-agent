@@ -33,7 +33,7 @@ public class KnowledgeTransactions {
     /** 调用者先持有文档锁；当前读避免重复读旧快照覆盖已提交墓碑或退役状态。 */
     Map<String,Object> currentVersion(String id) { return readVersion(id,true); }
     private Map<String,Object> readVersion(String id,boolean current) {
-        var rows=jdbc.queryForList("SELECT v.*,d.deleted_at,d.scope_id,d.current_version_id,(SELECT safe_error_code FROM knowledge_task WHERE version_id=v.version_id AND kind=CASE WHEN v.state='RETIRED' THEN 'DELETE' WHEN v.confirmed_at IS NOT NULL THEN 'INDEX' ELSE 'PARSE' END) AS safe_error_code,(SELECT state FROM knowledge_task WHERE version_id=v.version_id AND kind='DELETE') AS cleanup_state FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE v.version_id=? AND d.scope_id=?" + (current?" FOR UPDATE":""),id,settings.scope);
+        var rows=jdbc.queryForList("SELECT v.*,d.deleted_at,d.scope_id,d.current_version_id,(SELECT safe_error_code FROM knowledge_task WHERE version_id=v.version_id AND kind=CASE WHEN v.state='RETIRED' THEN 'DELETE' WHEN v.confirmed_at IS NOT NULL THEN 'INDEX' ELSE 'PARSE' END) AS safe_error_code,(SELECT state FROM knowledge_task WHERE version_id=v.version_id AND kind='DELETE') AS cleanup_state FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE v.version_id=? AND d.scope_id=?" + (current?" FOR UPDATE":""),id,settings.scope());
         if (rows.isEmpty()) throw new NoSuchElementException(); return rows.getFirst();
     }
     public Map<String,Object> replay(String actor,String request,String digest) {
@@ -44,7 +44,7 @@ public class KnowledgeTransactions {
     }
     public List<Map<String,Object>> list(int offset,int limit) {
         if (offset<0 || limit<1 || limit>100) throw new IllegalArgumentException("分页无效");
-        return jdbc.queryForList("SELECT v.version_id,v.document_id,d.title,v.state,v.created_at,d.deleted_at,d.current_version_id,(SELECT state FROM knowledge_task WHERE version_id=v.version_id AND kind='DELETE') AS cleanup_state FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE d.scope_id=? ORDER BY v.created_at DESC,v.version_id DESC LIMIT ? OFFSET ?",settings.scope,limit,offset);
+        return jdbc.queryForList("SELECT v.version_id,v.document_id,d.title,v.state,v.created_at,d.deleted_at,d.current_version_id,(SELECT state FROM knowledge_task WHERE version_id=v.version_id AND kind='DELETE') AS cleanup_state FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE d.scope_id=? ORDER BY v.created_at DESC,v.version_id DESC LIMIT ? OFFSET ?",settings.scope(),limit,offset);
     }
     @Transactional
     public Map<String,Object> create(String document,String actor,JsonNode metadata,String digest,String key,String hash,int bytes,String format) {
@@ -52,7 +52,7 @@ public class KnowledgeTransactions {
         LocalDateTime now=now();
         if (document==null) {
             document=UUID.randomUUID().toString();
-            jdbc.update("INSERT INTO knowledge_document(document_id,scope_id,title,created_at) VALUES(?,?,?,?)",document,settings.scope,metadata.path("title").asText(),now);
+            jdbc.update("INSERT INTO knowledge_document(document_id,scope_id,title,created_at) VALUES(?,?,?,?)",document,settings.scope(),metadata.path("title").asText(),now);
         } else requireDocument(document);
         String version=UUID.randomUUID().toString();
         jdbc.update("INSERT INTO knowledge_version(version_id,document_id,actor_id,request_id,request_hash,metadata_json,file_key,file_hash,file_bytes,file_format,state,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -64,7 +64,7 @@ public class KnowledgeTransactions {
     public Map<String,Object> claim() {
         LocalDateTime now=now();
         // Document lock is always first, matching deletion/confirmation and preventing ACK races.
-        var rows=jdbc.queryForList("SELECT t.task_id,t.version_id,v.document_id FROM knowledge_task t JOIN knowledge_version v ON v.version_id=t.version_id JOIN knowledge_document d ON d.document_id=v.document_id WHERE t.kind='PARSE' AND d.scope_id=? AND d.deleted_at IS NULL AND (t.state='PENDING' OR (t.state='RUNNING' AND t.lease_until<?)) ORDER BY t.updated_at LIMIT 1",settings.scope,now);
+        var rows=jdbc.queryForList("SELECT t.task_id,t.version_id,v.document_id FROM knowledge_task t JOIN knowledge_version v ON v.version_id=t.version_id JOIN knowledge_document d ON d.document_id=v.document_id WHERE t.kind='PARSE' AND d.scope_id=? AND d.deleted_at IS NULL AND (t.state='PENDING' OR (t.state='RUNNING' AND t.lease_until<?)) ORDER BY t.updated_at LIMIT 1",settings.scope(),now);
         if (rows.isEmpty()) return null;
         var row=rows.getFirst(); requireDocument((String)row.get("document_id"));
         var task=jdbc.queryForMap("SELECT * FROM knowledge_task WHERE task_id=? FOR UPDATE",row.get("task_id"));
@@ -113,7 +113,7 @@ public class KnowledgeTransactions {
     @Transactional
     public Map<String,Object> retry(String id,String actor) {
         var row=version(id);
-        var docs=jdbc.queryForList("SELECT * FROM knowledge_document WHERE document_id=? AND scope_id=? FOR UPDATE",row.get("document_id"),settings.scope);
+        var docs=jdbc.queryForList("SELECT * FROM knowledge_document WHERE document_id=? AND scope_id=? FOR UPDATE",row.get("document_id"),settings.scope());
         if (docs.isEmpty()) throw new NoSuchElementException();
         row=currentVersion(id);
         boolean cleanup=row.get("deleted_at")!=null || "RETIRED".equals(row.get("state"));
@@ -127,7 +127,7 @@ public class KnowledgeTransactions {
     }
     @Transactional
     public void delete(String id,String actor) {
-        var docs=jdbc.queryForList("SELECT * FROM knowledge_document WHERE document_id=? AND scope_id=? FOR UPDATE",id,settings.scope);
+        var docs=jdbc.queryForList("SELECT * FROM knowledge_document WHERE document_id=? AND scope_id=? FOR UPDATE",id,settings.scope());
         if (docs.isEmpty()) throw new NoSuchElementException();
         if (docs.getFirst().get("deleted_at")!=null) return;
         jdbc.update("UPDATE knowledge_document SET deleted_at=?,current_version_id=NULL WHERE document_id=?",now(),id);
@@ -140,10 +140,10 @@ public class KnowledgeTransactions {
         audit(id,actor,"DELETE_KNOWLEDGE",now());
     }
     public List<String> versionIds(String document) {
-        return jdbc.queryForList("SELECT v.version_id FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE d.document_id=? AND d.scope_id=?",String.class,document,settings.scope);
+        return jdbc.queryForList("SELECT v.version_id FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE d.document_id=? AND d.scope_id=?",String.class,document,settings.scope());
     }
     private void requireDocument(String id) {
-        var docs=jdbc.queryForList("SELECT * FROM knowledge_document WHERE document_id=? AND scope_id=? FOR UPDATE",id,settings.scope);
+        var docs=jdbc.queryForList("SELECT * FROM knowledge_document WHERE document_id=? AND scope_id=? FOR UPDATE",id,settings.scope());
         if (docs.isEmpty()) throw new NoSuchElementException();
         if (docs.getFirst().get("deleted_at")!=null) throw new IllegalStateException("文档已删除");
     }

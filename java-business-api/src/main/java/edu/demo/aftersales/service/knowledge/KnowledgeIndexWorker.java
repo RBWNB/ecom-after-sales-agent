@@ -30,10 +30,12 @@ public class KnowledgeIndexWorker {
         this.tx=tx;this.scheduler=jdbcBlockingScheduler;
         this.agent=agentWebClient.mutate().codecs(c->c.defaultCodecs().maxInMemorySize(8*1024*1024)).build();
     }
+    @org.springframework.beans.factory.annotation.Autowired private KnowledgeScopes scopes;
+
     @Scheduled(fixedDelayString="${knowledge.index.poll-ms:1000}")
     public void poll() {
         if (!running.compareAndSet(false,true)) return;
-        scheduler.schedule(()->{try {runOnce();} finally {running.set(false);}});
+        scheduler.schedule(()->{try {scopes.poll(true,this::runOnce);} finally {running.set(false);}});
     }
     public boolean runOnce() {
         var claim=tx.claim();if (claim==null) return false;

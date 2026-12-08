@@ -22,13 +22,14 @@ import reactor.core.scheduler.Scheduler;
 @RequestMapping("/internal/knowledge")
 public class InternalKnowledgeController {
     private final KnowledgeService service;
+    @org.springframework.beans.factory.annotation.Autowired private edu.demo.aftersales.service.knowledge.KnowledgeScopes scopes;
     private final Scheduler scheduler;
     private final KnowledgeIndexTransactions indexes;
     public InternalKnowledgeController(KnowledgeService service,KnowledgeIndexTransactions indexes,Scheduler jdbcBlockingScheduler) { this.service=service;this.indexes=indexes;this.scheduler=jdbcBlockingScheduler; }
     @GetMapping("/versions/{id}/source")
-    public Mono<Map<String,Object>> source(@PathVariable String id) { return Mono.fromCallable(()->service.detail(id)).subscribeOn(scheduler); }
+    public Mono<Map<String,Object>> source(@PathVariable String id) { return Mono.fromCallable(()->scopes.version(id,()->service.detail(id))).subscribeOn(scheduler); }
     @GetMapping("/versions/{id}/index-target")
-    public Mono<Map<String,Object>> indexTarget(@PathVariable String id,@RequestParam String kind) { return Mono.fromCallable(()->indexes.target(id,kind)).subscribeOn(scheduler); }
+    public Mono<Map<String,Object>> indexTarget(@PathVariable String id,@RequestParam String kind) { return Mono.fromCallable(()->scopes.version(id,()->indexes.target(id,kind))).subscribeOn(scheduler); }
     @GetMapping(value="/versions/{id}/file",produces=MediaType.APPLICATION_OCTET_STREAM_VALUE)
-    public Mono<byte[]> file(@PathVariable String id) { return Mono.fromCallable(()->service.original(id)).subscribeOn(scheduler); }
+    public Mono<byte[]> file(@PathVariable String id) { return Mono.fromCallable(()->scopes.version(id,()->service.original(id))).subscribeOn(scheduler); }
 }

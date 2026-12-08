@@ -15,6 +15,17 @@ public class KnowledgeSettings {
     public final boolean enabled;
     public final Path storage;
     public final String scope;
+    private final ThreadLocal<String> activeScope = new ThreadLocal<>();
+
+    String scope() { return activeScope.get() == null ? scope : activeScope.get(); }
+
+    <T> T withScope(String value, java.util.function.Supplier<T> work) {
+        String previous = activeScope.get();
+        activeScope.set(value);
+        try { return work.get(); }
+        finally { if (previous == null) activeScope.remove(); else activeScope.set(previous); }
+    }
+
     public final int maxBytes, maxCharacters, maxBlocks;
     public KnowledgeSettings(@Value("${knowledge.enabled:false}") boolean enabled,
             @Value("${after-sales.auth.mode:demo}") String mode,

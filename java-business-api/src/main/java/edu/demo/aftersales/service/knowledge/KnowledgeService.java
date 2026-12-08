@@ -63,7 +63,7 @@ public class KnowledgeService {
     }
     public Map<String,Object> retry(String id,String actor) { return mutation(actor,"RETRY_KNOWLEDGE",id,()->project(tx.retry(id,actor))); }
     public void delete(String id,String actor) { mutation(actor,"DELETE_KNOWLEDGE",id,()->{tx.delete(id,actor);
-        try {tx.versionIds(id).forEach(version->cache.evict(settings.scope,version));}
+        try {tx.versionIds(id).forEach(version->cache.evict(settings.scope(),version));}
         catch (RuntimeException ignored) { /* Tombstone is committed; derived-cache cleanup cannot change its outcome. */ }
         return null;}); }
     public byte[] original(String id) {

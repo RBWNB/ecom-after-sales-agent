@@ -1,5 +1,7 @@
 """在新 MySQL 和 Agent SQLite 中验证买家按订单咨询；--serve 保留本机预览至 Ctrl-C。"""
 from concurrent.futures import ThreadPoolExecutor
+import json
+import shutil
 import argparse
 import asyncio
 from contextlib import ExitStack, suppress
@@ -8,6 +10,7 @@ import secrets
 import subprocess
 import time
 from uuid import uuid4
+from pathlib import Path
 
 import httpx
 
@@ -31,8 +34,47 @@ async def seed_historical_card(path):
         await store.close()
 
 
+def verify_shop_documents(staff, lin, zhou):
+    """Publish conflicting local fixtures and exercise both shop boundaries through the public API."""
+    base = "/api/staff/knowledge/"
+    def publish(actor, shop, text):
+        path = base + shop
+        metadata = dict(request_id=str(uuid4()), title="维护说明", category="演示",
+                        product_refs=[], material_refs=[], aliases=[], synthetic=True)
+        row = actor.post(path+"/documents", files={
+            "metadata":(None,json.dumps(metadata),"application/json"),
+            "file":("guide.txt",text.encode(),"text/plain")}).raise_for_status().json()
+        detail = path+"/versions/"+row["version_id"]
+        def state(expected):
+            item = actor.get(detail).raise_for_status().json()
+            assert item["state"] != "FAILED", item.get("safe_error_code")
+            return item["state"] == expected
+        wait_until(lambda:state("AWAITING_CONFIRMATION"),"文档解析",60,[])
+        item = actor.get(detail).raise_for_status().json()
+        actor.post(detail+"/confirm",json={"confirmed":True,"snapshot_hash":item["snapshot_hash"]}).raise_for_status()
+        wait_until(lambda:state("READY"),"文档发布",75,[])
+        return row
+    seat, peer, other = [a for a,_ in staff]
+    a = publish(seat,"qinghe","维护政策：青禾演示商品请使用蓝色清洁布。")
+    b = publish(other,"muchuan","维护政策：木川演示商品请使用绿色清洁布。")
+    assert peer.get(base+"qinghe/versions/"+a["version_id"]).is_success
+    assert other.get(base+"qinghe/documents").status_code == 403
+    assert other.get(base+"muchuan/versions/"+a["version_id"]).status_code == 404
+    assert seat.delete(base+"qinghe/documents/"+b["document_id"]).status_code == 404
+    def search(actor, order):
+        return actor.post("/api/customer/orders/"+order+"/documents/search",json={"message":"维护政策"})
+    for buyer, order, row, expected in ((lin,"QH12050318",a,"蓝色"),(zhou,"MC12010999",b,"绿色")):
+        cards = search(buyer,order).raise_for_status().json()["sources"]
+        assert cards and all(c["version_id"]==row["version_id"] and expected in c["quote"] for c in cards), cards
+    assert search(zhou,"QH12050318").status_code == 404
+    peer.delete(base+"qinghe/documents/"+a["document_id"]).raise_for_status()
+    assert not search(lin,"QH12050318").raise_for_status().json()["sources"]
+    print("两店上传、发布、隔离检索、引用及删除复核通过。",flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--documents", action="store_true", help="启用容器解析及本地 Fake 文档向量验收")
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--base-port", type=int, default=18260)
     args = parser.parse_args()
@@ -46,6 +88,14 @@ def main():
     run = WORK / str(uuid4())
     run.mkdir(mode=0o700, parents=True)
     print(f"独立运行目录 {run}", flush=True)
+    if args.documents:
+        base.update(KNOWLEDGE_ENABLED="true", KNOWLEDGE_SEARCH_ENABLED="true", KNOWLEDGE_QUERY_MODE="fake",
+                    KNOWLEDGE_INDEX_ENABLED="true", KNOWLEDGE_INDEX_MODE="fake",
+                    KNOWLEDGE_INDEX_COLLECTION="knowledge_k2_verify_stores", KNOWLEDGE_INDEX_PATH=str(run/"index"),
+                    KNOWLEDGE_STORAGE_PATH=str(run/"originals"), KNOWLEDGE_TOKENIZER_PATH=str(ROOT/"work/knowledge/tokenizers/cl100k_base.tiktoken"),
+                    FAQ_COLLECTION_NAME="knowledge_k3_verify_faq_stores",FAQ_EMBEDDING_MODEL="fake-knowledge-v1",
+                    AFTER_SALES_CUSTOMER_ORDERS_ENABLED="true")
+        base["PATH"] += os.pathsep + str(Path(shutil.which("docker")).parent)
     admin_password = secrets.token_hex(16)
     passwords = {name: secrets.token_urlsafe(16) for name in ("buyer-lin", "buyer-zhou")}
 
@@ -134,6 +184,8 @@ def main():
                 assert actor.patch(assign, json={"shop_id":shop}).status_code == 403
                 admin.patch(assign, json={"shop_id":shop}).raise_for_status()
                 staff.append((actor,assign))
+            if args.documents:
+                verify_shop_documents(staff,lin,zhou)
             key = str(uuid4())
             entry = "/api/staff/shop-faqs/qinghe/" + key
             draft = {"revision":0, "question":"如何保养耳机？", "answer":"用干布擦拭。"}

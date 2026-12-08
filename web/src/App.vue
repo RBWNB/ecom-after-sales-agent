@@ -4,7 +4,7 @@ import { Headset, Tickets, Wallet, ArrowLeft, Notebook } from '@element-plus/ico
 import { ElMessage } from 'element-plus'
 import { approvalPreviewStatus, businessReceipt, canConfirmApproval, eventTimeLabel, previewStatusTitle } from './conversationTransport.js'
 import { SESSION_REFERENCE_KEY, useConversations } from './useConversations.js'
-import ShopFaqs from './ShopFaqs.vue'
+import KnowledgeLibrary from './KnowledgeLibrary.vue'
 import FaqMaintenance from './FaqMaintenance.vue'
 import CustomerRefundForms from './CustomerRefundForms.vue'
 import RefundReviewDesk from './RefundReviewDesk.vue'
@@ -580,7 +580,7 @@ watch(selectedTicketId, () => {
   <template v-else-if="activeView === 'tickets'">
   <nav v-if="isStaff" class="staff-sections" aria-label="坐席工作区"><button v-for="section in sections" :key="section.id" :aria-pressed="staffTab === section.id" @click="changeSection(section.id)"><component :is="section.icon"/>{{ section.label }}<span v-if="section.id === 'inbox' && pendingRooms.length" :key="pendingIds" class="waiting-badge" aria-hidden="true">{{ pendingRooms.length }}</span></button>
     <span role="status" class="sr-queue">{{ pendingRooms.length ? pendingRooms.length + ' 位客户等待接入' : '暂无待接入客户' }}</span></nav>
-  <ShopFaqs v-if="staffTab === 'knowledge'" :shop="profile.shop_id" />
+  <KnowledgeLibrary staff v-if="staffTab === 'knowledge'" :shop="profile.shop_id" />
   <section v-else class="tickets-layout" :class="{'mobile-detail': mobileDetail, 'review-only': staffTab === 'review'}">
     <aside v-if="staffTab !== 'review'" class="panel ticket-queue">
       <section v-if="isStaff && staffTab === 'inbox'" class="handoff-queue">

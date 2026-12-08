@@ -15,8 +15,7 @@ export function validateKnowledgeFile(file) {
   return ''
 }
 
-export function createKnowledgeTransport(fetchImpl) {
-  const base = '/api/admin/knowledge'
+export function createKnowledgeTransport(fetchImpl, base = '/api/admin/knowledge') {
   async function request(path, options = {}) {
     const response = await fetchImpl(base + path, { cache: 'no-store', ...options })
     if (!response.ok) {

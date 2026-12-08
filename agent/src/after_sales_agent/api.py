@@ -31,7 +31,7 @@ from after_sales_agent.execution import order_lookup_only
 from after_sales_agent.session_store import SessionStore
 from after_sales_agent.knowledge_import import router as knowledge_router
 from after_sales_agent.knowledge_index import router as knowledge_index_router
-from after_sales_agent.knowledge_retrieval import configure_offline_faq, create_knowledge_retriever, OfflineFAQEmbedder
+from after_sales_agent.knowledge_retrieval import shop_order, resolve_entities, configure_offline_faq, create_knowledge_retriever, OfflineFAQEmbedder
 from after_sales_agent.chroma_client import open_chroma
 from after_sales_agent.state_contracts import InvalidCursor, OwnershipDenied, SessionNotFound, StoreError
 
@@ -111,7 +111,9 @@ async def lifespan(app: FastAPI):
                     if os.getenv('KNOWLEDGE_SEARCH_ENABLED')=='true' and not live: app.state.faq_sync.embedder=OfflineFAQEmbedder()
                     options = {"business_client_factory": runtime.business_client} if runtime else {}
                     knowledge=runtime.create_knowledge_retriever(retriever) if live else create_knowledge_retriever(retriever)
-                    if knowledge is not None: options['knowledge_retriever']=knowledge
+                    app.state.knowledge = knowledge
+                    if knowledge is not None and os.getenv('AFTER_SALES_CUSTOMER_ORDERS_ENABLED') != 'true':
+                        options['knowledge_retriever']=knowledge
                     graph = runtime.build_graph(adapter,saver,retriever,store,knowledge) if live else build_graph(adapter, saver, faq_retriever=retriever, session_store=store, **options)
                     java_api = os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/")
                     async def preview_status(payload):
@@ -321,6 +323,28 @@ def stream(events):
         async for event in events:
             yield "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
     return StreamingResponse(generate(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+class ShopDocumentQuery(SessionRequest):
+    """Scoped read-only document query from the authenticated Java gateway."""
+    message: str = Field(min_length=1, max_length=2000)
+
+
+@app.post("/internal/storefront/documents/search")
+async def search_shop_documents(request: ShopDocumentQuery):
+    retriever = app.state.knowledge
+    if retriever is None or os.getenv('AFTER_SALES_CUSTOMER_ORDERS_ENABLED') != 'true':
+        raise HTTPException(404)
+    token = shop_order.set((request.user_id, request.order_id))
+    try:
+        catalog = await retriever.authority.catalog()
+        entities = resolve_entities(request.message, catalog)
+        if entities['question']:
+            return {'sources': [], 'question':entities['question']}
+        result = await retriever.search(request.message, catalog, entities)
+        return {'sources':result['sources']}
+    finally:
+        shop_order.reset(token)
 
 
 @app.post("/agent/chat/stream")

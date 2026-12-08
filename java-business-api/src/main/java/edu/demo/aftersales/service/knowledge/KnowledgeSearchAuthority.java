@@ -32,11 +32,11 @@ public class KnowledgeSearchAuthority {
     }
     private static final String CURRENT=" FROM knowledge_document d JOIN knowledge_version v ON v.version_id=d.current_version_id JOIN knowledge_task t ON t.version_id=v.version_id AND t.kind='INDEX' WHERE d.scope_id=? AND d.deleted_at IS NULL AND v.state='READY' AND v.confirmed_at IS NOT NULL AND t.state='READY' AND t.manifest_hash IS NOT NULL AND t.target_fingerprint=?";
     public Map<String,Object> catalog() {
-        var rows=jdbc.queryForList("SELECT d.document_id,v.version_id,v.metadata_json,t.target_fingerprint,t.manifest_hash"+CURRENT+" ORDER BY d.document_id LIMIT 1001",library.scope,index.fingerprint);
+        var rows=jdbc.queryForList("SELECT d.document_id,v.version_id,v.metadata_json,t.target_fingerprint,t.manifest_hash"+CURRENT+" ORDER BY d.document_id LIMIT 1001",library.scope(),index.fingerprint);
         if (rows.size()>1000) throw new IllegalStateException("知识目录超过本轮上限");
         var items=new ArrayList<Map<String,Object>>();
         for (var row:rows) items.add(Map.of("document_id",row.get("document_id"),"version_id",row.get("version_id"),"index_fingerprint",row.get("target_fingerprint"),"manifest_hash",row.get("manifest_hash"),"metadata",read(row.get("metadata_json"))));
-        return Map.of("scope_id",library.scope,"items",items,"intent_terms",search.intents,"synonyms",search.synonyms,
+        return Map.of("scope_id",library.scope(),"items",items,"intent_terms",search.intents,"synonyms",search.synonyms,
             "scope_description",search.scopeDescription,"scope_subjects",search.scopeSubjects,"aspect_terms",search.aspectTerms,
             "capabilities",Map.of("answer",search.answerEnabled,"multihop",search.multihopEnabled));
     }
@@ -50,7 +50,7 @@ public class KnowledgeSearchAuthority {
                     || !ref.path("chunk_id").asText().matches("[a-f0-9-]{36}:p:[0-9]+:c:[0-9]+") || !ref.path("hash").asText().matches("[a-f0-9]{64}")
                     || !ref.path("manifest_hash").asText().matches("[a-f0-9]{64}") || !ref.path("index_fingerprint").asText().equals(index.fingerprint)
                     || !seen.add(ref.path("chunk_id").asText())) throw new IllegalArgumentException("知识来源标识无效");
-            var rows=jdbc.queryForList("SELECT d.document_id,v.version_id,v.metadata_json,t.manifest_hash,t.target_fingerprint"+CURRENT+" AND d.document_id=? AND v.version_id=?",library.scope,index.fingerprint,ref.path("document_id").asText(),ref.path("version_id").asText());
+            var rows=jdbc.queryForList("SELECT d.document_id,v.version_id,v.metadata_json,t.manifest_hash,t.target_fingerprint"+CURRENT+" AND d.document_id=? AND v.version_id=?",library.scope(),index.fingerprint,ref.path("document_id").asText(),ref.path("version_id").asText());
             if (rows.isEmpty()) continue;
             var version=rows.getFirst();var meta=read(version.get("metadata_json"));
             if (!ref.path("manifest_hash").asText().equals(version.get("manifest_hash")) || !applicable(meta,products,materials)) continue;
@@ -72,7 +72,7 @@ public class KnowledgeSearchAuthority {
         return Map.of("items",items);
     }
     private boolean current(String document,String version) {
-        return !jdbc.queryForList("SELECT d.document_id"+CURRENT+" AND d.document_id=? AND v.version_id=?",library.scope,index.fingerprint,document,version).isEmpty();
+        return !jdbc.queryForList("SELECT d.document_id"+CURRENT+" AND d.document_id=? AND v.version_id=?",library.scope(),index.fingerprint,document,version).isEmpty();
     }
     private JsonNode parent(String id,String version) {
         long start=System.nanoTime();boolean hit=false;
@@ -80,7 +80,7 @@ public class KnowledgeSearchAuthority {
             var rows=jdbc.queryForList("SELECT chunk_id,version_id,text_hash,locator_json,metadata_json,CHAR_LENGTH(text) AS text_length FROM knowledge_chunk WHERE chunk_id=? AND version_id=? AND parent_id IS NULL",id,version);
             if (rows.isEmpty()) return null;var row=rows.getFirst();
             if (((Number)row.get("text_length")).intValue()>search.parentCharacters) return null;
-            String key="knowledge:"+library.scope+":"+version+":parent:"+id+":"+row.get("text_hash");
+            String key="knowledge:"+library.scope()+":"+version+":parent:"+id+":"+row.get("text_hash");
             JsonNode cached=cache.get(key);
             if (validCache(cached,row)) {hit=true;return cached;}
             String text=jdbc.queryForObject("SELECT text FROM knowledge_chunk WHERE chunk_id=? AND version_id=?",String.class,id,version);

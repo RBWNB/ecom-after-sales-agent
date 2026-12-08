@@ -85,7 +85,7 @@ public class PortalAccessFilter implements WebFilter {
             }
             boolean shopMode = accounts.customerOrdersEnabled();
             if (shopMode && (under(path, "/api/faqs") || under(path, "/api/admin/knowledge"))) return HttpStatus.FORBIDDEN;
-            if (!shopMode && under(path, "/api/staff/shop-faqs")) return HttpStatus.NOT_FOUND;
+            if (!shopMode && (under(path, "/api/staff/shop-faqs") || under(path, "/api/staff/knowledge"))) return HttpStatus.NOT_FOUND;
             if (!permitted(path, account.role())) {
                 return HttpStatus.FORBIDDEN;
             }
@@ -139,7 +139,7 @@ public class PortalAccessFilter implements WebFilter {
             case PortalAccounts.CUSTOMER -> under(path, "/api/customer") || under(path, "/api/agent") || under(path, "/api/handoffs")
                     || under(path, "/api/refund-forms");
             case PortalAccounts.AGENT -> under(path, "/api/tickets") || under(path, "/api/staff/refund-reviews")
-                    || under(path, "/api/staff/shop-faqs") || under(path, "/api/staff/refund-forms")
+                    || under(path, "/api/staff/knowledge") || under(path, "/api/staff/shop-faqs") || under(path, "/api/staff/refund-forms")
                     || (under(path, "/api/handoffs") && !path.equals("/api/handoffs") && !path.equals("/api/handoffs/current"));
             case PortalAccounts.ADMIN -> under(path, "/api/admin") || under(path, "/api/faqs");
             default -> false;

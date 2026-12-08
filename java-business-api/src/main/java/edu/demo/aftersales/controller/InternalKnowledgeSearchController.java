@@ -23,9 +23,10 @@ import reactor.core.scheduler.Scheduler;
 public class InternalKnowledgeSearchController {
     private final KnowledgeSearchAuthority authority;
     private final KnowledgeParentCache cache;
+    @org.springframework.beans.factory.annotation.Autowired private edu.demo.aftersales.service.knowledge.KnowledgeScopes scopes;
     private final Scheduler scheduler;
     public InternalKnowledgeSearchController(KnowledgeSearchAuthority authority,KnowledgeParentCache cache,Scheduler jdbcBlockingScheduler) {this.authority=authority;this.cache=cache;this.scheduler=jdbcBlockingScheduler;}
-    @GetMapping("/catalog") public Mono<Map<String,Object>> catalog() {return Mono.fromCallable(authority::catalog).subscribeOn(scheduler);}
-    @PostMapping("/validate") public Mono<Map<String,Object>> validate(@RequestBody JsonNode request) {return Mono.fromCallable(()->authority.validate(request)).subscribeOn(scheduler);}
+    @GetMapping("/catalog") public Mono<Map<String,Object>> catalog(@RequestHeader(value="X-Knowledge-Owner",required=false) String owner,@RequestHeader(value="X-Knowledge-Order",required=false) String order) {return Mono.fromCallable(()->scopes.search(owner,order,authority::catalog)).subscribeOn(scheduler);}
+    @PostMapping("/validate") public Mono<Map<String,Object>> validate(@RequestHeader(value="X-Knowledge-Owner",required=false) String owner,@RequestHeader(value="X-Knowledge-Order",required=false) String order,@RequestBody JsonNode request) {return Mono.fromCallable(()->scopes.search(owner,order,()->authority.validate(request))).subscribeOn(scheduler);}
     @GetMapping("/cache-stats") public Mono<Map<String,Object>> stats() {return Mono.fromCallable(cache::stats).subscribeOn(scheduler);}
 }
