@@ -264,6 +264,7 @@ def build_graph(
     knowledge_retriever: Any = None,
     knowledge_answer_enabled: bool | None = None,
     knowledge_multihop_enabled: bool | None = None,
+    shop_retriever: Any = None,
 ):
     answers = os.getenv('KNOWLEDGE_ANSWER_ENABLED','false')=='true' if knowledge_answer_enabled is None else knowledge_answer_enabled
     hops = os.getenv('KNOWLEDGE_MULTIHOP_ENABLED','false')=='true' if knowledge_multihop_enabled is None else knowledge_multihop_enabled
@@ -1179,8 +1180,27 @@ def build_graph(
     graph.add_node("approval", scoped_node("approval", approval_node))
     graph.add_node("submit_refund", scoped_node("submit_refund", submit_refund_node))
     graph.add_node("cancel_refund", scoped_node("cancel_refund", cancel_refund_node))
-    graph.add_conditional_edges(START, lambda state: "approval" if state.get("staff_refund_confirmation") else "memory",
-                                {"approval": "approval", "memory": "memory"})
+    def first_node(state):
+        from after_sales_agent.execution import order_lookup_only
+        if state.get("staff_refund_confirmation"): return "approval"
+        if shop_retriever and order_lookup_only.get() and not is_direct_fact_lookup(_planning_query(state)):
+            return "shop_knowledge"
+        return "memory"
+
+    starts={"approval":"approval","memory":"memory"}
+    if shop_retriever:
+        from after_sales_agent.shop_rag import answer as shop_answer
+        async def shop_node(state):
+            try:
+                text,cards=await shop_answer(shop_retriever,_planning_query(state),state["user_id"],state["order_id"])
+            except Exception:
+                text,cards="本次未能完成资料查询，请稍后再试或联系人工客服。",[]
+            return {"events":[_event("assistant_message",content=text,citations=cards)],
+                    "messages":[AIMessage(content=text)],"final_answer":text,"task_status":"COMPLETED"}
+        graph.add_node("shop_knowledge",shop_node)
+        starts["shop_knowledge"]="shop_knowledge"
+        graph.add_edge("shop_knowledge",END)
+    graph.add_conditional_edges(START,first_node,starts)
     if knowledge_retriever is not None:
         if answers:
             async def knowledge_input(state): return {'knowledge_query':_planning_query(state)}

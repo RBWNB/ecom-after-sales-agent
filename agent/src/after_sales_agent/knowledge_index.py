@@ -48,7 +48,8 @@ class KnowledgeIndexBuilder:
     def __init__(self, root, collection, authority, encoding_path, *, embedder=None, fault=None, target=None):
         if target is not None:
             from after_sales_agent.knowledge_paid_transport import PaidKnowledgeTarget
-            if not isinstance(target,PaidKnowledgeTarget) or collection!=target.collection:raise ValueError('KNOWLEDGE_PAID_TARGET_REQUIRED')
+            from after_sales_agent.shop_rag import StoreLiveTarget
+            if not isinstance(target,(PaidKnowledgeTarget,StoreLiveTarget)) or collection!=target.collection:raise ValueError('KNOWLEDGE_PAID_TARGET_REQUIRED')
             target.verify()
         if target is None and (not collection.startswith('knowledge_k2_verify_') or not all(c.isalnum() or c=='_' for c in collection)):
             raise ValueError('KNOWLEDGE_FAKE_TARGET_REQUIRED')
@@ -171,14 +172,17 @@ async def authority(version, kind):
 async def index_source(request: IndexRequest):
     global _builder
     live_target=getattr(_builder,'target',None)
+    from after_sales_agent.shop_rag import StoreLiveTarget
+    store_mode=os.getenv('KNOWLEDGE_INDEX_MODE')=='store-live' and os.getenv('AFTER_SALES_CUSTOMER_ORDERS_ENABLED')=='true'
     live=live_target is not None and live_target.verify()
     if (os.getenv('KNOWLEDGE_ENABLED','false')!='true' or internal_token() is None
-            or os.getenv('KNOWLEDGE_INDEX_MODE','disabled')!=('c112' if live else 'fake')):
+            or os.getenv('KNOWLEDGE_INDEX_MODE','disabled')!=('store-live' if store_mode else 'c112' if live else 'fake')):
         raise HTTPException(404,'KNOWLEDGE_INDEX_DISABLED')
     try:
         if _builder is None:
+            store_target=StoreLiveTarget() if store_mode else None
             _builder=KnowledgeIndexBuilder(os.environ['KNOWLEDGE_INDEX_PATH'],os.environ['KNOWLEDGE_INDEX_COLLECTION'],
-                authority,os.environ['KNOWLEDGE_TOKENIZER_PATH'])
+                authority,os.environ['KNOWLEDGE_TOKENIZER_PATH'],embedder=store_target,target=store_target)
         return await _builder.run(request)
     except ValueError:
         raise HTTPException(409,'KNOWLEDGE_INDEX_REJECTED') from None

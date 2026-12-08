@@ -99,7 +99,7 @@ async def lifespan(app: FastAPI):
                     retriever = create_faq_retriever()
                     if runtime:
                         retriever = runtime.prepare_retriever(retriever)
-                    if os.getenv('KNOWLEDGE_SEARCH_ENABLED')=='true' and not live:
+                    if os.getenv('KNOWLEDGE_SEARCH_ENABLED')=='true' and not live and os.getenv('KNOWLEDGE_QUERY_MODE')!='store-live':
                         if os.getenv('KNOWLEDGE_QUERY_MODE')!='fake': raise ValueError('KNOWLEDGE_FAKE_SEARCH_REQUIRED')
                         retriever=configure_offline_faq(retriever)
                         await asyncio.to_thread(lambda:open_chroma(retriever.path).get_or_create_collection(
@@ -108,12 +108,14 @@ async def lifespan(app: FastAPI):
                                                             config=retriever.config, chroma_url=retriever.chroma_url)
                     if runtime:
                         app.state.faq_sync = runtime.prepare_synchronizer(app.state.faq_sync)
-                    if os.getenv('KNOWLEDGE_SEARCH_ENABLED')=='true' and not live: app.state.faq_sync.embedder=OfflineFAQEmbedder()
+                    if os.getenv('KNOWLEDGE_SEARCH_ENABLED')=='true' and not live and os.getenv('KNOWLEDGE_QUERY_MODE')!='store-live': app.state.faq_sync.embedder=OfflineFAQEmbedder()
                     options = {"business_client_factory": runtime.business_client} if runtime else {}
                     knowledge=runtime.create_knowledge_retriever(retriever) if live else create_knowledge_retriever(retriever)
                     app.state.knowledge = knowledge
                     if knowledge is not None and os.getenv('AFTER_SALES_CUSTOMER_ORDERS_ENABLED') != 'true':
                         options['knowledge_retriever']=knowledge
+                    if os.getenv('KNOWLEDGE_QUERY_MODE')=='store-live' and knowledge is not None:
+                        options['shop_retriever']=knowledge
                     graph = runtime.build_graph(adapter,saver,retriever,store,knowledge) if live else build_graph(adapter, saver, faq_retriever=retriever, session_store=store, **options)
                     java_api = os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/")
                     async def preview_status(payload):
@@ -350,7 +352,11 @@ async def search_shop_documents(request: ShopDocumentQuery):
 @app.post("/agent/chat/stream")
 async def chat_stream(request: ChatRequest):
     runtime = getattr(app.state, "acceptance_runtime", None)
-    if request.order_lookup_only and (not request.thread_id or not is_direct_fact_lookup(request.message)):
+    from after_sales_agent.business_routing import resolve_business_plan
+    store_question = (os.getenv('KNOWLEDGE_QUERY_MODE')=='store-live' and app.state.knowledge is not None
+                      and not resolve_business_plan(request.message).required_business_tools
+                      and not any(action in request.message for action in ('提交退款','帮我退款','发起退款','转人工','帮我投诉')))
+    if request.order_lookup_only and (not request.thread_id or not (store_question or is_direct_fact_lookup(request.message))):
         raise HTTPException(422, "当前可查询订单或物流")
     token = order_lookup_only.set(request.order_lookup_only)
     try:

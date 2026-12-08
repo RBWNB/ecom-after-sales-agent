@@ -34,7 +34,7 @@ async def seed_historical_card(path):
         await store.close()
 
 
-def verify_shop_documents(staff, lin, zhou):
+def verify_shop_documents(staff, lin, zhou, live=False):
     """Publish conflicting local fixtures and exercise both shop boundaries through the public API."""
     base = "/api/staff/knowledge/"
     def publish(actor, shop, text):
@@ -61,6 +61,24 @@ def verify_shop_documents(staff, lin, zhou):
     assert other.get(base+"qinghe/documents").status_code == 403
     assert other.get(base+"muchuan/versions/"+a["version_id"]).status_code == 404
     assert seat.delete(base+"qinghe/documents/"+b["document_id"]).status_code == 404
+    if live:
+        for buyer, order, color in ((lin, "QH12020826", "蓝色"), (zhou, "MC12010999", "绿色")):
+            headers = {"X-After-Sales-Order":order}
+            thread = buyer.post("/api/agent/sessions", headers=headers).raise_for_status().json()["thread_id"]
+            prompts = [("按本店维护政策，清洁商品该用什么颜色的清洁布？",color)]
+            if buyer is lin:
+                prompts.append(("太空望远镜的轨道周期是几分钟？",None))
+            for question, expected in prompts:
+                reply = buyer.post("/api/agent/chat", headers=headers, timeout=90,
+                                   json={"thread_id":thread, "message":question}).raise_for_status()
+                events = [json.loads(line[5:]) for line in reply.text.splitlines() if line.startswith("data:")]
+                answer = next(event for event in events if event.get("type")=="assistant_message")
+                if expected:
+                    assert expected in answer["content"]
+                    assert any(expected in cite["quote"] for cite in answer["citations"])
+                else:
+                    assert "不知道" in answer["content"] and not answer.get("citations")
+        return
     def search(actor, order):
         return actor.post("/api/customer/orders/"+order+"/documents/search",json={"message":"维护政策"})
     for buyer, order, row, expected in ((lin,"QH12050318",a,"蓝色"),(zhou,"MC12010999",b,"绿色")):
@@ -74,6 +92,7 @@ def verify_shop_documents(staff, lin, zhou):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--live-shop-rag",action="store_true",help="使用已授权的分店真实 RAG 五元账本")
     parser.add_argument("--documents", action="store_true", help="启用容器解析及本地 Fake 文档向量验收")
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--base-port", type=int, default=18260)
@@ -88,6 +107,7 @@ def main():
     run = WORK / str(uuid4())
     run.mkdir(mode=0o700, parents=True)
     print(f"独立运行目录 {run}", flush=True)
+    if args.live_shop_rag: args.documents = True
     if args.documents:
         base.update(KNOWLEDGE_ENABLED="true", KNOWLEDGE_SEARCH_ENABLED="true", KNOWLEDGE_QUERY_MODE="fake",
                     KNOWLEDGE_INDEX_ENABLED="true", KNOWLEDGE_INDEX_MODE="fake",
@@ -96,6 +116,8 @@ def main():
                     FAQ_COLLECTION_NAME="knowledge_k3_verify_faq_stores",FAQ_EMBEDDING_MODEL="fake-knowledge-v1",
                     AFTER_SALES_CUSTOMER_ORDERS_ENABLED="true")
         base["PATH"] += os.pathsep + str(Path(shutil.which("docker")).parent)
+    if args.live_shop_rag:
+        base.update(KNOWLEDGE_INDEX_MODE="store-live",KNOWLEDGE_QUERY_MODE="store-live",KNOWLEDGE_INDEX_COLLECTION="shop_rag_live_v1")
     admin_password = secrets.token_hex(16)
     passwords = {name: secrets.token_urlsafe(16) for name in ("buyer-lin", "buyer-zhou")}
 
@@ -185,7 +207,7 @@ def main():
                 admin.patch(assign, json={"shop_id":shop}).raise_for_status()
                 staff.append((actor,assign))
             if args.documents:
-                verify_shop_documents(staff,lin,zhou)
+                verify_shop_documents(staff,lin,zhou,args.live_shop_rag)
             key = str(uuid4())
             entry = "/api/staff/shop-faqs/qinghe/" + key
             draft = {"revision":0, "question":"如何保养耳机？", "answer":"用干布擦拭。"}

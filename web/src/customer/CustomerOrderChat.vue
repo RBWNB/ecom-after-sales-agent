@@ -31,16 +31,6 @@ async function reception() {
   finally {requesting.value = false}
 }
 const faqDialog = ref(null), faqOpen = ref(false)
-const docDialog = ref(null), docQuery = ref(''), docResult = ref(null), docError = ref(''), searching = ref(false)
-async function searchDocuments() {
-  if (searching.value || !docQuery.value.trim()) return
-  searching.value = true; docError.value = ''; docResult.value = null
-  try {
-    docResult.value = await portalRequest('/api/customer/orders/'+encodeURIComponent(props.order.id)+'/documents/search',
-      {method:'POST', body:{message:docQuery.value.trim()}})
-  } catch (e) { docError.value = e.message }
-  finally { searching.value = false }
-}
 const shipment = ref(null)
 const readingShipment = ref(false)
 const shipmentAfter = ref('')
@@ -108,7 +98,7 @@ async function send(text) {
     if (!error.value) draft.value = ''
     return
   }
-  if (await flow.sendMessage(text)) draft.value = ''
+  if (await flow.sendMessage(text) && draft.value === text) draft.value = ''
   emit('refresh')
 }
 onMounted(() => {
@@ -123,7 +113,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <ShopChatLayout :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '智能客服 · 订单查询'" greeting="你好，可以查询这笔订单或它的物流。" @choose="emit('choose', $event)">
+  <ShopChatLayout :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '智能客服 · 订单查询'" greeting="你好，可以问我商品使用、保养或本单物流的问题。" @choose="emit('choose', $event)">
     <template #reply="{line}"><OrderReply :text="line.text" :order="order" /></template>
     <template #shipment="{ snapshot }"><LogisticsCard :snapshot="snapshot" /></template>
     <template #history><div v-if="sessions.length > 1 || sessionCursor" class="history-choice"><label>本单历史 <select :value="threadId" @change="emit('choose', order, $event.target.value)"><option v-for="s in sessions" :key="s.thread_id" :value="s.thread_id">{{ s.title }} · {{ s.created_at?.slice(0,10) }}</option></select></label><button v-if="sessionCursor" @click="flow.refreshSessions({append:true})">更多会话</button></div></template>
@@ -135,12 +125,8 @@ onBeforeUnmount(() => {
       <dialog ref="faqDialog" class="shop-faq-dialog" aria-label="本店常见问题" @close="faqOpen=false">
         <header><strong>本店常见问题</strong><button class="secondary" @click="faqDialog.close()">关闭</button></header>
         <ShopFaqs v-if="faqOpen" :order="order.id" /></dialog>
-      <dialog ref="docDialog" class="shop-faq-dialog" aria-label="查询本店文档"><header><strong>查询本店文档</strong><button class="secondary" @click="docDialog.close()">关闭</button></header>
-        <form class="write" @submit.prevent="searchDocuments"><input v-model="docQuery" aria-label="文档问题" placeholder="输入商品或政策问题" maxlength="2000"><button class="secondary" :disabled="searching || !docQuery.trim()">{{ searching ? '检索中…' : '查询' }}</button></form>
-        <p v-if="docError" role="alert">{{ docError }}</p><p v-if="docResult && !docResult.sources.length">{{ docResult.question || '本店已发布文档中未找到相关来源。' }}</p>
-        <article v-for="source in docResult?.sources" :key="source.chunk_id"><h3>{{ source.title }}</h3><p>{{ source.quote }}</p><small>{{ source.source }}</small></article></dialog>
-      <div class="quick-actions"><button v-if="shopMode && order.shopRegistered" @click="docDialog.showModal()">查本店文档</button><button v-if="shopMode && order.shopRegistered" @click="faqOpen=true; faqDialog.showModal()">本店常见问题</button><button v-if="shopMode && shopOrders[0]?.shopRegistered && room?.status !== 'ACTIVE'" :disabled="requesting || busy || !!approval || !!question || !threadId" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="!canChat || !!question" @click="send('查询订单状态')"><Box />查订单</button><button :disabled="readingShipment" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
-      <form class="write" @submit.prevent="send(draft)"><input v-model="draft" aria-label="咨询内容" maxlength="2000" placeholder="查询本单订单或物流"><button class="send" :disabled="(human ? !connected || !!pending : !canChat || !!question) || !draft.trim()" aria-label="发送消息"><Position /></button></form>
+      <div class="quick-actions"><button v-if="shopMode && order.shopRegistered" @click="faqOpen=true; faqDialog.showModal()">本店常见问题</button><button v-if="shopMode && shopOrders[0]?.shopRegistered && room?.status !== 'ACTIVE'" :disabled="requesting || busy || !!approval || !!question || !threadId" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="!canChat || !!question" @click="send('查询订单状态')"><Box />查订单</button><button :disabled="readingShipment" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
+      <form class="write" @submit.prevent="send(draft)"><input v-model="draft" aria-label="咨询内容" maxlength="2000" placeholder="输入想咨询的问题"><button class="send" :disabled="(human ? !connected || !!pending : !canChat || !!question) || !draft.trim()" aria-label="发送消息"><Position /></button></form>
       <small v-if="busy" role="status">正在同步会话…</small>
     </div></template>
   </ShopChatLayout>

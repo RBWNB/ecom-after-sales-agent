@@ -124,7 +124,8 @@ class KnowledgeRetriever:
     def __init__(self,root,collection,vocabulary,faq,*,authority=None,encoding=None,max_tokens=6000,embedder=None,target=None):
         if target is not None:
             from after_sales_agent.knowledge_paid_transport import PaidKnowledgeTarget
-            if not isinstance(target,PaidKnowledgeTarget) or collection!=target.collection:raise ValueError('KNOWLEDGE_PAID_TARGET_REQUIRED')
+            from after_sales_agent.shop_rag import StoreLiveTarget
+            if not isinstance(target,(PaidKnowledgeTarget,StoreLiveTarget)) or collection!=target.collection:raise ValueError('KNOWLEDGE_PAID_TARGET_REQUIRED')
             target.verify()
         if target is None and not collection.startswith('knowledge_k2_verify_') or not 1<=max_tokens<=6000:
             raise ValueError('KNOWLEDGE_FAKE_TARGET_REQUIRED')
@@ -136,19 +137,19 @@ class KnowledgeRetriever:
         self.fingerprint=target.fingerprint if target is not None else f'knowledge-v1|parser-v1|split-c104-v1|fake-knowledge-v1|1024|cosine|{collection}|lexical-v1'
         self.capacity=asyncio.Semaphore(2)
 
-    def vectors(self,query,catalog):
+    def vectors(self,query,catalog,vector=None):
         if not catalog['items']: return []
         collection=open_chroma(str(self.root/'chroma')).get_collection(self.collection,embedding_function=None)
         if (collection.metadata.get('index_fingerprint')!=self.fingerprint or self.target is not None and bool(collection.metadata.get('test_only',False))!=self.target.ledger.test_only): raise ValueError('KNOWLEDGE_INDEX_TARGET_CHANGED')
         versions={x['version_id']:x for x in catalog['items']}
-        result=collection.query(query_embeddings=self.embedder.embed([query]),n_results=10,
+        result=collection.query(query_embeddings=[vector] if vector is not None else self.embedder.embed([query]),n_results=10,
             where={'version_id':{'$in':list(versions)}},include=['metadatas','distances'])
         refs=[]
-        for identifier,meta in zip(result['ids'][0],result['metadatas'][0]):
+        for identifier,meta,distance in zip(result['ids'][0],result['metadatas'][0],result['distances'][0]):
             if not isinstance(meta,dict) or meta.get('version_id') not in versions: raise ValueError('KNOWLEDGE_VECTOR_INVALID')
             source=versions[meta['version_id']]
             if meta.get('index_fingerprint')!=self.fingerprint or meta.get('manifest_hash')!=source['manifest_hash']: raise ValueError('KNOWLEDGE_VECTOR_INVALID')
-            refs.append({'document_id':source['document_id'],'version_id':source['version_id'],'chunk_id':identifier,'hash':meta['text_hash'],
+            refs.append({**({'score':1-distance} if vector is not None else {}),'document_id':source['document_id'],'version_id':source['version_id'],'chunk_id':identifier,'hash':meta['text_hash'],
                          'index_fingerprint':self.fingerprint,'manifest_hash':source['manifest_hash']})
         return refs
 
@@ -297,6 +298,10 @@ def locator_label(locator):
 
 def create_knowledge_retriever(faq):
     if os.getenv('KNOWLEDGE_SEARCH_ENABLED','false')!='true': return None
+    if os.getenv('KNOWLEDGE_QUERY_MODE')=='store-live' and os.getenv('AFTER_SALES_CUSTOMER_ORDERS_ENABLED')=='true' and os.getenv('AFTER_SALES_AUTH_MODE')=='sa-token':
+        from after_sales_agent.shop_rag import StoreLiveTarget
+        target=StoreLiveTarget()
+        return KnowledgeRetriever(os.environ['KNOWLEDGE_INDEX_PATH'],target.collection,os.environ['KNOWLEDGE_TOKENIZER_PATH'],faq,target=target,embedder=target)
     if os.getenv('KNOWLEDGE_QUERY_MODE')!='fake' or os.getenv('AFTER_SALES_AUTH_MODE')!='sa-token':
         raise ValueError('KNOWLEDGE_FAKE_SEARCH_REQUIRED')
     return KnowledgeRetriever(os.environ['KNOWLEDGE_INDEX_PATH'],os.environ['KNOWLEDGE_INDEX_COLLECTION'],
