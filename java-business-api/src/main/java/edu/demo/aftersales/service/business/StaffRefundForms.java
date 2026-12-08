@@ -91,17 +91,18 @@ public class StaffRefundForms {
         return result;
     }
 
-    public List<Map<String, Object>> listing(PortalAccount actor, String thread) {
+    public List<Map<String, Object>> listing(PortalAccount actor, String thread, String order) {
         return jdbc.queryForList("""
                 select f.form_id,f.order_id,f.status,f.version,f.refund_id,f.created_at,p.reason,p.notes
                 from staff_refund_form f left join refund_preview p on p.preview_id=f.latest_preview_id and f.status='OPEN'
-                where f.customer_id=? and f.thread_id=? order by f.created_at desc limit 50
-                """, customer(actor), thread);
+                where f.customer_id=? and f.thread_id=? and f.order_id=? order by f.created_at desc limit 50
+                """, customer(actor), thread, order);
     }
 
     @Transactional
-    public Map<String, Object> cancel(PortalAccount actor, String id, long version, UUID request) {
+    public Map<String, Object> cancel(PortalAccount actor, String order, String id, long version, UUID request) {
         var form = reviews.form(id, customer(actor), true);
+        if (!order.equals(form.get("order_id"))) throw new ResponseStatusException(NOT_FOUND);
         return cancelLocked(actor, form, version, request);
     }
 

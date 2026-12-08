@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { refundRequest, reviewStatus } from './refundReviewTransport.js'
 
-const props = defineProps({ thread: String, pending: Boolean, busy: Boolean, latestEvent: Number })
+const props = defineProps({ thread: String, order: String, pending: Boolean, busy: Boolean, latestEvent: Number })
 const emit = defineEmits(['prepared', 'review-changed'])
 const forms = ref([])
 const reviews = ref([])
@@ -27,7 +27,7 @@ async function load() {
   if (!props.thread) return
   const sequence = ++revision
   try {
-    const data = await refundRequest('/api/refund-forms?thread_id=' + encodeURIComponent(props.thread))
+    const data = await refundRequest('/api/refund-forms?thread_id=' + encodeURIComponent(props.thread), undefined, props.order)
     if (sequence !== revision) return
     const changed = JSON.stringify(data.reviews) !== JSON.stringify(reviews.value)
     forms.value = data.forms
@@ -53,7 +53,7 @@ async function prepare() {
   try {
     const result = await refundRequest('/api/refund-forms/' + form.id + '/prepare', {
       thread_id: props.thread, version: form.version, revision: form.supplement, reason: reason.value, notes: notes.value,
-    })
+    }, props.order)
     if (result.status === 'ready' || result.status === 'existing_confirmation') {
       emit('prepared')
     } else {
@@ -69,7 +69,7 @@ async function cancel(item) {
   try {
     await refundRequest('/api/refund-forms/' + item.form_id + '/cancel', {
       version: item.version, request_id: cancelKeys.get(item.form_id),
-    })
+    }, props.order)
     cancelKeys.delete(item.form_id)
     if (editor.value?.id === item.form_id) editor.value = null
     await load()

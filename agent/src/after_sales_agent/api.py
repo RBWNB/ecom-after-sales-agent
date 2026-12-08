@@ -27,7 +27,7 @@ from after_sales_agent.run_logging import report_run
 from after_sales_agent.handoffs import HandoffClient
 from after_sales_agent.service_auth import ServiceAuthMiddleware, internal_token, java_client
 from after_sales_agent.business_routing import is_direct_fact_lookup
-from after_sales_agent.execution import order_lookup_only
+from after_sales_agent.execution import order_lookup_only, storefront_chat, storefront_resume
 from after_sales_agent.session_store import SessionStore
 from after_sales_agent.knowledge_import import router as knowledge_router
 from after_sales_agent.knowledge_index import router as knowledge_index_router
@@ -47,6 +47,7 @@ class ChatRequest(SessionRequest):
     """Java 代理固定身份；分店查询模式在任务执行器限制工具范围。"""
 
     order_lookup_only: bool = False
+    storefront_chat: bool = False
     run_id: UUID | None = None
     message: str = Field(min_length=1, max_length=2000)
     thread_id: str | None = Field(default=None, min_length=1, max_length=80, pattern=THREAD_PATTERN)
@@ -55,6 +56,9 @@ class ChatRequest(SessionRequest):
 
 
 class ResumeRequest(SessionRequest):
+    """确认或取消当前订单会话里已经生成的审批。"""
+
+    storefront_resume: bool = False
     run_id: UUID | None = None
     thread_id: str = Field(min_length=1, max_length=80, pattern=THREAD_PATTERN)
     action: str = Field(pattern="^(confirm|cancel)$")
@@ -358,20 +362,28 @@ async def chat_stream(request: ChatRequest):
                       and not any(action in request.message for action in ('提交退款','帮我退款','发起退款','转人工','帮我投诉')))
     if request.order_lookup_only and (not request.thread_id or not (store_question or is_direct_fact_lookup(request.message))):
         raise HTTPException(422, "当前可查询订单或物流")
+    if request.storefront_chat and not request.thread_id:
+        raise HTTPException(422, "请选择订单会话")
+    scope = storefront_chat.set(request.storefront_chat)
     token = order_lookup_only.set(request.order_lookup_only)
     try:
         with (runtime.admit(operation="chat", request=request) if runtime else nullcontext()):
             return stream(await app.state.conversations.chat(message=request.message, thread_id=request.thread_id,
                 owner=request.user_id, order=request.order_id, version=request.state_version, question_id=request.question_id, run_id=request.run_id))
     finally:
+        storefront_chat.reset(scope)
         order_lookup_only.reset(token)
 
 
 @app.post("/agent/resume")
 async def resume(request: ResumeRequest):
     runtime = getattr(app.state, "acceptance_runtime", None)
-    with (runtime.admit(allow_cancel=request.action == "cancel", operation="resume", request=request)
-          if runtime else nullcontext()):
-        return stream(await app.state.conversations.resume(thread_id=request.thread_id,
-            owner=request.user_id, order=request.order_id, action=request.action,
-            reason=request.reason, notes=request.notes, version=request.state_version, approval_id=request.approval_id, run_id=request.run_id))
+    scope = storefront_resume.set(request.storefront_resume)
+    try:
+        with (runtime.admit(allow_cancel=request.action == "cancel", operation="resume", request=request)
+              if runtime else nullcontext()):
+            return stream(await app.state.conversations.resume(thread_id=request.thread_id,
+                owner=request.user_id, order=request.order_id, action=request.action,
+                reason=request.reason, notes=request.notes, version=request.state_version, approval_id=request.approval_id, run_id=request.run_id))
+    finally:
+        storefront_resume.reset(scope)

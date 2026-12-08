@@ -59,9 +59,9 @@ public class AgentProxyController {
         if (request.get("thread_id") instanceof String threadId && !threadId.isBlank()) {
             payload.put("thread_id", threadId);
         }
-        if (Boolean.TRUE.equals(exchange.getAttribute(PortalAccessFilter.LOOKUP_ONLY))) {
+        if (Boolean.TRUE.equals(exchange.getAttribute(PortalAccessFilter.STOREFRONT))) {
             if (!payload.containsKey("thread_id")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-            payload.put("order_lookup_only", true);
+            payload.put("storefront_chat", true);
         }
         copyFields(request, payload, "question_id", "state_version");
         if (handoffs != null && payload.get("thread_id") instanceof String thread) {
@@ -84,6 +84,7 @@ public class AgentProxyController {
         payload.put("action", request.get("action"));
         payload.put("user_id", customer.userId());
         payload.put("order_id", customer.orderId());
+        if (Boolean.TRUE.equals(exchange.getAttribute(PortalAccessFilter.STOREFRONT))) payload.put("storefront_resume", true);
         copyFields(request, payload, "approval_id", "state_version", "question_id");
         if (request.get("reason") instanceof String reason) payload.put("reason", reason);
         if (request.get("notes") instanceof String notes) payload.put("notes", notes);

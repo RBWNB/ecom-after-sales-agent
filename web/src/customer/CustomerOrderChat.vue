@@ -1,8 +1,10 @@
 <script setup>
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { Box, Position, Van } from '@element-plus/icons-vue'
 import { useHandoff } from '../useHandoff.js'
 import { stopLabel } from './demo-routes.js'
+import CustomerRefundForms from '../CustomerRefundForms.vue'
+import { approvalPreviewStatus, canConfirmApproval, previewStatusTitle } from '../conversationTransport.js'
 import OrderReply from './OrderReply.vue'
 import ShopFaqs from '../ShopFaqs.vue'
 import LogisticsCard from './LogisticsCard.vue'
@@ -22,6 +24,18 @@ const { messages, threadId, sessions, sessionCursor, hasMoreHistory, canChat, ap
 const handoff = useHandoff(props.shopMode ? {role:'CUSTOMER'} : null, threadId, msg => {error.value = msg},
   () => flow.refreshCurrent({quiet:true}), props.order.id)
 const { active: room, live: human, connected, events: humanEvents, pending } = handoff
+const refundReason = ref(''), refundNotes = ref('')
+const now = ref(Date.now())
+let approvalClock
+watch(() => approval.value?.approval_id, () => {
+  refundReason.value = approval.value?.refund_draft.reason || ''
+  refundNotes.value = approval.value?.refund_draft.notes || ''
+  clearInterval(approvalClock)
+  if (approval.value) {
+    now.value = Date.now()
+    approvalClock = setInterval(() => { now.value = Date.now() },1000)
+  }
+})
 const requesting = ref(false)
 async function reception() {
   requesting.value = true
@@ -125,7 +139,7 @@ async function send(text) {
     if (handoff.send(text)) draft.value = ''
     return
   }
-  if (/^(查物流|查询物流|查询物流状态)[？?。]?$/.test(text.trim())) {
+  if (!question.value && /^(查物流|查询物流|查询物流状态)[？?。]?$/.test(text.trim())) {
     await showShipment()
     if (!error.value) draft.value = ''
     return
@@ -143,6 +157,7 @@ onMounted(() => {
   }, 60000)
 })
 onBeforeUnmount(() => {
+  clearInterval(approvalClock)
   clearInterval(addressTimer)
   clearInterval(refreshTimer)
   flow.dispose()
@@ -154,20 +169,34 @@ onBeforeUnmount(() => {
     <template #shipment="{ snapshot }"><LogisticsCard :snapshot="snapshot" :address="address" @apply="applyAddress" /></template>
     <template #history><div v-if="sessions.length > 1 || sessionCursor" class="history-choice"><label>本单历史 <select :value="threadId" @change="emit('choose', order, $event.target.value)"><option v-for="s in sessions" :key="s.thread_id" :value="s.thread_id">{{ s.title }} · {{ s.created_at?.slice(0,10) }}</option></select></label><button v-if="sessionCursor" @click="flow.refreshSessions({append:true})">更多会话</button></div></template>
     <template #earlier><button v-if="hasMoreHistory" class="secondary" @click="flow.refreshCurrent({append:true})">继续载入记录</button></template>
+    <template #after-messages><CustomerRefundForms v-if="threadId" :key="threadId" :thread="threadId" :order="order.id"
+      :pending="!!approval" :busy="busy" :latest-event="humanEvents.at(-1)?.seq"
+      @prepared="flow.refreshCurrent()" @review-changed="flow.refreshCurrent({quiet:true})" /></template>
     <template #composer><div class="composer">
       <p v-if="error || notice || syncError" role="alert">{{ error || notice || syncError }} <button class="secondary" @click="open">重新读取</button></p>
-      <p v-if="approval" class="refund-preview">本单有待确认的模拟退款 · {{ approval.refund_draft.order_id }} · ¥{{ approval.refund_draft.amount }}。当前入口仅供查看。</p>
-      <p v-if="question">历史会话有待回答的问题，当前入口仅供查看。</p>
+      <form v-if="approval" class="refund-preview approval-editor" @submit.prevent="flow.resume('confirm',refundReason,refundNotes)">
+        <strong>{{ previewStatusTitle(approvalPreviewStatus(approval,now)) }}</strong>
+        <span>{{ approval.refund_draft.order_id }} · ¥{{ Number(approval.refund_draft.amount).toFixed(2) }}</span>
+        <template v-if="canConfirmApproval(approval,now)">
+          <label>退款原因<input v-model.trim="refundReason" maxlength="60" required></label>
+          <label>补充说明<input v-model="refundNotes" maxlength="200"></label>
+          <small>确认后提交客服审核，金额按订单实付计算。</small>
+        </template>
+        <div><button type="button" class="secondary" :disabled="busy" @click="flow.resume('cancel')">取消申请</button>
+        <button v-if="canConfirmApproval(approval,now)" class="primary-button" :disabled="busy || !!syncError || !refundReason">确认并提交模拟申请</button></div>
+      </form>
+      <p v-if="question" role="status">请补充信息 · {{ question.prompt }}</p>
       <dialog ref="faqDialog" class="shop-faq-dialog" aria-label="本店常见问题" @close="faqOpen=false">
         <header><strong>本店常见问题</strong><button class="secondary" @click="faqDialog.close()">关闭</button></header>
         <ShopFaqs v-if="faqOpen" :order="order.id" /></dialog>
       <div class="quick-actions"><button v-if="shopMode && order.shopRegistered" @click="faqOpen=true; faqDialog.showModal()">本店常见问题</button><button v-if="shopMode && shopOrders[0]?.shopRegistered && room?.status !== 'ACTIVE'" :disabled="requesting || busy || !!approval || !!question || !threadId" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="!canChat || !!question" @click="send('查询订单状态')"><Box />查订单</button><button :disabled="readingShipment" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
-      <form class="write" @submit.prevent="send(draft)"><input v-model="draft" aria-label="咨询内容" maxlength="2000" placeholder="输入想咨询的问题"><button class="send" :disabled="(human ? !connected || !!pending : !canChat || !!question) || !draft.trim()" aria-label="发送消息"><Position /></button></form>
+      <form class="write" @submit.prevent="send(draft)"><input v-model="draft" aria-label="咨询内容" maxlength="2000" :placeholder="question ? '补充所需信息' : '输入想咨询的问题'"><button class="send" :disabled="(human ? !connected || !!pending : !canChat) || !draft.trim()" aria-label="发送消息"><Position /></button></form>
       <small v-if="busy" role="status">正在同步会话…</small>
     </div></template>
   </ShopChatLayout>
 </template>
 
 <style scoped>
+.approval-editor{display:grid;gap:6px;max-height:34dvh;overflow:auto}.approval-editor label{display:grid;grid-template-columns:5em 1fr;align-items:center}.approval-editor input{min-width:0;padding:6px}.approval-editor button{margin-right:6px}
 .shop-faq-dialog{width:min(520px,94vw);max-height:80dvh;overflow:auto;border:0;border-radius:16px;padding:16px}.shop-faq-dialog::backdrop{background:#16211955}.shop-faq-dialog header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
 </style>

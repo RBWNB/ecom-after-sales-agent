@@ -34,6 +34,7 @@ onMounted(() => { title.value?.focus({ preventScroll: true }); scrollToLatest() 
           <template v-if="line.who === 'system'"><span>{{ line.text }}</span></template>
           <template v-else><small>{{ { user: '我', assistant: '智能客服', staff: '本店坐席' }[line.who] }}</small><slot v-if="line.shipment" name="shipment" :snapshot="line.shipment" /><slot v-else-if="line.who === 'assistant'" name="reply" :line="line"><p>{{ line.text }}</p></slot><p v-else>{{ line.text }}</p><details v-for="(source, sourceIndex) in line.citations || []" :key="sourceIndex" class="chat-source"><summary>{{ source.title || '查看引用来源' }}</summary><p>{{ source.quote }}</p></details></template>
         </div>
+        <slot name="after-messages" />
       </div>
       <slot name="composer" />
     </div>

@@ -1,9 +1,10 @@
 import { portalFetch } from './portalTransport.js'
 
-export async function refundRequest(path, body) {
-  const response = await portalFetch(path, body === undefined ? { cache: 'no-store' } : {
+export async function refundRequest(path, body, order) {
+  const headers = order ? { 'X-After-Sales-Order': order } : {}
+  const response = await portalFetch(path, body === undefined ? { cache: 'no-store', headers } : {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
   const result = await response.json().catch(() => ({}))

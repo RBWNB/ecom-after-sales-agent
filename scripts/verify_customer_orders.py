@@ -178,9 +178,9 @@ def main():
             assert zhou.post("/api/agent/sessions", headers=order).status_code == 404
             for actor, other in [(lin, "QH12020826"), (zhou,"MC12010999")]:
                 assert actor.get("/api/agent/sessions/" + thread, headers=scope(other)).status_code in (403,404)
-            assert lin.post("/api/agent/resume", headers=order, json={}).status_code == 403
+            assert lin.post("/api/agent/resume", headers=scope("MC12010999"), json={}).status_code == 404
             assert lin.post("/api/handoffs", headers=order, json={}).status_code == 400
-            assert lin.post("/api/agent/chat", headers=order, json={"thread_id":thread,"message":"帮我提交退款"}).status_code == 422
+            assert zhou.post("/api/agent/chat", headers=order, json={"thread_id":thread,"message":"帮我提交退款"}).status_code == 404
             assert not zhou.get("/api/customer/recent").raise_for_status().json()
             historical = asyncio.run(seed_historical_card(run / "store.sqlite"))
             lamp = scope("MC12010462")
@@ -273,7 +273,22 @@ def main():
             assert winner.get("/api/handoffs/" + room + "/events").status_code == 403
             assert room in waiting(staff[codes.index(409)][0])
             admin.patch(assign, json={"shop_id":"qinghe"}).raise_for_status()
+            if not args.live_shop_rag:
+                sql("UPDATE sales_order SET order_status='WAITING_FOR_DELIVERY' WHERE order_id='MC12010999'")
+                sql("UPDATE order_logistics SET logistics_status='STALLED',last_event_at=UTC_TIMESTAMP()-INTERVAL 80 HOUR WHERE order_id='MC12010999'")
+                subprocess.run([*browser_command,"refund"],check=True,cwd=run,
+                               env={**browser_env,"STORE_PASSWORD":passwords["buyer-zhou"],"STORE_STAFF_PASSWORD":passwords["muchuan-one"]})
+                assert sql("SELECT COUNT(*) FROM refund_application WHERE order_id='MC12010999'") == "2"
             print("V16、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            if args.serve and not args.live_shop_rag:
+                # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
+                sql("""INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at)
+                       VALUES ('MC-DEMO-REFUND','store-customer-a','林间阅读灯（退款演示）',219,'WAITING_FOR_DELIVERY',
+                               UTC_TIMESTAMP()-INTERVAL 5 DAY,UTC_TIMESTAMP(),UTC_TIMESTAMP());
+                       INSERT INTO store_order_detail(order_id,shop_id,variant,photo_key)
+                       VALUES ('MC-DEMO-REFUND','muchuan','模拟物流停滞','lamp');
+                       INSERT INTO order_logistics(order_id,logistics_status,last_event_at,last_event_summary,updated_at)
+                       VALUES ('MC-DEMO-REFUND','STALLED',UTC_TIMESTAMP()-INTERVAL 80 HOUR,'模拟包裹停滞超过72小时',UTC_TIMESTAMP());""")
             if args.serve:
                 credentials = run / "customer-login.txt"
                 with open(credentials, "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as file:

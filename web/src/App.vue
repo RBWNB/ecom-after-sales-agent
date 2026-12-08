@@ -621,7 +621,7 @@ watch(selectedTicketId, () => {
 
     <section class="panel ticket-detail">
       <button v-if="isStaff && mobileDetail" class="staff-back" @click="mobileDetail=false"><ArrowLeft/>返回{{ staffTab === 'ticket' ? '工单列表' : '接待队列' }}</button>
-      <div v-show="staffTab === 'review'">
+      <div v-if="staffTab === 'review'">
         <RefundReviewDesk v-if="profile?.role === 'AGENT'" />
       </div>
       <div v-show="staffTab !== 'review'" class="ticket-detail-body">

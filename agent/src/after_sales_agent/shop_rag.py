@@ -94,18 +94,24 @@ class StoreLiveTarget:
         return json.loads(choice['message']['content'])
 
 
+class ShopClarification(Exception):
+    """商品或材料存在歧义，顾客的下一条回复应继续本店检索。"""
+
+
 UNKNOWN = '我不知道。本店已发布的资料里没有足够依据回答这个问题。'
 
 
-async def answer(retriever, question, owner, order):
+async def answer(retriever, question, owner, order, *, entity_reply=None):
     from after_sales_agent.knowledge_retrieval import shop_order, resolve_entities, locator_label
     token=shop_order.set((owner,order))
     try:
         target=retriever.target
         catalog=await retriever.authority.catalog()
         if not catalog['items'] and not catalog.get('faqs'): return UNKNOWN,[]
-        entities=resolve_entities(question,catalog)
-        if entities['question']: return entities['question'],[]
+        entities=resolve_entities(entity_reply or question,catalog)
+        if entity_reply and not (entities["products"] or entities["materials"]):
+            raise ShopClarification("请提供本店资料中能识别的商品或材料编号。")
+        if entities['question']: raise ShopClarification(entities['question'])
         vector=await asyncio.to_thread(target.vector,question,'query')
         refs=await asyncio.to_thread(retriever.vectors,question,catalog,vector)
         ranked=[(r.pop('score'),r,None) for r in refs]

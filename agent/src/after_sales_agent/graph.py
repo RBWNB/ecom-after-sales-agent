@@ -32,7 +32,7 @@ from after_sales_agent.knowledge_retrieval import resolve_entities
 from after_sales_agent.knowledge_graph import build_knowledge_graph
 from after_sales_agent.knowledge_budget import BudgetedModelAdapter, budgeted
 from after_sales_agent.knowledge_routing import knowledge_precheck_without_extra_policy
-from after_sales_agent.execution import bounded, execute, failure, execution_window, operation_id_for, remaining_seconds
+from after_sales_agent.execution import bounded, execute, failure, execution_window, operation_id_for, remaining_seconds, order_lookup_only, storefront_chat
 from after_sales_agent.memory import build_model_context, compact, mark_policy_history, safe_value
 from after_sales_agent.planning import PlanStep, TaskPlan, deterministic_plan, validate_plan
 from after_sales_agent.tool_registry import REGISTRY
@@ -400,7 +400,13 @@ def build_graph(
         explicit_handoff = (os.getenv("AFTER_SALES_AUTH_MODE") == "sa-token" and route.user_requested_human and query.strip().rstrip("。！!") in {
             "人工协助", "请求人工协助", "转人工", "请转人工", "我要投诉", "帮我投诉", "我要投诉并转人工",
         })
-        if answer or ticket_question or current and (local_route or explicit_handoff) and not uncertain:
+        if storefront_chat.get():
+            # 店铺资料由独立检索节点处理，本分支只规划本单业务。
+            plan, corrections = validate_plan(deterministic_plan(query), query)
+            plan.needs_faq = False
+            adjustments = 0
+            plan_events = [_event("plan_validated", corrections=corrections, summary="核对本单业务请求与工具权限")]
+        elif answer or ticket_question or current and (local_route or explicit_handoff) and not uncertain:
             if answer or ticket_question:
                 plan = TaskPlan(goal=query[:500], intent="clarify" if ticket_question else "general",
                                 question=ticket_question or None)
@@ -1181,18 +1187,43 @@ def build_graph(
     graph.add_node("submit_refund", scoped_node("submit_refund", submit_refund_node))
     graph.add_node("cancel_refund", scoped_node("cancel_refund", cancel_refund_node))
     def first_node(state):
-        from after_sales_agent.execution import order_lookup_only
         if state.get("staff_refund_confirmation"): return "approval"
+        from after_sales_agent.business_routing import user_requested_refund_check
+        if storefront_chat.get():
+            query = _planning_query(state)
+            if user_requested_refund_check(query) or is_direct_fact_lookup(query):
+                return "route_plan"
+            if shop_retriever:
+                return "shop_knowledge"
+            return "store_question"
         if shop_retriever and order_lookup_only.get() and not is_direct_fact_lookup(_planning_query(state)):
             return "shop_knowledge"
         return "memory"
 
-    starts={"approval":"approval","memory":"memory"}
+    def store_question(state):
+        prompt = "想查订单、查物流，还是申请这笔订单的模拟退款？"
+        pending = {"question_id": str(uuid.uuid4()), "kind":"store_choice", "goal":_planning_query(state), "prompt":prompt}
+        return {"pending_question":pending,"task_status":"WAITING_USER","final_answer":prompt,
+                "messages":[AIMessage(content=prompt)],"events":[_event("clarification_required",**pending),_event("assistant_message",content=prompt)]}
+
+    graph.add_node("store_question",store_question)
+    graph.add_edge("store_question",END)
+    starts={"approval":"approval","memory":"memory","route_plan":"route_plan","store_question":"store_question"}
     if shop_retriever:
-        from after_sales_agent.shop_rag import answer as shop_answer
+        from after_sales_agent.shop_rag import ShopClarification, answer as shop_answer
         async def shop_node(state):
             try:
-                text,cards=await shop_answer(shop_retriever,_planning_query(state),state["user_id"],state["order_id"])
+                query = _planning_query(state)
+                turn = _current_turn_messages(state.get("messages", []))
+                reply = turn[0].content if turn and query != turn[0].content and query.startswith("原诉求：") else None
+                text,cards=await shop_answer(shop_retriever,query,state["user_id"],state["order_id"],entity_reply=reply)
+            except ShopClarification as clarification:
+                prompt = str(clarification)
+                pending = {"question_id":str(uuid.uuid4()), "kind":"shop_entity",
+                           "goal":state.get("task_goal") or _planning_query(state), "prompt":prompt}
+                return {"pending_question":pending,"task_status":"WAITING_USER","final_answer":prompt,
+                        "messages":[AIMessage(content=prompt)],"events":[_event("clarification_required",**pending),
+                        _event("assistant_message",content=prompt)]}
             except Exception:
                 text,cards="本次未能完成资料查询，请稍后再试或联系人工客服。",[]
             return {"events":[_event("assistant_message",content=text,citations=cards)],

@@ -12,7 +12,7 @@ from langchain_core.messages import HumanMessage
 from langgraph.types import Command, Overwrite
 
 from after_sales_agent.call_logging import call_context
-from after_sales_agent.execution import execution_window, order_lookup_only
+from after_sales_agent.execution import execution_window, order_lookup_only, storefront_chat
 from after_sales_agent.business_routing import requested_ticket_kind
 from after_sales_agent.graph import approval_has_pending_complaint, has_pending_interrupt, stream_graph
 from after_sales_agent.history_projection import project_approval, project_operation
@@ -257,12 +257,18 @@ class Conversations:
             question = values.get("pending_question")
             if order_lookup_only.get() and (question or session.get("pending_approval") or session["status"] == "WAITING_APPROVAL"):
                 raise SessionBusy("当前会话有待处理事项，分店查询入口仅供查看")
+            if storefront_chat.get() and (session.get("pending_approval") or session["status"] == "WAITING_APPROVAL"):
+                raise SessionBusy("请先处理当前退款确认")
+            if storefront_chat.get() and question and question_id != question.get("question_id"):
+                raise VersionConflict()
             if question_id and (not question or question_id != question.get("question_id")):
                 raise VersionConflict()
             continuing = bool(question) and (question.get("kind") != "ticket_matter" or matter_choice(message))
             turn_id = str(uuid.uuid4())
             task_id = values.get("task_id") if continuing else str(uuid.uuid4())
             query = f"原诉求：{question.get('goal', '')}。用户补充：{message}" if continuing else message
+            if continuing and question.get("kind") == "store_choice":
+                query = message
             if continuing and question.get("kind") == "clarification" and requested_ticket_kind(message):
                 query = message
             if continuing and question.get("kind") == "ticket_matter":

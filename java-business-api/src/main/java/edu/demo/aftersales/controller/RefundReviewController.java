@@ -80,13 +80,14 @@ public class RefundReviewController {
     public Mono<Map<String, Object>> forms(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
                                            @RequestParam String thread_id, ServerWebExchange exchange) {
         String order = PortalAccessFilter.customer(exchange).orderId();
-        return db(() -> Map.of("forms", forms.listing(actor, thread_id), "reviews", reviews.customerList(actor, thread_id, order)));
+        return db(() -> Map.of("forms", forms.listing(actor, thread_id, order), "reviews", reviews.customerList(actor, thread_id, order)));
     }
 
     @PostMapping("/api/refund-forms/{id}/cancel")
     public Mono<Map<String, Object>> cancel(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
-                                            @PathVariable UUID id, @RequestBody Operation operation) {
-        return db(() -> forms.cancel(actor, id.toString(), operation.version(), operation.request_id()));
+                                            @PathVariable UUID id, @RequestBody Operation operation, ServerWebExchange exchange) {
+        String order = PortalAccessFilter.customer(exchange).orderId();
+        return db(() -> forms.cancel(actor, order, id.toString(), operation.version(), operation.request_id()));
     }
 
     @PostMapping("/api/refund-forms/{id}/prepare")

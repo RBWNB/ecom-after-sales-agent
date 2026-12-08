@@ -17,6 +17,8 @@ from after_sales_agent.business_routing import user_requested_human, user_reques
 from langchain_core.messages import HumanMessage
 
 order_lookup_only = ContextVar("order_lookup_only", default=False)
+storefront_resume = ContextVar("storefront_resume", default=False)
+storefront_chat = ContextVar("storefront_chat", default=False)
 _deadline: ContextVar[float | None] = ContextVar("execution_deadline", default=None)
 
 _PREVIEW_REJECTIONS = {
@@ -96,6 +98,10 @@ async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, A
                   call: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]],
                   store: Any = None) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     if order_lookup_only.get() and spec.name not in {"query_order", "query_logistics"}:
+        return failure("operation_blocked"), {}, []
+    if storefront_resume.get() and spec.name not in {"submit_refund", "cancel_refund", "query_order", "query_logistics"}:
+        return failure("operation_blocked"), {}, []
+    if storefront_chat.get() and spec.name not in {"query_order", "query_logistics", "refund_preview"}:
         return failure("operation_blocked"), {}, []
     if spec.authorization in ("refund_intent", "explicit_human_request"):
         # Re-evaluate the user text at dispatch, including old checkpoints.

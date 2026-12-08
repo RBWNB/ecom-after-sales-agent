@@ -30,7 +30,7 @@ import reactor.core.scheduler.Scheduler;
 public class PortalAccessFilter implements WebFilter {
     public static final String INTERNAL_HEADER = "X-After-Sales-Internal";
     public static final String ORDER_HEADER = "X-After-Sales-Order";
-    public static final String LOOKUP_ONLY = "portal.lookupOnly";
+    public static final String STOREFRONT = "portal.storefront";
     public static final String COOKIE = "after_sales_session";
     public static final String ACTOR = "portal.actor";
     public static final String CUSTOMER_SCOPE = "portal.customerScope";
@@ -91,8 +91,8 @@ public class PortalAccessFilter implements WebFilter {
             }
             boolean catalog = PortalAccounts.CUSTOMER.equals(account.role()) && accounts.customerOrdersEnabled();
             if (under(path, "/api/customer") && !catalog) return HttpStatus.NOT_FOUND;
-            if (catalog && (under(path, "/api/refund-forms")
-                    || under(path, "/api/agent") && !(under(path, "/api/agent/sessions") || path.equals("/api/agent/chat")))) {
+            if (catalog && under(path, "/api/agent") && !(under(path, "/api/agent/sessions")
+                    || path.equals("/api/agent/chat") || path.equals("/api/agent/resume"))) {
                 return HttpStatus.FORBIDDEN;
             }
             if (PortalAccounts.CUSTOMER.equals(account.role()) && (under(path, "/api/agent")
@@ -107,7 +107,7 @@ public class PortalAccessFilter implements WebFilter {
                     }
                     if (selected == null || selected.isBlank() || selected.length() > 40) return HttpStatus.BAD_REQUEST;
                     order = accounts.ownedOrder(account.customerId(), selected);
-                    exchange.getAttributes().put(LOOKUP_ONLY, true);
+                    exchange.getAttributes().put(STOREFRONT, true);
                 } else {
                     order = accounts.firstOrder(account.customerId());
                 }
