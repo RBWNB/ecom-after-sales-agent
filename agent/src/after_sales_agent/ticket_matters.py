@@ -21,7 +21,7 @@ _CURRENT_DELIVERY_FACT = re.compile(
     r"(?:物流|快递|包裹|配送|派送|交付|送达).{0,24}(?:签收|未送达|没收到|不一致|延误|中断|没更新|未更新|没有说明|没有说清)"
 )
 _OLD_FACT = re.compile(r"上次|此前|之前|过去|先前|曾经|原来的|前一次|旧事|原来那件")
-_TICKET = re.compile(r"(?<![A-Za-z0-9_-])TK-[0-9a-zA-Z-]{1,40}(?![A-Za-z0-9_-])")
+_TICKET = re.compile(r"(?<![A-Za-z0-9_-])(?:TK\d{8}-[0-9A-F]{16}|TK-[0-9a-zA-Z-]{1,40})(?![A-Za-z0-9_-])")
 
 
 def _selection_text(text: str) -> str:

@@ -116,7 +116,7 @@ public class DemoRefunds {
             preview.consumedAt = now;
             end(preview, "CONSUMED", "CONSUMED", now);
             RefundApplication application = new RefundApplication();
-            application.refundId = "RF-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+            application.refundId = BusinessNumber.next("RF");
             application.previewId = preview.previewId;
             application.customerId = order.customerId;
             application.orderId = order.orderId;

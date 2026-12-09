@@ -203,7 +203,7 @@ class StaffRefundPrepare(SessionRequest):
     """仅接受 Java 转发的顾客归属和退款表单版本。"""
     thread_id: str = Field(min_length=1, max_length=80, pattern=THREAD_PATTERN)
     run_id: UUID | None = None
-    resource_id: UUID
+    resource_id: str = Field(max_length=36, pattern=r"^(?:(?:RF|F)\d{8}-[A-F0-9]{16}|[0-9a-fA-F-]{36})$")
     revision: bool
     version: int = Field(ge=1)
     reason: str = Field(min_length=1, max_length=60)
@@ -212,7 +212,7 @@ class StaffRefundPrepare(SessionRequest):
 
 class ReviewAssistanceRequest(BaseModel):
     """仅接收 Java 检查包，无聊天上下文或写入凭据。"""
-    refund_id: UUID
+    refund_id: str = Field(max_length=36, pattern=r"^(?:RF\d{8}-[A-F0-9]{16}|[0-9a-fA-F-]{36})$")
     version: int
     revision: int
     checks: dict

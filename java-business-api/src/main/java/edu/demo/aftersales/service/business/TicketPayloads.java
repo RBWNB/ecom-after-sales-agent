@@ -1,5 +1,6 @@
 package edu.demo.aftersales.service.business;
 
+import edu.demo.aftersales.service.BusinessNumber;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -128,7 +129,7 @@ public final class TicketPayloads {
 
     public static ServiceTicket newTicket(Draft draft, String previousId, LocalDateTime now) {
         ServiceTicket ticket = new ServiceTicket();
-        ticket.ticketId = "TK-" + UUID.randomUUID();
+        ticket.ticketId = BusinessNumber.next("TK");
         ticket.customerId = draft.customerId();
         ticket.orderId = draft.orderId();
         ticket.issueType = draft.issueType();

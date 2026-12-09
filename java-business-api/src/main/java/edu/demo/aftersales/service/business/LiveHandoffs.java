@@ -1,5 +1,6 @@
 package edu.demo.aftersales.service.business;
 
+import edu.demo.aftersales.service.BusinessNumber;
 import static org.springframework.http.HttpStatus.*;
 
 import edu.demo.aftersales.entity.PortalAccount;
@@ -98,7 +99,7 @@ public class LiveHandoffs {
             return;
         lockCustomer(draft.customerId());
         var active = current(draft.customerId(), thread);
-        String id = active.isEmpty() ? UUID.randomUUID().toString() : active.get("id").toString();
+        String id = active.isEmpty() ? BusinessNumber.next("H") : active.get("id").toString();
         if (active.isEmpty()) {
             if (scoped) {
                 int inserted = jdbc.update("insert into live_handoff(id,customer_id,thread_id,status,shop_id) "

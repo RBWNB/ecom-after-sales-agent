@@ -82,14 +82,14 @@ public class HandoffController {
         return db(() -> store.queue(actor));
     }
     @GetMapping("/api/handoffs/{id}/events")
-    public Mono<Map<String, Object>> events(@PathVariable UUID id, @RequestParam(defaultValue = "0") long after_seq,
+    public Mono<Map<String, Object>> events(@PathVariable String id, @RequestParam(defaultValue = "0") long after_seq,
             @RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
-        return db(() -> store.page(actor, id.toString(), after_seq));
+        return db(() -> store.page(actor, id, after_seq));
     }
     @GetMapping("/api/handoffs/{id}/context")
     public Mono<List<Map<String, Object>>> context(
-            @PathVariable UUID id, @RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
-        return db(() -> store.context(actor, id.toString(), tickets))
+            @PathVariable String id, @RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
+        return db(() -> store.context(actor, id, tickets))
                 .flatMapMany(Flux::fromIterable)
                 .concatMap(ticket
                         -> agent.get()
@@ -110,14 +110,14 @@ public class HandoffController {
                                 }))
                 .collectList()
                 .flatMap(details -> db(() -> {
-                    store.requireOperator(actor, id.toString());
+                    store.requireOperator(actor, id);
                     return details;
                 }));
     }
     @PostMapping("/api/handoffs/{id}/{action}")
-    public Mono<Map<String, Object>> transition(@PathVariable UUID id, @PathVariable String action,
+    public Mono<Map<String, Object>> transition(@PathVariable String id, @PathVariable String action,
             @RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
-        return db(() -> store.transition(actor, id.toString(), action, business));
+        return db(() -> store.transition(actor, id, action, business));
     }
     @PostMapping("/internal/handoffs/button")
     public Mono<Map<String, Object>> button(@RequestParam String customer, @RequestParam String thread,

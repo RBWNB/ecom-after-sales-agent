@@ -8,7 +8,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, suppress
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import httpx
 
@@ -151,7 +151,7 @@ def main():
                     json={"thread_id": thread, "message": "帮我退款"}).raise_for_status().text
                 counts_before_failure = {table: count(table) for table in
                     ("refund_application", "refund_review", "refund_review_revision", "business_operation_receipt")}
-                existing = [str(UUID(value)) for value in sql("SELECT refund_id FROM refund_review").splitlines()]
+                existing = sql("SELECT refund_id FROM refund_review").splitlines()
                 allowlist = ",".join(f"'{value}'" for value in existing)
                 sql(f"ALTER TABLE refund_review ADD CONSTRAINT fail_new_review CHECK (refund_id IN ({allowlist}))")
                 try:

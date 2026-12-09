@@ -15,4 +15,13 @@ INSERT INTO order_logistics(order_id,logistics_status,last_event_at,last_event_s
 SELECT order_id, IF(order_status='DELIVERED','DELIVERED','IN_TRANSIT'), UTC_TIMESTAMP(),
        IF(order_status='DELIVERED','模拟包裹已签收','模拟包裹运输中'), UTC_TIMESTAMP()
 FROM sales_order WHERE customer_id IN ('store-customer-a','store-customer-b');
+INSERT INTO shop_product(product_id,shop_id,name,variant,description,photo_key,price,updated_at)
+SELECT concat('P',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16))),
+       s.shop_id,p.name,p.variant,p.description,p.photo,p.price,utc_timestamp(6)
+FROM service_shop s JOIN (
+    SELECT 'qinghe' AS shop_id, '云听 Air 无线降噪耳机' AS name, '云雾白 · 标准版' AS variant,
+           '无线降噪耳机，配充电盒。' AS description, 'earbuds' AS photo, 329.00 AS price
+    UNION ALL SELECT 'qinghe','原野 68 无线机械键盘','燕麦色 · 线性轴','68 键紧凑布局，支持无线连接。','keyboard',459.00
+    UNION ALL SELECT 'muchuan','林间 LED 阅读台灯','鼠尾草绿 · 可调光','桌面阅读灯，支持亮度调节。','lamp',219.00
+) p ON p.shop_id=s.shop_id;
 COMMIT;

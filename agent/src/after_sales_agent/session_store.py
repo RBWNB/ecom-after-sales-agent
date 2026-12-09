@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 from typing import Any
 import uuid
+from zoneinfo import ZoneInfo
 
 import aiosqlite
 
@@ -212,7 +213,9 @@ class SessionStore:
     async def create_session(self, *, owner_id: str, order_id: str, title: str = "新会话", thread_id: str | None = None, reopen: bool = False) -> dict[str, Any]:
         if not owner_id or not order_id:
             raise OwnershipDenied()
-        thread_id = thread_id or str(uuid.uuid4())
+        if thread_id is None:
+            day = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d")
+            thread_id = f"C{day}-{uuid.uuid4().hex[-16:].upper()}"
         now = self._now()
         async with self._transaction() as db:
             if reopen:

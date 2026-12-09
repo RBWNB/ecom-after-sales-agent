@@ -1,5 +1,6 @@
 package edu.demo.aftersales.service.business;
 
+import edu.demo.aftersales.service.BusinessNumber;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -209,7 +210,7 @@ public class MysqlRefundTransaction {
         }
 
         RefundApplication application = new RefundApplication();
-        application.refundId = UUID.randomUUID().toString();
+        application.refundId = BusinessNumber.next("RF");
         application.previewId = preview.previewId;
         application.customerId = customer;
         application.orderId = order.orderId;

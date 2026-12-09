@@ -1,0 +1,98 @@
+<script setup>
+import { onMounted, ref } from 'vue'
+import { Box, ArrowDown } from '@element-plus/icons-vue'
+import { portalRequest } from './portalTransport.js'
+import earbuds from '../prototype/customer/photos/earbuds.jpg'
+import keyboard from '../prototype/customer/photos/keyboard.jpg'
+import lamp from '../prototype/customer/photos/lamp.jpg'
+
+const pictures = { earbuds, keyboard, lamp }
+const products = ref([])
+const opened = ref('')
+const busy = ref(false)
+const loaded = ref(false)
+const error = ref('')
+const notice = ref('')
+const endpoint = '/api/staff/products'
+
+async function load() {
+  products.value = await portalRequest(endpoint)
+  loaded.value = true
+}
+
+async function refresh() {
+  error.value = ''
+  try { await load() } catch (failure) { error.value = failure.message }
+}
+
+async function change(product) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    await portalRequest(endpoint + '/' + encodeURIComponent(product.product_id), {
+      method:'PATCH', body:{listed:!product.listed,version:product.version},
+    })
+    await load()
+    notice.value = product.name + (product.listed ? '已下架' : '已上架')
+  } catch (failure) {
+    error.value = failure.status === 409 ? '商品状态已被更新，请查看最新状态。' : failure.message
+    if (failure.status === 409) await load().catch(() => {})
+  } finally { busy.value = false }
+}
+onMounted(refresh)
+</script>
+
+<template>
+  <section class="panel products" aria-label="本店商品">
+    <header><h2>本店商品</h2><button class="quiet-button" type="button" :disabled="busy" @click="refresh">刷新</button></header>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+    <p v-if="loaded && !products.length">本店暂无商品。</p>
+    <div v-for="product in products" :key="product.product_id" class="product" :class="{expanded:opened === product.product_id}">
+      <button class="product-row" type="button" :aria-expanded="opened === product.product_id" :aria-controls="product.product_id"
+        @click="opened = opened === product.product_id ? '' : product.product_id">
+        <img v-if="pictures[product.photo_key]" :src="pictures[product.photo_key]" alt="">
+        <span v-else class="picture-placeholder"><Box aria-hidden="true"/></span>
+        <span class="product-title"><strong>{{ product.name }}</strong><small>{{ product.variant }}</small></span>
+        <span class="price">¥{{ Number(product.price).toFixed(2) }}</span>
+        <span class="listed" :class="{active:product.listed}">{{ product.listed ? '已上架' : '已下架' }}</span>
+        <ArrowDown class="chevron" aria-hidden="true"/>
+      </button>
+      <Transition name="product-details">
+        <div v-if="opened === product.product_id" :id="product.product_id" class="details">
+          <div class="details-content">
+            <dl>
+              <dt>商品编号</dt><dd>{{ product.product_id }}</dd>
+              <dt>商品介绍</dt><dd>{{ product.description || '暂无介绍' }}</dd>
+            </dl>
+            <button type="button" class="quiet-button" :disabled="busy" @click="change(product)">{{ product.listed ? '下架商品' : '上架商品' }}</button>
+          </div>
+        </div>
+      </Transition>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.products{width:min(100%,880px);margin:0 auto;padding:20px;display:grid;gap:10px;box-sizing:border-box}
+.products header{display:flex;align-items:center;justify-content:space-between}.products h2,.products p{margin:0}
+.notice{color:#365a42}
+.product{border:1px solid #dfe2dc;border-radius:14px;background:white}.product.expanded{border-color:#c4cec2}
+.product-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;width:100%;padding:11px;text-align:start;background:transparent;border:0;border-radius:14px;color:inherit;cursor:pointer;font:inherit}
+.product-row:hover{background:#f6f7f4}
+.product-row img,.picture-placeholder{width:49px;height:49px;border-radius:9px;object-fit:cover;background:#edf0eb}
+.picture-placeholder{display:grid;place-items:center}.picture-placeholder svg{width:20px}
+.product-title{flex:1 1 110px;min-width:0}.product-title small{display:block;color:#526057;margin-top:4px}
+.price{font-weight:650;font-variant-numeric:tabular-nums}.listed{padding:4px 8px;background:#f1f2ef;color:#566056;border-radius:7px;font-size:.78rem;white-space:nowrap}
+.listed.active{background:#e6eee3;color:#365a42}
+.chevron{width:16px;color:#526057;transition:transform .2s}.expanded .chevron{transform:rotate(180deg)}
+.details{display:grid;grid-template-rows:1fr}.details-content{overflow:hidden;padding:0 12px 12px}
+.details dl{margin:0 0 8px;border-top:1px solid #e4e7e1;padding:12px 0;display:grid;gap:7px 12px;grid-template-columns:auto minmax(0,1fr);font-size:.85rem}
+.details dt{color:#526057}.details dd{margin:0;overflow-wrap:anywhere}
+.product-details-enter-active,.product-details-leave-active{transition:grid-template-rows .22s ease,opacity .2s ease}
+.product-details-enter-from,.product-details-leave-to{grid-template-rows:0fr;opacity:0}
+@media(max-width:480px){.products{padding:12px}.product-row{gap:8px}.product-title{flex-basis:145px}.chevron{margin-inline-start:auto}}
+@media(prefers-reduced-motion:reduce){.product-details-enter-active,.product-details-leave-active,.chevron{transition:none}}
+</style>

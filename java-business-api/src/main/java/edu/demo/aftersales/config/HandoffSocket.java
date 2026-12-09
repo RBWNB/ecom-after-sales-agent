@@ -1,5 +1,6 @@
 package edu.demo.aftersales.config;
 
+import edu.demo.aftersales.service.BusinessNumber;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.demo.aftersales.entity.PortalAccount;
 import edu.demo.aftersales.service.BusinessService;
@@ -78,8 +79,7 @@ public class HandoffSocket implements WebSocketHandler {
         String id = query.getFirst("id");
         long initial;
         try {
-            if (id != null)
-                UUID.fromString(id);
+            if (id != null && !BusinessNumber.matches(id,"H")) return session.close(CloseStatus.BAD_DATA);
             initial = Long.parseLong(query.getFirst("after") == null ? "0" : query.getFirst("after"));
         } catch (IllegalArgumentException error) {
             return session.close(CloseStatus.BAD_DATA);

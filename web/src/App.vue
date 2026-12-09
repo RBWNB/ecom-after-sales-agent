@@ -1,12 +1,13 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Headset, Tickets, Wallet, ArrowLeft, Notebook } from '@element-plus/icons-vue'
+import { Headset, Tickets, Wallet, ArrowLeft, Notebook, Goods } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { approvalPreviewStatus, businessReceipt, canConfirmApproval, eventTimeLabel, previewStatusTitle } from './conversationTransport.js'
 import { SESSION_REFERENCE_KEY, useConversations } from './useConversations.js'
 import KnowledgeLibrary from './KnowledgeLibrary.vue'
 import FaqMaintenance from './FaqMaintenance.vue'
 import CustomerRefundForms from './CustomerRefundForms.vue'
+import ShopProductDesk from './ShopProductDesk.vue'
 import AddressReview from './AddressReview.vue'
 import RefundReviewDesk from './RefundReviewDesk.vue'
 import { refundRequest } from './refundReviewTransport.js'
@@ -36,7 +37,7 @@ const techOpen = ref(false)
 const isStaff = props.profile?.role === 'AGENT'
 const staffTab = ref(isStaff ? 'inbox' : 'ticket')
 const sections = [{id:'inbox',label:'接待',icon:Headset},{id:'ticket',label:'工单',icon:Tickets},{id:'review',label:'退款审核',icon:Wallet}]
-if (props.profile?.shop_mode && isStaff) sections.push({id:'address',label:'改址审核',icon:Tickets},{id:'knowledge',label:'本店语料',icon:Notebook})
+if (props.profile?.shop_mode && isStaff) sections.push({id:'address',label:'改址审核',icon:Tickets},{id:'knowledge',label:'本店语料',icon:Notebook},{id:'products',label:'本店商品',icon:Goods})
 const mobileDetail = ref(false)
 const changingRoom = ref(false)
 const roomMessages = ref(null)
@@ -582,6 +583,7 @@ watch(selectedTicketId, () => {
   <nav v-if="isStaff" class="staff-sections" aria-label="坐席工作区"><button v-for="section in sections" :key="section.id" :aria-pressed="staffTab === section.id" @click="changeSection(section.id)"><component :is="section.icon"/>{{ section.label }}<span v-if="section.id === 'inbox' && pendingRooms.length" :key="pendingIds" class="waiting-badge" aria-hidden="true">{{ pendingRooms.length }}</span></button>
     <span role="status" class="sr-queue">{{ pendingRooms.length ? pendingRooms.length + ' 位客户等待接入' : '暂无待接入客户' }}</span></nav>
   <AddressReview v-if="staffTab === 'address'" />
+  <ShopProductDesk v-else-if="staffTab === 'products'" />
   <KnowledgeLibrary staff v-else-if="staffTab === 'knowledge'" :shop="profile.shop_id" />
   <section v-else class="tickets-layout" :class="{'mobile-detail': mobileDetail, 'review-only': staffTab === 'review'}">
     <aside v-if="staffTab !== 'review'" class="panel ticket-queue">
@@ -739,8 +741,8 @@ watch(selectedTicketId, () => {
 
 .staff-shell {max-width:1440px;background:#f7f7f5;color:#222621;--primary:#a43b30;--primary-soft:#f8eae5;--border:#e3e4df;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
 .staff-shell .brand-mark,.staff-shell .primary-button{background:#a43b30;color:white}
-.staff-sections{display:flex;align-self:flex-start;gap:2px;background:#eaeae7;padding:4px;border-radius:12px}
-.staff-sections button,.staff-back{display:inline-flex;align-items:center;gap:7px;padding:0 16px;min-height:42px;background:transparent;border:0;border-radius:9px;color:inherit;cursor:pointer}
+.staff-sections{display:flex;flex-wrap:wrap;align-self:flex-start;gap:2px;background:#eaeae7;padding:4px;border-radius:12px}
+.staff-sections button,.staff-back{display:inline-flex;align-items:center;gap:7px;padding:0 16px;min-height:42px;white-space:nowrap;background:transparent;border:0;border-radius:9px;color:inherit;cursor:pointer}
 .staff-sections svg,.staff-back svg{width:17px}.staff-sections button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #151c201a;font-weight:650}
 .staff-shell .panel{border-radius:16px;background:white}.staff-shell .tickets-layout{grid-template-columns:minmax(255px,1fr) minmax(0,2.3fr)}
 .staff-shell .review-only{grid-template-columns:1fr}.staff-welcome{margin:auto;text-align:center;padding:48px 16px;color:#68706a}.staff-welcome svg{width:36px;color:#a43b30}.staff-welcome h2{font-size:20px;color:#272c28}

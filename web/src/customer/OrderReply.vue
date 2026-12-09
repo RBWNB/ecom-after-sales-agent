@@ -13,7 +13,7 @@ const receipt = computed(() => {
 })
 // 已保存的会话使用业务系统生成的回执文案，严格匹配后展示历史快照。
 const refund = computed(() => {
-  const value = /^模拟退款申请 ([a-f0-9-]{36}) (已创建|已存在|已补充资料)，金额 ¥(\d+\.\d{2})，状态 ([^。]+)。$/.exec(props.text)
+  const value = /^模拟退款申请 ((?:RF\d{8}-[A-F0-9]{16})|[a-f0-9-]{36}|RF-[A-F0-9]{8}) (已创建|已存在|已补充资料)，金额 ¥(\d+\.\d{2})，状态 ([^。]+)。$/.exec(props.text)
   return value ? {id:value[1],title:'模拟退款申请' + value[2],amount:value[3],status:value[4]} : null
 })
 </script>

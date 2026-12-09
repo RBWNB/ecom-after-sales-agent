@@ -1,5 +1,6 @@
 package edu.demo.aftersales.service.business;
 
+import edu.demo.aftersales.service.BusinessNumber;
 import static edu.demo.aftersales.service.business.RefundReviews.conflict;
 import static edu.demo.aftersales.service.business.RefundReviews.customer;
 import static edu.demo.aftersales.service.business.RefundReviews.operationKey;
@@ -78,7 +79,7 @@ public class StaffRefundForms {
             if (!thread.equals(form.get("thread_id"))) throw conflict("请在原会话继续填写此订单的退款表单");
             id = value(form, "form_id");
         } else {
-            id = UUID.randomUUID().toString();
+            id = BusinessNumber.next("F");
             jdbc.update("""
                     insert into staff_refund_form(form_id,handoff_id,customer_id,order_id,thread_id,sender_id)
                     values(?,?,?,?,?,?)

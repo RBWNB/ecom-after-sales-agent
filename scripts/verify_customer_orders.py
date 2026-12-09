@@ -141,7 +141,7 @@ def main():
                 "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             }, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "17"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "18"
             sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
                 "after_sales_agent.api:app", "--port", str(ports[1]), "--no-access-log"], {
@@ -247,6 +247,20 @@ def main():
             shipment_path = "/api/customer/orders/MC12010462/shipment-card"
             assert lin.post(shipment_path,params={"thread_id":thread}).status_code == 404
             assert zhou.post(shipment_path,params={"thread_id":historical}).status_code == 404
+            products = "/api/staff/products"
+            qinghe, muchuan = staff[0][0], staff[2][0]
+            assert admin.get(products).status_code == lin.get(products).status_code == 403
+            qinghe_rows = qinghe.get(products).raise_for_status().json()
+            muchuan_rows = muchuan.get(products).raise_for_status().json()
+            assert len(qinghe_rows) == 2 and len(muchuan_rows) == 1
+            product = muchuan_rows[0]
+            payload = {"listed":False,"version":product["version"]}
+            product_path = products + "/" + product["product_id"]
+            assert qinghe.patch(product_path,json=payload).status_code == 404
+            assert muchuan.patch(product_path,json=payload).status_code == 204
+            assert muchuan.patch(product_path,json=payload).status_code == 409
+            subprocess.run([*browser_command,"products"],check=True,cwd=run,
+                           env={**browser_env,"STORE_STAFF_PASSWORD":passwords["muchuan-one"]})
             if args.documents:
                 verify_shop_documents(staff,lin,zhou,args.live_shop_rag)
             key = str(uuid4())
@@ -299,16 +313,18 @@ def main():
                 subprocess.run([*browser_command,"refund"],check=True,cwd=run,
                                env={**browser_env,"STORE_PASSWORD":passwords["buyer-zhou"],"STORE_STAFF_PASSWORD":passwords["muchuan-one"]})
                 assert sql("SELECT COUNT(*) FROM refund_application WHERE order_id='MC12010999'") == "2"
-            print("V17、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+                assert sql("SELECT COUNT(*) FROM refund_application WHERE order_id='MC12010999' AND refund_id REGEXP '^RF[0-9]{8}-[0-9A-F]{16}$'") == "2"
+            print("V18、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve and not args.live_shop_rag:
                 # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
-                sql("""INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at)
-                       VALUES ('MC-DEMO-REFUND','store-customer-a','林间阅读灯（退款演示）',219,'WAITING_FOR_DELIVERY',
+                sql("""SET @demo_order=concat('O',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16)));
+                       INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at)
+                       VALUES (@demo_order,'store-customer-a','林间阅读灯（退款演示）',219,'WAITING_FOR_DELIVERY',
                                UTC_TIMESTAMP()-INTERVAL 5 DAY,UTC_TIMESTAMP(),UTC_TIMESTAMP());
                        INSERT INTO store_order_detail(order_id,shop_id,variant,photo_key)
-                       VALUES ('MC-DEMO-REFUND','muchuan','模拟物流停滞','lamp');
+                       VALUES (@demo_order,'muchuan','模拟物流停滞','lamp');
                        INSERT INTO order_logistics(order_id,logistics_status,last_event_at,last_event_summary,updated_at)
-                       VALUES ('MC-DEMO-REFUND','STALLED',UTC_TIMESTAMP()-INTERVAL 80 HOUR,'模拟包裹停滞超过72小时',UTC_TIMESTAMP());""")
+                       VALUES (@demo_order,'STALLED',UTC_TIMESTAMP()-INTERVAL 80 HOUR,'模拟包裹停滞超过72小时',UTC_TIMESTAMP());""")
             if args.serve:
                 credentials = run / "customer-login.txt"
                 with open(credentials, "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as file:

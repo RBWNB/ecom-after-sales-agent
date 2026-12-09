@@ -750,3 +750,30 @@ CREATE TABLE storefront_shipment_card (
     FOREIGN KEY (order_id) REFERENCES store_order_detail(order_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 -- @end
+
+-- @migration portal V18__shop_products.sql
+CREATE TABLE shop_product (
+    product_id VARCHAR(36) PRIMARY KEY,
+    shop_id VARCHAR(40) NOT NULL,
+    name VARCHAR(160) NOT NULL,
+    variant VARCHAR(120) NOT NULL,
+    description VARCHAR(500) NOT NULL,
+    photo_key VARCHAR(40),
+    price DECIMAL(12,2) NOT NULL,
+    listed BOOLEAN NOT NULL DEFAULT true,
+    version INT NOT NULL DEFAULT 1,
+    updated_at DATETIME(6) NOT NULL,
+    CONSTRAINT fk_shop_product_shop FOREIGN KEY (shop_id) REFERENCES service_shop(shop_id),
+    INDEX idx_shop_product(shop_id,name,product_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+INSERT INTO shop_product(product_id,shop_id,name,variant,description,photo_key,price,updated_at)
+SELECT concat('P',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16))),
+       s.shop_id,p.name,p.variant,p.description,p.photo,p.price,utc_timestamp(6)
+FROM service_shop s JOIN (
+    SELECT 'qinghe' AS shop_id, '云听 Air 无线降噪耳机' AS name, '云雾白 · 标准版' AS variant,
+           '无线降噪耳机，配充电盒。' AS description, 'earbuds' AS photo, 329.00 AS price
+    UNION ALL SELECT 'qinghe','原野 68 无线机械键盘','燕麦色 · 线性轴','68 键紧凑布局，支持无线连接。','keyboard',459.00
+    UNION ALL SELECT 'muchuan','林间 LED 阅读台灯','鼠尾草绿 · 可调光','桌面阅读灯，支持亮度调节。','lamp',219.00
+) p ON p.shop_id=s.shop_id;
+-- @end
