@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { Box, Position, Van } from '@element-plus/icons-vue'
+import { Box, Position, Van, Wallet } from '@element-plus/icons-vue'
 import { useHandoff } from '../useHandoff.js'
 import { stopLabel } from './demo-routes.js'
 import CustomerRefundForms from '../CustomerRefundForms.vue'
@@ -175,8 +175,8 @@ onBeforeUnmount(() => {
     <template #composer><div class="composer">
       <p v-if="error || notice || syncError" role="alert">{{ error || notice || syncError }} <button class="secondary" @click="open">重新读取</button></p>
       <form v-if="approval" class="refund-preview approval-editor" @submit.prevent="flow.resume('confirm',refundReason,refundNotes)">
-        <strong>{{ previewStatusTitle(approvalPreviewStatus(approval,now)) }}</strong>
-        <span>{{ approval.refund_draft.order_id }} · ¥{{ Number(approval.refund_draft.amount).toFixed(2) }}</span>
+        <header><Wallet aria-hidden="true"/><strong>{{ previewStatusTitle(approvalPreviewStatus(approval,now)) }}</strong></header>
+        <div class="approval-order"><span>订单 {{ approval.refund_draft.order_id }}</span><b>¥{{ Number(approval.refund_draft.amount).toFixed(2) }}</b></div>
         <template v-if="canConfirmApproval(approval,now)">
           <label>退款原因<input v-model.trim="refundReason" maxlength="60" required></label>
           <label>补充说明<input v-model="refundNotes" maxlength="200"></label>
@@ -197,6 +197,14 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.approval-editor{display:grid;gap:6px;max-height:34dvh;overflow:auto}.approval-editor label{display:grid;grid-template-columns:5em 1fr;align-items:center}.approval-editor input{min-width:0;padding:6px}.approval-editor button{margin-right:6px}
+
+.approval-editor{display:grid;gap:9px;max-height:44dvh;overflow:auto;padding:12px;background:#fbf8f5;border-color:#eadbd3}
+.approval-editor header,.approval-order{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.approval-editor header svg{width:18px;height:18px;color:#a2362d}
+.approval-order{justify-content:space-between;font-size:.84rem}.approval-order b{font-size:1.25rem;font-variant-numeric:tabular-nums}
+.approval-editor label{display:grid;grid-template-columns:5em minmax(0,1fr);align-items:center;font-size:.84rem}
+.approval-editor input{min-width:0;padding:8px;border:1px solid #b8c1b8;border-radius:8px;background:white;font:inherit}
+.approval-editor button{margin:0 6px 4px 0;padding:7px 10px;min-height:38px}.approval-editor small{color:#59645d}
+
 .shop-faq-dialog{width:min(520px,94vw);max-height:80dvh;overflow:auto;border:0;border-radius:16px;padding:16px}.shop-faq-dialog::backdrop{background:#16211955}.shop-faq-dialog header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
 </style>

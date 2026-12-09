@@ -1,5 +1,6 @@
 <script setup>
 import {computed} from 'vue'
+import RefundCard from './RefundCard.vue'
 const props = defineProps({text:String, order:Object})
 const labels = {DELIVERED:'已签收',WAITING_FOR_DELIVERY:'待收货',CANCELLED:'已取消'}
 // 使用本轮回执的金额、状态与付款时间，以保留历史快照。
@@ -10,9 +11,15 @@ const receipt = computed(() => {
   return {status:labels[match[2]],item:match[3],amount:match[4],paid:Number.isNaN(+paid) ? match[5] :
     paid.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})}
 })
+// 已保存的会话使用业务系统生成的回执文案，严格匹配后展示历史快照。
+const refund = computed(() => {
+  const value = /^模拟退款申请 ([a-f0-9-]{36}) (已创建|已存在|已补充资料)，金额 ¥(\d+\.\d{2})，状态 ([^。]+)。$/.exec(props.text)
+  return value ? {id:value[1],title:'模拟退款申请' + value[2],amount:value[3],status:value[4]} : null
+})
 </script>
 <template>
-  <article v-if="receipt" class="receipt" aria-label="订单查询结果">
+  <RefundCard v-if="refund" v-bind="refund" />
+  <article v-else-if="receipt" class="receipt" aria-label="订单查询结果">
     <header><strong>订单详情</strong><span>{{ receipt.status }}</span></header>
     <div class="product"><img v-if="order.photo" :src="order.photo" alt=""><section><b>{{ receipt.item }}</b><small>{{ order.variant }}</small></section></div>
     <dl><dt>实付金额</dt><dd><strong>¥{{ receipt.amount }}</strong></dd><dt>订单号</dt><dd>{{ order.id }}</dd><dt>付款时间</dt><dd>{{ receipt.paid }}</dd></dl>

@@ -1,11 +1,13 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import RefundCard from './customer/RefundCard.vue'
 import { refundRequest, reviewStatus } from './refundReviewTransport.js'
 
 const props = defineProps({ thread: String, order: String, pending: Boolean, busy: Boolean, latestEvent: Number })
 const emit = defineEmits(['prepared', 'review-changed'])
 const forms = ref([])
 const reviews = ref([])
+const openForms = computed(() => forms.value.filter(form => form.status === 'OPEN'))
 const editor = ref(null)
 const activeEditor = computed(() => {
   const current = editor.value
@@ -91,26 +93,44 @@ onBeforeUnmount(() => { ++revision; clearInterval(timer) })
 </script>
 
 <template>
-  <section v-if="forms.length || reviews.length || message" class="refund-workspace customer-refunds" aria-label="退款表单与审核结果">
-    <h2>退款表单与审核结果</h2>
-    <article v-for="form in forms.filter(item => item.status === 'OPEN')" :key="form.form_id" class="summary-card">
-      <p>人工退款表单 · 订单 {{ form.order_id }}</p>
-      <button type="button" :disabled="working || busy || pending" @click="edit(form, false)">填写退款表单</button>
-      <button type="button" :disabled="working || busy || pending" @click="cancel(form)">撤销未提交表单</button>
+  <section v-if="openForms.length || reviews.length || message" class="customer-refunds" aria-label="退款表单与审核结果">
+    <h2>退款进度</h2>
+    <RefundCard v-for="form in openForms" :key="form.form_id" title="人工退款表单" status="待填写" :order="form.order_id">
+      <div class="form-actions">
+        <button class="refund-primary" type="button" :disabled="working || busy || pending" @click="edit(form, false)">填写退款表单</button>
+        <button type="button" :disabled="working || busy || pending" @click="cancel(form)">撤销未提交表单</button>
+      </div>
       <p v-if="pending">请先处理当前会话的退款确认卡。</p>
-    </article>
-    <article v-for="item in reviews" :key="item.refund_id" class="summary-card">
-      <strong>{{ reviewStatus(item.status) }}</strong>
-      <p>{{ item.refund_id }} · ¥{{ Number(item.amount).toFixed(2) }}</p>
+    </RefundCard>
+    <RefundCard v-for="item in reviews" class="summary-card" :key="item.refund_id" title="模拟退款申请"
+      :status="reviewStatus(item.status)" :tone="item.status" :id="item.refund_id" :amount="item.amount">
       <p v-if="item.status === 'APPROVED'">模拟结果，未执行真实打款。</p>
       <p v-if="item.customer_message">{{ item.customer_message }}</p>
-      <button v-if="item.status === 'NEEDS_INFO'" type="button" :disabled="working || busy || pending" @click="edit(item, true)">补充退款资料</button>
-    </article>
+      <button v-if="item.status === 'NEEDS_INFO'" class="refund-primary" type="button"
+        :disabled="working || busy || pending" @click="edit(item, true)">补充退款资料</button>
+    </RefundCard>
     <form v-if="activeEditor && !pending" @submit.prevent="prepare">
+      <h3>{{ activeEditor.supplement ? '补充退款资料' : '填写退款表单' }}</h3>
       <label>表单退款原因<input v-model="reason" required maxlength="60"></label>
       <label>表单补充说明<textarea v-model="notes" maxlength="200" rows="2" /></label>
-      <button type="submit" :disabled="working || busy || !reason.trim()">核验并查看确认卡</button>
+      <div class="form-actions">
+        <button class="refund-primary" type="submit" :disabled="working || busy || !reason.trim()">核验并查看确认卡</button>
+        <button type="button" :disabled="working" @click="editor=null">收起</button>
+      </div>
     </form>
     <p v-if="message" role="alert">{{ message }}</p>
   </section>
 </template>
+
+<style scoped>
+.customer-refunds{display:grid;justify-items:start;gap:9px;background:transparent;border:0;margin:16px 0;min-width:0}
+h2,h3{margin:0;font-size:.88rem;font-weight:650;color:#414c44}
+p{font-size:.85rem;color:#505a53;margin:0 0 6px;overflow-wrap:anywhere}
+.form-actions{display:flex;flex-wrap:wrap;gap:6px}
+button{padding:8px 12px;min-height:40px;border:1px solid #dadfd8;border-radius:9px;background:#f5f6f3;color:#37433b;font:inherit;font-size:.83rem;cursor:pointer}
+.refund-primary{background:#a2362d;color:white;border-color:#a2362d;font-weight:650}
+button:disabled{opacity:.48;cursor:default}
+form{box-sizing:border-box;display:grid;gap:10px;width:min(100%,400px);padding:14px;border:1px solid #dcdfda;border-radius:14px;background:white}
+label{display:grid;gap:4px;font-size:.84rem}
+input,textarea{box-sizing:border-box;width:100%;padding:8px 10px;border:1px solid #b8c1b8;border-radius:8px;background:#fafbf9;font:inherit;color:inherit}
+</style>
