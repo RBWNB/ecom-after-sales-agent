@@ -141,7 +141,7 @@ def main():
                 "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             }, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "16"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "17"
             sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
                 "after_sales_agent.api:app", "--port", str(ports[1]), "--no-access-log"], {
@@ -209,9 +209,11 @@ def main():
             address = "/api/customer/orders/MC12010462/address"
             queue = "/api/staff/address-requests"
             assert zhou.get(address).status_code == 404
-            assert lin.post("/api/customer/orders/QH12050318/address",json={"stop":82}).status_code == 409
-            assert lin.post(address,json={"stop":82}).status_code == 204
-            assert lin.post(address,json={"stop":91}).status_code == 409
+            assert lin.post("/api/customer/orders/QH12050318/address",json={"stop":82,"threadId":thread}).status_code == 409
+            assert lin.post(address,json={"stop":82,"threadId":thread}).status_code == 404
+            assert zhou.get(address,params={"thread_id":historical}).status_code == 404
+            assert lin.post(address,json={"stop":82,"threadId":historical}).status_code == 204
+            assert lin.post(address,json={"stop":91,"threadId":historical}).status_code == 409
             assert not staff[0][0].get(queue).raise_for_status().json()
             review = queue + "/" + str(staff[2][0].get(queue).raise_for_status().json()[0]["id"])
             approval = {"approve":True,"reason":""}
@@ -227,6 +229,24 @@ def main():
             subprocess.run([*browser_command,"address"],check=True,cwd=run,
                            env={**browser_env,"STORE_STAFF_PASSWORD":passwords["muchuan-one"]})
             assert lin.get(address).json()["stop"] == 82
+            # 同买家、同订单的另一条会话只能读订单现状，无法读取原会话卡片和通知。
+            async def new_thread():
+                store = SessionStore(run / "store.sqlite")
+                await store.initialize()
+                try:
+                    row = await store.create_session(owner_id="store-customer-a",order_id="MC12010462")
+                    return row["thread_id"]
+                finally:
+                    await store.close()
+            other_thread = asyncio.run(new_thread())
+            other_chat = lin.get(address,params={"thread_id":other_thread}).raise_for_status().json()
+            assert other_chat["stop"] == 82 and not other_chat["requests"] and "shipment" not in other_chat
+            history = lin.get(address,params={"thread_id":historical}).raise_for_status().json()
+            assert history["shipment"]["order_id"] == "MC12010462"
+            assert [r["status"] for r in history["requests"]] == ["APPROVED","REJECTED"]
+            shipment_path = "/api/customer/orders/MC12010462/shipment-card"
+            assert lin.post(shipment_path,params={"thread_id":thread}).status_code == 404
+            assert zhou.post(shipment_path,params={"thread_id":historical}).status_code == 404
             if args.documents:
                 verify_shop_documents(staff,lin,zhou,args.live_shop_rag)
             key = str(uuid4())
@@ -279,7 +299,7 @@ def main():
                 subprocess.run([*browser_command,"refund"],check=True,cwd=run,
                                env={**browser_env,"STORE_PASSWORD":passwords["buyer-zhou"],"STORE_STAFF_PASSWORD":passwords["muchuan-one"]})
                 assert sql("SELECT COUNT(*) FROM refund_application WHERE order_id='MC12010999'") == "2"
-            print("V16、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            print("V17、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve and not args.live_shop_rag:
                 # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
                 sql("""INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at)

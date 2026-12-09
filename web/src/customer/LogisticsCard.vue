@@ -186,7 +186,7 @@ onBeforeUnmount(stopReplay)
     <details v-if="hasRoute"><summary>查看路线详情</summary><div class="itinerary">{{ route.originLabel }} → <template v-if="stop === 100">{{ route.roads.join(' → ') }} → </template>{{ stopLabel(snapshot.order_id,stop) }}<small>高德驾车规划 · 约 {{ (route.distanceMeters * stop / 100 / 1000).toFixed(1) }} 公里</small><a v-if="stop === 100" :href="route.mapUrl" target="_blank" rel="noopener noreferrer">在高德地图查看路线 ↗</a></div></details>
     <section v-if="address && route" class="destination">
       <span>收货点 · {{ stopLabel(snapshot.order_id,stop) }}</span>
-      <p v-if="address.requests[0]?.status === 'PENDING'">等待本店审核 · {{ stopLabel(snapshot.order_id,address.requests[0].requested_stop) }}</p>
+      <p v-if="address.pending">等待本店审核<template v-if="address.requests[0]?.status === 'PENDING'"> · {{ stopLabel(snapshot.order_id,address.requests[0].requested_stop) }}</template></p>
       <template v-else-if="address.eligible">
         <button v-if="!editing" class="secondary" @click="editing=true; selected=null">申请改址</button>
         <form v-else @submit.prevent="emit('apply',selected); editing=false">

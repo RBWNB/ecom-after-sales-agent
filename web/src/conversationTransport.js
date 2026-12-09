@@ -249,6 +249,7 @@ export function publicMessage(message) {
     faqStatus: message.faq_status || message.faqStatus,
     citations: Array.isArray(message.citations) ? message.citations.map(publicCitation) : [],
     turn_id: message.turn_id,
+    ...(typeof message.timestamp === 'string' ? { timestamp: message.timestamp } : {}),
     ...(Number.isInteger(message.sequence) ? { sequence: message.sequence } : {}),
   }
 }

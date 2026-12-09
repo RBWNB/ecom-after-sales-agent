@@ -278,6 +278,12 @@ async def open_order_session(request: SessionRequest):
     return public_session(row)
 
 
+@app.get("/internal/storefront/sessions/{thread_id}/scope", status_code=204)
+async def verify_storefront_scope(thread_id: str, user_id: str, order_id: str):
+    """Let Java verify the current order owns the chat before writing delivery history."""
+    await app.state.conversations.get(thread_id, user_id, order_id)
+
+
 @app.get("/internal/storefront/recent")
 async def recent_order_sessions(user_id: str):
     return await app.state.session_store.recent_order_sessions(user_id)

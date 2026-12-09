@@ -737,3 +737,16 @@ CREATE TABLE delivery_address_request (
     INDEX idx_address_order(order_id,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 -- @end
+
+-- @migration portal V17__storefront_delivery_history.sql
+ALTER TABLE delivery_address_request ADD COLUMN thread_id VARCHAR(80) NULL,
+    ADD INDEX idx_address_thread(order_id,thread_id,id);
+
+CREATE TABLE storefront_shipment_card (
+    order_id VARCHAR(40) NOT NULL,
+    thread_id VARCHAR(80) NOT NULL,
+    shown_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (order_id,thread_id),
+    FOREIGN KEY (order_id) REFERENCES store_order_detail(order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- @end

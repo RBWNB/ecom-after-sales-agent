@@ -95,8 +95,12 @@ async function verifyAddress(browser) {
   await map.getByText('76%',{exact:true}).waitFor()
   const current = await marker.evaluate(el => [el.cx.baseVal.value,el.cy.baseVal.value])
   assert.ok(Math.hypot(original[0]-current[0],original[1]-current[1]) < 0.01)
-  await buyer.reload()
-  await map.getByText('收货点 · 南京 · 沿线服务站',{exact:true}).waitFor()
+  const anotherDevice = await browser.newPage({viewport:{width:1097,height:828}})
+  await signIn(anotherDevice)
+  await anotherDevice.goto(buyer.url())
+  await anotherDevice.locator('.shipment').getByText('收货点 · 南京 · 沿线服务站',{exact:true}).waitFor()
+  await anotherDevice.getByText(/已申请改送至南京/).last().waitFor()
+  await anotherDevice.getByText(/改址已通过/).waitFor()
 }
 async function verifyRefund(browser) {
   const buyer = await browser.newPage({viewport:{width:390,height:844}})

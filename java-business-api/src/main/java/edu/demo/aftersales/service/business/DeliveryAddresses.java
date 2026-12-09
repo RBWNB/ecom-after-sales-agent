@@ -1,5 +1,6 @@
 package edu.demo.aftersales.service.business;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,7 +29,8 @@ public class DeliveryAddresses {
 
     private Map<String,Object> order(String id, String owner, boolean lock) {
         String query = """
-                select d.delivery_stop,d.shop_id,o.customer_id,o.order_status,l.logistics_status
+                select d.delivery_stop,o.order_id,o.order_status,l.logistics_status,l.last_event_summary,
+                       date_format(l.last_event_at,'%Y-%m-%dT%H:%i:%sZ') last_event_at
                 from store_order_detail d join sales_order o using(order_id)
                 left join order_logistics l using(order_id) where d.order_id=?
                 """;
@@ -48,25 +50,59 @@ public class DeliveryAddresses {
     }
 
     @Transactional(readOnly=true)
-    public Map<String,Object> customer(String owner, String id) {
-        var row = order(id,owner,false);
-        return Map.of("stop",row.get("delivery_stop"),"eligible",eligible(id,row),"requests",jdbc.queryForList("""
-                select id,previous_stop,requested_stop,status,reason from delivery_address_request
-                where order_id=? order by id desc
-                """,id));
+    public Map<String,Object> customer(String owner, String id, String thread) {
+        return history(id,thread,order(id,owner,false));
     }
 
     @Transactional
-    public void apply(String owner, String id, int stop) {
+    public Map<String,Object> showShipment(String owner, String id, String thread) {
+        var row = order(id,owner,true);
+        jdbc.update("""
+                insert into storefront_shipment_card(order_id,thread_id,shown_at)
+                values(?,?,utc_timestamp(6)) on duplicate key update shown_at=utc_timestamp(6)
+                """,id,thread);
+        return history(id,thread,row);
+    }
+
+    private Map<String,Object> history(String id, String thread, Map<String,Object> order) {
+        var result = new LinkedHashMap<String,Object>();
+        result.put("stop",order.get("delivery_stop"));
+        result.put("eligible",eligible(id,order));
+        result.put("pending",Boolean.TRUE.equals(jdbc.queryForObject("""
+                select exists(select 1 from delivery_address_request where order_id=? and status='PENDING')
+                """,Boolean.class,id)));
+        String query = """
+                select id,previous_stop,requested_stop,status,reason,
+                       date_format(created_at,'%Y-%m-%dT%H:%i:%s.%fZ') created_at,
+                       date_format(reviewed_at,'%Y-%m-%dT%H:%i:%s.%fZ') reviewed_at
+                from delivery_address_request where order_id=?
+                """;
+        result.put("requests",thread == null ? jdbc.queryForList(query + " order by id desc",id)
+                : jdbc.queryForList(query + " and thread_id=? order by id desc",id,thread));
+        if (thread != null) {
+            var shown = jdbc.queryForList("""
+                    select date_format(shown_at,'%Y-%m-%dT%H:%i:%s.%fZ') from storefront_shipment_card
+                    where order_id=? and thread_id=?
+                    """,String.class,id,thread);
+            if (!shown.isEmpty()) {
+                result.put("shipment_at",shown.getFirst());
+                result.put("shipment",order);
+            }
+        }
+        return result;
+    }
+
+    @Transactional
+    public void apply(String owner, String id, int stop, String thread) {
         var row = order(id,owner,true);
         if (!STOPS.contains(stop)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         if (!eligible(id,row) || row.get("delivery_stop").equals(stop)
                 || jdbc.queryForObject("select count(*) from delivery_address_request where order_id=? and status='PENDING'",Integer.class,id)>0)
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         jdbc.update("""
-                insert into delivery_address_request(order_id,previous_stop,requested_stop,created_at)
-                values(?,?,?,utc_timestamp(6))
-                """,id,row.get("delivery_stop"),stop);
+                insert into delivery_address_request(order_id,previous_stop,requested_stop,thread_id,created_at)
+                values(?,?,?,?,utc_timestamp(6))
+                """,id,row.get("delivery_stop"),stop,thread);
     }
 
     public List<Map<String,Object>> queue(String actor) {

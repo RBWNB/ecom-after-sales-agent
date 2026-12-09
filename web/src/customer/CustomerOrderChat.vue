@@ -46,27 +46,22 @@ async function reception() {
   finally {requesting.value = false}
 }
 const faqDialog = ref(null), faqOpen = ref(false)
-const shipment = ref(null)
+const legacyShipment = ref(null)
 const readingShipment = ref(false)
-const shipmentAfter = ref('')
 const address = ref(null)
-const addressPath = '/api/customer/orders/' + encodeURIComponent(props.order.id) + '/address'
-let addressSequence = 0, addressAvailable = true
+const orderPath = '/api/customer/orders/' + encodeURIComponent(props.order.id)
+const orderThread = () => '?thread_id=' + encodeURIComponent(threadId.value)
+let addressSequence = 0
+
 async function refreshAddress() {
-  if (!addressAvailable || !props.shopMode || !props.order.shopRegistered) return
+  if (!props.shopMode || !props.order.shopRegistered || !threadId.value) return
   const sequence = ++addressSequence
-  try {
-    const data = await portalRequest(addressPath)
-    if (sequence === addressSequence) address.value = data
-  } catch (e) {
-    // 旧版预览服务仍提供聊天和物流，但没有改址接口。
-    if (e.status === 404) { addressAvailable = false; return }
-    throw e
-  }
+  const data = await portalRequest(orderPath + '/address' + orderThread())
+  if (sequence === addressSequence) address.value = data
 }
 async function applyAddress(stop) {
   try {
-    await portalRequest(addressPath,{method:'POST',body:{stop}})
+    await portalRequest(orderPath + '/address',{method:'POST',body:{stop,threadId:threadId.value}})
     await refreshAddress()
   } catch (e) {
     error.value = e.status === 409 ? '订单或改址申请已变化，请核对最新状态。' : e.message
@@ -74,48 +69,50 @@ async function applyAddress(stop) {
   }
 }
 const lines = computed(() => {
-  const rows = messages.value.map(m => ({ id: m.id, who: m.role === 'operator' ? 'staff' : m.role, text: m.text, citations: m.citations }))
-  if (shipment.value) {
-    const index = rows.findIndex(row => row.id === shipmentAfter.value)
-    rows.splice(index + 1, 0, {who: 'assistant', shipment: shipment.value})
-  }
+  const rows = messages.value.map(m => ({ id:m.id, who:m.role === 'operator' ? 'staff' : m.role,
+    text:m.text, citations:m.citations, timestamp:m.timestamp }))
   const saved = new Set(rows.map(row => row.id))
   for (const event of humanEvents.value) {
-    if (!saved.has('handoff:' + event.event_id)) rows.push({
-      who: {CUSTOMER:'user', AGENT:'staff', SYSTEM:'system'}[event.sender_role], text:event.content
+    const id = 'handoff:' + event.event_id
+    if (!saved.has(id)) rows.push({
+      id, who:{CUSTOMER:'user', AGENT:'staff', SYSTEM:'system'}[event.sender_role],
+      text:event.content, timestamp:event.created_at,
     })
   }
-  for (const entry of [...(address.value?.requests ?? [])].reverse()) {
-    const place = stopLabel(props.order.id, entry.requested_stop)
-    const text = entry.status === 'PENDING' ? '已申请改送至' + place + '，等待本店审核。'
-      : entry.status === 'APPROVED' ? '改址已通过，收货点已更新为' + place + '。'
-      : '改址未通过 · ' + entry.reason
-    rows.push({id:'address-' + entry.id, who:'system',text})
+
+  const delivery = address.value
+  const events = []
+  if (delivery?.shipment) events.push({id:'shipment',who:'assistant',shipment:delivery.shipment,timestamp:delivery.shipment_at})
+  for (const entry of delivery?.requests ?? []) {
+    const place = stopLabel(props.order.id,entry.requested_stop)
+    events.push({id:'address-applied-' + entry.id,who:'system',timestamp:entry.created_at,
+      text:'已申请改送至' + place + '，等待本店审核。'})
+    if (entry.reviewed_at) events.push({id:'address-reviewed-' + entry.id,who:'system',timestamp:entry.reviewed_at,
+      text:entry.status === 'APPROVED' ? '改址已通过，收货点已更新为' + place + '。' : '改址未通过 · ' + entry.reason})
   }
+  // 保持已有消息的服务端顺序，只按时间插入物流事件和通知。
+  for (const event of events.sort((a,b) => Date.parse(b.timestamp)-Date.parse(a.timestamp))) {
+    const index = rows.findIndex(row => Date.parse(row.timestamp) > Date.parse(event.timestamp))
+    rows.splice(index === -1 ? rows.length : index,0,event)
+  }
+  if (legacyShipment.value) rows.push({id:'legacy-shipment',who:'assistant',shipment:legacyShipment.value})
   return rows
 })
-let addressTimer, refreshTimer
-function shipmentKey() {
-  return 'shipment-view/' + props.order.id + '/' + threadId.value
-}
-async function showShipment(restore = false) {
-  if (readingShipment.value) return
+let addressTimer
+async function showShipment() {
+  if (readingShipment.value || !threadId.value) return
   readingShipment.value = true
   error.value = ''
   try {
-    const orders = await portalRequest('/api/customer/orders')
-    const row = orders.find(item => item.order_id === props.order.id)
-    if (!row) throw new Error('未找到本人订单。')
-    // 旧版演示服务只返回订单状态，仅对已知演示夹具补充显示状态。
-    if (!('logistics_status' in row)) {
-      if (row.order_status === 'DELIVERED') row.logistics_status = 'DELIVERED'
-      else if (row.order_id === 'MC12010462' && row.order_status === 'WAITING_FOR_DELIVERY') row.logistics_status = 'IN_TRANSIT'
+    if (props.shopMode && props.order.shopRegistered) {
+      ++addressSequence
+      address.value = await portalRequest(orderPath + '/shipment-card' + orderThread(),{method:'POST'})
+      ++addressSequence
+    } else {
+      // 未绑定店铺的历史订单沿用只读物流展示。
+      const orders = await portalRequest('/api/customer/orders')
+      legacyShipment.value = orders.find(item => item.order_id === props.order.id) || null
     }
-    if (!restore) {
-      shipmentAfter.value = messages.value.at(-1)?.id || ''
-      if (threadId.value) sessionStorage.setItem(shipmentKey(), shipmentAfter.value)
-    }
-    shipment.value = row
   } catch (e) {
     error.value = e.message
   } finally {
@@ -127,10 +124,7 @@ async function open() {
   if (props.thread) await flow.selectSession(props.thread)
   else await flow.createSession()
   await flow.refreshSessions()
-  if (threadId.value && sessionStorage.getItem(shipmentKey()) !== null) {
-    shipmentAfter.value = sessionStorage.getItem(shipmentKey())
-    await showShipment(true)
-  }
+  await refreshAddress().catch(e => { error.value = e.message })
   emit('refresh')
 }
 async function send(text) {
@@ -150,16 +144,12 @@ async function send(text) {
 onMounted(() => {
   open()
   const pollAddress = () => refreshAddress().catch(e => {error.value = e.message})
-  pollAddress()
   addressTimer = setInterval(() => { if (!document.hidden) pollAddress() },5000)
-  refreshTimer = setInterval(() => {
-    if (shipment.value && !document.hidden) showShipment(true)
-  }, 60000)
 })
 onBeforeUnmount(() => {
   clearInterval(approvalClock)
   clearInterval(addressTimer)
-  clearInterval(refreshTimer)
+  ++addressSequence
   flow.dispose()
 })
 </script>
@@ -189,7 +179,7 @@ onBeforeUnmount(() => {
       <dialog ref="faqDialog" class="shop-faq-dialog" aria-label="本店常见问题" @close="faqOpen=false">
         <header><strong>本店常见问题</strong><button class="secondary" @click="faqDialog.close()">关闭</button></header>
         <ShopFaqs v-if="faqOpen" :order="order.id" /></dialog>
-      <div class="quick-actions"><button v-if="shopMode && order.shopRegistered" @click="faqOpen=true; faqDialog.showModal()">本店常见问题</button><button v-if="shopMode && shopOrders[0]?.shopRegistered && room?.status !== 'ACTIVE'" :disabled="requesting || busy || !!approval || !!question || !threadId" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="!canChat || !!question" @click="send('查询订单状态')"><Box />查订单</button><button :disabled="readingShipment" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
+      <div class="quick-actions"><button v-if="shopMode && order.shopRegistered" @click="faqOpen=true; faqDialog.showModal()">本店常见问题</button><button v-if="shopMode && shopOrders[0]?.shopRegistered && room?.status !== 'ACTIVE'" :disabled="requesting || busy || !!approval || !!question || !threadId" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="!canChat || !!question" @click="send('查询订单状态')"><Box />查订单</button><button :disabled="readingShipment || !threadId" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
       <form class="write" @submit.prevent="send(draft)"><input v-model="draft" aria-label="咨询内容" maxlength="2000" :placeholder="question ? '补充所需信息' : '输入想咨询的问题'"><button class="send" :disabled="(human ? !connected || !!pending : !canChat) || !draft.trim()" aria-label="发送消息"><Position /></button></form>
       <small v-if="busy" role="status">正在同步会话…</small>
     </div></template>
