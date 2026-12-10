@@ -28,6 +28,10 @@
 !web/vite.config.js
 !web/src/
 !web/src/**
+!web/customer/
+!web/customer/**
+!web/prototype/
+!web/prototype/**
 !web/public/
 !web/public/**
 !outputs/

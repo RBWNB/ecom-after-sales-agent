@@ -4,6 +4,8 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/index.html web/vite.config.js ./
 COPY web/src ./src
+COPY web/customer ./customer
+COPY web/prototype ./prototype
 COPY web/public ./public
 RUN npm run build
 
