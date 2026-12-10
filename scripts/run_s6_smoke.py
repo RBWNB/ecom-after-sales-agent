@@ -226,7 +226,8 @@ def child_environment(ports=PORTS) -> tuple[dict[str, str], str]:
     if subprocess.check_output([node, "--version"], text=True).strip() != version:
         raise SmokeLaunchError("s6_smoke_locked_node_required")
     return {"PATH": f"{java_home}/bin:{Path(node).parent}:/usr/bin:/bin",
-            "JAVA_HOME": java_home, "LANG": "en_US.UTF-8", "TZ": "UTC"}, node
+            "JAVA_HOME": java_home, "LANG": "en_US.UTF-8", "TZ": "UTC",
+            "AFTER_SALES_AUTH_CAPTCHA_ENABLED": "false"}, node
 
 
 async def prepare_policy(client: httpx.AsyncClient, run: Path, runtime: SmokeRuntime) -> None:

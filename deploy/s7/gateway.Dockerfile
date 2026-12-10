@@ -4,6 +4,7 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/index.html web/vite.config.js ./
 COPY web/src ./src
+COPY web/public ./public
 RUN npm run build
 
 FROM registry-1.docker.io/library/nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236

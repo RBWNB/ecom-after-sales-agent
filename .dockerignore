@@ -28,6 +28,8 @@
 !web/vite.config.js
 !web/src/
 !web/src/**
+!web/public/
+!web/public/**
 !outputs/
 !outputs/模拟电商售后政策语料-草案.md
 !scripts/

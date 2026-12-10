@@ -3,12 +3,14 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import App from './App.vue'
 import AdminWorkspace from './AdminWorkspace.vue'
 import { portalRequest, SESSION_ENDED } from './portalTransport.js'
+import { closeLoginCaptcha, openLoginCaptcha } from './loginCaptcha.js'
 
 const mode = ref(null)
 const profile = ref(null)
 const busy = ref(false)
 const ready = ref(false)
 const error = ref('')
+const captchaEnabled = ref(false)
 
 watch(profile, actor => {
   if (actor?.role === 'CUSTOMER' && actor.customer_orders_enabled) location.replace('/customer/')
@@ -24,6 +26,7 @@ async function initialize() {
   try {
     const result = await portalRequest('/api/auth/mode')
     mode.value = result.mode
+    captchaEnabled.value = result.captcha_enabled === true
     if (mode.value === 'sa-token') {
       try { profile.value = await portalRequest('/api/auth/me') } catch { profile.value = null }
     }
@@ -38,11 +41,30 @@ async function login(event) {
   if (busy.value) return
   const form = event.currentTarget
   const credentials = new FormData(form)
-  busy.value = true
+  const username = String(credentials.get('username') || '')
+  const password = String(credentials.get('password') || '')
   error.value = ''
+  busy.value = true
+  if (!captchaEnabled.value) {
+    await submitLogin(username, password, null, form)
+    return
+  }
+  try {
+    await openLoginCaptcha({
+      onSuccess: ticket => submitLogin(username, password, ticket, form),
+      onClose: () => { busy.value = false },
+    })
+  } catch {
+    error.value = '安全验证加载失败，请稍后重试。'
+    busy.value = false
+  }
+}
+
+async function submitLogin(username, password, ticket, form) {
   try {
     await portalRequest('/api/auth/login', {
-      method: 'POST', body: { username: credentials.get('username'), password: credentials.get('password') },
+      method: 'POST',
+      body: { username, password, ...(ticket ? { captcha_ticket: ticket } : {}) },
     })
     profile.value = await portalRequest('/api/auth/me')
   } catch (failure) {
@@ -67,7 +89,10 @@ onMounted(() => {
   window.addEventListener(SESSION_ENDED, sessionEnded)
   initialize()
 })
-onBeforeUnmount(() => window.removeEventListener(SESSION_ENDED, sessionEnded))
+onBeforeUnmount(() => {
+  window.removeEventListener(SESSION_ENDED, sessionEnded)
+  closeLoginCaptcha()
+})
 </script>
 
 <template>
@@ -80,6 +105,7 @@ onBeforeUnmount(() => window.removeEventListener(SESSION_ENDED, sessionEnded))
     <section class="portal-login panel" aria-labelledby="login-heading">
       <div class="brand-mark" aria-hidden="true">售</div>
       <h1 id="login-heading">登录售后工作台</h1>
+      <p v-if="captchaEnabled" class="portal-hint">登录前需完成滑块验证。</p>
       <form @submit.prevent="login">
         <label>账号 <input name="username" autocomplete="username" maxlength="64" required></label>
         <label>口令 <input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>

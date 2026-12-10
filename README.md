@@ -52,7 +52,7 @@ flowchart LR
     J -->|"SSE 事件代理"| A["Python 智能体<br/>FastAPI + LangGraph"]
     A -->|"内部工具调用"| J
     J --> DB[("MySQL 8.4<br/>订单 / 账号 / 退款 / 工单")]
-    J --> RD[("Redis 7.4<br/>父段缓存，可重建")]
+    J --> RD[("Redis 7.4<br/>父段缓存 / 验证码，可重建")]
     A --> CH[("Chroma<br/>FAQ / 文档向量索引")]
     A --> SQ[("SQLite<br/>会话 checkpoint")]
     A -.->|"可选，默认 Mock"| LLM["Qwen / DashScope"]
@@ -66,7 +66,7 @@ flowchart LR
 - 写入操作带幂等键和审计，结果未知时暂停等待核对，不自动重提
 - 人工与 AI 两渠道退款共用同一审核队列，顾客补充产生版本，批准前在订单锁内复验金额与规则
 - 文档解析在禁网、只读、无特权的 Linux 容器内执行；知识结论逐条门禁，缺证移除、冲突失败关闭，输出前 Java 最后复核
-- Redis 只做可重建的父段缓存，不承载会话状态、向量或消息队列
+- Redis 只做可重建的父段缓存和登录验证码挑战/一次性 ticket，不承载会话状态、向量或消息队列
 
 ## 技术栈
 
@@ -74,8 +74,9 @@ flowchart LR
 | --- | --- | --- |
 | 前端 | Vue 3 + Element Plus + Vite | 3.5 / 2.14 / 8.3 |
 | 业务服务 | Spring Boot WebFlux + MyBatis-Plus + Sa-Token + Flyway | 3.5.16 / 3.5.17 / 1.46 |
+| 登录验证码 | tianai-captcha（SLIDER，Apache-2.0） | 1.5.6 |
 | 智能体 | FastAPI + LangGraph（SQLite checkpoint） | 0.143 / 1.2 |
-| 存储 | MySQL（业务数据）+ Chroma（FAQ / 文档向量）+ Redis（父段缓存） | 8.4.13 / 1.5.9 / 7.4.12 |
+| 存储 | MySQL（业务数据）+ Chroma（FAQ / 文档向量）+ Redis（父段缓存 / 验证码） | 8.4.13 / 1.5.9 / 7.4.12 |
 | 模型 | Qwen Plus + text-embedding-v4（可选，默认 Mock） | DashScope |
 | 运行时 | JDK 21 · Python 3.13.16 · Node 24.19.0 | 见 `.python-version` / `.nvmrc` |
 
@@ -135,7 +136,7 @@ docker compose up -d --wait --wait-timeout 120
 | Agent 健康检查 | http://127.0.0.1:8000/health |
 | MySQL | 127.0.0.1:3309，库名 `after_sales_v10` |
 | Chroma | http://127.0.0.1:8001/ |
-| Redis | 127.0.0.1:6379，仅父段缓存，可随时重建 |
+| Redis | 127.0.0.1:6379，父段缓存 + 登录验证码票据，可随时重建 |
 
 ### 默认账号与演示流程
 
@@ -145,6 +146,16 @@ docker compose up -d --wait --wait-timeout 120
 4. 客户在同一会话里申请人工；登录坐席，在"人工接待"领取会话即可实时聊天，也可以在共享队列里推进工单状态
 5. 坐席在接待中发送人工退款表单，或在"退款审核"领取队列（通过 / 驳回 / 退回补充）；管理员在"日志中心"查看四类日志
 6. 管理员在"知识库"上传文档并确认发布；按下文开关启用知识能力后，客户可问文档问题并拿到来源卡与追问
+
+### 登录验证码
+
+登录模式默认启用 tianai-captcha 的 **SLIDER 滑块拼图**。Java 生成背景图和拼图块，浏览器完成拖动后由 Java 校验位置，校验成功签发一次性 ticket，登录接口在密码校验前消费该 ticket。
+
+- `AFTER_SALES_AUTH_CAPTCHA_ENABLED` 默认 `true`；`scripts/verify_portal.py`、S6、知识库等离线/测试启动器显式设为 `false`。
+- `AFTER_SALES_AUTH_CAPTCHA_STORE=local|redis`；S7 手动模式由 `scripts/s7.py` 设为 `redis`，使用现有的 `127.0.0.1:6379`。`local` 只用于单实例测试/离线。
+- 挑战数据和 ticket 的 TTL 都是 120 秒，读取后立即删除；Redis 故障时登录返回 503，不降级放行。
+- `full` C89 全栈回放由 `scripts/s7_full_stack.py` 显式关闭验证码，避免历史验收依赖 Redis；S7 手动模式才是本次的验证码目标。
+- 当前 Sa-Token 会话仍在 Java 内存，Redis 只解决验证码状态；没有实现 Java 多实例会话共享。
 
 ## 默认 Mock 与真实模型
 
@@ -171,7 +182,7 @@ docker compose up -d --wait --wait-timeout 120
 ## 常见问题
 
 - **端口被占用**：修改根目录 `.env` 里的端口；多套实例并行时给每套设置不同的 `COMPOSE_PROJECT_NAME` 和空闲端口。
-- **重启后要重新登录**：Java 登录态在内存中，重启或过期后重新登录即可；对话、退款、工单都持久化在 MySQL / SQLite 里，不会丢。
+- **重启后要重新登录**：Java 登录态在内存中，重启或过期后重新登录即可；验证码挑战/票据也在 Redis 短 TTL 内失效，重做一次滑块即可。对话、退款、工单都持久化在 MySQL / SQLite 里，不会丢。
 - **如何停止**：三个应用终端分别 Ctrl+C，再 `docker compose stop` 停基础设施。数据全部保存在 `data/` 目录，备份与恢复见 [S7 操作手册](docs/S7_RUNBOOK.md)。
 
 ## 更多文档
@@ -202,7 +213,7 @@ python3 scripts/s7.py up
 python3 scripts/s7.py status
 ```
 
-默认回环端口 3309 / 8001 / 6379，Redis 只是可重建父段缓存。`docker compose up` 用于上文发布版的 `after-sales-v10` / `data` 布局，不能当作命名卷实例的替代命令。旧配置迁移及备份恢复见 [S7 操作手册](docs/S7_RUNBOOK.md#统一配置与旧入口迁移c107)。
+默认回环端口 3309 / 8001 / 6379，Redis 提供可重建父段缓存和登录验证码票据。`docker compose up` 用于上文发布版的 `after-sales-v10` / `data` 布局，不能当作命名卷实例的替代命令。旧配置迁移及备份恢复见 [S7 操作手册](docs/S7_RUNBOOK.md#统一配置与旧入口迁移c107)。
 ### 顾客多店订单联调
 
 登录顾客可从自己的模拟订单打开店铺客服，查询订单或物流，从「客服消息」恢复会话。启用此阶段的独立部署使用 `AFTER_SALES_CUSTOMER_ORDERS_ENABLED=true`，需要登录模式、V14 和与该业务库配套的独立 Agent 状态。管理员创建坐席时选择一家店，也可在账号列表调店。顾客可从登记店铺的订单转人工，同店坐席共享等待记录，领取后由一人接待。调店时仍在接待的顾客回到原店等待队列。待确认退款以只读历史卡显示。

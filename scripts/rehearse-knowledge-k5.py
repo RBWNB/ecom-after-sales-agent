@@ -27,7 +27,7 @@ QUERIES=[
 
 async def main():
     from after_sales_agent.knowledge_live import reservation
-    os.environ.update(AFTER_SALES_AUTH_MODE='sa-token',AFTER_SALES_INTERNAL_TOKEN=credentials()['internal_token'],JAVA_BUSINESS_API='http://127.0.0.1:18094')
+    os.environ.update(AFTER_SALES_AUTH_MODE='sa-token',AFTER_SALES_AUTH_CAPTCHA_ENABLED='false',AFTER_SALES_INTERNAL_TOKEN=credentials()['internal_token'],JAVA_BUSINESS_API='http://127.0.0.1:18094')
     replay=sys.argv[1:]==['--c115-replay']
     c115=replay or sys.argv[1:]==['--c115']
     c114=c115 or sys.argv[1:]==['--c114']

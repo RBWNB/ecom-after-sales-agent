@@ -17,7 +17,7 @@ work=parent.with_name('k5-live-c115' if c115 else 'k5-live-c114' if c114 else 'k
 work.mkdir(parents=True,exist_ok=True,mode=0o700)
 creds=credentials();values=settings()
 env={k:os.environ[k] for k in ('PATH','HOME','JAVA_HOME','TMPDIR') if k in os.environ}
-env.update(values,AFTER_SALES_AUTH_MODE='sa-token',AFTER_SALES_INTERNAL_TOKEN=creds['internal_token'],AFTER_SALES_ADMIN_PASSWORD=creds['admin_password'],
+env.update(values,AFTER_SALES_AUTH_MODE='sa-token', AFTER_SALES_AUTH_CAPTCHA_ENABLED='false',AFTER_SALES_INTERNAL_TOKEN=creds['internal_token'],AFTER_SALES_ADMIN_PASSWORD=creds['admin_password'],
     AGENT_MODEL_PROVIDER='qwen' if live else 'mock',FAQ_INDEX_SYNC_ENABLED='true' if live and not continued else 'false',KNOWLEDGE_ENABLED='true',
     KNOWLEDGE_SEARCH_ENABLED='true' if live else 'false',KNOWLEDGE_ANSWER_ENABLED='true' if live else 'false',KNOWLEDGE_MULTIHOP_ENABLED='true' if live else 'false',
     KNOWLEDGE_LIVE_ENABLED='true' if live else 'false',KNOWLEDGE_QUERY_MODE='c112',KNOWLEDGE_INDEX_MODE='c112',KNOWLEDGE_INDEX_PATH=str(work/'index'),

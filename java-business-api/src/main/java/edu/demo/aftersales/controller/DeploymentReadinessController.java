@@ -1,5 +1,6 @@
 package edu.demo.aftersales.controller;
 
+import edu.demo.aftersales.service.portal.LoginCaptcha;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataAccessException;
@@ -22,17 +23,19 @@ import reactor.core.scheduler.Scheduler;
 @ConditionalOnProperty(name = "after-sales.auth.mode", havingValue = "sa-token")
 public class DeploymentReadinessController {
     private final JdbcTemplate jdbc;
+    private final LoginCaptcha captcha;
     private final Scheduler scheduler;
 
-    public DeploymentReadinessController(JdbcTemplate jdbc, Scheduler jdbcBlockingScheduler) {
+    public DeploymentReadinessController(JdbcTemplate jdbc, LoginCaptcha captcha, Scheduler jdbcBlockingScheduler) {
         this.jdbc = jdbc;
+        this.captcha = captcha;
         this.scheduler = jdbcBlockingScheduler;
     }
 
     @GetMapping("/internal/deployment/ready")
     public Mono<ResponseEntity<Void>> ready() {
         ResponseEntity<Void> unavailable = ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
-        return Mono.fromCallable(() -> jdbc.queryForObject(
+        return Mono.fromCallable(() -> captcha.ready() && jdbc.queryForObject(
                         "SELECT EXISTS (SELECT 1 FROM portal_account WHERE role = 'ADMIN' AND enabled = TRUE)",
                         Boolean.class))
                 .subscribeOn(scheduler)

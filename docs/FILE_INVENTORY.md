@@ -483,3 +483,23 @@ C31在2026-10-31新增上述15项准备模块、测试与报告，当前181项�
 C36后当前187项。真实补验、失败及271项/真实checkpoint回放边界见LIVE_REPORT第6—8节；本轮仅Python/测试与基线文档变更，Java/Vue/SQL/锁文件未改。私密账本、截图和源/业务证据仍只留work。
 
 C37最终仍187项维护文件；5项预算继承及8项确定性证据回归均追加既有测试文件，全Python284项通过。live_runtime现有纯证据门禁支持L7确定性工单checkpoint与真实规划日志绑定，私密新库/账本/截图/独立验证仍只留work。最终真实场景与原拒绝/停止边界见LIVE_REPORT第10节。
+
+### C117 登录滑块验证码
+
+| 路径 | 用途 | 完成/验证状态 |
+|---|---|---|
+| `java-business-api/src/main/java/edu/demo/aftersales/config/LoginCaptchaConfiguration.java` | 条件装配 SLIDER、默认资源、local/redis 缓存与关闭 | Java 单测与真实生成通过 |
+| `java-business-api/src/main/java/edu/demo/aftersales/service/portal/LoginCaptcha.java` | 生成/校验、一次性 ticket、登录前消费、fail-closed | 17 项 captcha Java 单测通过 |
+| `java-business-api/src/main/java/edu/demo/aftersales/service/portal/CaptchaRedisCacheStore.java` | Lettuce + Jackson、GETDEL、PSETEX、PING | 真实 Redis 2 项通过 |
+| `java-business-api/src/main/java/edu/demo/aftersales/controller/LoginCaptchaController.java` | 匿名 generate/check 端点与 WebFlux 调度 | WebFlux 2 项通过 |
+| `java-business-api/src/test/java/edu/demo/aftersales/service/portal/LoginCaptchaTest.java` | ticket 一次性、失败码、关闭放行 | 5 项通过 |
+| `java-business-api/src/test/java/edu/demo/aftersales/service/portal/LoginCaptchaGenerationTest.java` | 真实默认资源生成 SLIDER | 1 项通过 |
+| `java-business-api/src/test/java/edu/demo/aftersales/service/portal/CaptchaRedisCacheStoreTest.java` | Redis 往返、GETDEL、计数、PING | 2 项真实 Redis 通过 |
+| `java-business-api/src/test/java/edu/demo/aftersales/controller/LoginCaptchaControllerTest.java` | 路由/JSON/ticket 透传 | 2 项通过 |
+| `java-business-api/src/test/java/edu/demo/aftersales/controller/PortalControllerLoginTest.java` | ticket 缺失时先拒绝登录 | 1 项通过 |
+| `web/src/loginCaptcha.js` | 自托管 SDK 懒加载、滑块打开/关闭、ticket 提取 | 构建与纯函数测试通过 |
+| `web/public/vendor/tianai/tac/**` | 官方 1.5.6 构建的 tac JS/CSS/图片 | SHA256 见 THIRD_PARTY_NOTICES |
+| `web/tests/loginCaptcha.test.mjs` | ticket 解析边界 | 2 项通过 |
+| `scripts/verify_captcha.py` | 独立 MySQL + 现有 Redis 的生成、ticket、重放与登录验证 | 真实运行通过 |
+| `docs/CAPTCHA_REPORT.md` | 实施、证据和未覆盖边界 | 已记录 |
+| `docs/THIRD_PARTY_NOTICES.md` | tianai Apache-2.0、资产哈希与字体提醒 | 已记录 |

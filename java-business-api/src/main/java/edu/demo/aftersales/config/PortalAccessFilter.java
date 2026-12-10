@@ -71,7 +71,8 @@ public class PortalAccessFilter implements WebFilter {
                 && !"1".equals(exchange.getRequest().getHeaders().getFirst("X-After-Sales-Request"))) {
             return deny(exchange, HttpStatus.FORBIDDEN);
         }
-        if (HttpMethod.POST.equals(method) && ("/api/auth/login".equals(path) || "/api/auth/logout".equals(path))) {
+        if (HttpMethod.POST.equals(method) && ("/api/auth/login".equals(path) || "/api/auth/logout".equals(path)
+                || "/api/auth/captcha/generate".equals(path) || "/api/auth/captcha/check".equals(path))) {
             return chain.filter(exchange);
         }
         String token = token(exchange);

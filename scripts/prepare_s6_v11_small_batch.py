@@ -160,6 +160,7 @@ def main(execute=None):
                 **settings,
                 "AFTER_SALES_AUTH_MODE": "sa-token",
                 "AFTER_SALES_INTERNAL_TOKEN": internal,
+                "AFTER_SALES_AUTH_CAPTCHA_ENABLED": "false",
                 "AFTER_SALES_ADMIN_PASSWORD": secrets.token_hex(24),
                 "SERVER_ADDRESS": "127.0.0.1",
                 "SERVER_PORT": str(api_port),

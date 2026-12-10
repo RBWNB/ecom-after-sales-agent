@@ -19,7 +19,7 @@ values = dict(line.split('=', 1) for line in (root / '.env.mysql.knowledge').rea
 assert set(values) == {'COMPOSE_PROJECT_NAME', 'MYSQL_HOST_PORT', 'MYSQL_DATABASE', 'MYSQL_USER', 'MYSQL_PASSWORD', 'MYSQL_ROOT_PASSWORD', 'MYSQL_JDBC_URL'}
 assert values['MYSQL_DATABASE'] == 'after_sales_knowledge_c99' and values['MYSQL_HOST_PORT'] == '3339'
 env = {key: os.environ[key] for key in ('PATH', 'HOME', 'JAVA_HOME', 'TMPDIR') if key in os.environ}
-env.update(values, AFTER_SALES_AUTH_MODE='sa-token', AFTER_SALES_INTERNAL_TOKEN=credentials['internal_token'],
+env.update(values, AFTER_SALES_AUTH_MODE='sa-token', AFTER_SALES_AUTH_CAPTCHA_ENABLED='false', AFTER_SALES_INTERNAL_TOKEN=credentials['internal_token'],
     AFTER_SALES_ADMIN_PASSWORD='KnowledgeOfflineTest123!', AGENT_MODEL_PROVIDER='mock', FAQ_INDEX_SYNC_ENABLED='false',
     KNOWLEDGE_ENABLED='true', AI_CALL_LOG_ENABLED='false', ANONYMIZED_TELEMETRY='False', JAVA_BUSINESS_API='http://127.0.0.1:18090',
     PYTHON_AGENT_URL='http://127.0.0.1:18091', AGENT_CHECKPOINT_DB=str(work / 'k1-checkpoints.sqlite'),

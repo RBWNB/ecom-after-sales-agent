@@ -10,6 +10,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import edu.demo.aftersales.config.PortalAccessFilter;
 import edu.demo.aftersales.entity.PortalAccount;
+import edu.demo.aftersales.service.portal.LoginCaptcha;
 import edu.demo.aftersales.service.portal.PortalAccounts;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -45,15 +46,17 @@ import reactor.core.scheduler.Scheduler;
 @ConditionalOnProperty(name = "after-sales.auth.mode", havingValue = "sa-token")
 public class PortalController {
     private final PortalAccounts accounts;
+    private final LoginCaptcha captcha;
     private final WebClient agent;
     private final Scheduler scheduler;
     private final boolean secureCookie;
     private final long cookieTimeout;
 
-    public PortalController(PortalAccounts accounts, WebClient agentWebClient, Scheduler jdbcBlockingScheduler,
+    public PortalController(PortalAccounts accounts, LoginCaptcha captcha, WebClient agentWebClient, Scheduler jdbcBlockingScheduler,
                             @Value("${after-sales.auth.secure-cookie}") boolean secureCookie,
                             @Value("${sa-token.timeout}") long cookieTimeout) {
         this.accounts = accounts;
+        this.captcha = captcha;
         this.agent = agentWebClient;
         this.scheduler = jdbcBlockingScheduler;
         this.secureCookie = secureCookie;
@@ -63,6 +66,9 @@ public class PortalController {
     @PostMapping("/api/auth/login")
     public Mono<ResponseEntity<Void>> login(@Valid @RequestBody Login request, ServerWebExchange exchange) {
         return Mono.fromCallable(() -> {
+            if (!captcha.consumeTicket(request.captchaTicket())) {
+                throw new ResponseStatusException(HttpStatus.PRECONDITION_REQUIRED, "请先完成安全验证");
+            }
             exchange.getResponse().addCookie(cookie(accounts.login(request.username(), request.password(), exchange), cookieTimeout));
             return ResponseEntity.noContent().<Void>build();
         }).subscribeOn(scheduler);
@@ -205,7 +211,8 @@ public class PortalController {
         return result;
     }
 
-    public record Login(@NotBlank @Size(max = 64) String username, @NotBlank @Size(max = 128) String password) {
+    public record Login(@NotBlank @Size(max = 64) String username, @NotBlank @Size(max = 128) String password,
+                        @JsonProperty("captcha_ticket") @Size(max = 64) String captchaTicket) {
     }
 
     public record AccountCreate(@NotBlank @Size(max = 64) String username,

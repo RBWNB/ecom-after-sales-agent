@@ -177,6 +177,9 @@ class Infrastructure(Stack):
         has_admin = has_table and self.sql("SELECT COUNT(*) FROM portal_account WHERE role='ADMIN'") != "0"
         write_environment(self.directory / "java.env", {**common, "SPRING_PROFILES_ACTIVE": "business-mysql",
             "KNOWLEDGE_REDIS_ENABLED": "true", "KNOWLEDGE_REDIS_HOST": "127.0.0.1", "KNOWLEDGE_REDIS_PORT": str(self.ports()["redis"]),
+            "AFTER_SALES_AUTH_CAPTCHA_ENABLED": "true", "AFTER_SALES_AUTH_CAPTCHA_TYPE": "SLIDER",
+            "AFTER_SALES_AUTH_CAPTCHA_STORE": "redis", "AFTER_SALES_AUTH_CAPTCHA_REDIS_HOST": "127.0.0.1",
+            "AFTER_SALES_AUTH_CAPTCHA_REDIS_PORT": str(self.ports()["redis"]), "AFTER_SALES_AUTH_CAPTCHA_REDIS_TIMEOUT_MS": "300",
             "MYSQL_USER": "s7_app", "MYSQL_PASSWORD": secret("mysql_password"),
             "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/after_sales_s7?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             "SERVER_ADDRESS": "127.0.0.1", "SERVER_PORT": "8080", "PYTHON_AGENT_URL": "http://127.0.0.1:8000",

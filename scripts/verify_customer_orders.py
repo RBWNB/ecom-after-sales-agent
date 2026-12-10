@@ -197,7 +197,8 @@ def main():
     base, node = child_environment(ports)
     api, agent, web = [f"http://127.0.0.1:{p}" for p in ports]
     jar, = (ROOT / "java-business-api/target").glob("after-sales-business-api-*.jar")
-    guard = {"AFTER_SALES_AUTH_MODE": "sa-token", "AFTER_SALES_INTERNAL_TOKEN": secrets.token_hex(24)}
+    guard = {"AFTER_SALES_AUTH_MODE": "sa-token", "AFTER_SALES_INTERNAL_TOKEN": secrets.token_hex(24),
+             "AFTER_SALES_AUTH_CAPTCHA_ENABLED": "false"}
     run = WORK / str(args.joint_shop_rag or uuid4())
     run.mkdir(mode=0o700, parents=True)
     print(f"独立运行目录 {run}", flush=True)

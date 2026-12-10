@@ -54,6 +54,7 @@ MAVEN_USER_HOME=../work/cache/maven-home \
 ```
 
 Java 监听 `127.0.0.1:8080`，在 `after_sales_s7` 执行 Flyway V1–V11。Java 与 Agent 的内部认证使用生成的同一服务凭据。新建库首次 Java 启动会使用 `secrets/admin_password` 初始化 `admin`，已有账号的实例沿用原口令。下次运行 `up` 会从生成的 Java 环境文件移除一次性管理员口令值。继续把这些配置和凭据文件保留在私有目录。
+登录模式默认开启 SLIDER 滑块验证码。`python3 scripts/s7.py up` 会生成带 `AFTER_SALES_AUTH_CAPTCHA_ENABLED=true`、`AFTER_SALES_AUTH_CAPTCHA_STORE=redis` 和 Redis 端口的 `java.env`；启动 Java 前必须确认 Redis 已在 6379 健康。挑战和 ticket 的 TTL 均为 120 秒，登录前由 Java 消费；Redis 不可用时登录接口返回 503，不会退回无验证码。需要临时关闭时显式设 `AFTER_SALES_AUTH_CAPTCHA_ENABLED=false` 并重启 Java；C89 全栈回放已由脚本显式关闭。
 
 Java 控制台默认以 INFO 记录 HTTP 方法、路径、状态码和耗时，查询参数、请求头及正文均省略。聊天和审批的 SSE 请求在流结束时记录。需要关闭时，可添加应用参数 `--logging.level.reactor.netty.http.server.AccessLog=OFF`。
 

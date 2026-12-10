@@ -76,6 +76,18 @@ class PortalAccessFilterTest {
     }
 
     @Test
+    void captchaEndpointsArePublicButRequireRequestHeader() {
+        assertEquals(HttpStatus.FORBIDDEN,
+                run(request(HttpMethod.POST, "/api/auth/captcha/generate")).getResponse().getStatusCode());
+        assertNull(run(request(HttpMethod.POST, "/api/auth/captcha/generate")
+                .header("X-After-Sales-Request", "1")).getResponse().getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN,
+                run(request(HttpMethod.POST, "/api/auth/captcha/check")).getResponse().getStatusCode());
+        assertNull(run(request(HttpMethod.POST, "/api/auth/captcha/check")
+                .header("X-After-Sales-Request", "1")).getResponse().getStatusCode());
+    }
+
+    @Test
     void businessToolsRequireAServerCredential() {
         var unauthorized = MockServerHttpRequest.get("/internal/tools/fixture");
         assertEquals(HttpStatus.FORBIDDEN, run(unauthorized).getResponse().getStatusCode());

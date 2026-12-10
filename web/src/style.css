@@ -71,6 +71,10 @@ svg { flex: none; }
 .portal-entry { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
 .portal-login { width: min(100%, 420px); padding: 34px; }
 .portal-login h1 { margin: 18px 0 6px; font-size: 20px; }
+.portal-hint { margin: 0 0 12px; color: var(--text-2); font-size: var(--fs-sm); }
+.login-captcha-host { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 23, 42, .48); }
+.login-captcha-host #tianai-captcha-parent { margin: auto; }
+@media (max-width: 360px) { .login-captcha-host { padding: 0; } }
 .portal-login form, .portal-create-form { display: grid; gap: 13px; }
 .portal-login label, .portal-card label { display: grid; gap: 6px; color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
 .portal-login input, .portal-card input, .portal-card select { width: 100%; min-height: var(--control-h); padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: #fff; color: var(--text-1); font-size: var(--fs-base); font-weight: 400; transition: .15s; }

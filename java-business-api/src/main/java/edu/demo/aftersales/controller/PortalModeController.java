@@ -15,16 +15,19 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class PortalModeController {
     private final String mode;
+    private final boolean captchaEnabled;
 
-    public PortalModeController(@Value("${after-sales.auth.mode:demo}") String mode) {
+    public PortalModeController(@Value("${after-sales.auth.mode:demo}") String mode,
+                                @Value("${after-sales.auth.captcha.enabled:true}") boolean captchaEnabled) {
         if (!"demo".equals(mode) && !"sa-token".equals(mode)) {
             throw new IllegalArgumentException("身份模式须为 demo 或 sa-token");
         }
         this.mode = mode;
+        this.captchaEnabled = captchaEnabled;
     }
 
     @GetMapping("/api/auth/mode")
-    public Map<String, String> mode() {
-        return Map.of("mode", mode);
+    public Map<String, Object> mode() {
+        return Map.of("mode", mode, "captcha_enabled", captchaEnabled && "sa-token".equals(mode));
     }
 }

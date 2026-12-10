@@ -29,6 +29,7 @@ export async function portalRequest(path, options = {}) {
       403: '当前账号无权执行此操作。',
       404: '未找到对应记录。',
       409: '账号名或客户绑定已存在。',
+      428: '请先完成安全验证。',
     }[response.status]
     const failure = new Error(response.status === 409 && path.startsWith('/api/handoffs')
       ? '接待状态已变化，请查看最新状态。' : message || '暂时无法完成请求，请稍后重试。')

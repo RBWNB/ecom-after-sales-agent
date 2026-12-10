@@ -1,6 +1,6 @@
 # 项目交接：架构与技术基线
 
-整理日期：2026-10-30。以下区分**用户确认的方向/选型**和**当前代码锁定的版本/实现细节**，不是重新选择技术栈，也未进行新一轮联网版本查询。历史来源见 [讨论记录](../outputs/毕业设计-设计讨论与技术选型记录.md)，决策状态见 [DECISIONS](DECISIONS.md)。
+整理日期：2026-10-30（2026-12-10 增补登录验证码）。以下区分**用户确认的方向/选型**和**当前代码锁定的版本/实现细节**，不是重新选择技术栈，也未进行新一轮联网版本查询。历史来源见 [讨论记录](../outputs/毕业设计-设计讨论与技术选型记录.md)，决策状态见 [DECISIONS](DECISIONS.md)。
 
 正式实施根目录现为 `ecom-after-sales-agent`；S1按源文件摘要一致迁入，S2/S3增量开发；依赖锁和V1—V4保持原基线，S3追加V5。S1环境入口和历史复现证据见[S1报告](S1_REPORT.md)。
 
@@ -17,6 +17,7 @@
 | 分层架构 | Java + Python，LangGraph Agent | 用户明确确认；Java 管业务规则/事务，Python 管模型与编排 |
 | Java | JDK 21；既有本机记录 21.0.12/21.0.12.1 | 当前构建基线；厂商/补丁号不是用户单独确认的部署约束 |
 | Java 框架 | Spring Boot 3.5.16 + WebFlux | 当前锁定实现；保留 WebFlux SSE 与专用 JDBC 阻塞池是用户确认方案 |
+| 登录验证码 | tianai-captcha 1.5.6（SLIDER，Apache-2.0） | C117；只引 core，不引 Boot starter；挑战/票据可落本地或 Redis |
 | 持久层 | MyBatis-Plus 3.5.17，Spring Boot 3 Starter | 用户明确确认；契合现有 Java 工程，显式 SQL 支撑事务和锁行 |
 | 业务库 | MySQL Community Server 8.4.13 LTS + InnoDB | 用户明确确认；关系约束、事务、JSON 足以支撑本 MVP |
 | JDBC 驱动 | Connector/J 由 Boot BOM 管理；已解析为 9.7.0 | BOM 管理策略已确认；解析值是既有构建事实，不另行手工覆盖 |
@@ -75,6 +76,8 @@ flowchart LR
 ### 毕业后台登录模式
 
 `AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8–V11。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。默认演示入口仍使用独立的固定身份与 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
+
+登录页默认使用 SLIDER 滑块拼图。Java 提供匿名的 `POST /api/auth/captcha/generate` 和 `/api/auth/captcha/check`，两者仍要求 `X-After-Sales-Request`；校验成功后签发 120 秒一次性 ticket，登录接口在密码校验前消费 ticket。挑战数据和 ticket 由 `after-sales.auth.captcha.store=local|redis` 选择存储；S7 手动模式使用 Redis，C89 全栈回放显式关闭。Redis 异常按 fail-closed 返回 503；Sa-Token 会话仍在 Java 内存，不构成多实例会话共享。[实施记录](CAPTCHA_REPORT.md)
 
 MySQL 迁移集中在一个 [db/migrations.sql](../java-business-api/src/main/resources/db/migrations.sql)。Flyway 按分段标记读取 SQL 正文，以原迁移名分别解析、校验和执行。每版的中文说明放在段外。演示和持久化冒烟模式读取 V1–V7，Sa-Token 业务模式额外读取 V8–V11，已有库可按原历史升级。新增迁移应追加新段，并使用 `base` 或 `portal` 标明模式。
 

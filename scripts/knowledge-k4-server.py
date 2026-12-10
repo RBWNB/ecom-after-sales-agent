@@ -23,7 +23,7 @@ env = {key: os.environ[key] for key in ('PATH', 'HOME', 'JAVA_HOME', 'TMPDIR') i
 env.update(KNOWLEDGE_INDEX_MODE='fake', KNOWLEDGE_INDEX_PATH=str(work/'index'),
     KNOWLEDGE_INDEX_COLLECTION='knowledge_k2_verify_k4_c108', KNOWLEDGE_TOKENIZER_PATH=str(root/'work/knowledge/tokenizers/cl100k_base.tiktoken'))
 env.update(KNOWLEDGE_ANSWER_ENABLED='true',KNOWLEDGE_MULTIHOP_ENABLED='true',KNOWLEDGE_SEARCH_ENABLED='true', KNOWLEDGE_QUERY_MODE='fake', FAQ_COLLECTION_NAME='knowledge_k4_verify_faq_c108', FAQ_EMBEDDING_MODEL='fake-knowledge-v1', FAQ_EMBEDDING_DIMENSION='1024', KNOWLEDGE_INTENT_TERMS='材料,材质,面料,布料,洗护,清洗,政策,尺寸,长度,规格,说明')
-env.update(values, AFTER_SALES_AUTH_MODE='sa-token', AFTER_SALES_INTERNAL_TOKEN=credentials['internal_token'],
+env.update(values, AFTER_SALES_AUTH_MODE='sa-token', AFTER_SALES_AUTH_CAPTCHA_ENABLED='false', AFTER_SALES_INTERNAL_TOKEN=credentials['internal_token'],
     AFTER_SALES_ADMIN_PASSWORD='KnowledgeOfflineTest123!', AGENT_MODEL_PROVIDER='mock', FAQ_INDEX_SYNC_ENABLED='true',
     KNOWLEDGE_ENABLED='true', AI_CALL_LOG_ENABLED='false', ANONYMIZED_TELEMETRY='False', JAVA_BUSINESS_API='http://127.0.0.1:18092',
     PYTHON_AGENT_URL='http://127.0.0.1:18093', AGENT_CHECKPOINT_DB=str(work / 'checkpoints.sqlite'),

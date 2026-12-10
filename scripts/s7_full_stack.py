@@ -101,8 +101,10 @@ class Stack:
         settings = self.settings()
         env = {"S7_PORT": str(settings["port"]), "S7_IMAGE_TAG": settings["image_tag"],
                "S7_SECRET_DIR": str(self.secrets), "S7_MYSQL_IMAGE": MYSQL_IMAGE}
+        # C89 全栈回放显式关闭登录验证码；S7 手动模式由 scripts/s7.py 开启 Redis 验证码。
+        captcha_environment = {"AFTER_SALES_AUTH_CAPTCHA_ENABLED": "false", **(java_environment or {})}
         return run_compose("full", self.project, *args, env=env, bootstrap=bootstrap,
-                           java_environment=java_environment, **options)
+                           java_environment=captcha_environment, **options)
 
     @property
     def url(self):

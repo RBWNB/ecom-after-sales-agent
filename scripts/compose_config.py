@@ -34,8 +34,9 @@ def select_mode(document, mode, *, bootstrap=False, java_environment=None):
         config["secrets"]["admin_password"] = {"file": str(Path(secret).with_name("admin_password"))}
         config["services"]["java"]["secrets"].append("admin_password")
     if java_environment:
-        if mode != "full" or set(java_environment) != {"SA_TOKEN_TIMEOUT"}:
-            raise ValueError("Only the existing full-stack session-expiry override is supported")
+        allowed = {"SA_TOKEN_TIMEOUT", "AFTER_SALES_AUTH_CAPTCHA_ENABLED"}
+        if mode != "full" or not set(java_environment) <= allowed:
+            raise ValueError("Only the full-stack session-expiry and captcha overrides are supported")
         config["services"]["java"]["environment"].update(java_environment)
     return config
 

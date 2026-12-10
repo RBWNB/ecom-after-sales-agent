@@ -24,6 +24,16 @@ after-sales:
     admin-username: ${AFTER_SALES_ADMIN_USERNAME:admin}
     admin-password: ${AFTER_SALES_ADMIN_PASSWORD:}
     secure-cookie: ${AFTER_SALES_SECURE_COOKIE:false}
+    captcha:
+      enabled: ${AFTER_SALES_AUTH_CAPTCHA_ENABLED:true}
+      type: ${AFTER_SALES_AUTH_CAPTCHA_TYPE:SLIDER}
+      ticket-ttl-seconds: ${AFTER_SALES_AUTH_CAPTCHA_TICKET_TTL_SECONDS:120}
+      store: ${AFTER_SALES_AUTH_CAPTCHA_STORE:local}
+      redis:
+        host: ${AFTER_SALES_AUTH_CAPTCHA_REDIS_HOST:127.0.0.1}
+        port: ${AFTER_SALES_AUTH_CAPTCHA_REDIS_PORT:6379}
+        timeout-ms: ${AFTER_SALES_AUTH_CAPTCHA_REDIS_TIMEOUT_MS:300}
+        key-prefix: ${AFTER_SALES_AUTH_CAPTCHA_REDIS_KEY_PREFIX:after-sales:captcha}
 sa-token:
   timeout: 28800
   token-style: random-64

@@ -227,6 +227,7 @@ x-compose-modes:
         environment:
           AFTER_SALES_AUTH_MODE: sa-token
           AFTER_SALES_SECURE_COOKIE: 'false'
+          AFTER_SALES_AUTH_CAPTCHA_ENABLED: 'false'
           SPRING_PROFILES_ACTIVE: business-mysql
           MYSQL_JDBC_URL: 'jdbc:mysql://mysql:3306/after_sales_s7?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true'
           MYSQL_USER: s7_app
