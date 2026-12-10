@@ -228,3 +228,28 @@ PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py --
 ~~~
 
 仅做验收时去掉 `--serve`。启动器退出时停止本次服务及数据库容器，运行目录和卷保留。旧的可点击静态原型仍位于 `/prototype/customer/`。
+
+### 聊天照片
+
+顾客在已登记店铺的订单会话中可上传一张 JPEG、PNG 或 WebP 照片，单张最多 5 MiB。照片保存到私有存储，本店负责该会话的坐席接入后可查看。Java 核对顾客订单和会话，校验实际格式、限制原始像素数与输出尺寸，重编码以清除原文件元数据。图片不进入模型，附件与会话一起恢复。按既有会话保留规则到期后，Java 先停止提供访问，再清理对象。
+
+登录模式运行 V19 及以上迁移，且启用 `AFTER_SALES_CUSTOMER_ORDERS_ENABLED=true`。手动启动 Java 时可使用以下配置。OSS 凭证由 Java 启动环境或部署密钥管理器注入，环境变量名为 `OSS_ACCESS_KEY_ID` 和 `OSS_ACCESS_KEY_SECRET`，使用 STS 时还需 `OSS_SESSION_TOKEN`。Bucket 保持私有，RAM 仅授权业务前缀 `chat-attachments/*` 的对象读、写、删除。商品图、头像可在未来使用同一 Bucket 下各自的前缀与读权限策略。
+
+~~~bash
+export CHAT_ATTACHMENTS_ENABLED=true
+export CHAT_ATTACHMENTS_STORAGE=oss
+export CHAT_ATTACHMENTS_BUCKET=after-sale-agent
+export CHAT_ATTACHMENTS_REGION=cn-beijing
+~~~
+
+无需访问 OSS 的验收沿用上面的浏览器环境变量和 Java 构建步骤，运行：
+
+~~~bash
+PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py --attachments --serve
+~~~
+
+本地模式的图片仅写入本次独立运行的 `photos/` 目录。真实联调使用轮换后的凭证。下面的命令从指定私有文件读取 OSS 字段，在独立前缀验证一张合成照片后清理对象。凭证只注入验收用 Java 进程。
+
+~~~bash
+PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py --attachments --oss-attachment-env agent/.env
+~~~

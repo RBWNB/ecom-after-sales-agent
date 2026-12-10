@@ -777,3 +777,26 @@ FROM service_shop s JOIN (
     UNION ALL SELECT 'muchuan','林间 LED 阅读台灯','鼠尾草绿 · 可调光','桌面阅读灯，支持亮度调节。','lamp',219.00
 ) p ON p.shop_id=s.shop_id;
 -- @end
+
+-- @migration portal V19__chat_attachments.sql
+CREATE TABLE chat_attachment (
+    attachment_id VARCHAR(36) PRIMARY KEY,
+    customer_id VARCHAR(64) NOT NULL,
+    order_id VARCHAR(40) NOT NULL,
+    thread_id VARCHAR(80) NOT NULL,
+    request_id CHAR(36) NOT NULL,
+    request_hash CHAR(64) NOT NULL,
+    object_key VARCHAR(100) NOT NULL,
+    content_type VARCHAR(32) NOT NULL,
+    byte_size INT NOT NULL,
+    state VARCHAR(16) NOT NULL,
+    retry_at DATETIME(6),
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    published_at DATETIME(6),
+    UNIQUE KEY uk_attachment_request(customer_id,thread_id,request_id),
+    UNIQUE KEY uk_attachment_object(object_key),
+    KEY idx_attachment_history(customer_id,thread_id,state,published_at),
+    KEY idx_attachment_cleanup(retry_at,state),
+    FOREIGN KEY (order_id) REFERENCES sales_order(order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+-- @end

@@ -7,6 +7,7 @@ import asyncio
 from contextlib import ExitStack, closing, suppress
 import os
 import secrets
+import re
 import sqlite3
 import subprocess
 import time
@@ -174,6 +175,26 @@ def recover_joint_target(previous, passwords, node):
     return container, database, port, {"user":settings["MYSQL_USER"],"password":settings["MYSQL_PASSWORD"]}
 
 
+def oss_only_settings(path):
+    """Read only OSS keys from a private dotenv file, without shell expansion."""
+    allowed = {"OSS_ACCESS_KEY_ID","OSS_ACCESS_KEY_SECRET","OSS_SESSION_TOKEN"}
+    result = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        key, separator, value = line.strip().removeprefix("export ").partition("=")
+        key = key.strip()
+        if not separator or key not in allowed:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if key in result or not re.fullmatch(r"[A-Za-z0-9+/=_.~-]{8,4096}",value):
+            raise ValueError("OSS 凭证字段重复或格式无效")
+        result[key] = value
+    if not allowed.difference({"OSS_SESSION_TOKEN"}).issubset(result):
+        raise ValueError("缺少必需的 OSS 凭证环境变量")
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live-shop-rag",action="store_true",help="使用已授权的分店真实 RAG 五元账本")
@@ -181,9 +202,15 @@ def main():
     parser.add_argument("--joint-shop-rag", type=UUID, metavar="NEW_RUN", help="独立两元额度的真实 RAG 与售后联合验收")
     parser.add_argument("--resume-joint-shop-rag", type=UUID, metavar="FIXTURE_RUN", help="用已保存的模型答案继续售后，无出站")
     parser.add_argument("--joint-ledger-run", type=UUID, metavar="ORIGINAL_RUN", help="续测继承同一联合验收账本")
+    parser.add_argument("--attachments", action="store_true", help="使用独立本地存储验收聊天照片")
+    parser.add_argument("--oss-attachment-env", type=Path, metavar="PRIVATE_ENV",
+                        help="用专用前缀及一张合成照片验证实际 OSS")
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--base-port", type=int, default=18260)
     args = parser.parse_args()
+    if args.oss_attachment_env and (not args.attachments or args.serve or args.documents
+                                    or args.live_shop_rag or args.joint_shop_rag or args.resume_joint_shop_rag):
+        parser.error("真实 OSS 验收须单独使用 --attachments，测试结束后清理照片")
     resume = args.resume_joint_shop_rag is not None
     if args.resume_joint_shop_rag and (args.joint_shop_rag or args.live_shop_rag or args.documents or args.serve or not args.joint_ledger_run):
         parser.error("续跑同一环境不启用文档发布或真实出站")
@@ -236,14 +263,21 @@ def main():
         def sql(statement):
             return mysql(container, database, statement)
         with ExitStack() as stack:
+            attachment_env = {"CHAT_ATTACHMENTS_ENABLED":"true", "CHAT_ATTACHMENTS_STORAGE":"local",
+                              "CHAT_ATTACHMENTS_LOCAL_ROOT":str(run/"photos"),
+                              "AFTER_SALES_CHAT_ATTACHMENTS_CLEANUP_MS":"1000"} if args.attachments else {}
+            if args.oss_attachment_env:
+                attachment_env.update(oss_only_settings(args.oss_attachment_env))
+                attachment_env.update(CHAT_ATTACHMENTS_STORAGE="oss",
+                                      AFTER_SALES_CHAT_ATTACHMENTS_OBJECT_PREFIX=f"chat-attachments/smoke/{run.name}/")
             proc = stack.enter_context(launch(run / "java.log", ["java", "-jar", str(jar)], {
-                **base, **guard, "AFTER_SALES_ADMIN_PASSWORD": admin_password, "AFTER_SALES_CUSTOMER_ORDERS_ENABLED": "true",
+                **base, **guard, **attachment_env, "AFTER_SALES_ADMIN_PASSWORD": admin_password, "AFTER_SALES_CUSTOMER_ORDERS_ENABLED": "true",
                 "SPRING_PROFILES_ACTIVE": "business-mysql", "SERVER_PORT": str(ports[0]), "PYTHON_AGENT_URL": agent,
                 "MYSQL_USER": target["user"], "MYSQL_PASSWORD": target["password"],
                 "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             }, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "18"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "19"
             if not resume:
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
@@ -421,14 +455,39 @@ def main():
             assert winner.get("/api/handoffs/" + room + "/events").status_code == 403
             assert room in waiting(staff[codes.index(409)][0])
             admin.patch(assign, json={"shop_id":"qinghe"}).raise_for_status()
-            if not args.live_shop_rag:
+            if not args.live_shop_rag and not args.attachments:
                 sql("UPDATE sales_order SET order_status='WAITING_FOR_DELIVERY' WHERE order_id='MC12010999'")
                 sql("UPDATE order_logistics SET logistics_status='STALLED',last_event_at=UTC_TIMESTAMP()-INTERVAL 80 HOUR WHERE order_id='MC12010999'")
                 subprocess.run([*browser_command,"refund"],check=True,cwd=run,
                                env={**browser_env,"STORE_PASSWORD":passwords["buyer-zhou"],"STORE_STAFF_PASSWORD":passwords["muchuan-one"]})
                 assert sql("SELECT COUNT(*) FROM refund_application WHERE order_id='MC12010999'") == "2"
                 assert sql("SELECT COUNT(*) FROM refund_application WHERE order_id='MC12010999' AND refund_id REGEXP '^RF[0-9]{8}-[0-9A-F]{16}$'") == "2"
-            print("V18、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            if args.attachments:
+                env = {**browser_env,"STORE_ZHOU_PASSWORD":passwords["buyer-zhou"],
+                       "STORE_STAFF_PASSWORD":passwords["qinghe-one"],
+                       "STORE_OTHER_STAFF_PASSWORD":passwords["muchuan-one"]}
+                if args.oss_attachment_env:
+                    env["LIVE_ATTACHMENT_SMOKE"] = "1"
+                try:
+                    subprocess.run([*browser_command,"attachments"],check=True,cwd=run,env=env)
+                    records = sql("SELECT attachment_id,object_key FROM chat_attachment WHERE state='READY' ORDER BY published_at").splitlines()
+                    if args.oss_attachment_env:
+                        assert len(records) == 1 and records[0].split("\t")[1].startswith(
+                            f"chat-attachments/smoke/{run.name}/")
+                    else:
+                        assert len(records) == 2
+                        assert all((run/"photos"/row.split("\t")[1]).is_file() for row in records)
+                        sql("UPDATE chat_attachment SET state='DELETE',retry_at=utc_timestamp(6) WHERE attachment_id='"
+                            + records[0].split("\t")[0] + "'")
+                        wait_until(lambda: sql("SELECT COUNT(*) FROM chat_attachment") == "1","过期附件清理",10)
+                        assert not (run/"photos"/records[0].split("\t")[1]).exists()
+                finally:
+                    if args.oss_attachment_env:
+                        sql("UPDATE chat_attachment SET state='DELETE',retry_at=utc_timestamp(6) WHERE object_key LIKE "
+                            + f"'chat-attachments/smoke/{run.name}/%'")
+                        wait_until(lambda: sql("SELECT COUNT(*) FROM chat_attachment") == "0","独立前缀 OSS 删除回执",30)
+                print("两端照片、跨店隔离、重试与清理验收通过。",flush=True)
+            print("V19、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve and not args.live_shop_rag:
                 # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
                 sql("""SET @demo_order=concat('O',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16)));

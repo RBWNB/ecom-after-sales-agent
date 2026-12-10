@@ -16,6 +16,12 @@ spring:
 agent:
   base-url: ${PYTHON_AGENT_URL:http://127.0.0.1:8000}
 after-sales:
+  chat-attachments:
+    enabled: ${CHAT_ATTACHMENTS_ENABLED:false}
+    storage: ${CHAT_ATTACHMENTS_STORAGE:oss}
+    bucket: ${CHAT_ATTACHMENTS_BUCKET:after-sale-agent}
+    region: ${CHAT_ATTACHMENTS_REGION:cn-beijing}
+    local-root: ${CHAT_ATTACHMENTS_LOCAL_ROOT:work/chat-attachments}
   customer-orders:
     enabled: ${AFTER_SALES_CUSTOMER_ORDERS_ENABLED:false}
   auth:

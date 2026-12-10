@@ -12,6 +12,8 @@ import AddressReview from './AddressReview.vue'
 import RefundReviewDesk from './RefundReviewDesk.vue'
 import { refundRequest } from './refundReviewTransport.js'
 import { useHandoff } from './useHandoff.js'
+import ChatAttachment from './ChatAttachment.vue'
+import { attachmentTime, useChatAttachments } from './chatAttachmentTransport.js'
 import { portalFetch } from './portalTransport.js'
 
 const props = defineProps({ profile: { type: Object, default: null } })
@@ -70,6 +72,19 @@ const handoff = useHandoff(props.profile, threadId, message => ElMessage.error(m
   () => conversations.refreshCurrent({ quiet: true }))
 const { active: reception, live: inReception, connected: roomConnected, queue: queueRows,
   events: humanEvents, pending: sendingHuman, context: handoffContext } = handoff
+const staffPhotoPath = computed(() => isStaff && props.profile?.shop_mode && staffTab.value === 'inbox'
+  && reception.value?.status === 'ACTIVE'
+  ? '/api/handoffs/' + encodeURIComponent(reception.value.id) + '/attachments' : '')
+const { items: receptionPhotos } = useChatAttachments(staffPhotoPath)
+const receptionMessages = computed(() => {
+  const humans = humanEvents.value.map(event => ({...event,key:'event-' + event.seq}))
+  const photos = receptionPhotos.value.map(item => ({
+    key: item.attachment_id, created_at:item.published_at, sender_role:'CUSTOMER', sender_name:'顾客',
+    photoUrl:staffPhotoPath.value + '/' + encodeURIComponent(item.attachment_id),
+  }))
+  return [...humans,...photos].sort((a,b) => attachmentTime(a.created_at)-attachmentTime(b.created_at))
+})
+
 const waitingRooms = computed(() => {
   const rooms = new Map()
   for (const row of queueRows.value) {
@@ -83,7 +98,7 @@ const pendingIds = computed(() => pendingRooms.value.map(room => room.id).join('
 const roomTools = ref(null)
 const operatorDraft = ref('')
 watch(() => reception.value?.id, () => { operatorDraft.value = '' })
-watch(() => humanEvents.value.length, async () => {
+watch(() => receptionMessages.value.length, async () => {
   await nextTick()
   if (roomMessages.value) roomMessages.value.scrollTop = roomMessages.value.scrollHeight
 })
@@ -646,7 +661,9 @@ watch(selectedTicketId, () => {
             <p>{{ ticket.facts }}</p><p>{{ ticket.completed_actions }}</p>
             <p v-for="(line, index) in ticket.conversation" :key="index">{{ line.role }} · {{ line.content }}</p></article>
         </section></dialog>
-        <ul ref="roomMessages" aria-label="人工接待消息" aria-live="polite"><li v-for="event in humanEvents" :key="event.seq" :class="event.sender_role"><strong>{{ event.sender_name }}</strong> {{ event.content }}</li></ul>
+        <ul ref="roomMessages" aria-label="人工接待消息" aria-live="polite"><li v-for="event in receptionMessages" :key="event.key" :class="event.sender_role">
+          <strong>{{ event.sender_name }}</strong><ChatAttachment v-if="event.photoUrl" :src="event.photoUrl" /><template v-else> {{ event.content }}</template>
+        </li></ul>
         <form @submit.prevent="handoff.send(operatorDraft) && (operatorDraft = '')">
           <input ref="replyField" v-model="operatorDraft" aria-label="回复客户" maxlength="2000" placeholder="回复客户…" />
           <button class="primary-button" :disabled="!roomConnected || sendingHuman || !operatorDraft.trim()">发送回复</button>

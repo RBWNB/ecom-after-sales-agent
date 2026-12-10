@@ -349,6 +349,10 @@ public class LiveHandoffs {
     public void purge(String customer, String thread) {
         if (protectedThread(customer, thread))
             throw new ResponseStatusException(CONFLICT);
+        jdbc.update("""
+                update chat_attachment set state='DELETE',retry_at=utc_timestamp(6)+interval 10 minute
+                where customer_id=? and thread_id=? and state<>'DELETE'
+                """, customer, thread);
         for (String table : List.of("live_handoff_event", "live_handoff_ticket", "live_handoff_request")) {
             jdbc.update("delete d from " + table
                             + " d join live_handoff h on h.id=d.handoff_id where h.customer_id=? and h.thread_id=?",

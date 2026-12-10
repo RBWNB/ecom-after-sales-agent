@@ -24,6 +24,16 @@
       <version>1.5.6</version>
     </dependency>
     <dependency>
+      <groupId>com.aliyun</groupId>
+      <artifactId>alibabacloud-oss-v2</artifactId>
+      <version>0.6.1</version>
+    </dependency>
+    <dependency>
+      <groupId>com.twelvemonkeys.imageio</groupId>
+      <artifactId>imageio-webp</artifactId>
+      <version>3.13.0</version>
+    </dependency>
+    <dependency>
       <groupId>io.lettuce</groupId>
       <artifactId>lettuce-core</artifactId>
       <version>6.6.0.RELEASE</version>

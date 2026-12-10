@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { Box, Position, Van, Wallet } from '@element-plus/icons-vue'
+import { Box, Picture, Position, Van, Wallet } from '@element-plus/icons-vue'
 import { useHandoff } from '../useHandoff.js'
 import { stopLabel } from './demo-routes.js'
 import CustomerRefundForms from '../CustomerRefundForms.vue'
@@ -11,6 +11,7 @@ import LogisticsCard from './LogisticsCard.vue'
 import { portalFetch, portalRequest } from '../portalTransport.js'
 import { useConversations } from '../useConversations.js'
 import ShopChatLayout from './ShopChatLayout.vue'
+import { attachmentTime, uploadChatAttachment, useChatAttachments } from '../chatAttachmentTransport.js'
 
 const props = defineProps({ order: Object, shopMode:Boolean, shop: Object, shopOrders: Array, thread: String })
 const emit = defineEmits(['choose','refresh'])
@@ -50,6 +51,40 @@ const legacyShipment = ref(null)
 const readingShipment = ref(false)
 const address = ref(null)
 const orderPath = '/api/customer/orders/' + encodeURIComponent(props.order.id)
+const attachmentPath = computed(() => props.shopMode && props.order.shopRegistered && threadId.value
+  ? orderPath + '/chat/' + encodeURIComponent(threadId.value) + '/attachments' : '')
+const {items:photos,available:photosEnabled,refresh:refreshPhotos} = useChatAttachments(attachmentPath)
+const photoInput = ref(null), photoDraft = ref(null), sendingPhoto = ref(false), photoError = ref('')
+function discardPhoto() {
+  if (photoDraft.value) URL.revokeObjectURL(photoDraft.value.url)
+  photoDraft.value = null
+  photoError.value = ''
+}
+function choosePhoto(event) {
+  const file = event.target.files[0]
+  event.target.value = ''
+  if (!file) return
+  discardPhoto()
+  if (file.size > 5 * 1024 * 1024) {
+    photoError.value = '图片超过 5 MB，请选择较小的图片。'
+    return
+  }
+  photoDraft.value = {file,url:URL.createObjectURL(file),request:crypto.randomUUID()}
+}
+async function sendPhoto() {
+  if (!photoDraft.value || sendingPhoto.value || busy.value) return
+  sendingPhoto.value = true
+  photoError.value = ''
+  try {
+    await uploadChatAttachment(attachmentPath.value,photoDraft.value.file,photoDraft.value.request)
+    discardPhoto()
+    await refreshPhotos()
+    await flow.refreshCurrent({quiet:true})
+    emit('refresh')
+  } catch (failure) {
+    photoError.value = failure.message
+  } finally { sendingPhoto.value = false }
+}
 const orderThread = () => '?thread_id=' + encodeURIComponent(threadId.value)
 let addressSequence = 0
 
@@ -81,7 +116,10 @@ const lines = computed(() => {
   }
 
   const delivery = address.value
-  const events = []
+  const events = photos.value.map(photo => ({
+    id:photo.attachment_id,who:'user',timestamp:photo.published_at,
+    photoUrl:attachmentPath.value + '/' + encodeURIComponent(photo.attachment_id),
+  }))
   if (delivery?.shipment) events.push({id:'shipment',who:'assistant',shipment:delivery.shipment,timestamp:delivery.shipment_at})
   for (const entry of delivery?.requests ?? []) {
     const place = stopLabel(props.order.id,entry.requested_stop)
@@ -91,8 +129,8 @@ const lines = computed(() => {
       text:entry.status === 'APPROVED' ? '改址已通过，收货点已更新为' + place + '。' : '改址未通过 · ' + entry.reason})
   }
   // 保持已有消息的服务端顺序，只按时间插入物流事件和通知。
-  for (const event of events.sort((a,b) => Date.parse(b.timestamp)-Date.parse(a.timestamp))) {
-    const index = rows.findIndex(row => Date.parse(row.timestamp) > Date.parse(event.timestamp))
+  for (const event of events.sort((a,b) => attachmentTime(b.timestamp)-attachmentTime(a.timestamp))) {
+    const index = rows.findIndex(row => attachmentTime(row.timestamp) > attachmentTime(event.timestamp))
     rows.splice(index === -1 ? rows.length : index,0,event)
   }
   if (legacyShipment.value) rows.push({id:'legacy-shipment',who:'assistant',shipment:legacyShipment.value})
@@ -128,6 +166,7 @@ async function open() {
   emit('refresh')
 }
 async function send(text) {
+  if (sendingPhoto.value) return
   error.value = ''
   if (human.value) {
     if (handoff.send(text)) draft.value = ''
@@ -147,6 +186,7 @@ onMounted(() => {
   addressTimer = setInterval(() => { if (!document.hidden) pollAddress() },5000)
 })
 onBeforeUnmount(() => {
+  discardPhoto()
   clearInterval(approvalClock)
   clearInterval(addressTimer)
   ++addressSequence
@@ -180,13 +220,33 @@ onBeforeUnmount(() => {
         <header><strong>本店常见问题</strong><button class="secondary" @click="faqDialog.close()">关闭</button></header>
         <ShopFaqs v-if="faqOpen" :order="order.id" /></dialog>
       <div class="quick-actions"><button v-if="shopMode && order.shopRegistered" @click="faqOpen=true; faqDialog.showModal()">本店常见问题</button><button v-if="shopMode && shopOrders[0]?.shopRegistered && room?.status !== 'ACTIVE'" :disabled="requesting || busy || !!approval || !!question || !threadId" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="!canChat || !!question" @click="send('查询订单状态')"><Box />查订单</button><button :disabled="readingShipment || !threadId" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
-      <form class="write" @submit.prevent="send(draft)"><input v-model="draft" aria-label="咨询内容" maxlength="2000" :placeholder="question ? '补充所需信息' : '输入想咨询的问题'"><button class="send" :disabled="(human ? !connected || !!pending : !canChat) || !draft.trim()" aria-label="发送消息"><Position /></button></form>
+      <div v-if="photoDraft" class="photo-draft">
+        <img :src="photoDraft.url" alt="待发送照片预览">
+        <div><strong>发送给客服</strong><small>转人工后，本店接待坐席可查看。</small></div>
+        <button type="button" class="secondary" :disabled="sendingPhoto" @click="discardPhoto">取消</button>
+        <button type="button" class="primary-button" :disabled="sendingPhoto || busy" @click="sendPhoto">
+          {{ sendingPhoto ? '正在发送…' : photoError ? '重试发送' : '发送照片' }}
+        </button>
+      </div>
+      <p v-if="photoError" class="photo-error" role="alert">{{ photoError }}</p>
+      <form class="write" @submit.prevent="send(draft)">
+        <input v-if="photosEnabled" ref="photoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="choosePhoto">
+        <button v-if="photosEnabled" class="pick-photo" type="button" aria-label="选择照片"
+          :disabled="sendingPhoto || busy" @click="photoInput.click()"><Picture /></button>
+        <input v-model="draft" aria-label="咨询内容" maxlength="2000" :placeholder="question ? '补充所需信息' : '输入想咨询的问题'"><button class="send" :disabled="(human ? !connected || !!pending : !canChat) || sendingPhoto || !draft.trim()" aria-label="发送消息"><Position /></button></form>
       <small v-if="busy" role="status">正在同步会话…</small>
     </div></template>
   </ShopChatLayout>
 </template>
 
 <style scoped>
+.photo-draft{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:9px;background:#f7f8f5;border:1px solid #dde3da;border-radius:12px;margin-bottom:7px}
+.photo-draft img{width:49px;height:49px;object-fit:cover;border-radius:8px}
+.photo-draft>div{flex:1 1 115px;font-size:.86rem}.photo-draft small{display:block;color:#45564a}
+.photo-draft button{min-height:36px;padding:5px 9px}.photo-draft .primary-button{background:#a7352e;color:white;border-radius:8px}.photo-error{font-size:.86rem;color:#8f372e}
+.write input[hidden]{display:none}.write .pick-photo{flex:0 0 38px;width:38px;height:38px;display:grid;place-items:center;background:#f0f3ee;border:0;border-radius:8px;color:#37483e;cursor:pointer}
+.pick-photo svg{width:20px;height:20px}.pick-photo:disabled{opacity:.45;cursor:default}
+
 
 .approval-editor{display:grid;gap:9px;max-height:44dvh;overflow:auto;padding:12px;background:#fbf8f5;border-color:#eadbd3}
 .approval-editor header,.approval-order{display:flex;gap:8px;align-items:center;flex-wrap:wrap}

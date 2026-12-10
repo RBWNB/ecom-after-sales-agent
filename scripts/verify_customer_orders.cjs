@@ -311,9 +311,108 @@ async function verifyJoint(browser) {
   require('node:fs').writeFileSync('joint-evidence.json',JSON.stringify({qh,mc,faq,thread:room.thread_id,
     handoff:room.id,refund:reviews[0].refund_id,before:0,status:reviews[0].status,amount:reviews[0].amount},null,2))
 }
+async function verifyAttachments(browser) {
+  const buyer = await browser.newPage({viewport:{width:390,height:844}})
+  const staff = await browser.newPage({viewport:{width:1157,height:795}})
+  const other = await browser.newPage({viewport:{width:1097,height:828}})
+  const foreignBuyer = await browser.newPage()
+  const button = (page,name) => page.getByRole('button',{name,exact:true})
+  async function staffLogin(page,username,password) {
+    await page.goto(base)
+    await page.locator('[name=username]').fill(username)
+    await page.locator('[name=password]').fill(password)
+    await button(page,'登录').click()
+    await button(page,'接待').waitFor()
+  }
+  await signIn(buyer)
+  await buyer.locator('.order-card').filter({hasText:'键盘'}).getByRole('button').click()
+  await button(buyer,'选择照片').waitFor()
+  const photo = Buffer.from(await buyer.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 320
+    canvas.height = 192
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#e7dfd2'
+    context.fillRect(0,0,320,192)
+    context.fillStyle = '#746753'
+    context.fillRect(28,42,264,113)
+    context.fillStyle = '#f2e8d5'
+    for (let row=0;row<4;row++) for (let key=0;key<12;key++) context.fillRect(37+20*key,51+23*row,16,16)
+    return canvas.toDataURL('image/png').split(',')[1]
+  }), 'base64')
+  const file = buyer.locator('input[type=file]')
+  await file.setInputFiles({name:'keyboard.png',mimeType:'image/png',buffer:photo})
+  await buyer.getByAltText('待发送照片预览').waitFor()
+  await buyer.screenshot({path:'chat-photo-preview-mobile.png'})
+  const [sent] = await Promise.all([
+    buyer.waitForResponse(res => res.request().method()==='POST' && res.url().includes('/attachments?request_id=')),
+    button(buyer,'发送照片').click(),
+  ])
+  assert.equal(sent.status(),200)
+  const first = await sent.json()
+  assert.match(first.attachment_id,/^AT[0-9]{8}-[A-F0-9]{16}$/)
+  assert.ok(!first.object_key)
+  const endpoint = new URL(sent.url())
+  const headers = {'X-After-Sales-Request':'1','Content-Type':'application/octet-stream'}
+  const img = buyer.getByRole('img',{name:'顾客上传的照片'})
+  await img.first().waitFor()
+  await buyer.waitForFunction(() => document.querySelector('.chat-photo img')?.naturalWidth > 0)
+  const content = await buyer.request.get(endpoint.origin+endpoint.pathname+'/'+first.attachment_id)
+  assert.equal(content.status(),200)
+  assert.equal(content.headers()['cache-control'],'no-store')
+  assert.ok(content.headers()['content-type'].startsWith('image/'))
+  const replay = await buyer.request.post(endpoint.href,{headers,data:photo})
+  assert.equal((await replay.json()).attachment_id,first.attachment_id)
+  assert.equal((await buyer.request.post(endpoint.href,{headers,data:Buffer.from('not an image')})).status(),415)
+  const invalid = endpoint.origin+endpoint.pathname+'?request_id='+crypto.randomUUID()
+  assert.equal((await buyer.request.post(invalid,{headers,data:Buffer.alloc(5*1024*1024+1)})).status(),413)
+  await signIn(foreignBuyer,'buyer-zhou',process.env.STORE_ZHOU_PASSWORD)
+  assert.equal((await foreignBuyer.request.get(endpoint.origin+endpoint.pathname+'/'+first.attachment_id)).status(),404)
+  assert.equal((await buyer.request.get(endpoint.origin+endpoint.pathname.replace('QH12020826','QH12050318'))).status(),404)
+  await buyer.reload()
+  await button(buyer,'查看顾客照片').click()
+  await buyer.getByRole('dialog',{name:'顾客照片'}).waitFor()
+  await button(buyer,'关闭照片').click()
+  await buyer.screenshot({path:'chat-photo-sent-mobile.png'})
+
+  await staffLogin(staff,'qinghe-one',process.env.STORE_STAFF_PASSWORD)
+  await staffLogin(other,'muchuan-one',process.env.STORE_OTHER_STAFF_PASSWORD)
+  const [handoff] = await Promise.all([
+    buyer.waitForResponse(res => res.request().method()==='POST' && res.url().endsWith('/api/handoffs')),
+    button(buyer,'转人工').click(),
+  ])
+  const room = await handoff.json()
+  const queue = await (await staff.request.get(base+'/api/handoffs/queue')).json()
+  const task = queue.find(entry => entry.id === room.id)
+  assert.ok(task)
+  const row = staff.locator('.handoff-queue article').filter({hasText:new RegExp('QH12020826|'+task.ticket_id)})
+  await button(row,'接入').click()
+  await buyer.getByText('本店坐席接待中',{exact:true}).waitFor()
+  const staffChat = staff.getByRole('list',{name:'人工接待消息'})
+  await staffChat.getByRole('button',{name:'查看顾客照片'}).waitFor()
+  const staffPath = base+'/api/handoffs/'+room.id+'/attachments'
+  assert.equal((await other.request.get(staffPath+'/'+first.attachment_id)).status(),403)
+  const totalPhotos = process.env.LIVE_ATTACHMENT_SMOKE ? 1 : 2
+  if (totalPhotos === 2) {
+    await file.setInputFiles({name:'detail.png',mimeType:'image/png',buffer:photo})
+    await button(buyer,'发送照片').click()
+  }
+  await staffChat.getByRole('button',{name:'查看顾客照片'}).nth(totalPhotos-1).waitFor()
+  await staff.screenshot({path:'chat-photo-reception-desktop.png'})
+  await staff.reload()
+  await button(staff,'打开聊天').click()
+  await staffChat.getByRole('button',{name:'查看顾客照片'}).nth(totalPhotos-1).waitFor()
+  const [ended] = await Promise.all([
+    staff.waitForResponse(res => res.request().method()==='POST' && res.url().endsWith('/'+room.id+'/end')),
+    button(staff,'结束接待').click(),
+  ])
+  assert.equal(ended.status(),200)
+  assert.equal((await staff.request.get(staffPath+'/'+first.attachment_id)).status(),403)
+}
 async function main() {
   const browser = await chromium.launch({executablePath:process.env.S6_CHROMIUM_EXECUTABLE})
   try {
+    if (process.argv[2] === 'attachments') return await verifyAttachments(browser)
     if (process.argv[2] === 'joint') return await verifyJoint(browser)
     if (process.argv[2] === 'products') return await verifyProducts(browser)
     if (process.argv[2] === 'refund') return await verifyRefund(browser)

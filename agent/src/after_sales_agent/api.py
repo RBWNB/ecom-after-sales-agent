@@ -284,6 +284,15 @@ async def verify_storefront_scope(thread_id: str, user_id: str, order_id: str):
     await app.state.conversations.get(thread_id, user_id, order_id)
 
 
+@app.post("/internal/storefront/sessions/{thread_id}/attachment-activity", status_code=204)
+async def record_attachment_activity(thread_id: str, request: SessionRequest):
+    """Own the same lock as history retention while recording an attachment as recent activity."""
+    store = app.state.session_store
+    async with store.thread_lock(thread_id):
+        await app.state.conversations.get(thread_id, request.user_id, request.order_id)
+        await store.update_session(thread_id, owner_id=request.user_id, touch=True)
+
+
 @app.get("/internal/storefront/recent")
 async def recent_order_sessions(user_id: str):
     return await app.state.session_store.recent_order_sessions(user_id)
