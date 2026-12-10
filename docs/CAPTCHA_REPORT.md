@@ -22,7 +22,7 @@
 | [DeploymentReadinessController.java](../java-business-api/src/main/java/edu/demo/aftersales/controller/DeploymentReadinessController.java) | Redis 模式下把 PING 纳入就绪探测 |
 | [Portal.vue](../web/src/Portal.vue)、`loginCaptcha.js` | 懒加载自托管 `tac`；成功回调 ticket 后提交登录；关闭/加载失败恢复按钮；失败不绕过 |
 | `web/public/vendor/tianai/tac/**` | 官方 1.5.6 源码构建的 `tac.min.js`、`tac.css`、`dun.jpeg`；记录 SHA256 |
-| [gateway.Dockerfile](../deploy/s7/gateway.Dockerfile)、[.dockerignore](../.dockerignore) | 放行并复制 `web/public`，避免容器内 404 |
+| [gateway.Dockerfile](../deploy/s7/gateway.Dockerfile)、[.dockerignore](../.dockerignore) | 放行并复制 `web/public`，同时补齐 Vite 已有的 `web/customer`、`web/prototype` 入口，避免容器内 404/构建缺入口 |
 | [s7.py](../scripts/s7.py) | `java.env` 写入 `enabled=true`、`store=redis`、Redis host/port |
 | [s7_full_stack.py](../scripts/s7_full_stack.py) | C89 全栈回放显式 `enabled=false`，避免历史验收依赖 Redis |
 | 测试启动器 | 15 个登录脚本在共享 launcher/guard 显式 `AFTER_SALES_AUTH_CAPTCHA_ENABLED=false` |
@@ -45,6 +45,7 @@ after-sales:captcha:ticket:<uuid>    # 空标记，TTL 120s，login 时 GETDEL
 | 真实有效轨迹 | 从 Redis 挑战数据构造合法百分比后 check 200，拿到 ticket；admin 登录 204；`/api/auth/me` 为 ADMIN；同一 ticket 重放 428 |
 | 验证码关闭 | mode false；captcha 接口 404；admin 不带 ticket 登录 204 |
 | 日志 | Java 输出 `登录验证码已开启: type=SLIDER, store=redis` |
+| Gateway 镜像 | `docker build -f deploy/s7/gateway.Dockerfile .` 通过；镜像内 `/srv/web/vendor/tianai/tac/js/tac.min.js`、`tac.css`、`customer/index.html` 均存在 |
 | 独立脚本 | `agent/.venv/bin/python scripts/verify_captcha.py` 运行通过；输出 428/4001/200/204/428 全链路 |
 
 真实有效轨迹来自 **Redis 中服务端挑战数据的合法百分比**，用于验证服务端链路和 Redis 往返；没有替代真实浏览器拖动证据。
