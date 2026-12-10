@@ -2,10 +2,10 @@
 const assert = require('node:assert/strict')
 const { chromium } = require(process.env.S6_PLAYWRIGHT_MODULE)
 const base = process.env.STORE_WEB
-async function signIn(page, username='buyer-lin') {
+async function signIn(page, username='buyer-lin', password=process.env.STORE_PASSWORD) {
   await page.goto(base)
   await page.locator('[name=username]').fill(username)
-  await page.locator('[name=password]').fill(process.env.STORE_PASSWORD)
+  await page.locator('[name=password]').fill(password)
   await page.getByRole('button', {name:'登录', exact:true}).click()
   await page.getByRole('heading', {name:'我的订单'}).waitFor()
 }
@@ -200,9 +200,121 @@ async function verifyProducts(browser) {
   await staff.waitForFunction(() => document.querySelector('.products .details')?.getBoundingClientRect().height > 90)
   await staff.screenshot({path:'store-products-mobile.png'})
 }
+async function verifyJoint(browser) {
+  const lin = await browser.newPage({viewport:{width:1097,height:828}})
+  const buyer = await browser.newPage({viewport:{width:390,height:844}})
+  const staff = await browser.newPage({viewport:{width:1157,height:795}})
+  const outsider = await browser.newPage({viewport:{width:1097,height:828}})
+  const button = (page, name) => page.getByRole('button',{name,exact:true})
+  const post = (page, path, action) => Promise.all([
+    page.waitForResponse(res => res.request().method() === 'POST' && new URL(res.url()).pathname === path),
+    action(),
+  ]).then(([response]) => response)
+  async function seat(page, username, password) {
+    await page.goto(base)
+    await page.locator('[name=username]').fill(username)
+    await page.locator('[name=password]').fill(password)
+    await button(page,'登录').click()
+    await button(page,'接待').waitFor()
+  }
+  async function sourced(page, question, expected, version, forbidden) {
+    let answer
+    if (process.env.JOINT_FROM_HISTORY) {
+      const [,order] = new URL(page.url()).hash.split('/')
+      const headers = {'X-After-Sales-Order':order}
+      const directory = await (await page.request.get(base+'/api/agent/sessions',{headers})).json()
+      assert.equal(directory.items.length,1)
+      const snapshot = await (await page.request.get(base+'/api/agent/sessions/'+directory.items[0].thread_id,{headers})).json()
+      const messages = snapshot.messages
+      const index = messages.findIndex(item => item.role === 'user' && item.text === question)
+      assert.ok(index >= 0)
+      const reply = messages[index+1]
+      assert.equal(reply.role,'assistant')
+      answer = {content:reply.text,citations:reply.citations}
+    } else {
+      await page.getByLabel('咨询内容').fill(question)
+      const response = await post(page,'/api/agent/chat',()=>button(page,'发送消息').click())
+      assert.equal(response.status(),200)
+      const events = (await response.text()).split('\n')
+        .filter(line => line.startsWith('data:')).map(line => JSON.parse(line.slice(5)))
+      answer = events.find(event => event.type === 'assistant_message')
+    }
+    assert.ok(answer?.content.includes(expected), answer?.content)
+    assert.ok(!forbidden || !answer.content.includes(forbidden))
+    assert.ok(answer.citations?.some(citation => citation.quote.includes(expected)
+      && (citation.version === version || citation.doc_id === version)),JSON.stringify(answer.citations))
+    const reply = page.locator('.line.assistant').filter({hasText:answer.content}).last()
+    await reply.locator('.chat-source summary').first().click()
+    await reply.locator('.chat-source p').filter({hasText:expected}).first().waitFor()
+    return {text:answer.content,citations:answer.citations}
+  }
+
+  await signIn(lin)
+  await lin.locator('.order-card').filter({hasText:'键盘'}).getByRole('button').click()
+  const question = '按本店维护政策，清洁商品该用什么颜色的清洁布？'
+  const qh = await sourced(lin,question,'蓝色',process.env.JOINT_QINGHE_VERSION,'绿色')
+  await signIn(buyer,'buyer-zhou',process.env.STORE_ZHOU_PASSWORD)
+  await buyer.locator('.order-card').first().getByRole('button').click()
+  const mc = await sourced(buyer,question,'绿色',process.env.JOINT_MUCHUAN_VERSION,'蓝色')
+  const faq = await sourced(buyer,'购买台灯时附送什么清洁工具？','软毛刷',process.env.JOINT_FAQ_ID)
+  const orderHeaders = {'X-After-Sales-Order':'MC12010999'}
+  assert.equal((await lin.request.get(base+'/api/agent/sessions',{headers:orderHeaders})).status(),404)
+  await buyer.screenshot({path:'joint-rag-mobile.png'})
+
+  const start = await post(buyer,'/api/handoffs',()=>button(buyer,'转人工').click())
+  assert.ok(start.ok())
+  const room = await start.json()
+  await seat(outsider,'qinghe-one',process.env.STORE_OTHER_STAFF_PASSWORD)
+  const foreignQueue = await outsider.request.get(base+'/api/handoffs/queue')
+  assert.equal(foreignQueue.status(),200)
+  assert.ok(!(await foreignQueue.json()).some(row => row.id === room.id))
+  await seat(staff,'muchuan-one',process.env.STORE_STAFF_PASSWORD)
+  await button(staff,'接入').click()
+  await buyer.getByText('本店坐席接待中',{exact:true}).waitFor()
+  await button(staff,'会话详情').click()
+  await button(staff,'核对订单与物流').click()
+  await staff.getByRole('dialog',{name:'会话详情'}).getByText(/MC12010999.*台灯/).waitFor()
+  assert.ok((await post(staff,'/api/staff/refund-forms/handoffs/'+room.id,
+    ()=>button(staff,'发送退款表单').click())).ok())
+  await button(buyer,'填写退款表单').click()
+  await buyer.getByLabel('表单退款原因').fill('模拟物流长时间停滞')
+  await button(buyer,'核验并查看确认卡').click()
+  const card = buyer.locator('.approval-editor')
+  await card.getByText('退款申请待确认').waitFor()
+  const formPath = '/api/refund-forms?thread_id=' + encodeURIComponent(room.thread_id)
+  const before = await buyer.request.get(base+formPath,{headers:orderHeaders})
+  assert.deepEqual((await before.json()).reviews,[])
+  await buyer.reload()
+  await card.getByText('退款申请待确认').waitFor()
+  const confirmation = await post(buyer,'/api/agent/resume',()=>card.getByRole('button',{name:'确认并提交模拟申请'}).click())
+  assert.equal(confirmation.status(),200)
+  await buyer.getByText('待客服审核',{exact:true}).waitFor()
+  await button(outsider,'退款审核').click()
+  await outsider.getByText('暂无可领取或已领取的申请。').waitFor()
+  await button(staff,'关闭').click()
+  await button(staff,'退款审核').click()
+  await button(staff,'领取审核').click()
+  await staff.getByLabel('顾客可见的审核意见').fill('已核实原订单及模拟物流停滞')
+  await button(staff,'通过模拟申请').click()
+  await buyer.getByText('模拟退款申请审核通过',{exact:true}).waitFor()
+  await buyer.reload()
+  await buyer.getByText('模拟退款申请审核通过',{exact:true}).waitFor()
+  await buyer.locator('.line.assistant').filter({hasText:mc.text}).waitFor()
+  await buyer.locator('.line.assistant').filter({hasText:faq.text}).waitFor()
+  const final = await buyer.request.get(base+formPath,{headers:orderHeaders})
+  const reviews = (await final.json()).reviews
+  assert.equal(reviews.length,1)
+  assert.equal(reviews[0].status,'APPROVED')
+  assert.equal(Number(reviews[0].amount),219)
+  await buyer.screenshot({path:'joint-refund-mobile.png'})
+  await staff.screenshot({path:'joint-review-desktop.png'})
+  require('node:fs').writeFileSync('joint-evidence.json',JSON.stringify({qh,mc,faq,thread:room.thread_id,
+    handoff:room.id,refund:reviews[0].refund_id,before:0,status:reviews[0].status,amount:reviews[0].amount},null,2))
+}
 async function main() {
   const browser = await chromium.launch({executablePath:process.env.S6_CHROMIUM_EXECUTABLE})
   try {
+    if (process.argv[2] === 'joint') return await verifyJoint(browser)
     if (process.argv[2] === 'products') return await verifyProducts(browser)
     if (process.argv[2] === 'refund') return await verifyRefund(browser)
     if (process.argv[2] === 'address') return await verifyAddress(browser)

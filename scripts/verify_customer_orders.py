@@ -4,19 +4,20 @@ import json
 import shutil
 import argparse
 import asyncio
-from contextlib import ExitStack, suppress
+from contextlib import ExitStack, closing, suppress
 import os
 import secrets
+import sqlite3
 import subprocess
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 from pathlib import Path
 
 import httpx
 
 from run_s6_eval_rehearsal import launch
 from run_s6_smoke import ROOT, child_environment, docker, mysql, wait_until
-from s6_eval_fixtures import WORK, check_target, provision_mysql
+from s6_eval_fixtures import WORK, check_target, provision_mysql, target as run_target
 from after_sales_agent.session_store import SessionStore
 
 
@@ -34,7 +35,7 @@ async def seed_historical_card(path):
         await store.close()
 
 
-def verify_shop_documents(staff, lin, zhou, live=False):
+def verify_shop_documents(staff, lin, zhou, live=False, *, publish_only=False):
     """Publish conflicting local fixtures and exercise both shop boundaries through the public API."""
     base = "/api/staff/knowledge/"
     def publish(actor, shop, text):
@@ -61,6 +62,8 @@ def verify_shop_documents(staff, lin, zhou, live=False):
     assert other.get(base+"qinghe/documents").status_code == 403
     assert other.get(base+"muchuan/versions/"+a["version_id"]).status_code == 404
     assert seat.delete(base+"qinghe/documents/"+b["document_id"]).status_code == 404
+    if publish_only:
+        return a,b
     if live:
         for buyer, order, color in ((lin, "QH12020826", "蓝色"), (zhou, "MC12010999", "绿色")):
             headers = {"X-After-Sales-Order":order}
@@ -90,13 +93,104 @@ def verify_shop_documents(staff, lin, zhou, live=False):
     print("两店上传、发布、隔离检索、引用及删除复核通过。",flush=True)
 
 
+def verify_joint_shop(staff, lin, zhou, sql, run, ledger_path, browser_command, browser_env, passwords, *, resume=False):
+    """Assert the same order/thread connects real sources to an explicitly confirmed refund."""
+    with closing(sqlite3.connect(ledger_path)) as db:
+        initial = db.execute("SELECT COUNT(*) FROM calls").fetchone()[0]
+        assert db.execute("SELECT COUNT(*) FROM calls WHERE state<>'settled'").fetchone()[0] == 0
+    if resume:
+        qh = sql("SELECT current_version_id FROM knowledge_document WHERE scope_id='shop:qinghe'")
+        mc = sql("SELECT current_version_id FROM knowledge_document WHERE scope_id='shop:muchuan'")
+        faq_id = sql("SELECT faq_id FROM shop_faq WHERE shop_id='muchuan' AND NOT deleted")
+        for identifier in (qh,mc,faq_id):
+            UUID(identifier)
+    else:
+        qh, mc = (row["version_id"] for row in verify_shop_documents(staff, lin, zhou, publish_only=True))
+        faq_id = str(uuid4())
+        faq = {"revision":0, "question":"购买台灯时附送什么清洁工具？", "answer":"随台灯附送一把软毛刷。"}
+        staff[2][0].put("/api/staff/shop-faqs/muchuan/" + faq_id,json=faq).raise_for_status()
+        sql("UPDATE sales_order SET order_status='WAITING_FOR_DELIVERY' WHERE order_id='MC12010999'")
+        sql("UPDATE order_logistics SET logistics_status='STALLED',last_event_at=UTC_TIMESTAMP()-INTERVAL 80 HOUR WHERE order_id='MC12010999'")
+    env = {**browser_env,"STORE_ZHOU_PASSWORD":passwords["buyer-zhou"],
+           "STORE_STAFF_PASSWORD":passwords["muchuan-one"],"STORE_OTHER_STAFF_PASSWORD":passwords["qinghe-one"],
+           "JOINT_QINGHE_VERSION":qh,"JOINT_MUCHUAN_VERSION":mc,"JOINT_FAQ_ID":faq_id}
+    if resume:
+        env["JOINT_FROM_HISTORY"] = "1"
+    assert sql("SELECT COUNT(*) FROM service_ticket") == "0"
+    assert sql("SELECT COUNT(*) FROM refund_application") == "0"
+    try:
+        subprocess.run([*browser_command,"joint"],check=True,cwd=run,env=env)
+    finally:
+        with closing(sqlite3.connect(ledger_path)) as db:
+            rows = db.execute("""
+                SELECT c.id,c.kind,c.amount,c.state,r.model,r.input_tokens,r.output_tokens,r.provider_id
+                FROM calls c LEFT JOIN joint_receipts r ON r.call_id=c.id ORDER BY c.id
+                """).fetchall()
+            decisions = db.execute("SELECT reason FROM joint_generation_checks ORDER BY rowid").fetchall()
+        (run/"joint-usage.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
+        (run/"joint-generation-checks.json").write_text(json.dumps(decisions,ensure_ascii=False,indent=2))
+        print(f"本轮实发 {len(rows)-initial} 次，累计 {len(rows)} 次，账本占用 {sum(row[2] for row in rows)} 微元",flush=True)
+    assert 3 <= len(rows) <= 12 and all(row[3] == "settled" and row[7] for row in rows)
+    assert sum(row[1] == "generation" for row in rows[initial:]) == (0 if resume else 3)
+    assert decisions[-3:] == [("accepted",)] * 3
+    assert sum(row[2] for row in rows) <= 2_000_000
+    assert sql("SELECT COUNT(*) FROM refund_application") == "1"
+    assert sql("SELECT COUNT(*) FROM refund_preview") == "1"
+    assert sql("SELECT COUNT(*) FROM service_ticket") == "1"
+    assert sql("""
+        SELECT COUNT(*) FROM refund_application a JOIN refund_review r USING(refund_id)
+        JOIN staff_refund_form f USING(refund_id) JOIN live_handoff h ON h.id=f.handoff_id
+        JOIN live_handoff_ticket ht ON ht.handoff_id=h.id
+        JOIN service_ticket t ON t.ticket_id=ht.ticket_id
+        WHERE a.order_id='MC12010999' AND a.customer_id='store-customer-b' AND a.amount=219.00
+          AND a.agent_thread_id=f.thread_id AND f.thread_id=h.thread_id AND t.order_id=a.order_id
+          AND h.shop_id='muchuan' AND f.status='SUBMITTED' AND r.source='STAFF' AND r.status='APPROVED'
+        """) == "1"
+    print("同单 RAG 引用、转人工、确认前无申请、退款审核和刷新回显通过。",flush=True)
+
+
+def recover_joint_target(previous, passwords, node):
+    """Reopen the existing synthetic fixture, using fresh local login passwords."""
+    container, database = run_target(previous)
+    assert docker("start",container) == container
+    def available():
+        with suppress(subprocess.CalledProcessError):
+            return mysql(container,database,"SELECT 1") == "1"
+        return False
+    wait_until(available,"联合验收独立 MySQL",90)
+    _, _, port = check_target(previous,allow_loopback_rebind=True)
+    settings = dict(line.split("=",1) for line in (previous/"docker.env").read_text().splitlines())
+    assert settings["MYSQL_DATABASE"] == database
+    for username in ("buyer-lin","buyer-zhou","qinghe-one","muchuan-one"):
+        password = passwords.setdefault(username,secrets.token_urlsafe(16))
+        encoded = subprocess.check_output([node, "-e", """
+            const crypto = require('node:crypto')
+            const password = require('node:fs').readFileSync(0)
+            const salt = crypto.randomBytes(16)
+            const digest = crypto.pbkdf2Sync(password,salt,600000,32,'sha256')
+            process.stdout.write(salt.toString('base64')+'$'+digest.toString('base64'))
+        """],input=password,text=True)
+        assert mysql(container,database,f"UPDATE portal_account SET password_hash='{encoded}' WHERE username='{username}'; SELECT ROW_COUNT()") == "1"
+    return container, database, port, {"user":settings["MYSQL_USER"],"password":settings["MYSQL_PASSWORD"]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live-shop-rag",action="store_true",help="使用已授权的分店真实 RAG 五元账本")
     parser.add_argument("--documents", action="store_true", help="启用容器解析及本地 Fake 文档向量验收")
+    parser.add_argument("--joint-shop-rag", type=UUID, metavar="NEW_RUN", help="独立两元额度的真实 RAG 与售后联合验收")
+    parser.add_argument("--resume-joint-shop-rag", type=UUID, metavar="FIXTURE_RUN", help="用已保存的模型答案继续售后，无出站")
+    parser.add_argument("--joint-ledger-run", type=UUID, metavar="ORIGINAL_RUN", help="续测继承同一联合验收账本")
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--base-port", type=int, default=18260)
     args = parser.parse_args()
+    resume = args.resume_joint_shop_rag is not None
+    if args.resume_joint_shop_rag and (args.joint_shop_rag or args.live_shop_rag or args.documents or args.serve or not args.joint_ledger_run):
+        parser.error("续跑同一环境不启用文档发布或真实出站")
+    if args.joint_ledger_run and (not (args.joint_shop_rag or resume) or not (WORK/str(args.joint_ledger_run)/"joint-usage.sqlite").is_file()):
+        parser.error("续测须指定已存在的联合验收账本")
+    if args.joint_shop_rag and (args.live_shop_rag or args.serve):
+        parser.error("联合验收单独运行，结束后停止服务")
     if not __debug__:
         raise RuntimeError("验证需要启用断言")
     ports = tuple(range(args.base_port, args.base_port + 3))
@@ -104,10 +198,10 @@ def main():
     api, agent, web = [f"http://127.0.0.1:{p}" for p in ports]
     jar, = (ROOT / "java-business-api/target").glob("after-sales-business-api-*.jar")
     guard = {"AFTER_SALES_AUTH_MODE": "sa-token", "AFTER_SALES_INTERNAL_TOKEN": secrets.token_hex(24)}
-    run = WORK / str(uuid4())
+    run = WORK / str(args.joint_shop_rag or uuid4())
     run.mkdir(mode=0o700, parents=True)
     print(f"独立运行目录 {run}", flush=True)
-    if args.live_shop_rag: args.documents = True
+    if args.live_shop_rag or args.joint_shop_rag: args.documents = True
     if args.documents:
         base.update(KNOWLEDGE_ENABLED="true", KNOWLEDGE_SEARCH_ENABLED="true", KNOWLEDGE_QUERY_MODE="fake",
                     KNOWLEDGE_INDEX_ENABLED="true", KNOWLEDGE_INDEX_MODE="fake",
@@ -116,8 +210,11 @@ def main():
                     FAQ_COLLECTION_NAME="knowledge_k3_verify_faq_stores",FAQ_EMBEDDING_MODEL="fake-knowledge-v1",
                     AFTER_SALES_CUSTOMER_ORDERS_ENABLED="true")
         base["PATH"] += os.pathsep + str(Path(shutil.which("docker")).parent)
-    if args.live_shop_rag:
+    if args.live_shop_rag or args.joint_shop_rag:
         base.update(KNOWLEDGE_INDEX_MODE="store-live",KNOWLEDGE_QUERY_MODE="store-live",KNOWLEDGE_INDEX_COLLECTION="shop_rag_live_v1")
+    if args.joint_shop_rag:
+        ledger_run = args.joint_ledger_run or args.joint_shop_rag
+        base["STOREFRONT_JOINT_RUN"] = str(ledger_run)
     admin_password = secrets.token_hex(16)
     passwords = {name: secrets.token_urlsafe(16) for name in ("buyer-lin", "buyer-zhou")}
 
@@ -128,9 +225,13 @@ def main():
             return False
         wait_until(available, url, 75, [proc])
 
+    target_run = WORK/str(args.resume_joint_shop_rag) if resume else run
     try:
-        target = provision_mysql(run)
-        container, database, port = check_target(run)
+        if resume:
+            container,database,port,target = recover_joint_target(target_run,passwords,node)
+        else:
+            target = provision_mysql(run)
+            container, database, port = check_target(run)
         def sql(statement):
             return mysql(container, database, statement)
         with ExitStack() as stack:
@@ -142,11 +243,12 @@ def main():
             }, run))
             ready(api + "/api/auth/mode", proc)
             assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "18"
-            sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
+            if not resume:
+                sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
                 "after_sales_agent.api:app", "--port", str(ports[1]), "--no-access-log"], {
                 **base, **guard, "PYTHONPATH": str(ROOT / "agent/src"), "JAVA_BUSINESS_API": api,
-                "AGENT_MODEL_PROVIDER": "mock", "AGENT_CHECKPOINT_DB": str(run / "store.sqlite"),
+                "AGENT_MODEL_PROVIDER": "mock", "AGENT_CHECKPOINT_DB": str(target_run / "store.sqlite"),
                 "FAQ_CHROMA_PATH": str(run / "chroma"), "FAQ_INDEX_SYNC_ENABLED": "false", "ANONYMIZED_TELEMETRY": "False",
             }, run))
             ready(agent + "/health", proc)
@@ -158,6 +260,13 @@ def main():
                 return stack.enter_context(httpx.Client(base_url=api, headers={"X-After-Sales-Request": "1"}, trust_env=False))
             def login(actor, name, password):
                 actor.post("/api/auth/login", json={"username": name, "password": password}).raise_for_status()
+            if resume:
+                browser_env = {**base,"STORE_WEB":web,"STORE_PASSWORD":passwords["buyer-lin"],
+                               "S6_PLAYWRIGHT_MODULE":os.environ["S6_PLAYWRIGHT_MODULE"],
+                               "S6_CHROMIUM_EXECUTABLE":os.environ["S6_CHROMIUM_EXECUTABLE"]}
+                verify_joint_shop(None,None,None,sql,run,WORK/str(args.joint_ledger_run)/"joint-usage.sqlite",
+                                  [node,str(ROOT/"scripts/verify_customer_orders.cjs")],browser_env,passwords,resume=True)
+                return
             admin, lin, zhou = client(), client(), client()
             login(admin, "admin", admin_password)
             for name, display, owner in [("buyer-lin","小林","store-customer-a"),("buyer-zhou","小周","store-customer-b")]:
@@ -206,6 +315,10 @@ def main():
                 assert actor.patch(assign, json={"shop_id":shop}).status_code == 403
                 admin.patch(assign, json={"shop_id":shop}).raise_for_status()
                 staff.append((actor,assign))
+            if args.joint_shop_rag:
+                verify_joint_shop(staff, lin, zhou, sql, run, WORK/str(ledger_run)/"joint-usage.sqlite",
+                                  browser_command, browser_env, passwords)
+                return
             address = "/api/customer/orders/MC12010462/address"
             queue = "/api/staff/address-requests"
             assert zhou.get(address).status_code == 404
@@ -336,8 +449,8 @@ def main():
                 while True:
                     time.sleep(60)
     finally:
-        if (run / "target.json").exists():
-            docker("stop", check_target(run)[0])
+        if (target_run / "target.json").exists():
+            docker("stop", run_target(target_run)[0])
 
 
 if __name__ == "__main__":
