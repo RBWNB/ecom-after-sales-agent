@@ -46,7 +46,7 @@ after-sales:captcha:ticket:<uuid>    # 空标记，TTL 120s，login 时 GETDEL
 | 验证码关闭 | mode false；captcha 接口 404；admin 不带 ticket 登录 204 |
 | 日志 | Java 输出 `登录验证码已开启: type=SLIDER, store=redis` |
 | Gateway 镜像 | `docker build -f deploy/s7/gateway.Dockerfile .` 通过；镜像内 `/srv/web/vendor/tianai/tac/js/tac.min.js`、`tac.css`、`customer/index.html` 均存在 |
-| 独立脚本 | `agent/.venv/bin/python scripts/verify_captcha.py` 运行通过；输出 428/4001/200/204/428 全链路 |
+| 独立脚本 | `agent/.venv/bin/python scripts/verify_captcha.py` 通过；`--disabled` 也通过（mode false、接口 404、无 ticket 登录 204） |
 
 真实有效轨迹来自 **Redis 中服务端挑战数据的合法百分比**，用于验证服务端链路和 Redis 往返；没有替代真实浏览器拖动证据。
 

@@ -31,6 +31,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--redis-port", type=int, default=6379)
     parser.add_argument("--java-port", type=int, default=0)
+    parser.add_argument("--disabled", action="store_true", help="验证关闭验证码后的登录路径")
     args = parser.parse_args()
     redis = redis_container(args.redis_port)
     with socket.socket() as probe:
@@ -53,7 +54,7 @@ def main() -> None:
             "AFTER_SALES_AUTH_MODE": "sa-token",
             "AFTER_SALES_INTERNAL_TOKEN": secrets.token_hex(24),
             "AFTER_SALES_ADMIN_PASSWORD": password,
-            "AFTER_SALES_AUTH_CAPTCHA_ENABLED": "true",
+            "AFTER_SALES_AUTH_CAPTCHA_ENABLED": "false" if args.disabled else "true",
             "AFTER_SALES_AUTH_CAPTCHA_TYPE": "SLIDER",
             "AFTER_SALES_AUTH_CAPTCHA_STORE": "redis",
             "AFTER_SALES_AUTH_CAPTCHA_REDIS_HOST": "127.0.0.1",
@@ -81,6 +82,18 @@ def main() -> None:
 
                 wait_until(ready, "captcha verification Java", 120)
                 mode = client.get("/api/auth/mode").raise_for_status().json()
+                if args.disabled:
+                    assert mode == {"mode": "sa-token", "captcha_enabled": False}, mode
+                    assert client.post("/api/auth/captcha/generate").status_code == 404
+                    assert client.post("/api/auth/captcha/check", json={"id": "x", "data": {}}).status_code == 404
+                    login = client.post("/api/auth/login", json={"username": "admin", "password": password})
+                    assert login.status_code == 204, login.status_code
+                    profile = client.get("/api/auth/me").raise_for_status().json()
+                    assert profile["role"] == "ADMIN", profile
+                    print(json.dumps({"mode": mode, "generate_status": 404,
+                                      "login_status": login.status_code, "profile_role": profile["role"]},
+                                     ensure_ascii=False))
+                    return
                 assert mode == {"mode": "sa-token", "captcha_enabled": True}, mode
                 generated = client.post("/api/auth/captcha/generate").raise_for_status().json()
                 assert generated["code"] == 200 and generated["data"]["type"] == "SLIDER", generated
