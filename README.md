@@ -214,6 +214,21 @@ python3 scripts/s7.py status
 ```
 
 默认回环端口 3309 / 8001 / 6379，Redis 提供可重建父段缓存和登录验证码票据。`docker compose up` 用于上文发布版的 `after-sales-v10` / `data` 布局，不能当作命名卷实例的替代命令。旧配置迁移及备份恢复见 [S7 操作手册](docs/S7_RUNBOOK.md#统一配置与旧入口迁移c107)。
+### 日常 IDE 开发（5173 / 8080 / 8000）
+
+VS Code 打开仓库根目录，通过 `Tasks: Run Task` 运行 **Storefront Dev · Web + Agent**。IDEA 打开 `java-business-api`，使用 JDK 21 运行 **Storefront Dev (8080)**。打开 [本机开发入口](http://127.0.0.1:5173/) 后，顾客账号 `buyer-lin` 登录即进入新版订单页，点击订单的「联系店铺客服」进入聊天。坐席可使用 `qinghe-one` 或 `muchuan-one`。口令在本机 `work/storefront-dev/login.txt`。
+
+首次配置使用 S7 默认基础设施端口。已有健康的 S7 容器时可以直接运行第二条命令。
+
+```bash
+python3 scripts/s7.py up
+python3 scripts/storefront_dev.py prepare
+```
+
+第一次初始化空开发库时，临时在 IDEA **Storefront Dev (8080)** 的 Program arguments 末尾追加 `--after-sales.auth.captcha.enabled=false`。启动后在仓库根目录运行 `python3 scripts/storefront_dev.py seed`，再删除该临时参数并重启 Java，日常登录继续使用 Redis 滑块验证。第一次启动自动执行 Flyway。后续日常重启直接使用两个 IDE 启动项。
+
+该配置使用独立的 `after_sales_storefront_dev` MySQL 库与 `work/storefront-dev/checkpoints.sqlite`。聊天照片由 Java 写入 `work/storefront-dev/chat-photos/`。Agent 使用 Mock 模型，FAQ 向量同步关闭，启动项无需 OSS 或百炼凭证。配置、账号口令、图片和会话状态均在 Git 忽略的 `work/` 目录中。
+
 ### 顾客多店订单联调
 
 登录顾客可从自己的模拟订单打开店铺客服，查询订单或物流，从「客服消息」恢复会话。启用此阶段的独立部署使用 `AFTER_SALES_CUSTOMER_ORDERS_ENABLED=true`，需要登录模式、V14 和与该业务库配套的独立 Agent 状态。管理员创建坐席时选择一家店，也可在账号列表调店。顾客可从登记店铺的订单转人工，同店坐席共享等待记录，领取后由一人接待。调店时仍在接待的顾客回到原店等待队列。待确认退款以只读历史卡显示。

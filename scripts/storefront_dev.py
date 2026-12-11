@@ -1,0 +1,154 @@
+"""Configure the loopback storefront IDE environment backed by the S7 infrastructure."""
+
+import argparse
+from http.cookiejar import CookieJar
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+from tempfile import NamedTemporaryFile
+from urllib.error import HTTPError
+from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
+
+ROOT = Path(__file__).resolve().parents[1]
+DEV = ROOT / "work/storefront-dev"
+INFRA = ROOT / "work/s7/demo"
+DB = "after_sales_storefront_dev"
+API = "http://127.0.0.1:8080"
+ACCOUNTS = (
+    ("buyer-lin", "小林", "CUSTOMER", {"customer_id": "store-customer-a"}),
+    ("buyer-zhou", "小周", "CUSTOMER", {"customer_id": "store-customer-b"}),
+    ("qinghe-one", "青禾坐席一", "AGENT", {"shop_id": "qinghe"}),
+    ("qinghe-two", "青禾坐席二", "AGENT", {"shop_id": "qinghe"}),
+    ("muchuan-one", "木川坐席", "AGENT", {"shop_id": "muchuan"}),
+)
+
+
+def private_write(path, value):
+    with NamedTemporaryFile(mode="w", dir=DEV, encoding="utf-8", delete=False) as temporary:
+        temporary.write(value)
+    Path(temporary.name).replace(path)
+
+
+def mysql(statement, database=None):
+    command = [
+        "docker", "exec", "-i", "after-sales-s7-demo-mysql-1", "sh", "-c",
+        'MYSQL_PWD="$(cat /run/secrets/mysql_root_password)" exec mysql -uroot '
+        '--default-character-set=utf8mb4 --batch --raw --skip-column-names "$@"',
+        "mysql",
+    ]
+    if database:
+        command.append(database)
+    result = subprocess.run(command, input=statement, text=True, stdout=subprocess.PIPE, check=True)
+    return result.stdout.strip()
+
+
+def settings():
+    return json.loads((DEV / "credentials.json").read_text(encoding="utf-8"))
+
+
+def prepare():
+    mysql_password = (INFRA / "secrets/mysql_password").read_text(encoding="utf-8").strip()
+    mysql(f"CREATE DATABASE IF NOT EXISTS {DB} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;\n"
+          f"GRANT ALL PRIVILEGES ON `{DB}`.* TO 's7_app'@'%';")
+    DEV.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not (DEV / "credentials.json").exists():
+        values = {
+            "internal_token": secrets.token_hex(32),
+            "passwords": {name: secrets.token_urlsafe(24) for name in ("admin", *(row[0] for row in ACCOUNTS))},
+        }
+        private_write(DEV / "credentials.json", json.dumps(values, indent=2) + "\n")
+    values = settings()
+    properties = {
+        "spring.profiles.active": "business-mysql",
+        "spring.datasource.url": f"jdbc:mysql://127.0.0.1:3309/{DB}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
+        "spring.datasource.username": "s7_app",
+        "spring.datasource.password": mysql_password,
+        "server.address": "127.0.0.1",
+        "server.port": "8080",
+        "agent.base-url": "http://127.0.0.1:8000",
+        "after-sales.auth.mode": "sa-token",
+        "after-sales.auth.internal-token": values["internal_token"],
+        "after-sales.auth.admin-username": "admin",
+        "after-sales.auth.admin-password": values["passwords"]["admin"],
+        "after-sales.auth.captcha.enabled": "true",
+        "after-sales.auth.captcha.store": "redis",
+        "after-sales.auth.captcha.redis.key-prefix": "storefront-dev:captcha",
+        "after-sales.customer-orders.enabled": "true",
+        "after-sales.chat-attachments.enabled": "true",
+        "after-sales.chat-attachments.storage": "local",
+        "after-sales.chat-attachments.local-root": str(DEV / "chat-photos"),
+    }
+    private_write(DEV / "java.properties", "".join(f"{key}={value}\n" for key, value in properties.items()))
+    private_write(DEV / "login.txt", "".join(f"{name}\t{password}\n" for name, password in values["passwords"].items()))
+    print(f"Storefront development settings: {DEV.relative_to(ROOT)}")
+
+
+def run_agent():
+    # Use an explicit environment so local photo testing stays independent of cloud settings.
+    env = {key: os.environ[key] for key in ("HOME", "PATH", "TMPDIR", "LANG") if key in os.environ}
+    env.update(
+        PYTHONPATH=str(ROOT / "agent/src"),
+        JAVA_BUSINESS_API=API,
+        AFTER_SALES_AUTH_MODE="sa-token",
+        AFTER_SALES_INTERNAL_TOKEN=settings()["internal_token"],
+        AGENT_MODEL_PROVIDER="mock",
+        AGENT_CHECKPOINT_DB=str(DEV / "checkpoints.sqlite"),
+        FAQ_CHROMA_PATH=str(DEV / "chroma"),
+        FAQ_INDEX_SYNC_ENABLED="false",
+        ANONYMIZED_TELEMETRY="False",
+    )
+    os.chdir(DEV)
+    os.execve(sys.executable, [sys.executable, "-m", "uvicorn", "after_sales_agent.api:app",
+                              "--host", "127.0.0.1", "--port", "8000", "--workers", "1"], env)
+
+
+def seed():
+    """Load sample orders and create demo accounts through the Java admin API."""
+    passwords = settings()["passwords"]
+    migration = mysql("SELECT COUNT(*) FROM flyway_schema_history WHERE version='19' AND success;", DB)
+    if migration != "1":
+        raise SystemExit("Start storefront Java and let Flyway finish before seeding.")
+    client = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
+
+    def request(path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        headers = {"Content-Type": "application/json", "X-After-Sales-Request": "1"}
+        try:
+            with client.open(Request(API + path, data=data, headers=headers), timeout=10) as response:
+                content = response.read()
+                return json.loads(content) if content else None
+        except HTTPError as error:
+            raise SystemExit(f"{path} returned HTTP {error.code}") from None
+
+    if request("/api/auth/mode") != {"mode": "sa-token", "captcha_enabled": False}:
+        raise SystemExit("For first-time seeding only, start Java with --after-sales.auth.captcha.enabled=false.")
+    request("/api/auth/login", {"username": "admin", "password": passwords["admin"]})
+    ids = "'QH12050318','QH12020826','MC12010462','MC12010999'"
+    count = mysql(f"SELECT COUNT(*) FROM store_order_detail WHERE order_id IN ({ids});", DB)
+    if count == "0":
+        mysql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text(encoding="utf-8"), DB)
+    elif count != "4":
+        raise SystemExit("Some sample orders are already present. Inspect the development database before seeding.")
+
+    existing = set(mysql("SELECT username FROM portal_account;", DB).splitlines())
+    for name, label, role, assignment in ACCOUNTS:
+        if name not in existing:
+            request("/api/admin/accounts", {
+                "username": name, "display_name": label, "role": role,
+                "password": passwords[name], **assignment,
+            })
+    print(f"Demo orders and accounts ready. Login file: {(DEV / 'login.txt').relative_to(ROOT)}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("prepare", "agent", "seed"))
+    action = parser.parse_args().action
+    {"prepare": prepare, "agent": run_agent, "seed": seed}[action]()
+
+
+if __name__ == "__main__":
+    main()
