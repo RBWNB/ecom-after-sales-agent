@@ -28,7 +28,7 @@ small { font-size: .8125rem; color: var(--muted); }
 .brand, .bar-account, .bar-account a, .contact, .shop-name, .order-status, .order-meta, .secondary, .quick-actions button, .queue, .profile-link { display: inline-flex; align-items: center; gap: 8px; }
 .brand, .bar-account a { min-height: 44px; }
 .brand-icon, .initial, .seal, .agent-icon { display: inline-grid; place-items: center; flex-shrink: 0; }
-.brand-icon { background: var(--accent); color: white; width: 36px; height: 36px; font-size: 21px; border-radius: 12px; }
+.brand-icon { width: 36px; height: 36px; }
 .brand b { font-size: 1.375rem; font-weight: 730; }
 .brand-divider { height: 17px; width: 1px; background: #d8dad7; margin: 0 5px; }
 .brand-service, .bar-account { font-size: .875rem; }
@@ -158,7 +158,7 @@ input::placeholder, textarea::placeholder { color: #6d716e; }
 }
 @media (max-width: 700px) {
   .bar-inner { height: 55px; padding: 0 16px; }
-  .brand-icon { width: 31px; height: 31px; font-size: 19px; border-radius: 9px; }
+  .brand-icon { width: 31px; height: 31px; }
   .brand b { font-size: 1.125rem; }
   .brand-divider { margin: 0 1px; }
   .bar-account { gap: 10px; }

@@ -1,5 +1,6 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Hide, Lock, View } from '@element-plus/icons-vue'
 import App from './App.vue'
 import AdminWorkspace from './AdminWorkspace.vue'
 import { portalRequest, SESSION_ENDED } from './portalTransport.js'
@@ -11,6 +12,7 @@ const busy = ref(false)
 const ready = ref(false)
 const error = ref('')
 const captchaEnabled = ref(false)
+const showPassword = ref(false)
 
 watch(profile, actor => {
   if (actor?.role === 'CUSTOMER' && actor.customer_orders_enabled) location.replace('/customer/')
@@ -43,6 +45,7 @@ async function login(event) {
   const credentials = new FormData(form)
   const username = String(credentials.get('username') || '')
   const password = String(credentials.get('password') || '')
+  showPassword.value = false
   error.value = ''
   busy.value = true
   if (!captchaEnabled.value) {
@@ -68,7 +71,7 @@ async function submitLogin(username, password, ticket, form) {
     })
     profile.value = await portalRequest('/api/auth/me')
   } catch (failure) {
-    error.value = failure.message
+    error.value = failure.status ? failure.message : '连接失败，请检查网络后重试。'
   } finally {
     form.elements.namedItem('password').value = ''
     busy.value = false
@@ -97,20 +100,38 @@ onBeforeUnmount(() => {
 
 <template>
   <App v-if="mode === 'demo'" />
-  <main v-else-if="!ready || !mode" class="portal-entry">
-    <div v-if="!ready" role="status">正在连接售后服务…</div>
-    <div v-else role="alert">{{ error }} <button class="quiet-button" @click="initialize">重试</button></div>
-  </main>
-  <main v-else-if="!profile" class="portal-entry">
-    <section class="portal-login panel" aria-labelledby="login-heading">
-      <div class="brand-mark" aria-hidden="true">售</div>
-      <h1 id="login-heading">登录售后工作台</h1>
-      <p v-if="captchaEnabled" class="portal-hint">登录前需完成滑块验证。</p>
-      <form @submit.prevent="login">
-        <label>账号 <input name="username" autocomplete="username" maxlength="64" required></label>
-        <label>口令 <input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
-        <p v-if="error" role="alert" class="portal-error">{{ error }}</p>
-        <el-button native-type="submit" type="primary" :loading="busy">登录</el-button>
+  <main v-else-if="!ready || !mode || !profile" class="portal-entry sign-in">
+    <section class="sign-in-sheet" aria-labelledby="login-heading">
+      <img class="sign-in-logo" src="/project-logo-256.png" width="80" height="80" alt="">
+      <h1 id="login-heading"><strong>有应</strong>登录售后工作台</h1>
+      <p v-if="!ready" role="status">正在连接售后服务…</p>
+      <template v-else-if="!mode">
+        <p role="alert">{{ error }}</p>
+        <button class="sign-in-action" @click="initialize">重试</button>
+      </template>
+      <form v-else @submit.prevent="login" :aria-busy="busy">
+        <div class="credentials">
+          <div class="credential">
+            <label for="login-account">账号</label>
+            <input id="login-account" name="username" autocomplete="username" autocapitalize="none"
+              :spellcheck="false" maxlength="64" required :readonly="busy">
+          </div>
+          <div class="credential">
+            <label for="login-password">口令</label>
+            <input id="login-password" name="password" :type="showPassword ? 'text' : 'password'"
+              autocomplete="current-password" :spellcheck="false" maxlength="128" required :readonly="busy">
+            <button type="button" class="password-toggle" :aria-label="showPassword ? '隐藏口令' : '显示口令'"
+              :disabled="busy" @click="showPassword = !showPassword">
+              <Hide v-if="showPassword" aria-hidden="true" />
+              <View v-else aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <p v-if="error" role="alert">{{ error }}</p>
+        <button class="sign-in-action" type="submit" :disabled="busy">
+          {{ busy ? '登录中…' : '登录' }}
+        </button>
+        <p v-if="captchaEnabled" class="sign-in-hint"><Lock aria-hidden="true" />登录时需完成滑块验证</p>
       </form>
     </section>
   </main>
@@ -119,7 +140,7 @@ onBeforeUnmount(() => {
     <AdminWorkspace v-if="profile.role === 'ADMIN'" :profile="profile" @logout="logout" />
     <main v-else-if="profile.customer_orders_enabled" class="portal-entry" role="status">正在打开我的订单…</main>
     <main v-else-if="profile.role === 'CUSTOMER' && !profile.order_id" class="portal-entry">
-      <section class="portal-login panel">
+      <section class="portal-empty panel">
         <h1>暂无可查询的订单</h1>
         <el-button @click="logout">退出登录</el-button>
       </section>

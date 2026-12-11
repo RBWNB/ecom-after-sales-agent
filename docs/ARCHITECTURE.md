@@ -75,6 +75,8 @@ flowchart LR
 
 ### 毕业后台登录模式
 
+Web 入口 [Portal.vue](../web/src/Portal.vue) 用 Vue 实现「有应」登录页，沿用顾客与坐席端的暖白底、砖红主色。表单按系统偏好切换深浅色，口令可临时显示，提交时恢复遮挡。各角色页使用同一透明方形标志，门户和顾客入口都声明 32px PNG favicon。
+
 `AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8–V11。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。默认演示入口仍使用独立的固定身份与 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
 
 登录页默认使用 SLIDER 滑块拼图。Java 提供匿名的 `POST /api/auth/captcha/generate` 和 `/api/auth/captcha/check`，两者仍要求 `X-After-Sales-Request`；校验成功后签发 120 秒一次性 ticket，登录接口在密码校验前消费 ticket。挑战数据和 ticket 由 `after-sales.auth.captcha.store=local|redis` 选择存储；S7 手动模式使用 Redis，C89 全栈回放显式关闭。Redis 异常按 fail-closed 返回 503；Sa-Token 会话仍在 Java 内存，不构成多实例会话共享。[实施记录](CAPTCHA_REPORT.md)

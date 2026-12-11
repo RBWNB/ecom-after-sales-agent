@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
-import { ArrowRight, Box, ChatDotRound, Headset, SwitchButton, User } from '@element-plus/icons-vue'
+import { ArrowRight, Box, ChatDotRound, SwitchButton, User } from '@element-plus/icons-vue'
 import { portalRequest, SESSION_ENDED } from '../portalTransport.js'
 import OrderDirectory from './OrderDirectory.vue'
 import CustomerOrderChat from './CustomerOrderChat.vue'
@@ -74,7 +74,15 @@ onMounted(() => { window.addEventListener('hashchange', route); window.addEventL
 onBeforeUnmount(() => { window.removeEventListener('hashchange', route); window.removeEventListener(SESSION_ENDED, signIn) })
 </script>
 <template>
-  <header class="masthead"><div class="bar-inner"><a class="brand" href="#orders"><span class="brand-icon"><Headset /></span><b>有应</b><span class="brand-divider"></span>售后服务</a><a v-if="account" href="#me" class="bar-account"><AccountAvatar :id="account.avatar_id" />{{ account.display_name }}</a></div></header>
+  <header class="masthead">
+    <div class="bar-inner">
+      <a class="brand" href="#orders">
+        <img class="brand-icon" src="/project-logo-256.png" alt="">
+        <b>有应</b><span class="brand-divider"></span><span class="brand-service">售后服务</span>
+      </a>
+      <a v-if="account" href="#me" class="bar-account"><AccountAvatar :id="account.avatar_id" />{{ account.display_name }}</a>
+    </div>
+  </header>
   <p v-if="error" class="empty" role="alert">{{ error }} <button class="secondary" @click="load">重试</button></p>
   <p v-if="!ready && !error" class="empty" role="status">正在读取本人订单…</p>
   <div v-if="ready" class="shell" :class="{ 'chat-shell': active }">

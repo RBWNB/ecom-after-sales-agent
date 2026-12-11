@@ -125,7 +125,7 @@ onMounted(() => perform(async () => {
   <main class="page-shell portal-admin">
     <header class="topbar">
       <div class="brand-lockup">
-        <div class="brand-mark" aria-hidden="true">售</div>
+        <img class="brand-mark" src="/project-logo-256.png" alt="">
         <h1 class="brand-title">售后管理后台</h1>
       </div>
       <nav class="surface-nav" aria-label="管理入口">

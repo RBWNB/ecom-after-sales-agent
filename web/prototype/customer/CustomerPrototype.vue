@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ArrowRight, Box, ChatDotRound, Document, Headset, SwitchButton, User } from '@element-plus/icons-vue'
+import { ArrowRight, Box, ChatDotRound, Document, SwitchButton, User } from '@element-plus/icons-vue'
 import { orders, shops } from './orders.js'
 import OrderDirectory from '../../src/customer/OrderDirectory.vue'
 import OrderChat from './OrderChat.vue'
@@ -71,12 +71,12 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', syncRoute))
 <template>
   <header class="masthead">
     <div class="bar-inner">
-      <a class="brand" href="#orders" aria-label="有应售后，返回我的订单"><span class="brand-icon"><Headset /></span><b>有应</b><span class="brand-divider"></span><span class="brand-service">售后服务</span></a>
+      <a class="brand" href="#orders" aria-label="有应售后，返回我的订单"><img class="brand-icon" src="/project-logo-256.png" alt=""><b>有应</b><span class="brand-divider"></span><span class="brand-service">售后服务</span></a>
       <div class="bar-account"><span class="demo-mark">模拟体验</span><a href="#me"><span class="initial">林</span><span class="account-name">小林</span></a></div>
     </div>
   </header>
 
-  <main v-if="route === 'exit'" class="demo-entry"><span class="brand-icon"><Headset /></span><h1>有应售后</h1><p>使用小林的模拟订单体验店铺客服。</p><a class="contact" href="#orders">进入顾客原型</a></main>
+  <main v-if="route === 'exit'" class="demo-entry"><img class="brand-icon" src="/project-logo-256.png" alt=""><h1>有应售后</h1><p>使用小林的模拟订单体验店铺客服。</p><a class="contact" href="#orders">进入顾客原型</a></main>
   <div v-else class="shell" :class="{ 'chat-shell': currentOrder }">
     <aside class="rail">
       <nav aria-label="顾客服务导航">

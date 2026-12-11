@@ -421,7 +421,7 @@ watch(selectedTicketId, () => {
   <main class="page-shell" :class="{'staff-shell':isStaff, 'staff-inbox':isStaff && staffTab === 'inbox'}">
     <header class="topbar">
       <div class="brand-lockup">
-        <div class="brand-mark"><Headset v-if="isStaff" width="21"/><template v-else>售</template></div>
+        <img class="brand-mark" src="/project-logo-256.png" alt="">
         <div>
           <div class="brand-title">{{ isStaff ? '有应 · 坐席工作台' : '售后智能客服' }}</div>
           <div v-if="!isStaff" class="brand-subtitle">LangGraph 多工具 Agent 可行性 Demo</div>
@@ -774,7 +774,7 @@ watch(selectedTicketId, () => {
 .message-row.operator .bubble {background:var(--success-soft);border-color:var(--success-border);color:var(--text-1)}
 
 .staff-shell {max-width:1440px;background:#f7f7f5;color:#222621;--primary:#a43b30;--primary-soft:#f8eae5;--border:#e3e4df;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
-.staff-shell .brand-mark,.staff-shell .primary-button{background:#a43b30;color:white}
+.staff-shell .primary-button{background:#a43b30;color:white}
 .staff-sections{display:flex;flex-wrap:wrap;align-self:flex-start;gap:2px;background:#eaeae7;padding:4px;border-radius:12px}
 .staff-sections button,.staff-back{display:inline-flex;align-items:center;gap:7px;padding:0 16px;min-height:42px;white-space:nowrap;background:transparent;border:0;border-radius:9px;color:inherit;cursor:pointer}
 .staff-sections svg,.staff-back svg{width:17px}.staff-sections button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #151c201a;font-weight:650}
