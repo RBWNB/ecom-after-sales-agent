@@ -214,20 +214,74 @@ python3 scripts/s7.py status
 ```
 
 默认回环端口 3309 / 8001 / 6379，Redis 提供可重建父段缓存和登录验证码票据。`docker compose up` 用于上文发布版的 `after-sales-v10` / `data` 布局，不能当作命名卷实例的替代命令。旧配置迁移及备份恢复见 [S7 操作手册](docs/S7_RUNBOOK.md#统一配置与旧入口迁移c107)。
-### 日常 IDE 开发（5173 / 8080 / 8000）
 
-VS Code 打开仓库根目录，通过 `Tasks: Run Task` 运行 **Storefront Dev · Web + Agent**。IDEA 打开 `java-business-api`，使用 JDK 21 运行 **Storefront Dev (8080)**。打开 [本机开发入口](http://127.0.0.1:5173/) 后，顾客账号 `buyer-lin` 登录即进入新版订单页，点击订单的「联系店铺客服」进入聊天。坐席可使用 `qinghe-one` 或 `muchuan-one`。口令在本机 `work/storefront-dev/login.txt`。
+## 日常 IDE 开发（5173 / 8080 / 8000）
 
-首次配置使用 S7 默认基础设施端口。已有健康的 S7 容器时可以直接运行第二条命令。
+用这套启动方式体验新版「我的订单」「店铺客服」和聊天照片。VS Code 管理 Vue 和 Agent，IDEA 管理 Java，Docker Desktop 保持基础设施运行。
 
-```bash
-python3 scripts/s7.py up
-python3 scripts/storefront_dev.py prepare
-```
+| 服务 | 启动入口 | 本机地址 |
+| --- | --- | --- |
+| Vue | VS Code 的 **Storefront Dev · Web (5173)** | [5173 登录页](http://127.0.0.1:5173/) |
+| Agent | VS Code 的 **Storefront Dev · Agent (8000)** | [Agent 健康检查](http://127.0.0.1:8000/health) |
+| Java | IDEA 的 **Storefront Dev (8080)** | [Java 登录模式](http://127.0.0.1:8080/api/auth/mode) |
 
-第一次初始化空开发库时，临时在 IDEA **Storefront Dev (8080)** 的 Program arguments 末尾追加 `--after-sales.auth.captcha.enabled=false`。启动后在仓库根目录运行 `python3 scripts/storefront_dev.py seed`，再删除该临时参数并重启 Java，日常登录继续使用 Redis 滑块验证。第一次启动自动执行 Flyway。后续日常重启直接使用两个 IDE 启动项。
+### 1. 准备依赖和开发数据目录
 
-该配置使用独立的 `after_sales_storefront_dev` MySQL 库与 `work/storefront-dev/checkpoints.sqlite`。聊天照片由 Java 写入 `work/storefront-dev/chat-photos/`。Agent 使用 Mock 模型，FAQ 向量同步关闭，启动项无需 OSS 或百炼凭证。配置、账号口令、图片和会话状态均在 Git 忽略的 `work/` 目录中。
+1. 打开 Docker Desktop，等待 Docker Engine 就绪。
+2. 在 VS Code 选 **File → Open Folder…**，打开包含 `web/`、`agent/` 和 `java-business-api/` 的仓库根目录。通过 **Terminal → New Terminal** 打开终端，确认终端所在目录是仓库根目录。
+3. 首次使用时，安装项目依赖。如果使用 nvm，先运行 `nvm use`。用 `node -v` 确认是 `v24.19.0`。
+
+   ```bash
+   uv sync --project agent --frozen
+   npm --prefix web ci
+   ```
+
+4. 启动 S7 基础设施，再生成日常开发配置。S7 的 MySQL、Chroma、Redis 已就绪时，直接运行第二条命令。若已经用「快速开始」启动发布版 Compose，两套栈默认会占用同一组基础设施端口，先停止发布版容器再启动 S7。
+
+   ```bash
+   python3 scripts/s7.py up
+   python3 scripts/storefront_dev.py prepare
+   ```
+
+   第一次 `prepare` 会创建独立的 `after_sales_storefront_dev` 库，并在 `work/storefront-dev/` 生成 Java 配置和体验账号口令。重复执行会沿用该目录已有的口令。
+
+### 2. 在 VS Code 启动前端和 Agent
+
+1. 按 **⌘⇧P** 打开命令面板，输入并选择 **Tasks: Run Task**。也可从顶部菜单 **Terminal → Run Task…** 进入。
+2. 选择 **Storefront Dev · Web + Agent**。VS Code 会打开两个任务终端。只重启其中一个服务时，分别选择 **Storefront Dev · Web (5173)** 或 **Storefront Dev · Agent (8000)**。
+3. 前端终端出现 `http://127.0.0.1:5173/`，Agent 终端出现 `Uvicorn running on http://127.0.0.1:8000` 后，打开 [Agent 健康检查](http://127.0.0.1:8000/health)，确认返回 `status: ok` 和 `model_provider: mock`。5173 的 API 请求由 Vite 转发到 Java 8080。
+
+### 3. 在 IDEA 启动 Java
+
+1. 选 **File → Open…**，打开仓库里的 `java-business-api/`，等待 IDEA 导入 Maven 项目并解析依赖。
+2. 选 **File → Project Structure… → Project**，确认项目 SDK 是 **JDK 21**。找不到启动项时，确认当前 IDEA 项目根是 `java-business-api/`，其中包含 `.run/Storefront Dev.run.xml`。
+3. 在 IDEA 右上角的运行配置下拉框选 **Storefront Dev (8080)**，点击绿色三角。配置会加载 `work/storefront-dev/java.properties`。第一次启动会自动用 Flyway 创建业务表。
+4. 在 Run 控制台看到 `Netty started on port 8080` 后，打开 [Java 登录模式](http://127.0.0.1:8080/api/auth/mode)，日常配置会返回 `mode: sa-token` 和 `captcha_enabled: true`。
+
+### 4. 首次导入体验订单和账号
+
+已有体验订单时可以跳过本节。新建开发库时，执行一次以下操作。
+
+1. 在 IDEA 停止 **Storefront Dev (8080)**。进入 **Run → Edit Configurations…**，选中该配置，在 **Program arguments** 原有内容末尾加一个空格，再加 `--after-sales.auth.captcha.enabled=false`。保留原有的 `--spring.config.additional-location=…` 参数。
+2. 启动 Java。控制台出现 8080 监听后，回到 VS Code 的普通终端，在仓库根目录执行 `python3 scripts/storefront_dev.py seed`。看到 `Demo orders and accounts ready` 后即完成导入。
+3. 停止 Java，删除第 1 步追加的参数，再启动同一个运行配置。打开 [Java 登录模式](http://127.0.0.1:8080/api/auth/mode)，确认 `captcha_enabled` 已恢复为 `true`。
+
+### 5. 登录新版页面并测试本地照片
+
+1. 在 VS Code 内置浏览器或普通浏览器打开 [5173 登录页](http://127.0.0.1:5173/)。打开仓库中的 `work/storefront-dev/login.txt`，用 `buyer-lin` 及对应口令登录并完成滑块验证。
+2. 登录后会进入「我的订单」。在任一订单上点击「联系店铺客服」，再点击「选择照片」，确认预览后点击「发送照片」。刷新聊天窗口可核对图片是否仍能读取。
+3. 如需同时看坐席端，用另一个浏览器配置或无痕窗口登录 `qinghe-one` 或 `muchuan-one`。同一浏览器配置的多个普通标签页共享登录状态。
+
+聊天照片保存在 `work/storefront-dev/chat-photos/`，Agent 会话保存在 `work/storefront-dev/checkpoints.sqlite`。日常环境使用 Mock，FAQ 向量同步关闭。配置、口令、图片和会话均在 Git 忽略的 `work/` 中。
+
+| 遇到的问题 | 从哪里检查 |
+| --- | --- |
+| 5173 还是旧的「演示客户」界面 | 查看 IDEA 是否运行了 **Storefront Dev (8080)**。切换后刷新 5173，以 `buyer-lin` 重新登录。 |
+| 前端打开了，登录提示服务不可用或 API 返回 502 | 先打开 [Java 登录模式](http://127.0.0.1:8080/api/auth/mode)；连不上时检查 IDEA 的 Run 控制台。 |
+| 可以登录，但历史或智能客服报错 | 打开 [Agent 健康检查](http://127.0.0.1:8000/health)，检查 VS Code 的 Agent 任务终端。 |
+| 滑块加载失败 | 确认 Docker Desktop 的 S7 Redis 容器已启动，回环端口是 6379。 |
+| 启动项提示端口已占用 | 在原 IDE 中停止同端口的旧运行任务，再启动对应的 Storefront Dev 任务。 |
+| Web 任务找不到 `npm` | 如果用 nvm，从已经执行 `nvm use` 的终端运行 `code .` 打开仓库。也可在该终端直接执行 `npm --prefix web run dev -- --port 5173 --strictPort`。 |
 
 ### 顾客多店订单联调
 
@@ -263,8 +317,20 @@ export CHAT_ATTACHMENTS_REGION=cn-beijing
 PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py --attachments --serve
 ~~~
 
-本地模式的图片仅写入本次独立运行的 `photos/` 目录。真实联调使用轮换后的凭证。下面的命令从指定私有文件读取 OSS 字段，在独立前缀验证一张合成照片后清理对象。凭证只注入验收用 Java 进程。
+#### 独立 OSS 联调
+
+日常 IDE 配置使用本地存储。需要连真实 OSS 时，从仓库根目录运行下面的独立入口。它使用与日常开发不同的端口、MySQL 库、Agent 会话和 `chat-attachments/smoke/<运行编号>/` 对象前缀。现有 5173、8080 和 8000 可以继续运行。
+
+1. 在私有的 `agent/.env` 中设置 `OSS_ACCESS_KEY_ID` 和 `OSS_ACCESS_KEY_SECRET`。使用临时凭证时同时设置 `OSS_SESSION_TOKEN`。当前目标是北京地域 `cn-beijing` 的私有 Bucket `after-sale-agent`。
+2. 确认 JDK 21、项目锁定的 Node 版本和 Docker Desktop 可用。以下示例把 Playwright 装在 Git 忽略的 `work/` 下，并使用 macOS 默认位置的 Chrome。已有 Playwright 或 Chrome 安装时，可将环境变量指向实际路径。
 
 ~~~bash
-PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py --attachments --oss-attachment-env agent/.env
+npm install --prefix work/storefront-dev/browser playwright
+export S6_PLAYWRIGHT_MODULE="$PWD/work/storefront-dev/browser/node_modules/playwright"
+export S6_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+./java-business-api/mvnw -f java-business-api/pom.xml -DskipTests package
+PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py \
+  --attachments --oss-attachment-env agent/.env --base-port 18530
 ~~~
+
+脚本只将 OSS 字段注入验收用 Java，以一张合成图片验证上传、读取、跨店隔离和对象清理。成功时终端显示「两端照片、跨店隔离、重试与清理验收通过」，失败时可在终端提示的独立运行目录查看 `java.log` 中的 OSS 状态码和错误类别。脚本结束后会停止联调服务。若示例端口已占用，可把 `--base-port` 改为一组连续三个空闲端口的起点。
