@@ -102,6 +102,18 @@ class PortalAccessFilterTest {
     }
 
     @Test
+    void openApiDocsRequireASessionInPortalMode() {
+        for (String path : new String[]{"/v3/api-docs", "/v3/api-docs/swagger-config", "/swagger-ui.html",
+                "/swagger-ui/index.html", "/webjars/swagger-ui/index.html"}) {
+            assertEquals(HttpStatus.UNAUTHORIZED, run(MockServerHttpRequest.get(path)).getResponse().getStatusCode());
+        }
+        when(accounts.authenticate(COOKIE)).thenReturn(actor(PortalAccounts.CUSTOMER));
+        for (String path : new String[]{"/v3/api-docs", "/swagger-ui.html", "/swagger-ui/index.html"}) {
+            assertNull(run(request(HttpMethod.GET, path)).getResponse().getStatusCode());
+        }
+    }
+
+    @Test
     void businessToolsRequireAServerCredential() {
         var unauthorized = MockServerHttpRequest.get("/internal/tools/fixture");
         assertEquals(HttpStatus.FORBIDDEN, run(unauthorized).getResponse().getStatusCode());

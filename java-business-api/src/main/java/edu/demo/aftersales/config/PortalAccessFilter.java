@@ -60,6 +60,17 @@ public class PortalAccessFilter implements WebFilter {
             return provided != null && MessageDigest.isEqual(internalToken, provided.getBytes(StandardCharsets.UTF_8))
                     ? chain.filter(exchange) : deny(exchange, HttpStatus.FORBIDDEN);
         }
+        if (under(path, "/v3/api-docs") || under(path, "/swagger-ui") || path.equals("/swagger-ui.html")
+                || under(path, "/webjars/swagger-ui")) {
+            // OpenAPI 文档暴露全部路由结构，登录模式须校验会话后才放行，避免匿名枚举管理接口；演示模式无此过滤器。
+            String docsToken = token(exchange);
+            if (docsToken == null) {
+                return deny(exchange, HttpStatus.UNAUTHORIZED);
+            }
+            return Mono.fromCallable(() -> accounts.authenticate(docsToken) != null ? HttpStatus.OK : HttpStatus.UNAUTHORIZED)
+                    .subscribeOn(scheduler)
+                    .flatMap(status -> status == HttpStatus.OK ? chain.filter(exchange) : deny(exchange, status));
+        }
         if (!under(path, "/api")) {
             return chain.filter(exchange);
         }
