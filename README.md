@@ -223,7 +223,7 @@ python3 scripts/s7.py status
 | --- | --- | --- |
 | Vue | VS Code 的 **Storefront Dev · Web (5173)** | [5173 登录页](http://127.0.0.1:5173/) |
 | Agent | VS Code 的 **Storefront Dev · Agent (8000)** | [Agent 健康检查](http://127.0.0.1:8000/health) |
-| Java | IDEA 的 **Storefront Dev (8080)** | [Java 登录模式](http://127.0.0.1:8080/api/auth/mode) |
+| Java | IDEA 的 **AfterSalesApplication** | [Java 登录模式](http://127.0.0.1:8080/api/auth/mode) |
 
 ### 1. 准备依赖和开发数据目录
 
@@ -249,20 +249,25 @@ python3 scripts/s7.py status
 
 1. 按 **⌘⇧P** 打开命令面板，输入并选择 **Tasks: Run Task**。也可从顶部菜单 **Terminal → Run Task…** 进入。
 2. 选择 **Storefront Dev · Web + Agent**。VS Code 会打开两个任务终端。只重启其中一个服务时，分别选择 **Storefront Dev · Web (5173)** 或 **Storefront Dev · Agent (8000)**。
-3. 前端终端出现 `http://127.0.0.1:5173/`，Agent 终端出现 `Uvicorn running on http://127.0.0.1:8000` 后，打开 [Agent 健康检查](http://127.0.0.1:8000/health)，确认返回 `status: ok` 和 `model_provider: mock`。5173 的 API 请求由 Vite 转发到 Java 8080。
+3. 前端终端出现 `http://127.0.0.1:5173/`，Agent 终端出现 `Uvicorn running on http://127.0.0.1:8000` 后，打开 [Agent 健康检查](http://127.0.0.1:8000/health)，确认返回 `status: ok`。`model_provider` 会显示当前 Agent 使用的模式，仓库提供的 VS Code 启动任务默认使用 `mock`。5173 的 API 请求由 Vite 转发到 Java 8080。
 
 ### 3. 在 IDEA 启动 Java
 
 1. 选 **File → Open…**，打开仓库里的 `java-business-api/`，等待 IDEA 导入 Maven 项目并解析依赖。
-2. 选 **File → Project Structure… → Project**，确认项目 SDK 是 **JDK 21**。找不到启动项时，确认当前 IDEA 项目根是 `java-business-api/`，其中包含 `.run/Storefront Dev.run.xml`。
-3. 在 IDEA 右上角的运行配置下拉框选 **Storefront Dev (8080)**，点击绿色三角。配置会加载 `work/storefront-dev/java.properties`。第一次启动会自动用 Flyway 创建业务表。
-4. 在 Run 控制台看到 `Netty started on port 8080` 后，打开 [Java 登录模式](http://127.0.0.1:8080/api/auth/mode)，日常配置会返回 `mode: sa-token` 和 `captcha_enabled: true`。
+2. 选 **File → Project Structure… → Project**，确认项目 SDK 是 **JDK 21**。打开 [AfterSalesApplication.java](java-business-api/src/main/java/edu/demo/aftersales/AfterSalesApplication.java)。如果运行配置列表还没有 **AfterSalesApplication**，用类名旁的绿色三角创建它。
+3. 首次配置时，进入 **Run → Edit Configurations…**，选中 **AfterSalesApplication**。展开 **Modify options → Add VM options**，填入下面这条。已有 `spring.config.additional-location` 时把它替换成这条，其他 VM 参数保留。这里的 `$PROJECT_DIR$` 是 IDEA 打开的 `java-business-api/`。
+
+   ```text
+   -Dspring.config.additional-location=file:$PROJECT_DIR$/../work/storefront-dev/java.properties
+   ```
+
+4. 点 **OK** 保存。以后直接在 IDEA 右上角运行 **AfterSalesApplication**。在 Run 控制台看到 `Netty started on port 8080` 后，打开 [Java 登录模式](http://127.0.0.1:8080/api/auth/mode)，确认返回 `mode: sa-token` 和 `captcha_enabled: true`。首次启动会自动用 Flyway 创建业务表。
 
 ### 4. 首次导入体验订单和账号
 
 已有体验订单时可以跳过本节。新建开发库时，执行一次以下操作。
 
-1. 在 IDEA 停止 **Storefront Dev (8080)**。进入 **Run → Edit Configurations…**，选中该配置，在 **Program arguments** 原有内容末尾加一个空格，再加 `--after-sales.auth.captcha.enabled=false`。保留原有的 `--spring.config.additional-location=…` 参数。
+1. 在 IDEA 停止 **AfterSalesApplication**。进入 **Run → Edit Configurations…**，选中该配置，在 **Program arguments** 加入 `--after-sales.auth.captcha.enabled=false`。保留上一步设置的 **VM options**。
 2. 启动 Java。控制台出现 8080 监听后，回到 VS Code 的普通终端，在仓库根目录执行 `python3 scripts/storefront_dev.py seed`。看到 `Demo orders and accounts ready` 后即完成导入。
 3. 停止 Java，删除第 1 步追加的参数，再启动同一个运行配置。打开 [Java 登录模式](http://127.0.0.1:8080/api/auth/mode)，确认 `captcha_enabled` 已恢复为 `true`。
 
@@ -274,15 +279,15 @@ python3 scripts/s7.py status
 
 聊天照片保存在 `work/storefront-dev/chat-photos/`，Agent 会话保存在 `work/storefront-dev/checkpoints.sqlite`。日常环境使用 Mock，FAQ 向量同步关闭。配置、口令、图片和会话均在 Git 忽略的 `work/` 中。
 
-商品图和头像保存在 `work/storefront-dev/media/`。已有日常环境从旧版更新后，在仓库根目录执行 `python3 scripts/storefront_dev.py prepare`，再从 IDEA 重启 **Storefront Dev (8080)**。Flyway 会追加 V20，原账号仍可登录。坐席在「本店商品」展开商品后更新主图，也可通过顶部账号按钮编辑头像。顾客在「我的」更换头像，并可在本人订单及聊天中看到商品图。
+商品图和头像保存在 `work/storefront-dev/media/`。已有日常环境从旧版更新后，在仓库根目录执行 `python3 scripts/storefront_dev.py prepare`，再从 IDEA 重启 **AfterSalesApplication**。Flyway 会追加 V20，原账号仍可登录。坐席在「本店商品」展开商品后更新主图，也可通过顶部账号按钮编辑头像。顾客在「我的」更换头像，并可在本人订单及聊天中看到商品图。
 
 | 遇到的问题 | 从哪里检查 |
 | --- | --- |
-| 5173 还是旧的「演示客户」界面 | 查看 IDEA 是否运行了 **Storefront Dev (8080)**。切换后刷新 5173，以 `buyer-lin` 重新登录。 |
+| 5173 还是旧的「演示客户」界面 | 查看 **AfterSalesApplication** 的 VM options 是否指向 `work/storefront-dev/java.properties`。重启后刷新 5173，以 `buyer-lin` 重新登录。 |
 | 前端打开了，登录提示服务不可用或 API 返回 502 | 先打开 [Java 登录模式](http://127.0.0.1:8080/api/auth/mode)；连不上时检查 IDEA 的 Run 控制台。 |
 | 可以登录，但历史或智能客服报错 | 打开 [Agent 健康检查](http://127.0.0.1:8000/health)，检查 VS Code 的 Agent 任务终端。 |
 | 滑块加载失败 | 确认 Docker Desktop 的 S7 Redis 容器已启动，回环端口是 6379。 |
-| 启动项提示端口已占用 | 在原 IDE 中停止同端口的旧运行任务，再启动对应的 Storefront Dev 任务。 |
+| 启动项提示端口已占用 | 在相应 IDE 中停止同端口的旧进程，再启动所需服务。 |
 | Web 任务找不到 `npm` | 如果用 nvm，从已经执行 `nvm use` 的终端运行 `code .` 打开仓库。也可在该终端直接执行 `npm --prefix web run dev -- --port 5173 --strictPort`。 |
 
 ### 顾客多店订单联调
