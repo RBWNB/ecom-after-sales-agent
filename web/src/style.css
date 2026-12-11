@@ -80,12 +80,35 @@ svg { flex: none; }
   --accent: #a43b30;
   --action-text: #fff;
   --focus-ring: 3px solid var(--accent);
+  --brick-glow: #d78c7d;
+  --apricot-glow: #f5c397;
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
   min-height: 100dvh;
   background: var(--canvas);
   color: var(--ink);
   text-align: center;
   font-size: 1rem;
   line-height: 1.5;
+}
+.sign-in::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -16%;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 16% 62%, var(--brick-glow), transparent 54%),
+    radial-gradient(ellipse at 84% 31%, var(--apricot-glow), transparent 52%);
+  opacity: .47;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sign-in::before { animation: sign-in-glow-arrival 4.8s cubic-bezier(.19, 1, .22, 1) 1; }
+}
+@keyframes sign-in-glow-arrival {
+  from { transform: translate(7%, -5%) scale(1.06); }
+  to { transform: none; }
 }
 .sign-in-sheet {
   width: min(100%, 444px);
@@ -159,12 +182,23 @@ svg { flex: none; }
     --line: #51524e;
     --accent: #ff9385;
     --action-text: #341713;
+    --brick-glow: #87443a;
+    --apricot-glow: #936138;
   }
 }
 @media (max-width: 500px), (max-height: 560px) {
   .sign-in { background: var(--paper); }
   .sign-in-sheet { padding: 12px 0; box-shadow: none; }
   .sign-in-logo { width: 68px; height: 68px; }
+}
+@media (max-width: 500px) {
+  .sign-in::before {
+    background:
+      radial-gradient(ellipse at 26% 26%, var(--brick-glow), transparent 37%),
+      radial-gradient(ellipse at 80% 20%, var(--apricot-glow), transparent 36%);
+    opacity: .24;
+  }
+  .sign-in-sheet { background: transparent; }
 }
 .login-captcha-host { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 23, 42, .48); }
 .login-captcha-host #tianai-captcha-parent { margin: auto; }
