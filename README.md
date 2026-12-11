@@ -279,7 +279,9 @@ python3 scripts/s7.py status
 
 聊天照片保存在 `work/storefront-dev/chat-photos/`，Agent 会话保存在 `work/storefront-dev/checkpoints.sqlite`。日常环境使用 Mock，FAQ 向量同步关闭。配置、口令、图片和会话均在 Git 忽略的 `work/` 中。
 
-商品图和头像保存在 `work/storefront-dev/media/`。已有日常环境从旧版更新后，在仓库根目录执行 `python3 scripts/storefront_dev.py prepare`，再从 IDEA 重启 **AfterSalesApplication**。Flyway 会追加 V20，原账号仍可登录。坐席在「本店商品」展开商品后更新主图，也可通过顶部账号按钮编辑头像。顾客在「我的」更换头像，并可在本人订单及聊天中看到商品图。
+商品图和头像默认保存在 `work/storefront-dev/media/`。已有日常环境从旧版更新后，在仓库根目录执行 `python3 scripts/storefront_dev.py prepare`，再从 IDEA 重启 **AfterSalesApplication**。Flyway 会追加 V20，原账号仍可登录。坐席在「本店商品」展开商品后更新主图，也可通过顶部账号按钮编辑头像。顾客在「我的」更换头像，并可在本人订单及聊天中看到商品图。
+
+日常环境可通过私有 `work/storefront-dev/media.properties` 单独切换商品图和头像的存储。原来的 **AfterSalesApplication** 启动项继续读取 `java.properties`，`prepare` 会保留这份私有覆盖配置。OSS 模式在覆盖文件设置 `after-sales.portal-media.storage=oss`，并用 `spring.config.import=file:<本机私有 OSS 环境文件的绝对路径>[.properties]` 导入凭证。该凭证文件只保留 `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` 和可选的 `OSS_SESSION_TOKEN`。切换已有商品图或头像的环境前，需先将这些图片按原对象键复制到目标存储并校验读取。聊天照片的存储按自身配置运行。
 
 | 遇到的问题 | 从哪里检查 |
 | --- | --- |

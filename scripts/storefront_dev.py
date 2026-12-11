@@ -62,6 +62,7 @@ def prepare():
         private_write(DEV / "credentials.json", json.dumps(values, indent=2) + "\n")
     values = settings()
     properties = {
+        "spring.config.import": f"optional:file:{DEV / 'media.properties'}",
         "spring.profiles.active": "business-mysql",
         "spring.datasource.url": f"jdbc:mysql://127.0.0.1:3309/{DB}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
         "spring.datasource.username": "s7_app",

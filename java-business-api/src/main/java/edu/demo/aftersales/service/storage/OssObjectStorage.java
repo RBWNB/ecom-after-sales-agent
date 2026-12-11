@@ -1,6 +1,7 @@
 package edu.demo.aftersales.service.storage;
 
 import com.aliyun.sdk.service.oss2.OSSClient;
+import com.aliyun.sdk.service.oss2.credentials.CredentialsProvider;
 import com.aliyun.sdk.service.oss2.credentials.EnvironmentVariableCredentialsProvider;
 import com.aliyun.sdk.service.oss2.exceptions.ServiceException;
 import com.aliyun.sdk.service.oss2.models.DeleteObjectRequest;
@@ -24,11 +25,14 @@ public final class OssObjectStorage implements ObjectStorage {
     private final String bucket;
 
     public OssObjectStorage(String bucket, String region) {
+        this(bucket, region, new EnvironmentVariableCredentialsProvider());
+    }
+
+    public OssObjectStorage(String bucket, String region, CredentialsProvider credentials) {
         if (!bucket.matches("[a-z0-9][a-z0-9-]{1,61}[a-z0-9]") || !region.matches("[a-z0-9-]{3,40}"))
             throw new IllegalArgumentException("OSS Bucket 或地域配置无效");
         this.bucket = bucket;
-        var credentials = new EnvironmentVariableCredentialsProvider();
-        credentials.getCredentials();
+        if (!credentials.getCredentials().hasKeys()) throw new IllegalStateException("缺少对象存储凭证");
         client = OSSClient.newBuilder().region(region).credentialsProvider(credentials)
                 .connectTimeout(Duration.ofSeconds(5)).readWriteTimeout(Duration.ofSeconds(15))
                 .retryMaxAttempts(1).build();
