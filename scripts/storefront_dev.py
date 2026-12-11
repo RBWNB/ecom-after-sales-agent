@@ -90,19 +90,30 @@ def prepare():
 
 
 def run_agent():
-    # Use an explicit environment so local photo testing stays independent of cloud settings.
+    # Keep the default Mock startup isolated from cloud credentials.
+    model_provider = os.getenv("AGENT_MODEL_PROVIDER", "mock").strip().lower()
     env = {key: os.environ[key] for key in ("HOME", "PATH", "TMPDIR", "LANG") if key in os.environ}
     env.update(
         PYTHONPATH=str(ROOT / "agent/src"),
         JAVA_BUSINESS_API=API,
         AFTER_SALES_AUTH_MODE="sa-token",
         AFTER_SALES_INTERNAL_TOKEN=settings()["internal_token"],
-        AGENT_MODEL_PROVIDER="mock",
+        AGENT_MODEL_PROVIDER=model_provider,
         AGENT_CHECKPOINT_DB=str(DEV / "checkpoints.sqlite"),
         FAQ_CHROMA_PATH=str(DEV / "chroma"),
         FAQ_INDEX_SYNC_ENABLED="false",
         ANONYMIZED_TELEMETRY="False",
     )
+    if model_provider in ("qwen", "failover"):
+        env.update(
+            QWEN_MODEL=os.getenv("QWEN_MODEL", "qwen-plus"),
+            DASHSCOPE_API_KEY=os.getenv("DASHSCOPE_API_KEY", ""),
+        )
+    if model_provider == "failover":
+        env.update(
+            DEEPSEEK_MODEL=os.getenv("DEEPSEEK_MODEL", "deepseek-flash"),
+            DEEPSEEK_API_KEY=os.getenv("DEEPSEEK_API_KEY", ""),
+        )
     os.chdir(DEV)
     os.execve(sys.executable, [sys.executable, "-m", "uvicorn", "after_sales_agent.api:app",
                               "--host", "127.0.0.1", "--port", "8000", "--workers", "1"], env)

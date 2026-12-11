@@ -3,11 +3,13 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_openai import ChatOpenAI
+from openai import APIConnectionError, APIStatusError
 from pydantic import ValidationError
 
 from after_sales_agent.business_routing import resolve_business_plan
@@ -22,6 +24,7 @@ from after_sales_agent.evidence import (
     numbered_evidence_candidates,
     resolve_evidence_selection,
 )
+from after_sales_agent.execution import ExecutionLimit, remaining_seconds
 
 
 @dataclass(frozen=True)
@@ -71,70 +74,21 @@ SYSTEM_TEMPLATE = """你是电商售后客服 Agent，不能编造订单、物�
 """
 
 
-class QwenPlusAdapter:
-    """既定Qwen异步适配器；可由受控验收入口注入出站客户端与输出限额。"""
-    provider = "alibaba_model_studio"
-    capabilities = ModelCapabilities(tool_calling=True, streaming=True, structured_output=True)
+class _ChatCompletionsAdapter:
+    """复用聊天、任务规划及 FAQ 核验的调用与校验。"""
 
-    def __init__(self, *, http_async_client=None, http_client=None, max_output_tokens=None, api_key=None,
-                 disable_thinking=False, max_retries=1, model=None, base_url=None) -> None:
-        self.model = model or os.getenv("QWEN_MODEL", "qwen-plus")
-        api_key = os.getenv("DASHSCOPE_API_KEY") if api_key is None else api_key
-        if not api_key:
-            raise RuntimeError("AGENT_MODEL_PROVIDER=qwen 需要本机设置 DASHSCOPE_API_KEY 环境变量")
-        options = {}
-        if http_async_client is not None:
-            options["http_async_client"] = http_async_client
-        if http_client is not None:
-            options["http_client"] = http_client
-        if max_output_tokens is not None:
-            if isinstance(max_output_tokens, bool) or not isinstance(max_output_tokens, int) or max_output_tokens <= 0:
-                raise ValueError("invalid_output_token_limit")
-            options["max_tokens"] = max_output_tokens
-        if disable_thinking:
-            # The controlled run reserves non-thinking costs. max_tokens alone
-            # does not bound a reasoning chain for this model.
-            options["extra_body"] = {"enable_thinking": False}
-        self._client = ChatOpenAI(
-            model=self.model,
-            api_key=api_key,
-            base_url=base_url or os.getenv(
-                "DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"
-            ),
-            temperature=0,
-            max_retries=max_retries,
-            timeout=30,
-            **options,
-        )
-        self._evidence_model = self._client.with_structured_output(
+    provider: str
+    model: str
+    capabilities = ModelCapabilities(tool_calling=True, streaming=True, structured_output=True)
+    _plan_prompt_suffix = ""
+
+    def __init__(self, client: ChatOpenAI) -> None:
+        self._client = client
+        self._evidence_model = client.with_structured_output(
             EvidenceSelectionDecision,
             method="json_mode",
             include_raw=True,
         )
-
-    async def knowledge(self, stage: str, payload: dict[str, Any]) -> dict[str, Any]:
-        """Prepare typed knowledge requests; the caller still needs independent transport/budget/runtime gates."""
-        from after_sales_agent.knowledge_claims import KNOWLEDGE_PROMPT, PLAN_SOURCE_CONTRACT, KnowledgeDecision, KnowledgeDraft, KnowledgeReview, binding_schema_error
-        schemas={'plan':KnowledgeDecision,'draft':KnowledgeDraft,'verify':KnowledgeReview}
-        if stage not in schemas:raise ValueError('KNOWLEDGE_STAGE_INVALID')
-        schema=schemas[stage]
-        prompt=KNOWLEDGE_PROMPT+'\n任务阶段：'+stage+'\n仅提取直接回应本题的事实；不相关政策不能覆盖缺口。\nJSON schema:'+json.dumps(schema.model_json_schema(),ensure_ascii=False)
-        timer=CallTimer(provider=self.provider,model_name=self.model,call_type='EVIDENCE_CHECK' if stage=='verify' else 'AGENT_CHAT')
-        if stage=='plan':prompt+='\n'+PLAN_SOURCE_CONTRACT
-        usage={}
-        try:
-            result=await self._client.with_structured_output(schema,method='json_mode',include_raw=True).ainvoke([
-                SystemMessage(content=prompt),HumanMessage(content=json.dumps({k:v for k,v in payload.items() if k!='system'},ensure_ascii=False))])
-            usage=dict(getattr(result.get('raw'),'usage_metadata',None) or {})
-            parsed=result.get('parsed')
-            if not isinstance(parsed,schema):
-                failure=result.get('parsing_error')
-                original=getattr(failure,'__cause__',None) or failure
-                raise binding_schema_error(original) from None
-        except BaseException as error:
-            timer.finish(usage=usage,error=error);raise
-        timer.finish(usage=usage)
-        return parsed.model_dump()
 
     async def invoke(self, messages: list[BaseMessage], tools: list[dict[str, Any]]) -> ModelResult:
         client = self._client.bind_tools(tools, tool_choice="auto") if tools else self._client
@@ -163,6 +117,7 @@ class QwenPlusAdapter:
 
     async def plan(self, messages: list[BaseMessage], feedback: str | None = None) -> TaskPlan:
         prompt = PLAN_PROMPT + "\nJSON schema:" + json.dumps(TaskPlan.model_json_schema(), ensure_ascii=False)
+        prompt += self._plan_prompt_suffix
         prompt += "\n注册工具目录:" + json.dumps(REGISTRY.model_tools(), ensure_ascii=False)
         if feedback:
             prompt += "\n上次计划校验错误码:" + feedback
@@ -229,6 +184,162 @@ class QwenPlusAdapter:
         except EvidenceSelectionError as exc:
             return EvidenceModelResult(None, self.provider, self.model, usage, (str(exc),))
         return EvidenceModelResult(decision, self.provider, self.model, usage)
+
+
+class QwenPlusAdapter(_ChatCompletionsAdapter):
+    """既定Qwen异步适配器；可由受控验收入口注入出站客户端与输出限额。"""
+    provider = "alibaba_model_studio"
+
+    def __init__(self, *, http_async_client=None, http_client=None, max_output_tokens=None, api_key=None,
+                 disable_thinking=False, max_retries=1, model=None, base_url=None) -> None:
+        self.model = model or os.getenv("QWEN_MODEL", "qwen-plus")
+        api_key = os.getenv("DASHSCOPE_API_KEY") if api_key is None else api_key
+        if not api_key:
+            raise RuntimeError("AGENT_MODEL_PROVIDER=qwen 需要本机设置 DASHSCOPE_API_KEY 环境变量")
+        options = {}
+        if http_async_client is not None:
+            options["http_async_client"] = http_async_client
+        if http_client is not None:
+            options["http_client"] = http_client
+        if max_output_tokens is not None:
+            if isinstance(max_output_tokens, bool) or not isinstance(max_output_tokens, int) or max_output_tokens <= 0:
+                raise ValueError("invalid_output_token_limit")
+            options["max_tokens"] = max_output_tokens
+        if disable_thinking:
+            # The controlled run reserves non-thinking costs. max_tokens alone
+            # does not bound a reasoning chain for this model.
+            options["extra_body"] = {"enable_thinking": False}
+        super().__init__(ChatOpenAI(
+            model=self.model,
+            api_key=api_key,
+            base_url=base_url or os.getenv(
+                "DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"
+            ),
+            temperature=0,
+            max_retries=max_retries,
+            timeout=30,
+            **options,
+        ))
+
+    async def knowledge(self, stage: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Prepare typed knowledge requests; the caller still needs independent transport/budget/runtime gates."""
+        from after_sales_agent.knowledge_claims import KNOWLEDGE_PROMPT, PLAN_SOURCE_CONTRACT, KnowledgeDecision, KnowledgeDraft, KnowledgeReview, binding_schema_error
+        schemas={'plan':KnowledgeDecision,'draft':KnowledgeDraft,'verify':KnowledgeReview}
+        if stage not in schemas:raise ValueError('KNOWLEDGE_STAGE_INVALID')
+        schema=schemas[stage]
+        prompt=KNOWLEDGE_PROMPT+'\n任务阶段：'+stage+'\n仅提取直接回应本题的事实；不相关政策不能覆盖缺口。\nJSON schema:'+json.dumps(schema.model_json_schema(),ensure_ascii=False)
+        timer=CallTimer(provider=self.provider,model_name=self.model,call_type='EVIDENCE_CHECK' if stage=='verify' else 'AGENT_CHAT')
+        if stage=='plan':prompt+='\n'+PLAN_SOURCE_CONTRACT
+        usage={}
+        try:
+            result=await self._client.with_structured_output(schema,method='json_mode',include_raw=True).ainvoke([
+                SystemMessage(content=prompt),HumanMessage(content=json.dumps({k:v for k,v in payload.items() if k!='system'},ensure_ascii=False))])
+            usage=dict(getattr(result.get('raw'),'usage_metadata',None) or {})
+            parsed=result.get('parsed')
+            if not isinstance(parsed,schema):
+                failure=result.get('parsing_error')
+                original=getattr(failure,'__cause__',None) or failure
+                raise binding_schema_error(original) from None
+        except BaseException as error:
+            timer.finish(usage=usage,error=error);raise
+        timer.finish(usage=usage)
+        return parsed.model_dump()
+
+
+class DeepSeekAdapter(_ChatCompletionsAdapter):
+    """使用 DeepSeek 的非思考模式处理聊天、规划和 FAQ 证据核验。"""
+
+    provider = "deepseek"
+    _plan_prompt_suffix = (
+        '\nJSON 格式示例：'
+        '{"goal":"确认用户诉求","intent":"clarify","steps":[],'
+        '"needs_faq":false,"question":"请问你想处理哪项售后问题？"}'
+    )
+
+    def __init__(self) -> None:
+        api_key = os.getenv("DEEPSEEK_API_KEY")
+        if not api_key:
+            raise RuntimeError("failover 模式需要配置 DEEPSEEK_API_KEY")
+
+        self.model = os.getenv("DEEPSEEK_MODEL", "deepseek-flash")
+        super().__init__(ChatOpenAI(
+            model=self.model,
+            api_key=api_key,
+            base_url="https://api.deepseek.com",
+            max_retries=0,
+            timeout=30,
+            extra_body={"thinking": {"type": "disabled"}},
+        ))
+
+
+class FailoverModelAdapter:
+    """仅对暂时性模型调用故障尝试一次备用供应商，沿用当前执行期限。"""
+
+    provider = "failover"
+    capabilities = _ChatCompletionsAdapter.capabilities
+
+    def __init__(
+        self,
+        primary: _ChatCompletionsAdapter,
+        backup: _ChatCompletionsAdapter,
+        *,
+        primary_timeout: float = 5.0,
+        backup_timeout: float = 8.0,
+    ) -> None:
+        self.primary = primary
+        self.backup = backup
+        self.primary_timeout = primary_timeout
+        self.backup_timeout = backup_timeout
+        self.model = f"{primary.model} -> {backup.model}"
+
+    async def _call[Result](
+        self,
+        primary_call: Callable[..., Awaitable[Result]],
+        backup_call: Callable[..., Awaitable[Result]],
+        *args: Any,
+    ) -> Result:
+        remaining = remaining_seconds()
+        if remaining <= 0:
+            raise ExecutionLimit("execution_deadline")
+
+        try:
+            # 临近执行期限时，为备用调用预留一部分剩余时间。
+            async with asyncio.timeout(min(self.primary_timeout, remaining / 2)):
+                return await primary_call(*args)
+        except (TimeoutError, APIConnectionError):
+            pass
+        except APIStatusError as error:
+            status = error.status_code
+            if status not in (408, 429) and not 500 <= status < 600:
+                raise
+
+        remaining = remaining_seconds()
+        if remaining <= 0:
+            raise ExecutionLimit("execution_deadline")
+
+        async with asyncio.timeout(min(self.backup_timeout, remaining)):
+            return await backup_call(*args)
+
+    async def invoke(
+        self, messages: list[BaseMessage], tools: list[dict[str, Any]]
+    ) -> ModelResult:
+        return await self._call(
+            self.primary.invoke, self.backup.invoke, messages, tools
+        )
+
+    async def plan(
+        self, messages: list[BaseMessage], feedback: str | None = None
+    ) -> TaskPlan:
+        return await self._call(
+            self.primary.plan, self.backup.plan, messages, feedback
+        )
+
+    async def check_evidence(
+        self, query: str, candidates: list[EvidenceCandidate]
+    ) -> EvidenceModelResult:
+        return await self._call(
+            self.primary.check_evidence, self.backup.check_evidence, query, candidates
+        )
 
 
 class MockModelAdapter:
@@ -376,6 +487,11 @@ class MockModelAdapter:
 
 def create_model_adapter() -> ModelAdapter:
     provider = os.getenv("AGENT_MODEL_PROVIDER", "mock").strip().lower()
+    if provider == "failover":
+        return FailoverModelAdapter(
+            primary=QwenPlusAdapter(max_retries=0),
+            backup=DeepSeekAdapter(),
+        )
     if provider == "qwen":
         return QwenPlusAdapter()
     if provider == "mock":
