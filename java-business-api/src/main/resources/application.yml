@@ -24,6 +24,13 @@ after-sales:
     local-root: ${CHAT_ATTACHMENTS_LOCAL_ROOT:work/chat-attachments}
   customer-orders:
     enabled: ${AFTER_SALES_CUSTOMER_ORDERS_ENABLED:false}
+  portal-media:
+    enabled: ${PORTAL_MEDIA_ENABLED:false}
+    storage: ${PORTAL_MEDIA_STORAGE:local}
+    bucket: ${PORTAL_MEDIA_BUCKET:after-sale-agent}
+    region: ${PORTAL_MEDIA_REGION:cn-beijing}
+    local-root: ${PORTAL_MEDIA_LOCAL_ROOT:work/portal-media}
+    smoke-run: ${PORTAL_MEDIA_SMOKE_RUN:}
   auth:
     mode: ${AFTER_SALES_AUTH_MODE:demo}
     internal-token: ${AFTER_SALES_INTERNAL_TOKEN:}

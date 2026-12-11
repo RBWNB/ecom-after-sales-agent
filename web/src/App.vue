@@ -8,6 +8,7 @@ import KnowledgeLibrary from './KnowledgeLibrary.vue'
 import FaqMaintenance from './FaqMaintenance.vue'
 import CustomerRefundForms from './CustomerRefundForms.vue'
 import ShopProductDesk from './ShopProductDesk.vue'
+import AccountAvatar from './AccountAvatar.vue'
 import AddressReview from './AddressReview.vue'
 import RefundReviewDesk from './RefundReviewDesk.vue'
 import { refundRequest } from './refundReviewTransport.js'
@@ -37,6 +38,13 @@ const historyOpen = ref(true)
 const timelineOpen = ref(true)
 const techOpen = ref(false)
 const isStaff = props.profile?.role === 'AGENT'
+const avatarId = ref(props.profile?.avatar_id)
+const avatarDialog = ref(null)
+const avatarOpen = ref(false)
+function openAvatar() {
+  avatarOpen.value = true
+  avatarDialog.value.showModal()
+}
 const staffTab = ref(isStaff ? 'inbox' : 'ticket')
 const sections = [{id:'inbox',label:'接待',icon:Headset},{id:'ticket',label:'工单',icon:Tickets},{id:'review',label:'退款审核',icon:Wallet}]
 if (props.profile?.shop_mode && isStaff) sections.push({id:'address',label:'改址审核',icon:Tickets},{id:'knowledge',label:'本店语料',icon:Notebook},{id:'products',label:'本店商品',icon:Goods})
@@ -430,11 +438,20 @@ watch(selectedTicketId, () => {
         <el-tag type="success" effect="light" round>模拟业务数据</el-tag>
         <span v-if="!profile || profile.order_id" class="order-chip">订单 {{ profile?.order_id || 'OD20261015001' }}</span>
         <template v-if="profile">
-          <span>{{ profile.display_name }}</span>
+          <button v-if="isStaff && profile.media_enabled" class="quiet-button staff-avatar-button"
+            type="button" aria-haspopup="dialog" aria-label="编辑我的头像" @click="openAvatar">
+            <AccountAvatar :id="avatarId" />{{ profile.display_name }}
+          </button>
+          <span v-else>{{ profile.display_name }}</span>
           <button class="quiet-button" @click="$emit('logout')">退出登录</button>
         </template>
       </div>
     </header>
+    <dialog v-if="isStaff && profile.media_enabled" ref="avatarDialog" aria-label="我的头像"
+      class="staff-avatar-dialog" @close="avatarOpen = false">
+      <header><h2>我的头像</h2><button type="button" class="quiet-button" @click="avatarDialog.close()">关闭</button></header>
+      <AccountAvatar v-if="avatarOpen" :id="avatarId" editable @updated="avatarId = $event" />
+    </dialog>
 
   <section v-if="activeView === 'chat'" class="workspace-grid">
       <aside class="history-panel panel" :class="{ collapsed: !historyOpen }">
@@ -598,7 +615,7 @@ watch(selectedTicketId, () => {
   <nav v-if="isStaff" class="staff-sections" aria-label="坐席工作区"><button v-for="section in sections" :key="section.id" :aria-pressed="staffTab === section.id" @click="changeSection(section.id)"><component :is="section.icon"/>{{ section.label }}<span v-if="section.id === 'inbox' && pendingRooms.length" :key="pendingIds" class="waiting-badge" aria-hidden="true">{{ pendingRooms.length }}</span></button>
     <span role="status" class="sr-queue">{{ pendingRooms.length ? pendingRooms.length + ' 位客户等待接入' : '暂无待接入客户' }}</span></nav>
   <AddressReview v-if="staffTab === 'address'" />
-  <ShopProductDesk v-else-if="staffTab === 'products'" />
+  <ShopProductDesk v-else-if="staffTab === 'products'" :media-enabled="profile.media_enabled" />
   <KnowledgeLibrary staff v-else-if="staffTab === 'knowledge'" :shop="profile.shop_id" />
   <section v-else class="tickets-layout" :class="{'mobile-detail': mobileDetail, 'review-only': staffTab === 'review'}">
     <aside v-if="staffTab !== 'review'" class="panel ticket-queue">
@@ -791,4 +808,9 @@ watch(selectedTicketId, () => {
 .tools-group{border-top:1px solid var(--border);margin-top:16px;padding-top:12px}.tools-group h3{margin:0 0 10px;font-size:15px}
 .tools-actions{display:flex;flex-wrap:wrap;gap:8px}.tools-group p{overflow-wrap:anywhere;line-height:1.55}
 @media(max-width:760px){.staff-inbox .room-bar,.staff-inbox .operator-chat form{padding:8px 12px}.room-tools{margin:auto auto 0;width:100%;border-radius:16px 16px 0 0}}
+.staff-avatar-button{display:inline-flex;align-items:center;gap:8px}
+.staff-avatar-dialog{width:min(420px,calc(100% - 32px));box-sizing:border-box;border:1px solid #e3e4df;border-radius:16px;padding:18px;color:#222621;background:white}
+.staff-avatar-dialog::backdrop{background:#22262170}
+.staff-avatar-dialog header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.staff-avatar-dialog h2{margin:0;font-size:1.125rem}
 </style>

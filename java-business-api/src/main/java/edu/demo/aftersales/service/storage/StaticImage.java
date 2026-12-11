@@ -1,4 +1,4 @@
-package edu.demo.aftersales.service.business;
+package edu.demo.aftersales.service.storage;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -15,20 +15,21 @@ import org.springframework.web.server.ResponseStatusException;
  * @author FlnyXx
  * @version 1.0
  * @date 2026/12/10
- * @Description 按实际格式解码聊天照片，限制解码像素并重编码为不含原始元数据的静态图片。
+ * @Description 按实际格式解码静态图片，限制解码像素并重编码为不含原始元数据的静态图片。
  */
-final class ChatAttachmentImage {
-    static final int MAX_BYTES = 5 * 1024 * 1024;
+public final class StaticImage {
+    public static final int MAX_BYTES = 5 * 1024 * 1024;
     private static final int MAX_PIXELS = 24_000_000;
-    private static final int MAX_EDGE = 1800;
+    public static final int PHOTO_EDGE = 1800;
+    public static final int AVATAR_EDGE = 512;
     private static final Set<String> FORMATS = Set.of("jpg", "jpeg", "png", "webp");
 
-    private ChatAttachmentImage() {}
+    private StaticImage() {}
 
     /** 校验后供存储使用的安全内容。 */
-    record Photo(byte[] bytes, String mediaType) {}
+    public record Photo(byte[] bytes, String mediaType) {}
 
-    static Photo read(byte[] original) {
+    public static Photo read(byte[] original, int maxEdge) {
         if (original.length > MAX_BYTES) throw tooLarge();
         try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(original))) {
             var readers = ImageIO.getImageReaders(input);
@@ -40,7 +41,7 @@ final class ChatAttachmentImage {
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
                 if (width <= 0 || height <= 0 || (long) width * height > MAX_PIXELS) throw tooLarge();
-                int stride = Math.ceilDiv(Math.max(width, height), MAX_EDGE);
+                int stride = Math.ceilDiv(Math.max(width, height), maxEdge);
                 var parameters = reader.getDefaultReadParam();
                 parameters.setSourceSubsampling(stride, stride, 0, 0);
                 BufferedImage image = reader.read(0, parameters);

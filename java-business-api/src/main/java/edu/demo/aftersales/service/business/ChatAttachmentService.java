@@ -3,6 +3,7 @@ package edu.demo.aftersales.service.business;
 import edu.demo.aftersales.entity.PortalAccount;
 import edu.demo.aftersales.service.BusinessNumber;
 import edu.demo.aftersales.service.storage.ObjectStorage;
+import edu.demo.aftersales.service.storage.StaticImage;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -27,7 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 @ConditionalOnProperty(name = {"after-sales.chat-attachments.enabled", "after-sales.customer-orders.enabled"}, havingValue = "true")
 public class ChatAttachmentService {
-    public static final int MAX_BYTES = ChatAttachmentImage.MAX_BYTES;
+    public static final int MAX_BYTES = StaticImage.MAX_BYTES;
     private static final String PUBLIC_FIELDS = """
             attachment_id,content_type,byte_size,
             date_format(published_at,'%Y-%m-%dT%H:%i:%s.%fZ') published_at
@@ -39,7 +41,7 @@ public class ChatAttachmentService {
     private final String prefix;
 
     public ChatAttachmentService(JdbcTemplate jdbc, TransactionTemplate transactions,
-                                 ObjectStorage storage, LiveHandoffs handoffs,
+                                 @Qualifier("chatObjectStorage") ObjectStorage storage, LiveHandoffs handoffs,
                                  @Value("${after-sales.chat-attachments.object-prefix:chat-attachments/}") String prefix) {
         if (!prefix.matches("chat-attachments/(?:smoke/[a-f0-9-]{36}/)?"))
             throw new IllegalArgumentException("聊天附件对象前缀无效");
@@ -92,7 +94,7 @@ public class ChatAttachmentService {
     }
 
     public Map<String, Object> upload(Scope scope, UUID request, byte[] bytes) {
-        var photo = ChatAttachmentImage.read(bytes);
+        var photo = StaticImage.read(bytes, StaticImage.PHOTO_EDGE);
         String digest = sha256(bytes);
         var reservation = transactions.execute(status -> reserve(scope, request, digest, photo));
         if (!reservation.complete()) {
@@ -115,7 +117,7 @@ public class ChatAttachmentService {
                 """, reservation.id()).stream().findFirst().orElseThrow(ChatAttachmentService::missing);
     }
 
-    private Reservation reserve(Scope scope, UUID id, String hash, ChatAttachmentImage.Photo photo) {
+    private Reservation reserve(Scope scope, UUID id, String hash, StaticImage.Photo photo) {
         // INSERT 保留稳定对象键。失败可重试；仍在上传的请求不会启动第二个写入。
         String candidate = BusinessNumber.next("AT");
         String key = prefix + candidate;

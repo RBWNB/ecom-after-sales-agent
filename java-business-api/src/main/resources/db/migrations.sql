@@ -800,3 +800,38 @@ CREATE TABLE chat_attachment (
     FOREIGN KEY (order_id) REFERENCES sales_order(order_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 -- @end
+
+-- V20 商品主图与本人头像。绑定发布和旧图退役由同一事务提交。
+-- @migration portal V20__portal_media.sql
+CREATE TABLE portal_media (
+    asset_id CHAR(36) PRIMARY KEY,
+    object_key VARCHAR(160) NOT NULL UNIQUE,
+    content_type VARCHAR(32) NOT NULL,
+    byte_size INT NOT NULL,
+    state ENUM('STAGED','READY','DELETE') NOT NULL,
+    retry_at DATETIME(6),
+    INDEX idx_portal_media_cleanup(state,retry_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+ALTER TABLE shop_product ADD COLUMN image_asset_id CHAR(36),
+    ADD CONSTRAINT fk_shop_product_image FOREIGN KEY (image_asset_id) REFERENCES portal_media(asset_id);
+ALTER TABLE portal_account ADD COLUMN avatar_asset_id CHAR(36),
+    ADD CONSTRAINT fk_portal_account_avatar FOREIGN KEY (avatar_asset_id) REFERENCES portal_media(asset_id);
+ALTER TABLE store_order_detail ADD COLUMN product_id VARCHAR(36),
+    ADD CONSTRAINT fk_store_detail_product FOREIGN KEY (product_id) REFERENCES shop_product(product_id);
+
+-- 逐笔限定已知演示订单，并排除同店同名同规格出现多个候选的情况。
+UPDATE store_order_detail d
+JOIN sales_order o ON o.order_id=d.order_id
+JOIN shop_product p ON p.shop_id=d.shop_id AND p.photo_key=d.photo_key
+    AND p.name=o.item_name AND p.variant=d.variant
+LEFT JOIN shop_product other ON other.shop_id=p.shop_id AND other.photo_key=p.photo_key
+    AND other.name=p.name AND other.variant=p.variant AND other.product_id<>p.product_id
+SET d.product_id=p.product_id
+WHERE other.product_id IS NULL
+    AND ((d.shop_id='qinghe' AND o.customer_id='store-customer-a' AND
+           ((d.order_id='QH12050318' AND d.photo_key='earbuds') OR (d.order_id='QH12020826' AND d.photo_key='keyboard')))
+         OR (d.shop_id='muchuan' AND d.photo_key='lamp' AND
+           ((d.order_id='MC12010462' AND o.customer_id='store-customer-a') OR
+            (d.order_id='MC12010999' AND o.customer_id='store-customer-b'))));
+-- @end

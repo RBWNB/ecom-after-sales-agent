@@ -195,6 +195,30 @@ def oss_only_settings(path):
     return result
 
 
+def verify_product_media(node, run, sql, browser_env, passwords, live):
+    env = {**browser_env, "STORE_ZHOU_PASSWORD": passwords["buyer-zhou"],
+           "STORE_STAFF_PASSWORD": passwords["qinghe-one"], "STORE_OTHER_STAFF_PASSWORD": passwords["muchuan-one"],
+           "STORE_LIVE_MEDIA": "1" if live else "0"}
+    try:
+        subprocess.run([node, str(ROOT / "scripts/verify_product_media.cjs")], check=True, cwd=run, env=env)
+    finally:
+        if live:
+            # 清理可能在浏览器异常后残留的本次专用前缀，先解除绑定以满足外键。
+            scope = (f"object_key LIKE 'product-images/smoke/{run.name}/%' OR "
+                     f"object_key LIKE 'user-avatars/smoke/{run.name}/%'")
+            sql(f"""START TRANSACTION;
+                    UPDATE shop_product p JOIN portal_media m ON p.image_asset_id=m.asset_id
+                    SET p.image_asset_id=NULL WHERE {scope};
+                    UPDATE portal_account a JOIN portal_media m ON a.avatar_asset_id=m.asset_id
+                    SET a.avatar_asset_id=NULL WHERE {scope};
+                    UPDATE portal_media SET state='DELETE',retry_at=UTC_TIMESTAMP(6) WHERE {scope};
+                    COMMIT;""")
+        wait_until(lambda: sql("SELECT COUNT(*) FROM portal_media") == "0", "等待媒体对象删除回执", 35)
+    if not live:
+        assert not any(path.is_file() for path in (run / "media").rglob("*"))
+    print("商品图与头像的上传、读取、权限及对象清理通过。", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live-shop-rag",action="store_true",help="使用已授权的分店真实 RAG 五元账本")
@@ -205,9 +229,17 @@ def main():
     parser.add_argument("--attachments", action="store_true", help="使用独立本地存储验收聊天照片")
     parser.add_argument("--oss-attachment-env", type=Path, metavar="PRIVATE_ENV",
                         help="用专用前缀及一张合成照片验证实际 OSS")
+    parser.add_argument("--product-media", action="store_true", help="验证商品主图及本人头像")
+    parser.add_argument("--oss-media-env", type=Path, metavar="PRIVATE_ENV",
+                        help="用独立前缀验证商品图和头像的 OSS 读写及清理")
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--base-port", type=int, default=18260)
     args = parser.parse_args()
+    live_modes = (args.serve, args.documents, args.live_shop_rag, args.joint_shop_rag, args.resume_joint_shop_rag)
+    if args.product_media and any(live_modes):
+        parser.error("商品图与头像验收使用独立演示环境")
+    if args.oss_media_env and (not args.product_media or args.attachments or args.oss_attachment_env):
+        parser.error("商品图与头像的 OSS 验收须单独使用 --product-media")
     if args.oss_attachment_env and (not args.attachments or args.serve or args.documents
                                     or args.live_shop_rag or args.joint_shop_rag or args.resume_joint_shop_rag):
         parser.error("真实 OSS 验收须单独使用 --attachments，测试结束后清理照片")
@@ -270,6 +302,12 @@ def main():
                 attachment_env.update(oss_only_settings(args.oss_attachment_env))
                 attachment_env.update(CHAT_ATTACHMENTS_STORAGE="oss",
                                       AFTER_SALES_CHAT_ATTACHMENTS_OBJECT_PREFIX=f"chat-attachments/smoke/{run.name}/")
+            if args.product_media:
+                attachment_env.update(PORTAL_MEDIA_ENABLED="true", PORTAL_MEDIA_STORAGE="local",
+                                      PORTAL_MEDIA_LOCAL_ROOT=str(run/"media"), AFTER_SALES_PORTAL_MEDIA_CLEANUP_MS="1000")
+            if args.oss_media_env:
+                attachment_env.update(oss_only_settings(args.oss_media_env))
+                attachment_env.update(PORTAL_MEDIA_STORAGE="oss", PORTAL_MEDIA_SMOKE_RUN=run.name)
             proc = stack.enter_context(launch(run / "java.log", ["java", "-jar", str(jar)], {
                 **base, **guard, **attachment_env, "AFTER_SALES_ADMIN_PASSWORD": admin_password, "AFTER_SALES_CUSTOMER_ORDERS_ENABLED": "true",
                 "SPRING_PROFILES_ACTIVE": "business-mysql", "SERVER_PORT": str(ports[0]), "PYTHON_AGENT_URL": agent,
@@ -277,7 +315,7 @@ def main():
                 "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             }, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "19"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "20"
             if not resume:
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
@@ -350,6 +388,10 @@ def main():
                 assert actor.patch(assign, json={"shop_id":shop}).status_code == 403
                 admin.patch(assign, json={"shop_id":shop}).raise_for_status()
                 staff.append((actor,assign))
+            if args.product_media:
+                verify_product_media(node, run, sql, browser_env, passwords, bool(args.oss_media_env))
+                if not args.attachments:
+                    return
             if args.joint_shop_rag:
                 verify_joint_shop(staff, lin, zhou, sql, run, WORK/str(ledger_run)/"joint-usage.sqlite",
                                   browser_command, browser_env, passwords)
@@ -487,7 +529,7 @@ def main():
                             + f"'chat-attachments/smoke/{run.name}/%'")
                         wait_until(lambda: sql("SELECT COUNT(*) FROM chat_attachment") == "0","独立前缀 OSS 删除回执",30)
                 print("两端照片、跨店隔离、重试与清理验收通过。",flush=True)
-            print("V19、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            print("V20、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve and not args.live_shop_rag:
                 # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
                 sql("""SET @demo_order=concat('O',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16)));

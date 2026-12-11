@@ -3,6 +3,7 @@ package edu.demo.aftersales.service.business;
 import edu.demo.aftersales.service.storage.ObjectStorage;
 import java.io.IOException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -24,7 +25,7 @@ public class ChatAttachmentCleanup {
     private final Scheduler io;
     private final AtomicBoolean running = new AtomicBoolean();
 
-    public ChatAttachmentCleanup(JdbcTemplate jdbc, ObjectStorage storage, Scheduler attachmentIoScheduler) {
+    public ChatAttachmentCleanup(JdbcTemplate jdbc, @Qualifier("chatObjectStorage") ObjectStorage storage, Scheduler attachmentIoScheduler) {
         this.jdbc = jdbc;
         this.storage = storage;
         this.io = attachmentIoScheduler;

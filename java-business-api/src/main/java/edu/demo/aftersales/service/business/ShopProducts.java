@@ -26,7 +26,8 @@ public class ShopProducts {
 
     public List<Map<String,Object>> list(String actor) {
         return jdbc.queryForList("""
-                select p.product_id,p.name,p.variant,p.description,p.price,p.photo_key,p.listed,p.version
+                select p.product_id,p.name,p.variant,p.description,p.price,p.photo_key,p.listed,p.version,
+                       p.image_asset_id as image_id
                 from shop_product p join portal_account a on a.shop_id=p.shop_id
                 where a.account_id=? and a.enabled and a.role='AGENT'
                 order by p.name,p.product_id

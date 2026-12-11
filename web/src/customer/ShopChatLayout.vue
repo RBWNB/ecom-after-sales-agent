@@ -3,6 +3,7 @@ import { nextTick, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, Box, Check, Close, Headset } from '@element-plus/icons-vue'
 
 import ChatAttachment from '../ChatAttachment.vue'
+import ManagedImage from '../ManagedImage.vue'
 
 const props = defineProps({ order: Object, shop: Object, shopOrders: Array, messages: Array, status: String,
   greeting: { type: String, default: '你好，想咨询这笔订单的什么问题？' } })
@@ -27,7 +28,7 @@ onMounted(() => { title.value?.focus({ preventScroll: true }); scrollToLatest() 
         <div class="chat-title"><h1 ref="title" tabindex="-1">{{ shop.name }}</h1><small>{{ status }}</small></div>
         <button class="order-toggle secondary" @click="dialog.showModal()"><Box />本店订单</button>
       </header>
-      <div class="context-strip"><img v-if="order.photo" :src="order.photo" alt=""><div><small>正在咨询</small><strong>{{ order.name }}</strong></div><span>¥{{ order.price }}</span></div>
+      <div class="context-strip"><ManagedImage :src="order.photo" :fallback="order.photoFallback" /><div><small>正在咨询</small><strong>{{ order.name }}</strong></div><span>¥{{ order.price }}</span></div>
       <slot name="history" />
       <div ref="stream" class="stream" role="log" aria-label="咨询记录" aria-live="polite">
         <slot name="earlier" />
@@ -41,11 +42,11 @@ onMounted(() => { title.value?.focus({ preventScroll: true }); scrollToLatest() 
       <slot name="composer" />
     </div>
     <aside class="order-inspector"><h2>本店订单 <small>{{ shopOrders.length }}</small></h2><button v-for="item in shopOrders" :key="item.id" :class="['pick-order', { selected: item.id === order.id }]" :aria-pressed="item.id === order.id" @click="choose(item)">
-      <img v-if="item.photo" :src="item.photo" alt=""><span><strong>{{ item.name }}</strong><small>{{ item.status }} · ¥{{ item.price }}</small><em v-if="item.id === order.id">当前咨询</em></span></button>
+      <ManagedImage :src="item.photo" :fallback="item.photoFallback" /><span><strong>{{ item.name }}</strong><small>{{ item.status }} · ¥{{ item.price }}</small><em v-if="item.id === order.id">当前咨询</em></span></button>
     </aside>
     <dialog ref="dialog" aria-label="选择本店订单" class="order-sheet" @click="event => { if (event.target === dialog) dialog.close() }">
       <div class="sheet-body"><header><h2>本店订单</h2><button class="icon-action" aria-label="关闭订单选择" @click="dialog.close()"><Close /></button></header>
-      <button v-for="item in shopOrders" :key="item.id" :class="['pick-order', { selected: item.id === order.id }]" :aria-pressed="item.id === order.id" @click="choose(item)"><img v-if="item.photo" :src="item.photo" alt=""><span><strong>{{ item.name }}</strong><small>{{ item.status }} · ¥{{ item.price }}</small></span><Check v-if="item.id === order.id" /></button></div>
+      <button v-for="item in shopOrders" :key="item.id" :class="['pick-order', { selected: item.id === order.id }]" :aria-pressed="item.id === order.id" @click="choose(item)"><ManagedImage :src="item.photo" :fallback="item.photoFallback" /><span><strong>{{ item.name }}</strong><small>{{ item.status }} · ¥{{ item.price }}</small></span><Check v-if="item.id === order.id" /></button></div>
     </dialog>
   </main>
 </template>

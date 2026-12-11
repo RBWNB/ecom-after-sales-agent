@@ -4,6 +4,7 @@ import { ArrowRight, Box, ChatDotRound, Headset, SwitchButton, User } from '@ele
 import { portalRequest, SESSION_ENDED } from '../portalTransport.js'
 import OrderDirectory from './OrderDirectory.vue'
 import CustomerOrderChat from './CustomerOrderChat.vue'
+import AccountAvatar from '../AccountAvatar.vue'
 import earbuds from '../../prototype/customer/photos/earbuds.jpg'
 import keyboard from '../../prototype/customer/photos/keyboard.jpg'
 import lamp from '../../prototype/customer/photos/lamp.jpg'
@@ -60,7 +61,10 @@ async function load() {
     orders.value = rows.map(o => ({
       id: o.order_id, shopRegistered: !!o.shop_id, shop: o.shop_id || 'legacy/' + o.order_id, shopName: o.shop_name || '历史订单（店铺未登记）',
       name: o.item_name, price: o.amount, status: labels[o.order_status] || o.order_status, variant: o.variant || '',
-      date: o.paid_date, day: o.paid_date, photo: photos[o.photo_key],
+      date: o.paid_date, day: o.paid_date,
+      photo: account.value.media_enabled && o.image_id
+        ? '/api/customer/orders/' + encodeURIComponent(o.order_id) + '/image?v=' + encodeURIComponent(o.image_id) : '',
+      photoFallback: photos[o.photo_key],
     }))
     ready.value = true
     await refreshHistory()
@@ -70,7 +74,7 @@ onMounted(() => { window.addEventListener('hashchange', route); window.addEventL
 onBeforeUnmount(() => { window.removeEventListener('hashchange', route); window.removeEventListener(SESSION_ENDED, signIn) })
 </script>
 <template>
-  <header class="masthead"><div class="bar-inner"><a class="brand" href="#orders"><span class="brand-icon"><Headset /></span><b>有应</b><span class="brand-divider"></span>售后服务</a><a v-if="account" href="#me" class="bar-account"><User />{{ account.display_name }}</a></div></header>
+  <header class="masthead"><div class="bar-inner"><a class="brand" href="#orders"><span class="brand-icon"><Headset /></span><b>有应</b><span class="brand-divider"></span>售后服务</a><a v-if="account" href="#me" class="bar-account"><AccountAvatar :id="account.avatar_id" />{{ account.display_name }}</a></div></header>
   <p v-if="error" class="empty" role="alert">{{ error }} <button class="secondary" @click="load">重试</button></p>
   <p v-if="!ready && !error" class="empty" role="status">正在读取本人订单…</p>
   <div v-if="ready" class="shell" :class="{ 'chat-shell': active }">
@@ -85,7 +89,21 @@ onBeforeUnmount(() => { window.removeEventListener('hashchange', route); window.
       <section class="list-panel"><button v-for="c in contacts" :key="c.order.shop" class="contact-row" @click="choose(c.order,c.thread_id)"><span class="seal large" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span><span class="row-copy"><strong>{{ c.order.shopName }}</strong><small>{{ c.order.name }} · {{ c.title }}</small></span><ArrowRight /></button>
       <div v-if="!contacts.length && !historyError" class="empty">暂无店铺咨询。<a class="contact" href="#orders">从订单联系店铺</a></div></section>
     </main>
-    <main v-else class="workspace"><div class="page-heading"><h1>我的</h1></div><section class="list-panel"><div class="profile"><User />{{ account.display_name }}</div><a class="profile-link" href="#orders"><Box />我的订单</a><a class="profile-link" href="#messages"><ChatDotRound />客服消息</a><button class="profile-link" @click="logout"><SwitchButton />退出登录</button></section></main>
+    <main v-else class="workspace">
+      <div class="page-heading"><h1>我的</h1></div>
+      <section class="list-panel">
+        <div class="profile profile-media">
+          <strong>{{ account.display_name }}</strong>
+          <AccountAvatar v-if="account.media_enabled" :id="account.avatar_id" editable @updated="account.avatar_id = $event" />
+        </div>
+        <a class="profile-link" href="#orders"><Box />我的订单</a><a class="profile-link" href="#messages"><ChatDotRound />客服消息</a>
+        <button class="profile-link" @click="logout"><SwitchButton />退出登录</button>
+      </section>
+    </main>
   </div>
   <nav v-if="ready && !active" class="tabbar" aria-label="手机导航"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}</a></nav>
 </template>
+
+<style scoped>
+.profile-media{display:grid;gap:12px}
+</style>

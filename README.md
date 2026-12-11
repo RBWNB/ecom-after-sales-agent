@@ -274,6 +274,8 @@ python3 scripts/s7.py status
 
 聊天照片保存在 `work/storefront-dev/chat-photos/`，Agent 会话保存在 `work/storefront-dev/checkpoints.sqlite`。日常环境使用 Mock，FAQ 向量同步关闭。配置、口令、图片和会话均在 Git 忽略的 `work/` 中。
 
+商品图和头像保存在 `work/storefront-dev/media/`。已有日常环境从旧版更新后，在仓库根目录执行 `python3 scripts/storefront_dev.py prepare`，再从 IDEA 重启 **Storefront Dev (8080)**。Flyway 会追加 V20，原账号仍可登录。坐席在「本店商品」展开商品后更新主图，也可通过顶部账号按钮编辑头像。顾客在「我的」更换头像，并可在本人订单及聊天中看到商品图。
+
 | 遇到的问题 | 从哪里检查 |
 | --- | --- |
 | 5173 还是旧的「演示客户」界面 | 查看 IDEA 是否运行了 **Storefront Dev (8080)**。切换后刷新 5173，以 `buyer-lin` 重新登录。 |
@@ -334,3 +336,16 @@ PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py \
 ~~~
 
 脚本只将 OSS 字段注入验收用 Java，以一张合成图片验证上传、读取、跨店隔离和对象清理。成功时终端显示「两端照片、跨店隔离、重试与清理验收通过」，失败时可在终端提示的独立运行目录查看 `java.log` 中的 OSS 状态码和错误类别。脚本结束后会停止联调服务。若示例端口已占用，可把 `--base-port` 改为一组连续三个空闲端口的起点。
+
+#### 商品主图与头像联调
+
+沿用上面的 Java 构建、Chrome 和 Playwright 环境变量。本地验收同时跑聊天照片回归，OSS 验收为每类上传一张合成图片。
+
+~~~bash
+PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py \
+  --product-media --attachments --base-port 18540
+PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py \
+  --product-media --oss-media-env agent/.env --base-port 18560
+~~~
+
+OSS 仅访问 `product-images/smoke/<运行编号>/` 和 `user-avatars/smoke/<运行编号>/`，凭证需有对应对象的读、写和删除权限。两个验收命令均使用独立端口和数据库。

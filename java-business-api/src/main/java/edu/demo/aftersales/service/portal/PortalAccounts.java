@@ -181,8 +181,19 @@ public class PortalAccounts {
     @Value("${after-sales.customer-orders.enabled:false}")
     private boolean customerOrdersEnabled;
 
+    @Value("${after-sales.portal-media.enabled:false}")
+    private boolean portalMediaEnabled;
+
     public boolean customerOrdersEnabled() {
         return customerOrdersEnabled;
+    }
+
+    public boolean portalMediaEnabled() {
+        return portalMediaEnabled;
+    }
+
+    public String avatar(String id) {
+        return jdbc.queryForObject("SELECT avatar_asset_id FROM portal_account WHERE account_id=?", String.class, id);
     }
 
     public List<Map<String, Object>> customerOrders(String customerId) {
@@ -190,10 +201,12 @@ public class PortalAccounts {
                 SELECT o.order_id, o.item_name, CAST(o.paid_amount AS CHAR) AS amount, o.order_status,
                        DATE_FORMAT(o.paid_at, '%Y-%m-%d') AS paid_date,
                        s.shop_id, s.display_name AS shop_name, d.variant, d.photo_key,
+                       p.image_asset_id AS image_id,
                        l.logistics_status, l.last_event_summary,
                        DATE_FORMAT(l.last_event_at, '%Y-%m-%dT%H:%i:%sZ') AS last_event_at
                   FROM sales_order o LEFT JOIN store_order_detail d ON d.order_id=o.order_id
                   LEFT JOIN service_shop s ON s.shop_id=d.shop_id
+                  LEFT JOIN shop_product p ON p.product_id=d.product_id AND p.shop_id=d.shop_id
                   LEFT JOIN order_logistics l ON l.order_id=o.order_id
                  WHERE o.customer_id=? ORDER BY o.paid_at DESC, o.order_id DESC
                 """, customerId);

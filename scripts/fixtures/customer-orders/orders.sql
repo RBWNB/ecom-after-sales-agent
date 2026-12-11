@@ -8,9 +8,6 @@ INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,
 ('QH12020826','store-customer-a','原野 68 无线机械键盘',459,'DELIVERED','2026-12-02',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
 ('MC12010462','store-customer-a','林间 LED 阅读台灯',219,'WAITING_FOR_DELIVERY','2026-12-01',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
 ('MC12010999','store-customer-b','林间 LED 阅读台灯',219,'DELIVERED','2026-12-01',UTC_TIMESTAMP(),UTC_TIMESTAMP());
-INSERT INTO store_order_detail(order_id,shop_id,variant,photo_key) VALUES
-('QH12050318','qinghe','云雾白 · 标准版','earbuds'),('QH12020826','qinghe','燕麦色 · 线性轴','keyboard'),
-('MC12010462','muchuan','鼠尾草绿 · 可调光','lamp'),('MC12010999','muchuan','鼠尾草绿 · 可调光','lamp');
 INSERT INTO order_logistics(order_id,logistics_status,last_event_at,last_event_summary,updated_at)
 SELECT order_id, IF(order_status='DELIVERED','DELIVERED','IN_TRANSIT'), UTC_TIMESTAMP(),
        IF(order_status='DELIVERED','模拟包裹已签收','模拟包裹运输中'), UTC_TIMESTAMP()
@@ -24,4 +21,12 @@ FROM service_shop s JOIN (
     UNION ALL SELECT 'qinghe','原野 68 无线机械键盘','燕麦色 · 线性轴','68 键紧凑布局，支持无线连接。','keyboard',459.00
     UNION ALL SELECT 'muchuan','林间 LED 阅读台灯','鼠尾草绿 · 可调光','桌面阅读灯，支持亮度调节。','lamp',219.00
 ) p ON p.shop_id=s.shop_id;
+INSERT INTO store_order_detail(order_id,shop_id,variant,photo_key,product_id)
+SELECT f.order_id,p.shop_id,p.variant,p.photo_key,p.product_id
+FROM (
+    SELECT 'QH12050318' AS order_id, 'qinghe' AS shop_id, 'earbuds' AS photo_key
+    UNION ALL SELECT 'QH12020826','qinghe','keyboard'
+    UNION ALL SELECT 'MC12010462','muchuan','lamp'
+    UNION ALL SELECT 'MC12010999','muchuan','lamp'
+) f JOIN shop_product p ON p.shop_id=f.shop_id AND p.photo_key=f.photo_key;
 COMMIT;

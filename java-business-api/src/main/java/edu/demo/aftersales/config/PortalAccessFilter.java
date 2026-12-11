@@ -133,7 +133,7 @@ public class PortalAccessFilter implements WebFilter {
     }
 
     private static boolean permitted(String path, String role) {
-        if ("/api/auth/me".equals(path)) {
+        if ("/api/auth/me".equals(path) || "/api/auth/me/avatar".equals(path)) {
             return true;
         }
         return switch (role) {

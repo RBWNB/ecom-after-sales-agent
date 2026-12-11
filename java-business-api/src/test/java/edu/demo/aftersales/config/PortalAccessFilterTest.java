@@ -88,6 +88,20 @@ class PortalAccessFilterTest {
     }
 
     @Test
+    void ownAvatarNeedsLoginAndWriteHeader() {
+        String path = "/api/auth/me/avatar";
+        assertEquals(HttpStatus.UNAUTHORIZED, run(MockServerHttpRequest.get(path)).getResponse().getStatusCode());
+        for (String role : new String[]{PortalAccounts.CUSTOMER, PortalAccounts.AGENT}) {
+            when(accounts.authenticate(COOKIE)).thenReturn(actor(role));
+            assertEquals(HttpStatus.FORBIDDEN, run(request(HttpMethod.PUT, path)).getResponse().getStatusCode());
+            var exchange = run(request(HttpMethod.PUT, path).header("X-After-Sales-Request", "1"));
+            assertNull(exchange.getResponse().getStatusCode());
+            assertEquals(actor(role), exchange.getAttribute(PortalAccessFilter.ACTOR));
+            assertEquals(HttpStatus.FORBIDDEN, run(request(HttpMethod.GET, path + "/other")).getResponse().getStatusCode());
+        }
+    }
+
+    @Test
     void businessToolsRequireAServerCredential() {
         var unauthorized = MockServerHttpRequest.get("/internal/tools/fixture");
         assertEquals(HttpStatus.FORBIDDEN, run(unauthorized).getResponse().getStatusCode());

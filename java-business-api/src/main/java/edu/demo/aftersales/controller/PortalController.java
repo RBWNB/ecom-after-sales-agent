@@ -87,6 +87,10 @@ public class PortalController {
     public Mono<Map<String, Object>> me(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
         return Mono.fromCallable(() -> {
             Map<String, Object> profile = publicAccount(actor);
+            if (accounts.customerOrdersEnabled() && accounts.portalMediaEnabled()) {
+                profile.put("media_enabled", true);
+                profile.put("avatar_id", accounts.avatar(actor.id()));
+            }
             if (actor.customerId() != null) {
                 profile.put("customer_orders_enabled", accounts.customerOrdersEnabled());
                 profile.put("order_id", accounts.firstOrder(actor.customerId()));

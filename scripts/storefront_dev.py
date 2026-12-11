@@ -80,6 +80,9 @@ def prepare():
         "after-sales.chat-attachments.enabled": "true",
         "after-sales.chat-attachments.storage": "local",
         "after-sales.chat-attachments.local-root": str(DEV / "chat-photos"),
+        "after-sales.portal-media.enabled": "true",
+        "after-sales.portal-media.storage": "local",
+        "after-sales.portal-media.local-root": str(DEV / "media"),
     }
     private_write(DEV / "java.properties", "".join(f"{key}={value}\n" for key, value in properties.items()))
     private_write(DEV / "login.txt", "".join(f"{name}\t{password}\n" for name, password in values["passwords"].items()))
@@ -108,7 +111,7 @@ def run_agent():
 def seed():
     """Load sample orders and create demo accounts through the Java admin API."""
     passwords = settings()["passwords"]
-    migration = mysql("SELECT COUNT(*) FROM flyway_schema_history WHERE version='19' AND success;", DB)
+    migration = mysql("SELECT COUNT(*) FROM flyway_schema_history WHERE version='20' AND success;", DB)
     if migration != "1":
         raise SystemExit("Start storefront Java and let Flyway finish before seeding.")
     client = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))

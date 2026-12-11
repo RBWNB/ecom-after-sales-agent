@@ -1,6 +1,7 @@
 <script setup>
 import {computed} from 'vue'
 import RefundCard from './RefundCard.vue'
+import ManagedImage from '../ManagedImage.vue'
 const props = defineProps({text:String, order:Object})
 const labels = {DELIVERED:'已签收',WAITING_FOR_DELIVERY:'待收货',CANCELLED:'已取消'}
 // 使用本轮回执的金额、状态与付款时间，以保留历史快照。
@@ -21,7 +22,7 @@ const refund = computed(() => {
   <RefundCard v-if="refund" v-bind="refund" />
   <article v-else-if="receipt" class="receipt" aria-label="订单查询结果">
     <header><strong>订单详情</strong><span>{{ receipt.status }}</span></header>
-    <div class="product"><img v-if="order.photo" :src="order.photo" alt=""><section><b>{{ receipt.item }}</b><small>{{ order.variant }}</small></section></div>
+    <div class="product"><ManagedImage :src="order.photo" :fallback="order.photoFallback" /><section><b>{{ receipt.item }}</b><small>{{ order.variant }}</small></section></div>
     <dl><dt>实付金额</dt><dd><strong>¥{{ receipt.amount }}</strong></dd><dt>订单号</dt><dd>{{ order.id }}</dd><dt>付款时间</dt><dd>{{ receipt.paid }}</dd></dl>
   </article><p v-else>{{ text }}</p>
 </template>
