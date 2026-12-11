@@ -1,0 +1,145 @@
+# 店铺前台日常开发与联调指南
+
+本指南承接 README 移出的操作细节：IDE 启动、体验数据导入、聊天照片与商品图/头像的本地及 OSS 联调。README 只保留概览与入口。
+
+## 日常 IDE 开发（5173 / 8080 / 8000）
+
+用这套启动方式体验新版「我的订单」「店铺客服」和聊天照片。VS Code 管理 Vue 和 Agent，IDEA 管理 Java，Docker Desktop 保持基础设施运行。
+
+| 服务 | 启动入口 | 本机地址 |
+| --- | --- | --- |
+| Vue | VS Code 的 **Storefront Dev · Web (5173)** | [5173 登录页](http://127.0.0.1:5173/) |
+| Agent | VS Code 的 **Storefront Dev · Agent (8000)** | [Agent 健康检查](http://127.0.0.1:8000/health) |
+| Java | IDEA 的 **AfterSalesApplication** | [Java 登录模式](http://127.0.0.1:8080/api/auth/mode) |
+
+### 1. 准备依赖和开发数据目录
+
+1. 打开 Docker Desktop，等待 Docker Engine 就绪。
+2. 在 VS Code 选 **File → Open Folder…**，打开包含 `web/`、`agent/` 和 `java-business-api/` 的仓库根目录。通过 **Terminal → New Terminal** 打开终端，确认终端所在目录是仓库根目录。
+3. 首次使用时，安装项目依赖。如果使用 nvm，先运行 `nvm use`。用 `node -v` 确认是 `v24.19.0`。
+
+   ```bash
+   uv sync --project agent --frozen
+   npm --prefix web ci
+   ```
+
+4. 启动 S7 基础设施，再生成日常开发配置。S7 的 MySQL、Chroma、Redis 已就绪时，直接运行第二条命令。若已经用「快速开始」启动发布版 Compose，两套栈默认会占用同一组基础设施端口，先停止发布版容器再启动 S7。
+
+   ```bash
+   python3 scripts/s7.py up
+   python3 scripts/storefront_dev.py prepare
+   ```
+
+   第一次 `prepare` 会创建独立的 `after_sales_storefront_dev` 库，并在 `work/storefront-dev/` 生成 Java 配置和体验账号口令。重复执行会沿用该目录已有的口令。
+
+### 2. 在 VS Code 启动前端和 Agent
+
+1. 按 **⌘⇧P** 打开命令面板，输入并选择 **Tasks: Run Task**。也可从顶部菜单 **Terminal → Run Task…** 进入。
+2. 选择 **Storefront Dev · Web + Agent**。VS Code 会打开两个任务终端。只重启其中一个服务时，分别选择 **Storefront Dev · Web (5173)** 或 **Storefront Dev · Agent (8000)**。
+3. 前端终端出现 `http://127.0.0.1:5173/`，Agent 终端出现 `Uvicorn running on http://127.0.0.1:8000` 后，打开 [Agent 健康检查](http://127.0.0.1:8000/health)，确认返回 `status: ok`。`model_provider` 会显示当前 Agent 使用的模式，仓库提供的 VS Code 启动任务默认使用 `mock`。5173 的 API 请求由 Vite 转发到 Java 8080。
+
+### 3. 在 IDEA 启动 Java
+
+1. 选 **File → Open…**，打开仓库里的 `java-business-api/`，等待 IDEA 导入 Maven 项目并解析依赖。
+2. 选 **File → Project Structure… → Project**，确认项目 SDK 是 **JDK 21**。打开 [AfterSalesApplication.java](../java-business-api/src/main/java/edu/demo/aftersales/AfterSalesApplication.java)。如果运行配置列表还没有 **AfterSalesApplication**，用类名旁的绿色三角创建它。
+3. 首次配置时，进入 **Run → Edit Configurations…**，选中 **AfterSalesApplication**。展开 **Modify options → Add VM options**，填入下面这条。已有 `spring.config.additional-location` 时把它替换成这条，其他 VM 参数保留。这里的 `$PROJECT_DIR$` 是 IDEA 打开的 `java-business-api/`。
+
+   ```text
+   -Dspring.config.additional-location=file:$PROJECT_DIR$/../work/storefront-dev/java.properties
+   ```
+
+4. 点 **OK** 保存。以后直接在 IDEA 右上角运行 **AfterSalesApplication**。在 Run 控制台看到 `Netty started on port 8080` 后，打开 [Java 登录模式](http://127.0.0.1:8080/api/auth/mode)，确认返回 `mode: sa-token` 和 `captcha_enabled: true`。首次启动会自动用 Flyway 创建业务表。
+
+### 4. 首次导入体验订单和账号
+
+已有体验订单时可以跳过本节。新建开发库时，执行一次以下操作。
+
+1. 在 IDEA 停止 **AfterSalesApplication**。进入 **Run → Edit Configurations…**，选中该配置，在 **Program arguments** 加入 `--after-sales.auth.captcha.enabled=false`。保留上一步设置的 **VM options**。
+2. 启动 Java。控制台出现 8080 监听后，回到 VS Code 的普通终端，在仓库根目录执行 `python3 scripts/storefront_dev.py seed`。看到 `Demo orders and accounts ready` 后即完成导入。
+3. 停止 Java，删除第 1 步追加的参数，再启动同一个运行配置。打开 [Java 登录模式](http://127.0.0.1:8080/api/auth/mode)，确认 `captcha_enabled` 已恢复为 `true`。
+
+### 5. 登录新版页面并测试本地照片
+
+1. 在 VS Code 内置浏览器或普通浏览器打开 [5173 登录页](http://127.0.0.1:5173/)。打开仓库中的 `work/storefront-dev/login.txt`，用 `buyer-lin` 及对应口令登录并完成滑块验证。
+2. 登录后会进入「我的订单」。在任一订单上点击「联系店铺客服」，再点击「选择照片」，确认预览后点击「发送照片」。刷新聊天窗口可核对图片是否仍能读取。
+3. 如需同时看坐席端，用另一个浏览器配置或无痕窗口登录 `qinghe-one` 或 `muchuan-one`。同一浏览器配置的多个普通标签页共享登录状态。
+
+聊天照片保存在 `work/storefront-dev/chat-photos/`，Agent 会话保存在 `work/storefront-dev/checkpoints.sqlite`。日常环境使用 Mock，FAQ 向量同步关闭。配置、口令、图片和会话均在 Git 忽略的 `work/` 中。
+
+商品图和头像默认保存在 `work/storefront-dev/media/`。已有日常环境从旧版更新后，在仓库根目录执行 `python3 scripts/storefront_dev.py prepare`，再从 IDEA 重启 **AfterSalesApplication**。Flyway 会追加 V20，原账号仍可登录。坐席在「本店商品」展开商品后更新主图，也可通过顶部账号按钮编辑头像。顾客在「我的」更换头像，并可在本人订单及聊天中看到商品图。
+
+日常环境可通过私有 `work/storefront-dev/media.properties` 单独切换商品图和头像的存储。原来的 **AfterSalesApplication** 启动项继续读取 `java.properties`，`prepare` 会保留这份私有覆盖配置。OSS 模式在覆盖文件设置 `after-sales.portal-media.storage=oss`，并用 `spring.config.import=file:<本机私有 OSS 环境文件的绝对路径>[.properties]` 导入凭证。该凭证文件只保留 `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` 和可选的 `OSS_SESSION_TOKEN`。切换已有商品图或头像的环境前，需先将这些图片按原对象键复制到目标存储并校验读取。聊天照片的存储按自身配置运行。
+
+| 遇到的问题 | 从哪里检查 |
+| --- | --- |
+| 5173 还是旧的「演示客户」界面 | 查看 **AfterSalesApplication** 的 VM options 是否指向 `work/storefront-dev/java.properties`。重启后刷新 5173，以 `buyer-lin` 重新登录。 |
+| 前端打开了，登录提示服务不可用或 API 返回 502 | 先打开 [Java 登录模式](http://127.0.0.1:8080/api/auth/mode)；连不上时检查 IDEA 的 Run 控制台。 |
+| 可以登录，但历史或智能客服报错 | 打开 [Agent 健康检查](http://127.0.0.1:8000/health)，检查 VS Code 的 Agent 任务终端。 |
+| 滑块加载失败 | 确认 Docker Desktop 的 S7 Redis 容器已启动，回环端口是 6379。 |
+| 启动项提示端口已占用 | 在相应 IDE 中停止同端口的旧进程，再启动所需服务。 |
+| Web 任务找不到 `npm` | 如果用 nvm，从已经执行 `nvm use` 的终端运行 `code .` 打开仓库。也可在该终端直接执行 `npm --prefix web run dev -- --port 5173 --strictPort`。 |
+
+## 顾客多店订单联调
+
+登录顾客可从自己的模拟订单打开店铺客服，查询订单或物流，从「客服消息」恢复会话。启用此阶段的独立部署使用 `AFTER_SALES_CUSTOMER_ORDERS_ENABLED=true`，需要登录模式、V14 和与该业务库配套的独立 Agent 状态。管理员创建坐席时选择一家店，也可在账号列表调店。顾客可从登记店铺的订单转人工，同店坐席共享等待记录，领取后由一人接待。调店时仍在接待的顾客回到原店等待队列。待确认退款以只读历史卡显示。
+
+本机复跑使用已配置的 Java 21、仓库锁定的 Node、Agent 虚拟环境、本地 MySQL 8.4.13 镜像、Chrome 和 Playwright。先构建 Java JAR，再执行以下命令；将两个浏览器环境变量指向本机安装。启动器运行 Mock、创建独立库和两名模拟顾客。通过后访问终端打印的网址，用所示私有文件里的顾客账号登录。同目录的 `staff-login.txt` 保存本次管理员、两名青禾坐席、一名木川坐席和顾客的登录资料。可用 `--base-port` 指定连续三个端口的起点。
+
+~~~bash
+java-business-api/mvnw -f java-business-api/pom.xml -DskipTests package
+export S6_CHROMIUM_EXECUTABLE='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+export S6_PLAYWRIGHT_MODULE="$PWD/work/c78-browser/node_modules/playwright"
+PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py --serve
+~~~
+
+仅做验收时去掉 `--serve`。启动器退出时停止本次服务及数据库容器，运行目录和卷保留。旧的可点击静态原型仍位于 `/prototype/customer/`。
+
+## 聊天照片
+
+顾客在已登记店铺的订单会话中可上传一张 JPEG、PNG 或 WebP 照片，单张最多 5 MiB。照片保存到私有存储，本店负责该会话的坐席接入后可查看。Java 核对顾客订单和会话，校验实际格式、限制原始像素数与输出尺寸，重编码以清除原文件元数据。图片不进入模型，附件与会话一起恢复。按既有会话保留规则到期后，Java 先停止提供访问，再清理对象。
+
+登录模式运行 V19 及以上迁移，且启用 `AFTER_SALES_CUSTOMER_ORDERS_ENABLED=true`。手动启动 Java 时可使用以下配置。OSS 凭证由 Java 启动环境或部署密钥管理器注入，环境变量名为 `OSS_ACCESS_KEY_ID` 和 `OSS_ACCESS_KEY_SECRET`，使用 STS 时还需 `OSS_SESSION_TOKEN`。Bucket 保持私有，RAM 仅授权业务前缀 `chat-attachments/*` 的对象读、写、删除。商品图、头像可在未来使用同一 Bucket 下各自的前缀与读权限策略。
+
+~~~bash
+export CHAT_ATTACHMENTS_ENABLED=true
+export CHAT_ATTACHMENTS_STORAGE=oss
+export CHAT_ATTACHMENTS_BUCKET=after-sale-agent
+export CHAT_ATTACHMENTS_REGION=cn-beijing
+~~~
+
+无需访问 OSS 的验收沿用上面的浏览器环境变量和 Java 构建步骤，运行：
+
+~~~bash
+PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py --attachments --serve
+~~~
+
+### 独立 OSS 联调
+
+日常 IDE 配置使用本地存储。需要连真实 OSS 时，从仓库根目录运行下面的独立入口。它使用与日常开发不同的端口、MySQL 库、Agent 会话和 `chat-attachments/smoke/<运行编号>/` 对象前缀。现有 5173、8080 和 8000 可以继续运行。
+
+1. 在私有的 `agent/.env` 中设置 `OSS_ACCESS_KEY_ID` 和 `OSS_ACCESS_KEY_SECRET`。使用临时凭证时同时设置 `OSS_SESSION_TOKEN`。当前目标是北京地域 `cn-beijing` 的私有 Bucket `after-sale-agent`。
+2. 确认 JDK 21、项目锁定的 Node 版本和 Docker Desktop 可用。以下示例把 Playwright 装在 Git 忽略的 `work/` 下，并使用 macOS 默认位置的 Chrome。已有 Playwright 或 Chrome 安装时，可将环境变量指向实际路径。
+
+~~~bash
+npm install --prefix work/storefront-dev/browser playwright
+export S6_PLAYWRIGHT_MODULE="$PWD/work/storefront-dev/browser/node_modules/playwright"
+export S6_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+./java-business-api/mvnw -f java-business-api/pom.xml -DskipTests package
+PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py \
+  --attachments --oss-attachment-env agent/.env --base-port 18530
+~~~
+
+脚本只将 OSS 字段注入验收用 Java，以一张合成图片验证上传、读取、跨店隔离和对象清理。成功时终端显示「两端照片、跨店隔离、重试与清理验收通过」，失败时可在终端提示的独立运行目录查看 `java.log` 中的 OSS 状态码和错误类别。脚本结束后会停止联调服务。若示例端口已占用，可把 `--base-port` 改为一组连续三个空闲端口的起点。
+
+### 商品主图与头像联调
+
+沿用上面的 Java 构建、Chrome 和 Playwright 环境变量。本地验收同时跑聊天照片回归，OSS 验收为每类上传一张合成图片。
+
+~~~bash
+PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py \
+  --product-media --attachments --base-port 18540
+PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py \
+  --product-media --oss-media-env agent/.env --base-port 18560
+~~~
+
+OSS 仅访问 `product-images/smoke/<运行编号>/` 和 `user-avatars/smoke/<运行编号>/`，凭证需有对应对象的读、写和删除权限。两个验收命令均使用独立端口和数据库。
