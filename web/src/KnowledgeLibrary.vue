@@ -31,6 +31,15 @@ let requestId = crypto.randomUUID()
 let timer
 watch(form, () => { requestId = crypto.randomUUID() })
 const canUpload = computed(() => file.value && form.title.trim() && form.category.trim() && !busy.value && !detailLoading.value)
+/* 列表徽标用短标签；详情保留 knowledgeStates 的完整说明。 */
+const shortStates = { PARSE_PENDING: '等待解析', PARSING: '正在解析', AWAITING_CONFIRMATION: '待核对', INDEX_PENDING: '待索引', INDEXING: '建索引中', READY: '已发布', FAILED: '处理失败', RETIRED: '已失效' }
+function stateTone(item) {
+  if (item.deleted_at || item.state === 'RETIRED') return 'retired'
+  if (item.state === 'READY') return 'ready'
+  if (item.state === 'FAILED') return 'failed'
+  if (item.state === 'AWAITING_CONFIRMATION') return 'confirm'
+  return 'busy'
+}
 
 async function refresh({ append = false } = {}) {
   if (loading.value || disposed) return
@@ -135,9 +144,9 @@ onBeforeUnmount(() => { disposed = true; controller.abort(); clearInterval(timer
 
 <template>
   <div>
-    <nav v-if="enabled || staff" class="knowledge-tabs" aria-label="知识类型">
-      <button class="quiet-button" :aria-pressed="tab === 'faq'" @click="tab = 'faq'">{{ staff ? '店铺问答' : 'FAQ 与政策' }}</button>
-      <button class="quiet-button" :aria-pressed="tab === 'documents'" @click="tab = 'documents'">文档资料</button>
+    <nav v-if="enabled || staff" class="surface-nav knowledge-tabs" aria-label="知识类型">
+      <button type="button" :class="{ active: tab === 'faq' }" :aria-pressed="tab === 'faq'" @click="tab = 'faq'">{{ staff ? '店铺问答' : 'FAQ 与政策' }}</button>
+      <button type="button" :class="{ active: tab === 'documents' }" :aria-pressed="tab === 'documents'" @click="tab = 'documents'">文档资料</button>
     </nav>
     <ShopFaqs v-if="staff && tab === 'faq'" :shop="shop"/>
     <FaqMaintenance v-else-if="tab === 'faq'" />
@@ -149,7 +158,7 @@ onBeforeUnmount(() => { disposed = true; controller.abort(); clearInterval(timer
       <div v-if="enabled" class="knowledge-columns">
         <section class="panel portal-card">
           <h2>{{ documentId ? '上传新版本' : '上传文档' }}</h2>
-          <p>支持 TXT、Markdown、DOCX、文字型 PDF，最大 10 MiB。暂不支持扫描件；请重点核对表格和单位。</p>
+          <p class="card-note">支持 TXT、Markdown、DOCX、文字型 PDF，最大 10 MiB。暂不支持扫描件；请重点核对表格和单位。</p>
           <form class="portal-create-form" @submit.prevent="upload">
             <fieldset :disabled="busy || detailLoading">
               <label>名称<input v-model="form.title" maxlength="200" required></label>
@@ -165,15 +174,15 @@ onBeforeUnmount(() => { disposed = true; controller.abort(); clearInterval(timer
           </form>
         </section>
         <section class="panel portal-card">
-          <div class="panel-heading"><h2>文档与版本</h2><button class="quiet-button" :disabled="busy || loading" @click="refresh()">刷新列表</button></div>
-          <p v-if="loading && !items.length" role="status">正在读取资料…</p>
-          <p v-else-if="!items.length">暂无文档。上传原件后可在这里查看解析结果。</p>
-          <ul class="knowledge-list"><li v-for="item in items" :key="item.version_id"><button class="quiet-button" :data-version-id="item.version_id" :disabled="busy" :aria-current="selected?.version_id === item.version_id ? 'true' : undefined" @click="choose(item.version_id)"><strong>{{ item.title }}</strong><span>{{ item.deleted_at ? '已失效' : knowledgeStates[item.state] || item.state }}</span><small>版本 {{ item.version_id.slice(0, 8) }} · {{ new Date(item.created_at).toLocaleString() }}</small></button></li></ul>
-          <button v-if="items.length && hasMore" class="quiet-button" :disabled="loading || busy" @click="refresh({ append: true })">加载更多</button>
-          <p v-if="detailLoading" role="status">正在读取版本，确认和删除暂不可用…</p>
+          <div class="knowledge-list-head"><h2>文档与版本</h2><button class="quiet-button" type="button" :disabled="busy || loading" @click="refresh()">刷新列表</button></div>
+          <p v-if="loading && !items.length" class="card-note" role="status">正在读取资料…</p>
+          <p v-else-if="!items.length" class="card-note">暂无文档。上传原件后可在这里查看解析结果。</p>
+          <ul class="knowledge-list"><li v-for="item in items" :key="item.version_id"><button class="knowledge-row" :class="{ selected: selected?.version_id === item.version_id }" :data-version-id="item.version_id" :disabled="busy" :aria-current="selected?.version_id === item.version_id ? 'true' : undefined" @click="choose(item.version_id)"><strong>{{ item.title }}</strong><span class="knowledge-state" :class="stateTone(item)">{{ item.deleted_at ? '已失效' : shortStates[item.state] || item.state }}</span><small>版本 {{ item.version_id.slice(0, 8) }} · {{ new Date(item.created_at).toLocaleString() }}</small></button></li></ul>
+          <button v-if="items.length && hasMore" class="quiet-button" type="button" :disabled="loading || busy" @click="refresh({ append: true })">加载更多</button>
+          <p v-if="detailLoading" class="card-note" role="status">正在读取版本，确认和删除暂不可用…</p>
           <template v-if="selected">
-            <h3 ref="detailHeading" tabindex="-1">{{ selected.metadata.title }}</h3>
-            <dl class="knowledge-metadata">
+            <h3 ref="detailHeading" class="knowledge-detail-title" tabindex="-1">{{ selected.metadata.title }}</h3>
+            <dl class="faq-metadata knowledge-metadata">
               <div><dt>版本</dt><dd>{{ selected.version_id.slice(0, 8) }}</dd></div>
               <div><dt>类别</dt><dd>{{ selected.metadata.category }}</dd></div>
               <div><dt>适用商品</dt><dd>{{ selected.metadata.product_refs.join('、') || '未指定；不据此推断具体商品' }}</dd></div>
@@ -181,11 +190,11 @@ onBeforeUnmount(() => { disposed = true; controller.abort(); clearInterval(timer
               <div><dt>别名</dt><dd>{{ selected.metadata.aliases.join('、') || '未指定' }}</dd></div>
               <div><dt>资料性质</dt><dd>{{ selected.metadata.synthetic ? '演示资料' : '非演示资料' }}</dd></div>
             </dl>
-            <p role="status">{{ selected.deleted ? '已失效' : knowledgeStates[selected.state] }} · {{ selected.file_format.toUpperCase() }}</p>
-            <p v-if="selected.state === 'FAILED'">{{ selected.confirmed_at ? '索引未完成，当前版本尚未发布。请检查是否存在过长句子或表格行，可重试索引或上传修正版本；已有发布版继续保留。' : '解析未完成。请核对文件是否含可提取文字、表格结构是否清晰，可重试原任务或上传修正版本。' }}</p>
-            <p v-if="selected.safe_error_code">处理代码：{{ selected.safe_error_code }}</p>
-            <p v-if="selected.cleanup_state">索引清理：{{ ({ PENDING: '等待清理', RUNNING: '正在清理', READY: '已完成', FAILED: '清理失败，可重试；资料仍已失效' })[selected.cleanup_state] }}</p>
-            <button v-if="selected.cleanup_state === 'FAILED'" class="quiet-button" :disabled="busy || detailLoading" @click="retry">重试清理</button>
+            <p class="knowledge-status-line" role="status"><span class="knowledge-state" :class="stateTone(selected)">{{ selected.deleted ? '已失效' : shortStates[selected.state] || selected.state }}</span><span>{{ selected.deleted ? '已失效' : knowledgeStates[selected.state] }} · {{ selected.file_format.toUpperCase() }}</span></p>
+            <p v-if="selected.state === 'FAILED'" class="conversation-notice warning-notice" role="status">{{ selected.confirmed_at ? '索引未完成，当前版本尚未发布。请检查是否存在过长句子或表格行，可重试索引或上传修正版本；已有发布版继续保留。' : '解析未完成。请核对文件是否含可提取文字、表格结构是否清晰，可重试原任务或上传修正版本。' }}</p>
+            <p v-if="selected.safe_error_code" class="card-note">处理代码：{{ selected.safe_error_code }}</p>
+            <p v-if="selected.cleanup_state" class="card-note">索引清理：{{ ({ PENDING: '等待清理', RUNNING: '正在清理', READY: '已完成', FAILED: '清理失败，可重试；资料仍已失效' })[selected.cleanup_state] }}</p>
+            <button v-if="selected.cleanup_state === 'FAILED'" class="quiet-button" type="button" :disabled="busy || detailLoading" @click="retry">重试清理</button>
             <div v-if="selected.snapshot" class="knowledge-preview" role="region" aria-label="解析预览">
               <article v-for="block in selected.snapshot.blocks" :key="block.ordinal">
                 <p>{{ block.heading_path.join(' / ') || '正文' }} · {{ Object.entries(block.locator).map(([key, value]) => `${({page:'页', paragraph:'段', table:'表', row:'行'})[key]} ${value}`).join(' / ') }}</p>
@@ -195,12 +204,12 @@ onBeforeUnmount(() => { disposed = true; controller.abort(); clearInterval(timer
             <div v-if="!selected.deleted && selected.state !== 'RETIRED'" class="knowledge-actions">
               <template v-if="selected.state === 'AWAITING_CONFIRMATION'">
                 <label><input v-model="confirmed" type="checkbox" :disabled="busy || detailLoading">我已核对解析内容、适用范围和演示标识，可供客服引用</label>
-                <button class="primary-button" :disabled="busy || detailLoading || !confirmed" @click="confirm">确认内容并等待索引</button>
+                <button class="primary-button" type="button" :disabled="busy || detailLoading || !confirmed" @click="confirm">确认内容并等待索引</button>
               </template>
-              <button v-if="selected.state === 'FAILED'" class="quiet-button" :disabled="busy" @click="retry">{{ selected.confirmed_at ? '重试索引' : '重试解析' }}</button>
-              <button class="quiet-button" :disabled="busy || detailLoading" @click="replaceVersion">上传新版本</button>
+              <button v-if="selected.state === 'FAILED'" class="quiet-button" type="button" :disabled="busy" @click="retry">{{ selected.confirmed_at ? '重试索引' : '重试解析' }}</button>
+              <button class="quiet-button" type="button" :disabled="busy || detailLoading" @click="replaceVersion">上传新版本</button>
               <label><input v-model="deleting" type="checkbox" :disabled="busy || detailLoading">确认使整份文档及所有版本失效</label>
-              <button class="quiet-button" :disabled="busy || detailLoading || !deleting" @click="remove">删除文档</button>
+              <button class="faq-delete-button" type="button" :disabled="busy || detailLoading || !deleting" @click="remove">删除文档</button>
             </div>
           </template>
         </section>
@@ -210,22 +219,38 @@ onBeforeUnmount(() => { disposed = true; controller.abort(); clearInterval(timer
 </template>
 
 <style scoped>
-.knowledge-tabs { display: flex; flex-wrap: wrap; gap: .75rem; margin-block: 1rem; }
-.knowledge-tabs [aria-pressed="true"] { font-weight: 700; text-decoration: underline; text-underline-offset: .4em; }
-.knowledge-columns { display: grid; grid-template-columns: minmax(16rem, .8fr) minmax(0, 1.2fr); gap: 1rem; }
-fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .85rem; min-width: 0; }
-.knowledge-list { list-style: none; margin: 1rem 0; padding: 0; max-height: 22rem; overflow-y: auto; }
-.knowledge-list button { text-align: left; overflow-wrap: anywhere; width: 100%; display: grid; gap: .25rem; justify-items: start; }
-.knowledge-list small { font-size: var(--fs-xs); }
-.knowledge-metadata { display: grid; gap: .65rem; overflow-wrap: anywhere; }
-.knowledge-metadata div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .5rem; }
-.knowledge-metadata dt { font-weight: 600; }
-.knowledge-metadata dd { margin: 0; }
-.knowledge-preview { max-height: 32rem; overflow: auto; }
-.knowledge-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin-block: .5rem 1.25rem; }
-.knowledge-preview article > p { font-size: .875rem; }
-.knowledge-workspace label:has(> input[type="checkbox"]) { display: flex; flex-direction: row; align-items: flex-start; gap: .5rem; min-height: 2.75rem; }
-.knowledge-workspace input[type="checkbox"] { width: 1.125rem; height: 1.125rem; min-height: 0; flex: 0 0 1.125rem; padding: 0; margin: .125rem 0; }
-.knowledge-actions { display: flex; flex-direction: column; align-items: flex-start; gap: .85rem; margin-top: 1rem; }
+.knowledge-tabs { width: max-content; max-width: 100%; flex-wrap: wrap; margin: 0 0 14px; }
+.knowledge-columns { display: grid; grid-template-columns: minmax(16rem, .8fr) minmax(0, 1.2fr); gap: 16px; align-items: start; }
+fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 13px; min-width: 0; }
+.card-note { margin: 0 0 14px; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.7; }
+.knowledge-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.knowledge-list-head h2 { margin: 0; font-size: 16px; }
+.knowledge-list { list-style: none; margin: 12px 0; padding: 0; max-height: 22rem; overflow-y: auto; display: grid; gap: 8px; }
+.knowledge-row { width: 100%; display: grid; gap: 6px; justify-items: start; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-2); text-align: left; cursor: pointer; overflow-wrap: anywhere; transition: .15s; }
+.knowledge-row:hover { border-color: var(--primary-border); }
+.knowledge-row.selected { border-color: var(--primary); background: var(--primary-soft); }
+.knowledge-row:disabled { opacity: .6; cursor: not-allowed; }
+.knowledge-row strong { color: var(--text-1); font-size: var(--fs-sm); font-weight: 600; line-height: 1.5; }
+.knowledge-row small { font-size: var(--fs-xs); }
+.knowledge-state { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 99px; background: var(--surface-2); color: var(--text-1); font-size: var(--fs-xs); font-weight: 600; }
+.knowledge-state::before { content: ''; flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--border-strong); }
+.knowledge-state.ready { background: var(--success-soft); }
+.knowledge-state.ready::before { background: var(--success); }
+.knowledge-state.failed { background: var(--danger-soft); }
+.knowledge-state.failed::before { background: var(--danger); }
+.knowledge-state.confirm { background: var(--warning-soft); }
+.knowledge-state.confirm::before { background: var(--warning); }
+.knowledge-state.busy { background: var(--primary-soft); }
+.knowledge-state.busy::before { background: var(--primary); }
+.knowledge-detail-title { margin: 16px 0 10px; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+.knowledge-metadata { margin-bottom: 12px; }
+.knowledge-status-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; color: var(--text-2); font-size: var(--fs-sm); }
+.knowledge-preview { max-height: 32rem; overflow: auto; display: grid; gap: 10px; }
+.knowledge-preview article { padding: 12px 14px; border: 1px solid var(--border); border-left: 3px solid var(--primary); border-radius: var(--r-md); background: var(--surface-2); }
+.knowledge-preview article > p { margin: 0; color: var(--text-2); font-size: var(--fs-xs); }
+.knowledge-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--fs-sm); line-height: 1.8; margin: 8px 0 0; }
+.knowledge-workspace label:has(> input[type="checkbox"]) { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; min-height: 2.75rem; color: var(--text-2); font-size: var(--fs-sm); font-weight: 400; line-height: 1.7; }
+.knowledge-workspace input[type="checkbox"] { width: 1.125rem; height: 1.125rem; min-height: 0; flex: 0 0 1.125rem; padding: 0; margin: .125rem 0; accent-color: var(--primary); }
+.knowledge-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
 @media (max-width: 820px) { .knowledge-columns { grid-template-columns: minmax(0, 1fr); } }
 </style>

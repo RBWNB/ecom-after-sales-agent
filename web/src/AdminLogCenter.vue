@@ -1,7 +1,4 @@
 <script setup>
-import { ElDrawer } from 'element-plus'
-import 'element-plus/theme-chalk/el-drawer.css'
-import 'element-plus/theme-chalk/el-overlay.css'
 import { onMounted, reactive, ref } from 'vue'
 import { portalRequest } from './portalTransport.js'
 
@@ -54,6 +51,17 @@ const extras = {
     ['node_name', '节点'], ['provider', '供应商'], ['call_id', '调用编号']],
 }
 const tokenFields = ['input_tokens', 'output_tokens']
+/* 结果着语义色：成功 / 失败 / 等待或待核对 / 中性，供扫读；文字始终用高对比主文本色。 */
+const failedResults = ['FAILED', 'REJECTED', 'INTERRUPTED', 'ERROR']
+const successResults = ['SUCCESS', 'IDLE', 'MATCHED']
+const waitingResults = ['PENDING', 'WAITING_APPROVAL', 'WAITING_USER', 'UNKNOWN', 'INCOMPLETE', 'NOT_ELIGIBLE']
+function resultTone(value) {
+  if (failedResults.includes(value)) return 'failed'
+  if (successResults.includes(value)) return 'success'
+  if (waitingResults.includes(value)) return 'waiting'
+  return 'neutral'
+}
+const PAGE_SIZE = 20
 const category = ref('logins')
 const filters = reactive({})
 const activeParams = ref('')
@@ -63,6 +71,7 @@ const more = ref(false)
 const summary = ref({})
 const busy = ref(false)
 const error = ref('')
+const sheet = ref(null)
 const drawer = ref(false)
 const detail = ref(null)
 const detailError = ref('')
@@ -103,10 +112,15 @@ function resetFilters() {
   for (const key of Object.keys(filters)) delete filters[key]
 }
 
+function closeSheet() {
+  drawer.value = false
+  sheet.value?.close()
+}
+
 function select(id) {
   category.value = id
   resetFilters()
-  drawer.value = false
+  closeSheet()
   detailRequest += 1
   rows.value = []
   summary.value = {}
@@ -161,6 +175,7 @@ function runPath(id, suffix = '') {
 async function openDetail(row) {
   const request = ++detailRequest
   drawer.value = true
+  sheet.value?.showModal()
   detail.value = null
   detailError.value = ''
   timelineError.value = ''
@@ -243,7 +258,7 @@ onMounted(search)
         :class="{ active: category === tab.id || tab.id === 'agent-runs' && category === 'model-calls' }"
         @click="select(tab.id)">{{ tab.label }}</button>
     </nav>
-    <nav v-if="['agent-runs', 'model-calls'].includes(category)" class="surface-nav" aria-label="智能体日志分类">
+    <nav v-if="['agent-runs', 'model-calls'].includes(category)" class="surface-nav log-subtabs" aria-label="智能体日志分类">
       <button type="button" :class="{ active: category === 'agent-runs' }" @click="select('agent-runs')">运行记录</button>
       <button type="button" :class="{ active: category === 'model-calls' }" @click="select('model-calls')">模型调用明细</button>
     </nav>
@@ -289,11 +304,11 @@ onMounted(search)
         <label>模型<input v-model="filters.model_name" maxlength="100"></label>
       </template>
       <div class="log-buttons">
-        <el-button type="primary" native-type="submit" :loading="busy">查询</el-button>
-        <el-button @click="resetFilters(); search()">重置</el-button>
+        <button class="primary-button" type="submit" :disabled="busy">{{ busy ? '查询中…' : '查询' }}</button>
+        <button class="quiet-button" type="button" :disabled="busy" @click="resetFilters(); search()">重置</button>
       </div>
     </form>
-    <p v-if="error" role="alert" class="portal-error">{{ error }}</p>
+    <p v-if="error" role="alert" class="conversation-notice error-notice">{{ error }}</p>
     <div v-if="summary.total != null" class="log-totals" aria-label="符合筛选条件的统计">
       <span>{{ category === 'agent-runs' ? '运行段' : '记录' }} <strong>{{ display(summary.total) }}</strong></span>
       <span v-if="summary.failures != null">失败 <strong>{{ display(summary.failures) }}</strong></span>
@@ -308,7 +323,7 @@ onMounted(search)
     <p v-if="['agent-runs', 'model-calls'].includes(category)" class="log-help">
       模型用量以已入库记录为准，异步投递可能延迟，异常退出可能丢失未投递记录。
     </p>
-    <div class="log-table-scroll" tabindex="0" aria-label="日志表格">
+    <div class="log-table-scroll" tabindex="0" role="region" aria-label="日志表格" :aria-busy="busy">
       <table class="log-table">
         <thead><tr>
           <th v-for="[key, title] in columns[category]" :key="key" scope="col">{{ title }}</th>
@@ -316,96 +331,131 @@ onMounted(search)
         </tr></thead>
         <tbody><tr v-for="row in rows" :key="row.id">
           <td v-for="[key] in columns[category]" :key="key">
-            <span :class="{ 'log-status': key === 'result', 'log-status-failed': key === 'result' && ['FAILED','REJECTED','INTERRUPTED'].includes(row.result) }">
-              {{ display(row[key], key, row) }}
-            </span>
+            <span v-if="key === 'result'" class="log-status" :class="resultTone(row.result)">{{ display(row[key], key, row) }}</span>
+            <template v-else>{{ display(row[key], key, row) }}</template>
           </td>
           <td><button type="button" class="quiet-button" @click="openDetail(row)">查看</button></td>
         </tr></tbody>
       </table>
+      <p v-if="busy && !rows.length" class="log-empty" role="status">正在读取日志…</p>
+      <p v-else-if="!rows.length && !error" class="log-empty" role="status">当前条件下没有日志。可调整日期或筛选后重新查询。</p>
     </div>
-    <p v-if="!rows.length && !busy && !error" role="status">当前条件下没有日志。</p>
     <div class="log-buttons log-pagination">
-      <el-button :disabled="busy || !offset" @click="load(offset - 20)">上一页</el-button>
-      <span>第 {{ offset / 20 + 1 }} 页</span>
-      <el-button :disabled="busy || !more" @click="load(offset + 20)">下一页</el-button>
+      <button class="quiet-button" type="button" :disabled="busy || !offset" @click="load(Math.max(0, offset - PAGE_SIZE))">上一页</button>
+      <span>第 {{ offset / PAGE_SIZE + 1 }} 页</span>
+      <button class="quiet-button" type="button" :disabled="busy || !more" @click="load(offset + PAGE_SIZE)">下一页</button>
     </div>
-    <el-drawer v-model="drawer" title="日志详情" size="min(760px, 100vw)" destroy-on-close>
-      <p v-if="detailBusy && !detail" role="status">正在读取…</p>
-      <p v-if="detailError" role="alert" class="portal-error">{{ detailError }}</p>
-      <template v-if="detail">
-        <dl class="log-detail">
-          <div v-for="[key, title] in [...columns[category], ...extras[category]]" :key="key">
-            <dt>{{ title }}</dt><dd>{{ display(detail[key], key, detail) }}</dd>
-          </div>
-        </dl>
-        <template v-if="category === 'agent-runs' && detail.turn_id">
-          <h3>模型调用</h3>
-          <ul v-if="runningCalls.length" class="portal-list">
-            <li v-for="call in runningCalls" :key="call.id">
-              <span>{{ call.model_name }} · {{ display(call.call_type) }}
-                <small>{{ display(call.logged_at, 'logged_at') }} · {{ display(call.result) }} · {{ display(call.duration_ms, 'duration_ms') }}</small>
-                <small>输入 / 输出 Token {{ display(call.input_tokens, 'input_tokens', call) }} / {{ display(call.output_tokens, 'output_tokens', call) }}
-                  <template v-if="call.error_code"> · {{ call.error_code }}</template>
-                </small>
-              </span>
-            </li>
-          </ul>
-          <p v-else>暂无已入库调用。</p>
-          <el-button v-if="callsMore" :disabled="detailBusy" @click="moreDetail(loadCalls)">更多调用</el-button>
-          <h3>执行时间线</h3>
-          <p v-if="timelineError" role="status">{{ timelineError }}，历史会话可能已清理。</p>
-          <ol v-else class="log-events">
-            <li v-for="event in events" :key="event.sequence">
-              <time>{{ display(event.timestamp, 'logged_at') }}</time> · {{ display(event.type) }}
-              <span v-if="event.node || event.tool"> · {{ event.node || event.tool }}</span>
-              <span v-if="event.status || event.error_code"> · {{ display(event.status || event.error_code) }}</span>
-            </li>
-          </ol>
-          <el-button v-if="eventsMore" :disabled="detailBusy" @click="moreDetail(loadEvents)">更多事件</el-button>
-          <h3>关联对话</h3>
-          <el-button v-if="!showMessages" :disabled="detailBusy" @click="moreDetail(loadMessages)">查阅公开消息</el-button>
-          <div v-else class="portal-messages">
-            <p v-if="!messages.length">当前页没有消息。</p>
-            <article v-for="message in messages" :key="message.id">
-              <strong>{{ message.sender_name || ({ user: '客户', assistant: '客服助手', operator: '坐席', system: '系统' }[message.role]) }}</strong>
-              <time v-if="message.timestamp"> · {{ display(message.timestamp, 'logged_at') }}</time>
-              <p>{{ message.text }}</p>
-            </article>
-            <el-button v-if="messagesMore" :disabled="detailBusy" @click="moreDetail(loadMessages)">更多消息</el-button>
-          </div>
+
+    <dialog ref="sheet" class="log-sheet" aria-labelledby="log-sheet-title" @close="drawer = false">
+      <header>
+        <h2 id="log-sheet-title">日志详情</h2>
+        <button type="button" class="quiet-button" @click="closeSheet">关闭</button>
+      </header>
+      <div v-if="drawer" class="log-sheet-body">
+        <p v-if="detailBusy && !detail" role="status">正在读取…</p>
+        <p v-if="detailError" role="alert" class="conversation-notice error-notice">{{ detailError }}</p>
+        <template v-if="detail">
+          <dl class="log-detail">
+            <div v-for="[key, title] in [...columns[category], ...extras[category]]" :key="key">
+              <dt>{{ title }}</dt><dd>{{ display(detail[key], key, detail) }}</dd>
+            </div>
+          </dl>
+          <template v-if="category === 'agent-runs' && detail.turn_id">
+            <h3>模型调用</h3>
+            <ul v-if="runningCalls.length" class="portal-list">
+              <li v-for="call in runningCalls" :key="call.id">
+                <span>{{ call.model_name }} · {{ display(call.call_type) }}
+                  <small>{{ display(call.logged_at, 'logged_at') }} · {{ display(call.result) }} · {{ display(call.duration_ms, 'duration_ms') }}</small>
+                  <small>输入 / 输出 Token {{ display(call.input_tokens, 'input_tokens', call) }} / {{ display(call.output_tokens, 'output_tokens', call) }}
+                    <template v-if="call.error_code"> · {{ call.error_code }}</template>
+                  </small>
+                </span>
+              </li>
+            </ul>
+            <p v-else class="log-help">暂无已入库调用。</p>
+            <button v-if="callsMore" class="quiet-button" type="button" :disabled="detailBusy" @click="moreDetail(loadCalls)">更多调用</button>
+            <h3>执行时间线</h3>
+            <p v-if="timelineError" class="conversation-notice warning-notice" role="status">{{ timelineError }}，历史会话可能已清理。</p>
+            <ol v-else class="log-events">
+              <li v-for="event in events" :key="event.sequence">
+                <time>{{ display(event.timestamp, 'logged_at') }}</time> · {{ display(event.type) }}
+                <span v-if="event.node || event.tool"> · {{ event.node || event.tool }}</span>
+                <span v-if="event.status || event.error_code"> · {{ display(event.status || event.error_code) }}</span>
+              </li>
+            </ol>
+            <button v-if="eventsMore" class="quiet-button" type="button" :disabled="detailBusy" @click="moreDetail(loadEvents)">更多事件</button>
+            <h3>关联对话</h3>
+            <button v-if="!showMessages" class="quiet-button" type="button" :disabled="detailBusy" @click="moreDetail(loadMessages)">查阅公开消息</button>
+            <div v-else class="portal-messages">
+              <p v-if="!messages.length">当前页没有消息。</p>
+              <article v-for="message in messages" :key="message.id">
+                <strong>{{ message.sender_name || ({ user: '客户', assistant: '客服助手', operator: '坐席', system: '系统' }[message.role]) }}</strong>
+                <time v-if="message.timestamp"> · {{ display(message.timestamp, 'logged_at') }}</time>
+                <p>{{ message.text }}</p>
+              </article>
+              <button v-if="messagesMore" class="quiet-button" type="button" :disabled="detailBusy" @click="moreDetail(loadMessages)">更多消息</button>
+            </div>
+          </template>
         </template>
-      </template>
-    </el-drawer>
+      </div>
+    </dialog>
   </section>
 </template>
 
 <style scoped>
 .log-center { display: grid; gap: 14px; padding: 18px; min-width: 0; }
 .log-center .surface-nav { flex-wrap: wrap; width: max-content; max-width: 100%; }
+.log-subtabs { margin-top: -6px; }
 .log-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
 .log-filters label { display: grid; gap: 5px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); }
 .log-filters input, .log-filters select {
   min-height: var(--control-h); max-width: 190px; padding: 6px 10px; border: 1px solid var(--border-strong);
-  border-radius: 10px; background: #fff; color: var(--text-1); font-size: var(--fs-sm);
+  border-radius: 10px; background: var(--surface); color: var(--text-1); font-size: var(--fs-sm); transition: .15s;
 }
-.log-filters input:focus, .log-filters select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59,110,246,.12); }
+.log-filters input:focus, .log-filters select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
 .log-buttons, .log-totals { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.log-totals span { background: var(--surface-2); border: 1px solid var(--border); padding: 7px 12px; border-radius: 10px; font-size: var(--fs-xs); color: var(--text-2); }
+.log-totals span { background: var(--surface-2); border: 1px solid var(--border); padding: 7px 12px; border-radius: 10px; font-size: var(--fs-xs); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.log-totals strong { color: var(--text-1); }
 .log-help { font-size: var(--fs-sm); margin: 0; color: var(--text-2); line-height: 1.7; }
-.log-table-scroll { overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
-.log-table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--fs-sm); }
+.log-table-scroll { overflow: auto; max-height: min(620px, 65dvh); border: 1px solid var(--border); border-radius: var(--r-md); }
+.log-table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .log-table th, .log-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
-.log-table th { white-space: nowrap; background: var(--surface-2); color: var(--text-2); font-size: var(--fs-xs); font-weight: 700; }
+.log-table th { position: sticky; top: 0; z-index: 1; white-space: nowrap; background: var(--surface-2); color: var(--text-2); font-size: var(--fs-xs); font-weight: 700; }
 .log-table tbody tr:last-child td { border-bottom: 0; }
 .log-table tbody tr:hover td { background: var(--surface-2); }
 .log-table td:first-child { min-width: 9rem; color: var(--text-2); }
-.log-status { display: inline-block; padding: 2px 9px; border-radius: 99px; background: var(--primary-soft); color: var(--primary-deep); font-size: var(--fs-xs); font-weight: 600; }
-.log-status-failed { background: var(--danger-soft); color: var(--danger); }
-.log-pagination { justify-content: flex-end; }
-.log-detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.log-status { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 99px; background: var(--surface-2); color: var(--text-1); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
+.log-status::before { content: ''; flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--border-strong); }
+.log-status.success { background: var(--success-soft); }
+.log-status.success::before { background: var(--success); }
+.log-status.failed { background: var(--danger-soft); }
+.log-status.failed::before { background: var(--danger); }
+.log-status.waiting { background: var(--warning-soft); }
+.log-status.waiting::before { background: var(--warning); }
+.log-status.neutral { color: var(--text-2); }
+.log-empty { margin: 0; padding: 34px 16px; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.8; text-align: center; }
+.log-pagination { justify-content: flex-end; color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.log-detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 0; }
 .log-detail div { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); overflow-wrap: anywhere; }
 .log-detail dt { font-size: var(--fs-xs); color: var(--text-2); font-weight: 600; }
 .log-detail dd { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--text-1); line-height: 1.65; }
+.log-events { margin: 0; padding-left: 18px; }
 .log-events li { margin: 6px 0; font-size: var(--fs-sm); color: var(--text-2); line-height: 1.7; }
+.log-events time { font-variant-numeric: tabular-nums; }
+
+/* 详情用原生 dialog 作右侧薄板（sheet）：焦点陷阱、Esc 关闭与焦点归还由浏览器负责。 */
+.log-sheet { inset: 0; margin: 0 0 0 auto; width: min(760px, 100vw); max-width: none; height: 100dvh; max-height: none; padding: 0; border: 0; border-left: 1px solid var(--border); border-radius: 16px 0 0 16px; background: var(--surface); color: var(--text-1); }
+.log-sheet[open] { display: flex; flex-direction: column; }
+.log-sheet::backdrop { background: rgba(24, 22, 20, .42); }
+.log-sheet header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; padding: 15px 20px; border-bottom: 1px solid var(--border); }
+.log-sheet h2 { margin: 0; font-size: 16px; }
+.log-sheet-body { flex: 1; min-height: 0; overflow: auto; display: grid; gap: 14px; align-content: start; padding: 18px 20px; }
+.log-sheet-body h3 { margin: 4px 0 0; font-size: 14px; }
+@media (max-width: 700px) {
+  .log-sheet { width: 100vw; border-left: 0; border-radius: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .log-sheet[open] { animation: log-sheet-in .22s cubic-bezier(.19, 1, .22, 1); }
+  @keyframes log-sheet-in { from { transform: translateX(26px); opacity: .6; } }
+}
 </style>

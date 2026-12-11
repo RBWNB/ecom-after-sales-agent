@@ -206,7 +206,7 @@ svg { flex: none; }
 .portal-create-form { display: grid; gap: 13px; }
 .portal-card label { display: grid; gap: 6px; color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
 .portal-card input, .portal-card select { width: 100%; min-height: var(--control-h); padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: #fff; color: var(--text-1); font-size: var(--fs-base); font-weight: 400; transition: .15s; }
-.portal-card input:focus, .portal-card select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59, 110, 246, .12); }
+.portal-card input:focus, .portal-card select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
 .portal-error, .portal-session-error { color: var(--danger); font-size: var(--fs-sm); }
 .portal-session-error { padding: 12px 24px 0; }
 .portal-admin-grid { display: grid; grid-template-columns: minmax(340px, .9fr) minmax(0, 1.1fr); gap: 16px; }
@@ -293,7 +293,7 @@ svg { flex: none; }
 .composer { display: flex; align-items: flex-end; gap: 10px; }
 .composer .el-textarea { flex: 1; }
 .composer .el-textarea__inner { min-height: 52px !important; border-color: var(--border-strong); box-shadow: none; border-radius: 12px; padding: 11px 14px; color: var(--text-1); font-size: var(--fs-base); line-height: 1.6; background: var(--surface-2); }
-.composer .el-textarea__inner:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59, 110, 246, .12); background: #fff; }
+.composer .el-textarea__inner:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); background: #fff; }
 .composer .el-button { height: 44px; padding: 0 22px; border-radius: 12px; font-size: var(--fs-sm); font-weight: 600; }
 .typing-indicator { align-self: flex-start; display: flex; gap: 5px; align-items: center; margin-left: 43px; color: var(--text-2); font-size: var(--fs-xs); }
 .typing-indicator span { width: 5px; height: 5px; border-radius: 50%; background: var(--primary); animation: pulse 1s ease-in-out infinite; }
@@ -494,7 +494,7 @@ svg { flex: none; }
 .faq-form-grid .full-width { grid-column: 1 / -1; }
 .faq-form-grid input, .faq-form-grid textarea { width: 100%; min-width: 0; padding: 9px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: #fff; color: var(--text-1); font-size: var(--fs-sm); line-height: 1.7; transition: .15s; }
 .faq-form-grid textarea { resize: vertical; }
-.faq-form-grid input:focus, .faq-form-grid textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59, 110, 246, .12); }
+.faq-form-grid input:focus, .faq-form-grid textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
 .faq-form-grid input::placeholder, .faq-form-grid textarea::placeholder { color: var(--text-2); }
 .faq-editor fieldset:disabled input, .faq-editor fieldset:disabled textarea { background: var(--surface-2); }
 .faq-confirmation { display: flex; align-items: flex-start; gap: 8px; margin-top: 16px; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.8; }
@@ -529,7 +529,7 @@ svg { flex: none; }
 .refund-checks dd { margin: 0; overflow-wrap: anywhere; color: var(--text-1); line-height: 1.65; }
 .refund-workspace form, .refund-workspace label { display: grid; gap: 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); }
 .refund-workspace textarea, .refund-workspace input { max-width: 100%; padding: 9px 12px; border: 1px solid var(--border-strong); border-radius: 10px; font-size: var(--fs-sm); }
-.refund-workspace textarea:focus, .refund-workspace input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(59, 110, 246, .12); }
+.refund-workspace textarea:focus, .refund-workspace input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
 .refund-workspace details { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); padding: 10px 14px; font-size: var(--fs-sm); }
 .refund-workspace summary { cursor: pointer; font-weight: 600; color: var(--text-2); }
 .customer-refunds { margin: 0; border: 1px solid var(--border); border-radius: var(--r-md); background: #fff; }
@@ -624,3 +624,29 @@ svg { flex: none; }
 .sync-notice span { overflow-wrap: anywhere; }
 .faq-list-entry { display: grid; gap: 4px; }
 .faq-list-entry > .quiet-button { justify-self: end; }
+
+/* ===== 管理后台：与登录 / 坐席 / 客户端一致的暖色纸面 =====
+   令牌在此域内重声明，子组件（日志中心、知识库、FAQ 维护）经继承自动换肤；
+   --focus-ring 含 var()，须在域内重声明才会跟随本域主色。 */
+.admin-shell {
+  max-width: 1440px;
+  --bg: #f7f7f4; --surface-2: #f7f7f4;
+  --border: #e5e5e1; --border-strong: #d8dad5;
+  --text-1: #242626; --text-2: #626766;
+  --primary: #a43b30; --primary-deep: #8e2d24; --primary-soft: #f8eae5; --primary-border: #ecd2c7;
+  --shadow: 0 1px 2px rgba(45, 39, 32, .04), 0 8px 24px rgba(45, 39, 32, .05);
+  --focus-ring: 3px solid var(--primary-deep);
+  --el-color-primary: #a43b30; --el-color-primary-light-3: #c17267; --el-color-primary-light-5: #d29a91;
+  --el-color-primary-light-7: #e6c6bf; --el-color-primary-light-8: #efdad5; --el-color-primary-light-9: #f8eae5;
+  --el-color-primary-dark-2: #8e2d24;
+  --el-text-color-primary: #242626; --el-text-color-regular: #626766;
+  --el-border-color: #d8dad5; --el-border-color-light: #e5e5e1; --el-border-color-lighter: #e5e5e1;
+  --el-fill-color-light: #f7f7f4; --el-fill-color-blank: #ffffff; --el-bg-color: #ffffff;
+  background: var(--bg); color: var(--text-1);
+}
+.admin-shell .surface-nav, .staff-shell .surface-nav { background: #eaeae7; }
+.admin-shell .surface-nav button.active { color: var(--primary-deep); }
+.staff-shell .surface-nav button.active { color: var(--primary); }
+.admin-shell .portal-card h2 { font-size: 16px; }
+.admin-shell .portal-card > p { color: var(--text-2); font-size: var(--fs-sm); line-height: 1.7; }
+.admin-shell .empty-mark { background: var(--primary-soft); color: var(--primary-deep); }
