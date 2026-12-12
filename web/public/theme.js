@@ -4,9 +4,37 @@
   const system = matchMedia('(prefers-color-scheme: dark)')
   const root = document.documentElement
   let preference
+  let transition
+
+  function reveal(origin) {
+    if (!origin || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      apply()
+      return
+    }
+    const { x, y } = origin
+    const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
+    root.style.setProperty('--theme-origin', `${x}px ${y}px`)
+    root.style.setProperty('--theme-radius', `${Math.ceil(radius)}px`)
+    root.classList.add('theme-switching')
+    const current = document.startViewTransition(apply)
+    transition = current
+    // 连续点击或页面隐藏时浏览器可以跳过过渡，配色仍由 apply 更新。
+    current.ready.catch(() => {})
+    current.finished.finally(() => {
+      if (transition !== current) return
+      transition = null
+      root.classList.remove('theme-switching')
+      root.style.removeProperty('--theme-origin')
+      root.style.removeProperty('--theme-radius')
+    })
+  }
+
+  function isDark() {
+    return preference === 'dark' || (preference !== 'light' && system.matches)
+  }
 
   function apply() {
-    const dark = preference === 'dark' || (preference !== 'light' && system.matches)
+    const dark = isDark()
     root.classList.toggle('dark', dark)
     root.style.colorScheme = dark ? 'dark' : 'light'
     root.style.backgroundColor = dark ? '#151716' : '#f7f7f4'
@@ -24,9 +52,10 @@
   window.addEventListener('storage', event => {
     if (event.key === key || event.key === null) restore()
   })
-  window.addEventListener('youying:toggle-theme', () => {
-    preference = root.classList.contains('dark') ? 'light' : 'dark'
-    apply()
+  window.addEventListener('youying:toggle-theme', event => {
+    preference = isDark() ? 'light' : 'dark'
+    transition?.skipTransition()
+    reveal(event.detail)
     try { localStorage.setItem(key, preference) } catch { /* 当前页面已生效 */ }
   })
 })()

@@ -2,8 +2,12 @@
 import { Moon, Sunny } from '@element-plus/icons-vue'
 import './theme.css'
 
-function toggle() {
-  window.dispatchEvent(new Event('youying:toggle-theme'))
+function toggle(event) {
+  // 键盘激活也以实际按钮中心为起点，兼容移动聊天页的独立入口。
+  const bounds = event.currentTarget.getBoundingClientRect()
+  window.dispatchEvent(new CustomEvent('youying:toggle-theme', {
+    detail: { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 },
+  }))
 }
 </script>
 

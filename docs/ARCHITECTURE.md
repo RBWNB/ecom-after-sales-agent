@@ -75,6 +75,8 @@ flowchart LR
 
 ### 毕业后台登录模式
 
+全站外观由 [theme.js](../web/public/theme.js) 在首屏渲染前恢复。[ThemeToggle.vue](../web/src/ThemeToggle.vue) 提供手动切换的起点，支持 View Transitions 且允许动态效果时播放圆形过渡。
+
 管理员入口 [AdminWorkspace.vue](../web/src/AdminWorkspace.vue) 以分页账号列表为首页。新建账号、客户会话查阅、坐席调店和启停操作按需打开对话框。调店与启停在管理员明确提交后调用 Java 接口。日志中心的分类、筛选和分页分别作用于当前日志列表。
 
 Web 入口 [Portal.vue](../web/src/Portal.vue) 用 Vue 实现「有应」登录页，沿用顾客与坐席端的暖白底、砖红主色。表单按系统偏好切换深浅色，口令可临时显示，提交时恢复遮挡。各角色页使用同一透明方形标志，门户和顾客入口都声明 32px PNG favicon。
