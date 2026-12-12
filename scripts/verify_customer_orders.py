@@ -219,6 +219,44 @@ def verify_product_media(node, run, sql, browser_env, passwords, live):
     print("商品图与头像的上传、读取、权限及对象清理通过。", flush=True)
 
 
+def verify_cart(buyer, other, staff, sql):
+    """只在独立验收库检查顾客隔离、事务回滚、重复提交及售后入口。"""
+    path = "/api/customer/cart"
+    checkout = path + "/checkout"
+    assert staff.get(path).status_code == 403
+    state = buyer.get(path).raise_for_status().json()
+    assert state["balance"] == "5000.00"
+    item = next(row for row in state["products"] if row["listed"])
+    product = item["product_id"]
+    change = {"revision": state["revision"], "product": product, "quantity": 2}
+    cart = buyer.post(path, json=change).raise_for_status().json()
+    assert buyer.post(path, json=change).status_code == 409
+    assert not any(p["quantity"] for p in other.get(path).json()["products"])
+    payment = {"revision": cart["revision"], "versions": {product: item["version"]}}
+    assert other.post(checkout, json={**payment, "revision": 0}).status_code == 409
+    before = buyer.get("/api/customer/orders").json()
+    sql("UPDATE customer_account SET simulated_balance=0 WHERE customer_id='store-customer-a'")
+    assert buyer.post(checkout, json=payment).status_code == 422
+    assert buyer.get("/api/customer/orders").json() == before
+    sql("UPDATE customer_account SET simulated_balance=5000 WHERE customer_id='store-customer-a'")
+    sql(f"UPDATE shop_product SET listed=false WHERE product_id='{product}'")
+    assert buyer.post(checkout, json=payment).status_code == 409
+    sql(f"UPDATE shop_product SET listed=true WHERE product_id='{product}'")
+    result = buyer.post(checkout, json=payment).raise_for_status().json()
+    assert buyer.post(checkout, json=payment).status_code == 409
+    assert not any(p["quantity"] for p in result["products"])
+    from decimal import Decimal
+    expected = Decimal(item["price"]) * 2
+    assert Decimal(result["balance"]) == 5000 - expected
+    new, = [row for row in buyer.get("/api/customer/orders").json() if row not in before]
+    assert new["quantity"] == 2 and Decimal(new["amount"]) == expected
+    assert new["shop_id"] == item["shop_id"]
+    headers = {"X-After-Sales-Order": new["order_id"]}
+    assert buyer.post("/api/agent/sessions", headers=headers).is_success
+    assert other.post("/api/agent/sessions", headers=headers).status_code == 404
+    print("购物车隔离、下架和余额不足回滚、重复结算与订单咨询通过。", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live-shop-rag",action="store_true",help="使用已授权的分店真实 RAG 五元账本")
@@ -315,7 +353,7 @@ def main():
                 "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             }, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "20"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "21"
             if not resume:
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
@@ -529,7 +567,9 @@ def main():
                             + f"'chat-attachments/smoke/{run.name}/%'")
                         wait_until(lambda: sql("SELECT COUNT(*) FROM chat_attachment") == "0","独立前缀 OSS 删除回执",30)
                 print("两端照片、跨店隔离、重试与清理验收通过。",flush=True)
-            print("V20、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            if not any(live_modes) and not args.attachments:
+                verify_cart(lin, zhou, qinghe, sql)
+            print("V21、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve and not args.live_shop_rag:
                 # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
                 sql("""SET @demo_order=concat('O',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16)));

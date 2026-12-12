@@ -143,3 +143,9 @@ PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py \
 ~~~
 
 OSS 仅访问 `product-images/smoke/<运行编号>/` 和 `user-avatars/smoke/<运行编号>/`，凭证需有对应对象的读、写和删除权限。两个验收命令均使用独立端口和数据库。
+
+## 模拟购物与余额
+
+用原来的 AfterSalesApplication 启动 8080，Flyway V21 自动添加购物车、顾客余额和订单数量。顾客登录后进入[商城](http://127.0.0.1:5173/customer/#mall)，点商品右下角的加号，在[购物车](http://127.0.0.1:5173/customer/#cart)勾选并确认。每款商品生成一笔模拟订单，同款多件合并计价。下架商品可删除，不能结算。
+
+「我的」显示模拟余额，初始值为 5000.00。要模拟余额不足，在 IDEA 的 Database 中选择日常库 `after_sales_storefront_dev`，打开 `customer_account`，按 `customer_id` 找到目标顾客，编辑 `simulated_balance` 为非负金额并提交，再刷新页面。修改前记下原值，测试结束后可手动恢复。模拟退款审核暂不回补余额。

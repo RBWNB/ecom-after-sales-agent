@@ -835,3 +835,18 @@ WHERE other.product_id IS NULL
            ((d.order_id='MC12010462' AND o.customer_id='store-customer-a') OR
             (d.order_id='MC12010999' AND o.customer_id='store-customer-b'))));
 -- @end
+
+-- @migration portal V21__customer_cart.sql
+ALTER TABLE customer_account
+    ADD COLUMN simulated_balance DECIMAL(12,2) NOT NULL DEFAULT 5000.00 CHECK (simulated_balance >= 0),
+    ADD COLUMN cart_version BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE store_order_detail ADD COLUMN quantity INT NOT NULL DEFAULT 1;
+CREATE TABLE customer_cart_item (
+    customer_id VARCHAR(64) NOT NULL,
+    product_id VARCHAR(36) NOT NULL,
+    quantity INT NOT NULL CHECK (quantity BETWEEN 1 AND 99),
+    PRIMARY KEY (customer_id, product_id),
+    FOREIGN KEY (customer_id) REFERENCES customer_account(customer_id),
+    FOREIGN KEY (product_id) REFERENCES shop_product(product_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+-- @end

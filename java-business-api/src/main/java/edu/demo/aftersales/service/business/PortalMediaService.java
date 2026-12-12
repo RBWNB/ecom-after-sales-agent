@@ -71,6 +71,16 @@ public class PortalMediaService {
                 """, actor.id(), actor.sessionGeneration(), product, version.toString());
     }
 
+    public Image catalogImage(PortalAccount actor, String product, UUID version) {
+        return download("""
+                SELECT m.object_key,m.content_type,m.byte_size FROM shop_product p
+                JOIN portal_media m ON m.asset_id=p.image_asset_id
+                WHERE p.product_id=? AND m.asset_id=? AND m.state='READY'
+                AND (p.listed OR EXISTS (SELECT 1 FROM customer_cart_item c
+                    WHERE c.customer_id=? AND c.product_id=p.product_id))
+                """, product, version.toString(), actor.customerId());
+    }
+
     public Image orderImage(PortalAccount actor, String order, UUID version) {
         return download("""
                 SELECT m.object_key,m.content_type,m.byte_size FROM sales_order o

@@ -59,7 +59,7 @@ def main():
             start(old, "v9", {**settings, "SPRING_FLYWAY_TARGET": "9"})
             assert sql("SELECT max(version+0) FROM flyway_schema_history") == "9"
             sql("""
-                INSERT INTO customer_account VALUES('legacy-fixture','历史夹具','ACTIVE',UTC_TIMESTAMP());
+                INSERT INTO customer_account(customer_id,display_name,status,created_at) VALUES('legacy-fixture','历史夹具','ACTIVE',UTC_TIMESTAMP());
                 INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at)
                 VALUES('OD-LEGACY','legacy-fixture','历史商品',20,'WAITING_FOR_DELIVERY',UTC_TIMESTAMP(),UTC_TIMESTAMP(),UTC_TIMESTAMP());
                 INSERT INTO order_logistics(order_id,logistics_status,last_event_at,updated_at)

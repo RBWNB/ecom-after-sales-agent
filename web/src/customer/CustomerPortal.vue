@@ -2,8 +2,9 @@
 import { vGlide } from '../motion.js'
 import ThemeToggle from '../ThemeToggle.vue'
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
-import { ArrowRight, Box, ChatDotRound, SwitchButton, User } from '@element-plus/icons-vue'
+import { ArrowRight, Shop, ShoppingCart, Box, ChatDotRound, SwitchButton, User } from '@element-plus/icons-vue'
 import { portalRequest, SESSION_ENDED } from '../portalTransport.js'
+import ShoppingDesk from './ShoppingDesk.vue'
 import OrderDirectory from './OrderDirectory.vue'
 import CustomerOrderChat from './CustomerOrderChat.vue'
 import AccountAvatar from '../AccountAvatar.vue'
@@ -13,7 +14,60 @@ import lamp from '../../prototype/customer/photos/lamp.jpg'
 
 const photos = { earbuds, keyboard, lamp }
 const labels = { DELIVERED: '已签收', WAITING_FOR_DELIVERY: '待收货', CANCELLED: '已取消' }
-const navigation = [{ id: 'orders', label: '我的订单', icon: Box }, { id: 'messages', label: '客服消息', icon: ChatDotRound }, { id: 'me', label: '我的', icon: User }]
+const navigation = [
+  { id: 'mall', label: '商城', icon: Shop },
+  { id: 'cart', label: '购物车', icon: ShoppingCart },
+  { id: 'orders', label: '我的订单', icon: Box },
+  { id: 'messages', label: '客服消息', icon: ChatDotRound },
+  { id: 'me', label: '我的', icon: User },
+]
+const cart = ref(null)
+const cartFailed = ref(false)
+const busy = ref(false)
+const notice = ref('')
+const cartCount = computed(() => cart.value?.products.reduce((sum, p) => sum + p.quantity, 0) || 0)
+let requestId = 0
+async function refreshCart() {
+  if (busy.value) return
+  cartFailed.value = false
+  const id = ++requestId
+  try {
+    const data = await portalRequest('/api/customer/cart')
+    if (id === requestId) cart.value = data
+  } catch {
+    if (id === requestId) {
+      cartFailed.value = true
+      cart.value = null
+    }
+  }
+}
+
+async function updateCart(change) {
+  if (busy.value || !cart.value) return
+  busy.value = true
+  requestId++
+  notice.value = ''
+  const checkout = Boolean(change.versions)
+  try {
+    cart.value = await portalRequest('/api/customer/cart' + (checkout ? '/checkout' : ''), {
+      method: 'POST', body: { revision: cart.value.revision, ...change },
+    })
+    if (checkout) {
+      await load()
+      location.hash = 'orders'
+      hash.value = 'orders'
+      notice.value = '模拟支付成功，已生成 ' + Object.keys(change.versions).length + ' 笔订单。'
+    } else if (tab.value === 'mall') notice.value = '已加入购物车'
+  } catch (e) {
+    notice.value = e.status === 409 ? '购物车或商品已变化，请重新核对。'
+      : e.status === 422 ? '模拟余额不足，请减少购买数量。'
+      : '操作结果待确认，请刷新购物车和订单后核对。'
+    busy.value = false
+    await refreshCart()
+  } finally {
+    busy.value = false
+  }
+}
 const account = ref(null), orders = ref([]), history = ref([]), ready = ref(false)
 const error = ref(''), historyError = ref('')
 const hash = ref(location.hash.slice(1))
@@ -44,9 +98,13 @@ async function refreshHistory() {
 }
 const returning = ref(false)
 function route() {
+  if (hash.value !== location.hash.slice(1)) notice.value = ''
   returning.value = Boolean(active.value)
   hash.value = location.hash.slice(1)
-  if (ready.value) refreshHistory()
+  if (ready.value) {
+    refreshHistory()
+    if (['cart', 'mall', 'me'].includes(tab.value)) refreshCart()
+  }
 }
 function choose(order, threadId = '') {
   location.hash = 'chat/' + encodeURIComponent(order.id) + (threadId ? '/' + encodeURIComponent(threadId) : '')
@@ -61,10 +119,11 @@ async function load() {
   try {
     account.value = await portalRequest('/api/auth/me')
     if (!account.value.customer_orders_enabled) return signIn()
+    refreshCart()
     const rows = await portalRequest('/api/customer/orders')
     orders.value = rows.map(o => ({
       id: o.order_id, shopRegistered: !!o.shop_id, shop: o.shop_id || 'legacy/' + o.order_id, shopName: o.shop_name || '历史订单（店铺未登记）',
-      name: o.item_name, price: o.amount, status: labels[o.order_status] || o.order_status, variant: o.variant || '',
+      name: o.item_name, quantity: o.quantity, price: o.amount, status: labels[o.order_status] || o.order_status, variant: o.variant || '',
       date: o.paid_date, day: o.paid_date,
       shipment: o.logistics_status ? {order_id:o.order_id, logistics_status:o.logistics_status,
         last_event_summary:o.last_event_summary, last_event_at:o.last_event_at} : null,
@@ -93,12 +152,14 @@ onBeforeUnmount(() => { window.removeEventListener('hashchange', route); window.
   <p v-if="error" class="empty" role="alert">{{ error }} <button class="secondary" @click="load">重试</button></p>
   <p v-if="!ready && !error" class="empty" role="status">正在读取本人订单…</p>
   <div v-if="ready" class="shell" :data-returning="returning || undefined" :class="{ 'chat-shell': active }">
-    <aside class="rail"><nav v-glide="tab" aria-label="顾客服务导航"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :class="{ active: tab === n.id }" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}</a></nav>
+    <aside class="rail"><nav v-glide="tab" aria-label="顾客服务导航"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :class="{ active: tab === n.id }" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" class="count">{{ cartCount }}</b></a></nav>
       <div v-if="contacts.length" class="rail-recents"><h2>最近联系</h2><button v-for="c in contacts" :key="c.order.shop" class="rail-shop" @click="choose(c.order,c.thread_id)"><span class="seal" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span>{{ c.order.shopName }}</button></div>
     </aside>
-    <CustomerOrderChat v-if="active" :key="hash" :shop-mode="account.shop_mode" :order="active" :shop="shops[active.shop]" :shop-orders="orders.filter(o => o.shop === active.shop)" :thread="thread" @choose="choose" @refresh="refreshHistory" />
+    <ShoppingDesk v-if="tab === 'mall' || tab === 'cart'" :tab="tab" :cart="cart" :busy="busy"
+      :failed="cartFailed" :photos="photos" :media="account.media_enabled" :notice="notice" @refresh="refreshCart" @update="updateCart" />
+    <CustomerOrderChat v-else-if="active" :key="hash" :shop-mode="account.shop_mode" :order="active" :shop="shops[active.shop]" :shop-orders="orders.filter(o => o.shop === active.shop)" :thread="thread" @choose="choose" @refresh="refreshHistory" />
     <main v-else-if="hash.startsWith('chat/')" class="empty"><h1>未找到本人订单</h1><a class="contact" href="#orders">返回我的订单</a></main>
-    <OrderDirectory v-else-if="tab === 'orders'" :orders="orders" :shops="shops" @choose="choose" />
+    <OrderDirectory v-else-if="tab === 'orders'" :notice="notice" :orders="orders" :shops="shops" @choose="choose" />
     <main v-else-if="tab === 'messages'" class="workspace"><div class="page-heading"><h1>客服消息</h1></div>
       <p v-if="historyError" role="alert">{{ historyError }} <button class="secondary" @click="refreshHistory">重新读取</button></p>
       <section class="list-panel"><button v-for="c in contacts" :key="c.order.shop" class="contact-row" @click="choose(c.order,c.thread_id)"><span class="seal large" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span><span class="row-copy"><strong>{{ c.order.shopName }}</strong><small>{{ c.order.name }} · {{ c.title }}</small></span><ArrowRight /></button>
@@ -111,14 +172,28 @@ onBeforeUnmount(() => { window.removeEventListener('hashchange', route); window.
           <strong>{{ account.display_name }}</strong>
           <AccountAvatar v-if="account.media_enabled" :id="account.avatar_id" editable @updated="account.avatar_id = $event" />
         </div>
+        <div class="profile-link">模拟余额 <strong v-if="cart">¥{{ cart.balance }}</strong>
+          <button v-else class="secondary" @click="refreshCart">重新读取</button>
+        </div>
+        <a class="profile-link" href="#cart"><ShoppingCart />购物车</a>
         <a class="profile-link" href="#orders"><Box />我的订单</a><a class="profile-link" href="#messages"><ChatDotRound />客服消息</a>
         <button class="profile-link" @click="logout"><SwitchButton />退出登录</button>
       </section>
     </main>
   </div>
-  <nav v-if="ready && !active" class="tabbar" aria-label="手机导航"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}</a></nav>
+  <nav v-if="ready && !active" class="tabbar" aria-label="手机导航"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" class="count">{{ cartCount }}</b></a></nav>
 </template>
 
 <style scoped>
+.count {
+  background: var(--accent);
+  color: var(--night-action, white);
+  font-size: 12px;
+  padding: 0 5px;
+  border-radius: 12px;
+}
+.tabbar a { position: relative; min-width: 0; flex: 1; }
+.tabbar .count { position: absolute; top: 0; left: 56%; }
+.profile-link strong { margin-left: auto; color: var(--accent); }
 .profile-media{display:grid;gap:12px}
 </style>

@@ -200,7 +200,7 @@ public class PortalAccounts {
         return jdbc.queryForList("""
                 SELECT o.order_id, o.item_name, CAST(o.paid_amount AS CHAR) AS amount, o.order_status,
                        DATE_FORMAT(o.paid_at, '%Y-%m-%d') AS paid_date,
-                       s.shop_id, s.display_name AS shop_name, d.variant, d.photo_key,
+                       s.shop_id, s.display_name AS shop_name, d.variant, d.photo_key, d.quantity,
                        p.image_asset_id AS image_id,
                        l.logistics_status, l.last_event_summary,
                        DATE_FORMAT(l.last_event_at, '%Y-%m-%dT%H:%i:%sZ') AS last_event_at

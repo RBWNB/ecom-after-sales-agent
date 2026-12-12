@@ -4,7 +4,7 @@ import { computed, ref } from 'vue'
 import { Box, ChatDotRound, CircleCheck, Search, Shop, Van } from '@element-plus/icons-vue'
 import ManagedImage from '../ManagedImage.vue'
 
-const props = defineProps({ orders: Array, shops: Object })
+const props = defineProps({ orders: Array, shops: Object, notice: String })
 defineEmits(['choose'])
 const query = ref('')
 const filter = ref('全部')
@@ -17,6 +17,7 @@ const visibleOrders = computed(() => props.orders.filter(order => (filter.value 
       <div class="page-heading"><div><h1 tabindex="-1">我的订单</h1><p>{{ orders.length }} 笔模拟订单 · {{ Object.values(shops).filter(shop => shop.registered !== false).length }} 家店铺</p></div>
         <label class="search-field"><Search /><input v-model="query" type="search" aria-label="搜索商品、店铺或订单号" placeholder="搜索商品、店铺或订单号"></label>
       </div>
+      <p v-if="notice" role="status">{{ notice }}</p>
       <div class="order-filters" role="group" aria-label="订单状态"><button v-for="item in filters" :key="item" :class="{ chosen: filter === item }" :aria-pressed="filter === item" @click="filter = item">{{ item }}<span>{{ item === '全部' ? orders.length : orders.filter(o => o.status === item).length }}</span></button></div>
       <TransitionGroup tag="div" class="order-list" name="order-shift">
         <article v-for="order in visibleOrders" :key="order.id" class="order-card">

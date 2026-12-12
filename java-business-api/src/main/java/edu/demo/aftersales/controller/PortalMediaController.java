@@ -75,6 +75,12 @@ public class PortalMediaController {
         return Mono.fromCallable(() -> send(media.productImage(actor, product, v))).subscribeOn(io);
     }
 
+    @GetMapping("/api/customer/products/{product}/image")
+    public Mono<ResponseEntity<byte[]>> catalog(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
+            @PathVariable String product, @RequestParam UUID v) {
+        return Mono.fromCallable(() -> send(media.catalogImage(actor, product, v))).subscribeOn(io);
+    }
+
     @GetMapping(ORDER)
     public Mono<ResponseEntity<byte[]>> order(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
             @PathVariable String order, @RequestParam UUID v) {
