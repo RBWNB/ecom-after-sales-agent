@@ -1,4 +1,5 @@
 <script setup>
+import { vArrival, vProduct } from '../motion.js'
 import ThemeToggle from '../ThemeToggle.vue'
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, Box, Check, Close, Headset } from '@element-plus/icons-vue'
@@ -35,9 +36,9 @@ onMounted(() => { title.value?.focus({ preventScroll: true }); scrollToLatest() 
         <button class="order-toggle secondary" @click="dialog.showModal()"><Box />本店订单</button>
         <ThemeToggle />
       </header>
-      <div class="context-strip"><ManagedImage :src="order.photo" :fallback="order.photoFallback" /><div><small>正在咨询</small><strong>{{ order.name }}</strong></div><span>¥{{ order.price }}</span></div>
+      <div class="context-strip" v-product="order.id"><ManagedImage :src="order.photo" :fallback="order.photoFallback" /><div><small>正在咨询</small><strong>{{ order.name }}</strong></div><span>¥{{ order.price }}</span></div>
       <slot name="history" />
-      <div ref="stream" class="stream" role="log" aria-label="咨询记录" aria-live="polite">
+      <div ref="stream" v-arrival:chat="messages.length" class="stream" role="log" aria-label="咨询记录" aria-live="polite">
         <slot name="earlier" />
         <div class="welcome"><span class="agent-icon"><Headset /></span><div><small>{{ shop.name }} · 智能客服</small><slot name="welcome"><p>{{ greeting }}</p></slot></div></div>
         <div v-for="(line, index) in messages" :key="line.id || index" class="line" :class="line.who">

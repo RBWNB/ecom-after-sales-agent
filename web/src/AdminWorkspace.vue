@@ -1,4 +1,5 @@
 <script setup>
+import { vGlide, vRefresh } from './motion.js'
 import ThemeToggle from './ThemeToggle.vue'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ArrowLeft, ChatDotRound, Close, Document, Notebook, Plus, Shop, User } from '@element-plus/icons-vue'
@@ -170,7 +171,7 @@ onMounted(() => perform(async () => {
         <img class="brand-mark" src="/project-logo-256.png" alt="">
         <h1 class="brand-title">有应 · 管理后台</h1>
       </div>
-      <nav class="surface-nav" aria-label="管理入口">
+      <nav v-glide="view" class="surface-nav" aria-label="管理入口">
         <button v-for="section in sections" :key="section.id" type="button"
           :class="{ active: view === section.id }" :aria-current="view === section.id ? 'page' : undefined"
           @click="view = section.id"><component :is="section.icon" />{{ section.label }}</button>
@@ -197,7 +198,7 @@ onMounted(() => perform(async () => {
         <div v-if="accounts.length" class="account-row column-labels" aria-hidden="true">
           <span>名称与账号</span><span>角色</span><span>状态</span><span>操作</span>
         </div>
-        <ul v-if="accounts.length" class="account-list">
+        <ul v-if="accounts.length" v-refresh="page" class="account-list">
           <li v-for="account in accounts" :key="account.id" class="account-row">
             <div class="account-copy">
               <strong>{{ account.display_name }}</strong>

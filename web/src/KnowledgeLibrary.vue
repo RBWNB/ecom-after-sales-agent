@@ -1,4 +1,5 @@
 <script setup>
+import { vGlide, vRefresh } from './motion.js'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, nextTick } from 'vue'
 import ShopFaqs from './ShopFaqs.vue'
 import FaqMaintenance from './FaqMaintenance.vue'
@@ -144,7 +145,7 @@ onBeforeUnmount(() => { disposed = true; controller.abort(); clearInterval(timer
 
 <template>
   <div>
-    <nav v-if="enabled || staff" class="surface-nav knowledge-tabs" aria-label="知识类型">
+    <nav v-if="enabled || staff" v-glide="tab" class="surface-nav knowledge-tabs" aria-label="知识类型">
       <button type="button" :class="{ active: tab === 'faq' }" :aria-pressed="tab === 'faq'" @click="tab = 'faq'">{{ staff ? '店铺问答' : 'FAQ 与政策' }}</button>
       <button type="button" :class="{ active: tab === 'documents' }" :aria-pressed="tab === 'documents'" @click="tab = 'documents'">文档资料</button>
     </nav>
@@ -181,7 +182,7 @@ onBeforeUnmount(() => { disposed = true; controller.abort(); clearInterval(timer
           <button v-if="items.length && hasMore" class="quiet-button" type="button" :disabled="loading || busy" @click="refresh({ append: true })">加载更多</button>
           <p v-if="detailLoading" class="card-note" role="status">正在读取版本，确认和删除暂不可用…</p>
           <template v-if="selected">
-            <h3 ref="detailHeading" class="knowledge-detail-title" tabindex="-1">{{ selected.metadata.title }}</h3>
+            <h3 ref="detailHeading" v-refresh="selected.version_id" class="knowledge-detail-title" tabindex="-1">{{ selected.metadata.title }}</h3>
             <dl class="faq-metadata knowledge-metadata">
               <div><dt>版本</dt><dd>{{ selected.version_id.slice(0, 8) }}</dd></div>
               <div><dt>类别</dt><dd>{{ selected.metadata.category }}</dd></div>

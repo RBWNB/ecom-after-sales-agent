@@ -1,4 +1,5 @@
 <script setup>
+import { vGlide } from '../../src/motion.js'
 import ThemeToggle from '../../src/ThemeToggle.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ArrowRight, Box, ChatDotRound, Document, SwitchButton, User } from '@element-plus/icons-vue'
@@ -81,7 +82,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', syncRoute))
   <main v-if="route === 'exit'" class="demo-entry"><img class="brand-icon" src="/project-logo-256.png" alt=""><h1>有应售后</h1><p>使用小林的模拟订单体验店铺客服。</p><a class="contact" href="#orders">进入顾客原型</a></main>
   <div v-else class="shell" :class="{ 'chat-shell': currentOrder }">
     <aside class="rail">
-      <nav aria-label="顾客服务导航">
+      <nav v-glide="tab" aria-label="顾客服务导航">
         <a v-for="link in navigation" :key="link.id" :href="'#' + link.id" :class="{ active: tab === link.id }" :aria-current="tab === link.id ? 'page' : null"><component :is="link.icon" />{{ link.label }}</a>
       </nav>
       <div v-if="recent.length" class="rail-recents"><h2>最近联系</h2>

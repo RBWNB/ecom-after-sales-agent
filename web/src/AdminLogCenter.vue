@@ -1,4 +1,5 @@
 <script setup>
+import { vGlide, vRefresh } from './motion.js'
 import { onMounted, reactive, ref } from 'vue'
 import { portalRequest } from './portalTransport.js'
 
@@ -254,17 +255,17 @@ onMounted(search)
 
 <template>
   <section class="panel log-center" aria-label="日志中心">
-    <nav class="surface-nav log-tabs" aria-label="日志分类">
+    <nav v-glide="category" class="surface-nav log-tabs" aria-label="日志分类">
       <button v-for="tab in tabs" :key="tab.id" type="button"
         :class="{ active: category === tab.id || tab.id === 'agent-runs' && category === 'model-calls' }"
         :aria-pressed="category === tab.id || tab.id === 'agent-runs' && category === 'model-calls'"
         @click="select(tab.id)">{{ tab.label }}</button>
     </nav>
-    <nav v-if="['agent-runs', 'model-calls'].includes(category)" class="surface-nav log-subtabs" aria-label="智能体日志分类">
+    <nav v-if="['agent-runs', 'model-calls'].includes(category)" v-glide="category" class="surface-nav log-subtabs" aria-label="智能体日志分类">
       <button type="button" :class="{ active: category === 'agent-runs' }" :aria-pressed="category === 'agent-runs'" @click="select('agent-runs')">运行记录</button>
       <button type="button" :class="{ active: category === 'model-calls' }" :aria-pressed="category === 'model-calls'" @click="select('model-calls')">模型调用明细</button>
     </nav>
-    <form class="log-filters" @submit.prevent="search">
+    <form v-refresh="category" class="log-filters" @submit.prevent="search">
       <label>开始日期<input v-model="filters.from" type="date"></label>
       <label>结束日期<input v-model="filters.to" type="date"></label>
       <label>账号<input v-model="filters.username" maxlength="64" placeholder="精确账号名"></label>
@@ -327,7 +328,7 @@ onMounted(search)
       模型用量以已入库记录为准，异步投递可能延迟，异常退出可能丢失未投递记录。
     </p>
     <div class="log-table-scroll" tabindex="0" role="region" aria-label="日志表格" :aria-busy="busy">
-      <table class="log-table">
+      <table v-refresh="category + ':' + offset + ':' + activeParams" class="log-table">
         <thead><tr>
           <th v-for="[key, title] in columns[category]" :key="key" scope="col">{{ title }}</th>
           <th scope="col">详情</th>

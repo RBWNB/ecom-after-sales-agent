@@ -1,4 +1,5 @@
 <script setup>
+import { vGlide } from '../motion.js'
 import ThemeToggle from '../ThemeToggle.vue'
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { ArrowRight, Box, ChatDotRound, SwitchButton, User } from '@element-plus/icons-vue'
@@ -41,7 +42,9 @@ async function refreshHistory() {
     if (version === listVersion) { history.value = rows; historyError.value = '' }
   } catch (e) { if (version === listVersion) historyError.value = e.message }
 }
+const returning = ref(false)
 function route() {
+  returning.value = Boolean(active.value)
   hash.value = location.hash.slice(1)
   if (ready.value) refreshHistory()
 }
@@ -89,8 +92,8 @@ onBeforeUnmount(() => { window.removeEventListener('hashchange', route); window.
   </header>
   <p v-if="error" class="empty" role="alert">{{ error }} <button class="secondary" @click="load">重试</button></p>
   <p v-if="!ready && !error" class="empty" role="status">正在读取本人订单…</p>
-  <div v-if="ready" class="shell" :class="{ 'chat-shell': active }">
-    <aside class="rail"><nav aria-label="顾客服务导航"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :class="{ active: tab === n.id }" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}</a></nav>
+  <div v-if="ready" class="shell" :data-returning="returning || undefined" :class="{ 'chat-shell': active }">
+    <aside class="rail"><nav v-glide="tab" aria-label="顾客服务导航"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :class="{ active: tab === n.id }" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}</a></nav>
       <div v-if="contacts.length" class="rail-recents"><h2>最近联系</h2><button v-for="c in contacts" :key="c.order.shop" class="rail-shop" @click="choose(c.order,c.thread_id)"><span class="seal" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span>{{ c.order.shopName }}</button></div>
     </aside>
     <CustomerOrderChat v-if="active" :key="hash" :shop-mode="account.shop_mode" :order="active" :shop="shops[active.shop]" :shop-orders="orders.filter(o => o.shop === active.shop)" :thread="thread" @choose="choose" @refresh="refreshHistory" />

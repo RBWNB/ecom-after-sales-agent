@@ -1,4 +1,5 @@
 <script setup>
+import { rememberProduct } from '../motion.js'
 import { computed, ref } from 'vue'
 import { Box, ChatDotRound, CircleCheck, Search, Shop, Van } from '@element-plus/icons-vue'
 import ManagedImage from '../ManagedImage.vue'
@@ -17,14 +18,14 @@ const visibleOrders = computed(() => props.orders.filter(order => (filter.value 
         <label class="search-field"><Search /><input v-model="query" type="search" aria-label="搜索商品、店铺或订单号" placeholder="搜索商品、店铺或订单号"></label>
       </div>
       <div class="order-filters" role="group" aria-label="订单状态"><button v-for="item in filters" :key="item" :class="{ chosen: filter === item }" :aria-pressed="filter === item" @click="filter = item">{{ item }}<span>{{ item === '全部' ? orders.length : orders.filter(o => o.status === item).length }}</span></button></div>
-      <div class="order-list">
+      <TransitionGroup tag="div" class="order-list" name="order-shift">
         <article v-for="order in visibleOrders" :key="order.id" class="order-card">
           <header><div class="shop-name"><Shop />{{ shops[order.shop].name }}</div><span class="order-status" :class="{ shipping: order.status === '运输中' }"><component :is="order.status === '运输中' ? Van : CircleCheck" />{{ order.status }}</span></header>
           <div class="order-body"><ManagedImage :src="order.photo" :fallback="order.photoFallback" :alt="order.name" width="104" height="104"><Box class="photo-fallback" aria-hidden="true" /></ManagedImage><div class="product-info"><h2>{{ order.name }}</h2><p>{{ order.variant }}</p><small v-if="order.quantity">数量 {{ order.quantity }}</small></div><strong class="price"><span>¥</span>{{ order.price }}</strong></div>
-          <footer><span class="order-meta"><time :datetime="order.date">{{ order.day }}</time><i></i><span>{{ order.id }}</span></span><button class="contact" @click="$emit('choose', order)"><ChatDotRound />{{ order.shopRegistered === false ? '查看本单咨询' : '联系店铺客服' }}</button></footer>
+          <footer><span class="order-meta"><time :datetime="order.date">{{ order.day }}</time><i></i><span>{{ order.id }}</span></span><button class="contact" @click="rememberProduct($event.currentTarget, order.id); $emit('choose', order)"><ChatDotRound />{{ order.shopRegistered === false ? '查看本单咨询' : '联系店铺客服' }}</button></footer>
         </article>
-        <div v-if="!visibleOrders.length" class="empty"><Search /><h2>{{ orders.length ? '没有找到相关订单' : '暂无可查询的订单' }}</h2><button v-if="orders.length" class="secondary" @click="query = ''; filter = '全部'">查看全部订单</button></div>
-      </div>
+        <div v-if="!visibleOrders.length" key="empty-results" class="empty"><Search /><h2>{{ orders.length ? '没有找到相关订单' : '暂无可查询的订单' }}</h2><button v-if="orders.length" class="secondary" @click="query = ''; filter = '全部'">查看全部订单</button></div>
+      </TransitionGroup>
     </main>
 
 </template>

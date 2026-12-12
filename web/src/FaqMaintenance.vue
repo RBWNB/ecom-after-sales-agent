@@ -1,4 +1,5 @@
 <script setup>
+import { vRefresh } from './motion.js'
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import { canRetryFaq, emptyFaqDraft, faqSyncLabel, faqSyncReason } from './faqTransport.js'
 import { useFaqMaintenance } from './useFaqMaintenance.js'
@@ -111,7 +112,7 @@ onBeforeUnmount(() => { deactivate(); client.dispose() })
         <button v-if="nextOffset !== null" class="quiet-button faq-load-more" :disabled="loading || busy" @click="client.refresh({ append: true })">{{ loading ? '读取中…' : '更多内容' }}</button>
       </aside>
 
-      <section class="panel faq-detail-panel">
+      <section v-refresh="mode + ':' + (selected?.faq_id || '')" class="panel faq-detail-panel">
         <template v-if="mode === 'create'">
           <div class="panel-heading"><h2>新增演示 FAQ</h2><p>填写已核对的原文与来源。此处保存的内容均明确标为演示政策。</p></div>
           <form class="faq-editor" @submit.prevent="save">

@@ -1,0 +1,135 @@
+/* 有应交互节奏。按压最快，内容其次，页面和弹层保留更长的减速段。 */
+:root {
+  --yy-press: 90ms;
+  --yy-control: 160ms;
+  --yy-content: 220ms;
+  --yy-scene: 300ms;
+  --yy-ease: cubic-bezier(.2,.76,.22,1);
+  --yy-settle: cubic-bezier(.23,.92,.34,1.08);
+}
+
+@keyframes yy-arrive {
+  from { opacity: .38; translate: var(--yy-x,0) var(--yy-y,7px) }
+  to { opacity: 1; translate: 0 0 }
+}
+@keyframes yy-glide {
+  from { transform: translate(var(--glide-x),var(--glide-y)) scaleX(var(--glide-width)) }
+  to { transform: none }
+}
+@keyframes yy-affirm {
+  0% { scale: .87 }
+  62% { scale: 1.055 }
+  100% { scale: 1 }
+}
+@keyframes yy-fade { from { opacity: 0 } }
+@keyframes yy-meter { from { scale: 0 1 } }
+.order-shift-leave-active { display:none }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 显式排除配色按钮、地图拖动面和验证码。缩放不参与布局。 */
+  #app :where(button:not(.theme-toggle),a[href],summary):not(:disabled,[aria-disabled=true]) {
+    transition-property: scale, box-shadow, background-color, border-color, color, opacity;
+    transition-duration: var(--yy-control);
+    transition-timing-function: var(--yy-ease);
+  }
+  #app :where(button:not(.theme-toggle),a[href],summary):not(:disabled,[aria-disabled=true]):active {
+    scale: .966;
+    transition-duration: var(--yy-press);
+  }
+  #app :is(.product-row,.contact-row,.session-row,.pick-order,.ticket-row,.faq-list-row,.profile-link):active {
+    scale: .99;
+  }
+  #app :is(.surface-nav,.staff-sections,.rail nav) > [data-glide] {
+    position: relative;
+    isolation: isolate;
+    background: transparent;
+    box-shadow: none;
+  }
+  #app :is(.surface-nav,.staff-sections,.rail nav) > [data-glide]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--surface,var(--night-panel,white));
+    box-shadow: 0 1px 4px #151c201a;
+    transform-origin: left center;
+    animation: yy-glide 265ms var(--yy-settle);
+  }
+  #app .rail nav > [data-glide]::before { background: var(--rose); box-shadow: none }
+  .tabbar a[aria-current=page] svg, .order-filters .chosen span, .phase-item.done .phase-dot,
+  .send:not(:disabled) svg, .shop-guide button[aria-expanded=true] span {
+    animation: yy-affirm 245ms var(--yy-ease);
+  }
+
+  /* 大区切换时保留导航。进入客服会话和从会话返回使用相反方向。 */
+  :is(.sign-in-sheet,.portal-empty,.directory,.log-center,.workspace-grid,.tickets-layout,
+      .address-review,.products,.knowledge-workspace,.shop-faq,.faq-workspace,.shell > main,.demo-entry) {
+    animation: yy-arrive var(--yy-scene) var(--yy-ease);
+  }
+  .shell.chat-shell { overflow-x: clip }
+  .shell > main.conversation { --yy-x: 14px; --yy-y: 0px }
+  .shell[data-returning] > main.workspace { --yy-x: -12px; --yy-y: 0px }
+  .workspace-grid { transition: grid-template-columns var(--yy-content) var(--yy-ease) }
+  :is(.history-content,.phase-list,.timeline-scroll,.operator-chat,.staff-welcome,.refund-workspace,
+      .refund-review-detail,.ticket-supplements,.shop-faq form,.address-review form,.media-preview,
+      .photo-draft,.refund-preview,.customer-refunds form,.destination form,.shop-guide .answer,
+      .shop-guide .questions,.log-subtabs,.log-detail,.portal-messages,.conversation-empty,
+      details[open] > :not(summary)) {
+    --yy-x: 0px;
+    --yy-y: 5px;
+    animation: yy-arrive var(--yy-content) var(--yy-ease);
+  }
+  :is(.conversation-notice,[role=alert],.notice,.live-reply,.log-totals,.empty,.log-empty) {
+    animation: yy-fade 165ms ease-out;
+  }
+  .shipment .meter i { transform-origin:left; animation: yy-meter 380ms var(--yy-ease) }
+  .shipment .event, .refund-card, .receipt { animation: yy-fade var(--yy-content) ease-out }
+  .order-shift-move { transition: transform 280ms var(--yy-ease) }
+  .order-shift-enter-active { animation: yy-arrive var(--yy-content) var(--yy-ease) }
+  #app :is(input:not([type=range]),textarea,select,.write,.search-field,.credential) {
+    transition: border-color var(--yy-control), box-shadow var(--yy-control), background-color var(--yy-control);
+  }
+  :is(.write,.search-field):focus-within { box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 12%,transparent) }
+
+  /* 原生 dialog 保持 Escape、焦点归还和顶层语义。 */
+  #app dialog[open] { --yy-x: 0px; --yy-y: 10px; animation: yy-arrive var(--yy-content) var(--yy-ease) }
+  #app dialog.log-sheet { --yy-x: 26px; --yy-y: 0px }
+  #app dialog[open]::backdrop { animation: yy-fade var(--yy-control) ease-out }
+  @media (max-width: 760px) {
+    #app dialog:is(.room-tools,.order-sheet) { --yy-y: 30px }
+    .mobile-detail .ticket-detail { --yy-x: 14px; --yy-y: 0px; animation: yy-arrive var(--yy-scene) var(--yy-ease) }
+  }
+  @supports (transition-behavior: allow-discrete) and (overlay: auto) {
+    #app dialog:not([open]) {
+      opacity: 0;
+      translate: 0 10px;
+      pointer-events: none;
+      transition: opacity 135ms ease-in, translate 150ms ease-in, display 150ms allow-discrete, overlay 150ms allow-discrete;
+    }
+    #app dialog.log-sheet:not([open]) { translate: 24px 0 }
+    #app dialog:not([open])::backdrop {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 140ms, display 150ms allow-discrete, overlay 150ms allow-discrete;
+    }
+  }
+}
+
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  .order-card:not(.order-shift-move) { transition: box-shadow var(--yy-content), border-color var(--yy-content) }
+  .order-card:hover { box-shadow: 0 5px 15px #162d2410; border-color:color-mix(in srgb,var(--accent) 24%,var(--line)) }
+  :is(.profile-link,.contact-row,.pick-order,.quick-actions button,.rail-shop,.order-card .contact) svg {
+    transition: translate var(--yy-control) var(--yy-ease);
+  }
+  :is(.profile-link,.contact-row,.rail-shop):hover > svg:last-child { translate: 2px 0 }
+  :is(.quick-actions button,.order-card .contact):enabled:hover svg { translate: 0 -1.5px }
+  :is(.log-table tbody tr,.account-row,.refund-queue-row) { transition: background-color var(--yy-control) }
+  :is(.log-table tbody tr,.account-list .account-row,.refund-queue-row):hover { background-color:color-mix(in srgb,currentColor 4%,transparent) }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  #app :is(.typing-indicator span,.waiting i,.waiting-badge,.claim-now) { animation: none }
+  #app :is(.track,.chevron), #app .track::after { transition:none }
+}

@@ -1,4 +1,5 @@
 <script setup>
+import { vGlide, vRefresh, vArrival } from './motion.js'
 import ThemeToggle from './ThemeToggle.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Headset, Tickets, Wallet, ArrowLeft, Notebook, Goods } from '@element-plus/icons-vue'
@@ -428,7 +429,7 @@ watch(selectedTicketId, () => {
           <div v-if="!isStaff" class="brand-subtitle">LangGraph 多工具 Agent 可行性 Demo</div>
         </div>
       </div>
-    <nav v-if="!profile" class="surface-nav" aria-label="工作台">
+    <nav v-if="!profile" v-glide="activeView" class="surface-nav" aria-label="工作台">
       <button :class="{ active: activeView === 'chat' }" @click="activeView = 'chat'">客户聊天</button>
       <button :class="{ active: activeView === 'tickets' }" @click="openTickets">
         坐席工单<span v-if="openTicketCount" class="nav-count">{{ openTicketCount }}</span>
@@ -488,7 +489,7 @@ watch(selectedTicketId, () => {
           <div class="chat-heading-actions"><span class="online-indicator"><i></i>{{ inReception ? (reception.status === 'WAITING' ? '等待坐席' : '人工接待中') : streaming ? '处理中' : threadId ? sessionStatusLabel(session?.status) : '演示会话' }}</span><button v-if="threadId && !syncError" class="quiet-button" :disabled="currentLoading || streaming" @click="conversations.refreshCurrent()">同步状态</button></div>
         </div>
 
-        <div ref="transcript" class="transcript">
+        <div ref="transcript" v-arrival="visibleMessages.length" class="transcript">
           <p v-if="notice" class="conversation-notice" role="status">{{ notice }}</p>
           <div v-if="syncError" class="conversation-notice error-notice sync-notice" role="alert">
             <span>{{ syncError }}</span>
@@ -614,12 +615,12 @@ watch(selectedTicketId, () => {
     </section>
 
   <template v-else-if="activeView === 'tickets'">
-  <nav v-if="isStaff" class="staff-sections" aria-label="坐席工作区"><button v-for="section in sections" :key="section.id" :aria-pressed="staffTab === section.id" @click="changeSection(section.id)"><component :is="section.icon"/>{{ section.label }}<span v-if="section.id === 'inbox' && pendingRooms.length" :key="pendingIds" class="waiting-badge" aria-hidden="true">{{ pendingRooms.length }}</span></button>
+  <nav v-if="isStaff" v-glide="staffTab" class="staff-sections" aria-label="坐席工作区"><button v-for="section in sections" :key="section.id" :aria-pressed="staffTab === section.id" @click="changeSection(section.id)"><component :is="section.icon"/>{{ section.label }}<span v-if="section.id === 'inbox' && pendingRooms.length" :key="pendingIds" class="waiting-badge" aria-hidden="true">{{ pendingRooms.length }}</span></button>
     <span role="status" class="sr-queue">{{ pendingRooms.length ? pendingRooms.length + ' 位客户等待接入' : '暂无待接入客户' }}</span></nav>
   <AddressReview v-if="staffTab === 'address'" />
   <ShopProductDesk v-else-if="staffTab === 'products'" :media-enabled="profile.media_enabled" />
   <KnowledgeLibrary staff v-else-if="staffTab === 'knowledge'" :shop="profile.shop_id" />
-  <section v-else class="tickets-layout" :class="{'mobile-detail': mobileDetail, 'review-only': staffTab === 'review'}">
+  <section v-else v-refresh="staffTab" class="tickets-layout" :class="{'mobile-detail': mobileDetail, 'review-only': staffTab === 'review'}">
     <aside v-if="staffTab !== 'review'" class="panel ticket-queue">
       <section v-if="isStaff && staffTab === 'inbox'" class="handoff-queue">
         <h2>接待队列</h2>
@@ -661,7 +662,7 @@ watch(selectedTicketId, () => {
         <RefundReviewDesk v-if="profile?.role === 'AGENT'" />
       </div>
       <div v-show="staffTab !== 'review'" class="ticket-detail-body">
-      <section v-if="staffTab === 'inbox' && reception && inReception" id="current-reception" class="operator-chat">
+      <section v-if="staffTab === 'inbox' && reception && inReception" id="current-reception" class="operator-chat" v-refresh="reception.id">
         <header class="room-bar"><div><h2>与客户对话</h2><small>{{ roomConnected ? '已连接' : '连接中…' }}</small></div>
           <button class="quiet-button" @click="roomTools.showModal()">会话详情</button>
           <button class="end-room quiet-button" :disabled="changingRoom" @click="receptionAction(reception.id,'end')">结束接待</button></header>
@@ -680,7 +681,7 @@ watch(selectedTicketId, () => {
             <p>{{ ticket.facts }}</p><p>{{ ticket.completed_actions }}</p>
             <p v-for="(line, index) in ticket.conversation" :key="index">{{ line.role }} · {{ line.content }}</p></article>
         </section></dialog>
-        <ul ref="roomMessages" aria-label="人工接待消息" aria-live="polite"><li v-for="event in receptionMessages" :key="event.key" :class="event.sender_role">
+        <ul ref="roomMessages" v-arrival:room="receptionMessages.length" aria-label="人工接待消息" aria-live="polite"><li v-for="event in receptionMessages" :key="event.key" :class="event.sender_role">
           <strong>{{ event.sender_name }}</strong><ChatAttachment v-if="event.photoUrl" :src="event.photoUrl" /><template v-else> {{ event.content }}</template>
         </li></ul>
         <form @submit.prevent="handoff.send(operatorDraft) && (operatorDraft = '')">
@@ -694,7 +695,7 @@ watch(selectedTicketId, () => {
           <div><div class="ticket-kicker">{{ selectedTicket.ticket_id }} · {{ selectedTicket.type }}</div><h1>{{ selectedTicket.customer_goal }}</h1><p>用户 {{ selectedTicket.user_id }}<template v-if="selectedTicket.order_id"> · 订单 {{ selectedTicket.order_id }}</template> · 创建于 {{ formatDate(selectedTicket.created_at) }}<template v-if="selectedTicket.previous_ticket_id"> · 关联前单 {{ selectedTicket.previous_ticket_id }}</template></p></div>
 
         </div>
-        <div class="ticket-detail-content">
+        <div v-refresh="selectedTicketId" class="ticket-detail-content">
           <div v-if="selectedTicket.resolution?.conclusion" class="summary-card">
             <strong>工单处理结论</strong><p>{{ selectedTicket.resolution.conclusion }}</p>
             <p v-if="selectedTicket.resolution.internal_note">内部备注 · {{ selectedTicket.resolution.internal_note }}</p>
