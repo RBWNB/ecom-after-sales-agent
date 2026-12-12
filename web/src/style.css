@@ -80,8 +80,8 @@ svg { flex: none; }
   --accent: #a43b30;
   --action-text: #fff;
   --focus-ring: 3px solid var(--accent);
-  --brick-glow: #d78c7d;
-  --apricot-glow: #f5c397;
+  --brick-glow: #ce705e;
+  --apricot-glow: #ffad65;
   position: relative;
   isolation: isolate;
   overflow: clip;
