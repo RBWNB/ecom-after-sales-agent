@@ -72,11 +72,11 @@ onMounted(load)
   </section>
 </template>
 <style scoped>
-.shop-faq{width:100%;max-width:850px;margin:0 auto;padding:clamp(16px,3vw,32px);background:white;border:1px solid #deded8;border-radius:16px;color:#242925}
+.shop-faq{width:100%;max-width:850px;margin:0 auto;padding:clamp(16px,3vw,32px);background:var(--night-panel, white);border:1px solid var(--night-edge, #deded8);border-radius:16px;color:var(--night-text, #242925)}
 .shop-faq header,.faq-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.shop-faq header{justify-content:space-between;margin-bottom:20px}
-.shop-faq h1,.shop-faq h2{margin:0;font-size:1.25rem}.shop-faq p{line-height:1.6}.shop-faq header p{margin:4px 0;color:#59645b}
+.shop-faq h1,.shop-faq h2{margin:0;font-size:1.25rem}.shop-faq p{line-height:1.6}.shop-faq header p{margin:4px 0;color:var(--night-muted, #59645b)}
 .shop-faq svg{width:16px;height:16px}.shop-faq .primary-button{display:inline-flex;align-items:center;gap:6px}
-.shop-faq form{display:grid;gap:14px}.shop-faq label{display:grid;gap:6px}.shop-faq input,.shop-faq textarea{width:100%;font:inherit;padding:10px;border:1px solid #c6ccc6;border-radius:8px}.shop-faq .faq-search{display:flex;align-items:center;flex:1}
-.shop-faq details{border-top:1px solid #e4e6e3;padding:13px 0}.shop-faq summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}.shop-faq .answer{white-space:pre-wrap;overflow-wrap:anywhere}
-.faq-actions{margin-bottom:10px}.shop-faq [role=alert]{color:#983e28}
+.shop-faq form{display:grid;gap:14px}.shop-faq label{display:grid;gap:6px}.shop-faq input,.shop-faq textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--night-control, #c6ccc6);border-radius:8px}.shop-faq .faq-search{display:flex;align-items:center;flex:1}
+.shop-faq details{border-top:1px solid var(--night-edge, #e4e6e3);padding:13px 0}.shop-faq summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}.shop-faq .answer{white-space:pre-wrap;overflow-wrap:anywhere}
+.faq-actions{margin-bottom:10px}.shop-faq [role=alert]{color:var(--night-accent, #983e28)}
 </style>

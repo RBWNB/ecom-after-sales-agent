@@ -1,4 +1,5 @@
 <script setup>
+import ThemeToggle from '../ThemeToggle.vue'
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, Box, Check, Close, Headset } from '@element-plus/icons-vue'
 
@@ -27,6 +28,7 @@ onMounted(() => { title.value?.focus({ preventScroll: true }); scrollToLatest() 
       <header class="chat-header"><a href="#messages" class="icon-action back" aria-label="返回客服消息"><ArrowLeft /></a><span class="seal large" :class="shop.color">{{ shop.monogram }}</span>
         <div class="chat-title"><h1 ref="title" tabindex="-1">{{ shop.name }}</h1><small>{{ status }}</small></div>
         <button class="order-toggle secondary" @click="dialog.showModal()"><Box />本店订单</button>
+        <ThemeToggle />
       </header>
       <div class="context-strip"><ManagedImage :src="order.photo" :fallback="order.photoFallback" /><div><small>正在咨询</small><strong>{{ order.name }}</strong></div><span>¥{{ order.price }}</span></div>
       <slot name="history" />

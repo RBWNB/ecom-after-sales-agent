@@ -1,0 +1,23 @@
+/* 两个应用和原型共享的深色语义色。保留各组件原有的浅色取值。 */
+html.dark {
+  --night-page: #151716;
+  --night-panel: #222523;
+  --night-raised: #303431;
+  --night-edge: #414642;
+  --night-control: #68716a;
+  --night-text: #f3f4f1;
+  --night-muted: #bcc3bd;
+  --night-accent: #ff9a8b;
+  --night-tint: #492d29;
+  --night-green: #97dfb8;
+  --night-sage: #253d31;
+  --night-amber: #f0c78f;
+  --night-sand: #433524;
+  --night-action: #391713;
+  color: var(--night-text);
+  accent-color: var(--night-accent);
+  scrollbar-color: #666e68 var(--night-page);
+}
+html.dark ::selection { background: #80483f; color: white; }
+html.dark :where(dialog) { color: var(--night-text); background-color: var(--night-panel); }
+html.dark :is(input, textarea)::placeholder { color: #abb3ac; opacity: 1; }

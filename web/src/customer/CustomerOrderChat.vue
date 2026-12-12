@@ -240,21 +240,21 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.photo-draft{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:9px;background:#f7f8f5;border:1px solid #dde3da;border-radius:12px;margin-bottom:7px}
+.photo-draft{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:9px;background:var(--night-raised, #f7f8f5);border:1px solid var(--night-edge, #dde3da);border-radius:12px;margin-bottom:7px}
 .photo-draft img{width:49px;height:49px;object-fit:cover;border-radius:8px}
-.photo-draft>div{flex:1 1 115px;font-size:.86rem}.photo-draft small{display:block;color:#45564a}
-.photo-draft button{min-height:36px;padding:5px 9px}.photo-draft .primary-button{background:#a7352e;color:white;border-radius:8px}.photo-error{font-size:.86rem;color:#8f372e}
-.write input[hidden]{display:none}.write .pick-photo{flex:0 0 38px;width:38px;height:38px;display:grid;place-items:center;background:#f0f3ee;border:0;border-radius:8px;color:#37483e;cursor:pointer}
+.photo-draft>div{flex:1 1 115px;font-size:.86rem}.photo-draft small{display:block;color:var(--night-muted, #45564a)}
+.photo-draft button{min-height:36px;padding:5px 9px}.photo-draft .primary-button{background:#a7352e;color:white;border-radius:8px}.photo-error{font-size:.86rem;color:var(--night-accent, #8f372e)}
+.write input[hidden]{display:none}.write .pick-photo{flex:0 0 38px;width:38px;height:38px;display:grid;place-items:center;background:var(--night-raised, #f0f3ee);border:0;border-radius:8px;color:var(--night-text, #37483e);cursor:pointer}
 .pick-photo svg{width:20px;height:20px}.pick-photo:disabled{opacity:.45;cursor:default}
 
 
-.approval-editor{display:grid;gap:9px;max-height:44dvh;overflow:auto;padding:12px;background:#fbf8f5;border-color:#eadbd3}
+.approval-editor{display:grid;gap:9px;max-height:44dvh;overflow:auto;padding:12px;background:var(--night-panel, #fbf8f5);border-color:var(--night-tint, #eadbd3)}
 .approval-editor header,.approval-order{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.approval-editor header svg{width:18px;height:18px;color:#a2362d}
+.approval-editor header svg{width:18px;height:18px;color:var(--night-accent, #a2362d)}
 .approval-order{justify-content:space-between;font-size:.84rem}.approval-order b{font-size:1.25rem;font-variant-numeric:tabular-nums}
 .approval-editor label{display:grid;grid-template-columns:5em minmax(0,1fr);align-items:center;font-size:.84rem}
-.approval-editor input{min-width:0;padding:8px;border:1px solid #b8c1b8;border-radius:8px;background:white;font:inherit}
-.approval-editor button{margin:0 6px 4px 0;padding:7px 10px;min-height:38px}.approval-editor small{color:#59645d}
+.approval-editor input{min-width:0;padding:8px;border:1px solid var(--night-control, #b8c1b8);border-radius:8px;background:var(--night-panel, white);font:inherit}
+.approval-editor button{margin:0 6px 4px 0;padding:7px 10px;min-height:38px}.approval-editor small{color:var(--night-muted, #59645d)}
 
 .shop-faq-dialog{width:min(520px,94vw);max-height:80dvh;overflow:auto;border:0;border-radius:16px;padding:16px}.shop-faq-dialog::backdrop{background:#16211955}.shop-faq-dialog header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
 </style>

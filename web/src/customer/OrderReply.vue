@@ -27,7 +27,7 @@ const refund = computed(() => {
   </article><p v-else>{{ text }}</p>
 </template>
 <style scoped>
-.receipt{width:min(335px,72vw);padding:14px;background:white;border:1px solid var(--line);border-radius:3px 14px 14px;margin-top:4px}
-.receipt header,.product{display:flex;align-items:center;gap:12px}.receipt header{justify-content:space-between}.receipt header span{color:#38624d;font-size:.8rem}.product{margin:14px 0}.product img{width:52px;height:52px;border-radius:8px}.product small{display:block;color:var(--muted)}
+.receipt{width:min(335px,72vw);padding:14px;background:var(--night-panel, white);border:1px solid var(--line);border-radius:3px 14px 14px;margin-top:4px}
+.receipt header,.product{display:flex;align-items:center;gap:12px}.receipt header{justify-content:space-between}.receipt header span{color:var(--night-green, #38624d);font-size:.8rem}.product{margin:14px 0}.product img{width:52px;height:52px;border-radius:8px}.product small{display:block;color:var(--muted)}
 .receipt dl{display:grid;grid-template-columns:auto 1fr;gap:6px;border-top:1px solid var(--line);padding-top:10px;margin:0;font-size:.83rem}.receipt dt{color:var(--muted)}.receipt dd{text-align:right;margin:0;font-variant-numeric:tabular-nums}
 </style>

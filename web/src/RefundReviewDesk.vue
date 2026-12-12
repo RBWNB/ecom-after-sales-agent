@@ -191,13 +191,13 @@ onMounted(() => run(loadQueue))
 .refund-queue-row{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
 .refund-queue-row small{overflow-wrap:anywhere;min-width:0}
 .refund-queue-row button{margin-inline-start:auto}
-.refund-queue li:has(.refund-review-detail){border-color:#b8c1b8}
+.refund-queue li:has(.refund-review-detail){border-color:var(--night-control, #b8c1b8)}
 
 .submission-record{padding:13px 0;border-top:1px solid var(--border);margin-top:10px}
 .submission-record header{display:flex;justify-content:space-between;gap:8px}
 .submission-amount{font-size:1rem;font-weight:650;font-variant-numeric:tabular-nums}
 .submission-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:10px;overflow:hidden;margin:10px 0 0}
-.submission-fields div{background:white;padding:9px 12px;min-width:0}
-.submission-fields dt{color:#526057;font-size:.78rem}.submission-fields dd{margin:3px 0 0;overflow-wrap:anywhere}
+.submission-fields div{background:var(--night-panel, white);padding:9px 12px;min-width:0}
+.submission-fields dt{color:var(--night-muted, #526057);font-size:.78rem}.submission-fields dd{margin:3px 0 0;overflow-wrap:anywhere}
 .refund-review-detail>label{padding-top:4px}.refund-review-detail textarea{min-height:76px;resize:vertical}
 </style>

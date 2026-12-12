@@ -1,6 +1,7 @@
 import { createApp } from 'vue'
 import { ElButton, ElInput, ElTag } from 'element-plus'
 import 'element-plus/theme-chalk/base.css'
+import 'element-plus/theme-chalk/dark/css-vars.css'
 import 'element-plus/theme-chalk/el-button.css'
 import 'element-plus/theme-chalk/el-input.css'
 import 'element-plus/theme-chalk/el-tag.css'

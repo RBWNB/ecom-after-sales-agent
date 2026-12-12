@@ -1,4 +1,5 @@
 <script setup>
+import ThemeToggle from '../ThemeToggle.vue'
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { ArrowRight, Box, ChatDotRound, SwitchButton, User } from '@element-plus/icons-vue'
 import { portalRequest, SESSION_ENDED } from '../portalTransport.js'
@@ -81,6 +82,7 @@ onBeforeUnmount(() => { window.removeEventListener('hashchange', route); window.
         <b>有应</b><span class="brand-divider"></span><span class="brand-service">售后服务</span>
       </a>
       <a v-if="account" href="#me" class="bar-account"><AccountAvatar :id="account.avatar_id" />{{ account.display_name }}</a>
+      <ThemeToggle />
     </div>
   </header>
   <p v-if="error" class="empty" role="alert">{{ error }} <button class="secondary" @click="load">重试</button></p>

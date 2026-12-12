@@ -124,13 +124,13 @@ onBeforeUnmount(() => { ++revision; clearInterval(timer) })
 
 <style scoped>
 .customer-refunds{display:grid;justify-items:start;gap:9px;background:transparent;border:0;margin:16px 0;min-width:0}
-h2,h3{margin:0;font-size:.88rem;font-weight:650;color:#414c44}
-p{font-size:.85rem;color:#505a53;margin:0 0 6px;overflow-wrap:anywhere}
+h2,h3{margin:0;font-size:.88rem;font-weight:650;color:var(--night-text, #414c44)}
+p{font-size:.85rem;color:var(--night-muted, #505a53);margin:0 0 6px;overflow-wrap:anywhere}
 .form-actions{display:flex;flex-wrap:wrap;gap:6px}
-button{padding:8px 12px;min-height:40px;border:1px solid #dadfd8;border-radius:9px;background:#f5f6f3;color:#37433b;font:inherit;font-size:.83rem;cursor:pointer}
+button{padding:8px 12px;min-height:40px;border:1px solid var(--night-edge, #dadfd8);border-radius:9px;background:var(--night-raised, #f5f6f3);color:var(--night-text, #37433b);font:inherit;font-size:.83rem;cursor:pointer}
 .refund-primary{background:#a2362d;color:white;border-color:#a2362d;font-weight:650}
 button:disabled{opacity:.48;cursor:default}
-form{box-sizing:border-box;display:grid;gap:10px;width:min(100%,400px);padding:14px;border:1px solid #dcdfda;border-radius:14px;background:white}
+form{box-sizing:border-box;display:grid;gap:10px;width:min(100%,400px);padding:14px;border:1px solid var(--night-edge, #dcdfda);border-radius:14px;background:var(--night-panel, white)}
 label{display:grid;gap:4px;font-size:.84rem}
-input,textarea{box-sizing:border-box;width:100%;padding:8px 10px;border:1px solid #b8c1b8;border-radius:8px;background:#fafbf9;font:inherit;color:inherit}
+input,textarea{box-sizing:border-box;width:100%;padding:8px 10px;border:1px solid var(--night-control, #b8c1b8);border-radius:8px;background:var(--night-panel, #fafbf9);font:inherit;color:inherit}
 </style>

@@ -1,4 +1,5 @@
 <script setup>
+import ThemeToggle from './ThemeToggle.vue'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ArrowLeft, ChatDotRound, Close, Document, Notebook, Plus, Shop, User } from '@element-plus/icons-vue'
 import AdminLogCenter from './AdminLogCenter.vue'
@@ -175,6 +176,7 @@ onMounted(() => perform(async () => {
           @click="view = section.id"><component :is="section.icon" />{{ section.label }}</button>
       </nav>
       <div class="topbar-meta">
+        <ThemeToggle />
         <span>{{ profile.display_name }}</span>
         <button class="quiet-button" type="button" @click="$emit('logout')">退出登录</button>
       </div>
@@ -350,7 +352,7 @@ button svg { width: 17px; height: 17px; }
 .account-list li:focus-within { background: var(--surface-2); }
 .account-copy strong { font-size: 15px; }
 .account-row small { display: block; margin-top: 4px; color: var(--text-2); font-size: 13px; }
-.account-state { display: inline-flex; gap: 7px; align-items: center; color: #24634b; font-size: 13px; }
+.account-state { display: inline-flex; gap: 7px; align-items: center; color: var(--night-green, #24634b); font-size: 13px; }
 .account-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
 .account-state.off { color: var(--text-2); }
 .account-state.off::before { background: #999d99; }
@@ -381,12 +383,12 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   overflow-wrap: anywhere;
 }
 .account-sheet::backdrop { background: rgb(24 22 20 / 36%); }
-.sheet-head { position: sticky; top: 0; background: white; padding: 12px 0; margin-right: -10px; }
+.sheet-head { position: sticky; top: 0; background: var(--night-panel, white); padding: 12px 0; margin-right: -10px; }
 .account-sheet fieldset { display: grid; gap: 14px; border: 0; min-width: 0; padding: 0; margin: 0; }
 .account-sheet label, .account-sheet select { min-width: 0; }
 .account-sheet footer { margin-top: 16px; }
 .account-sheet footer button { min-width: 82px; font-size: 14px; }
-.danger { color: #b22621; border-color: #e9b8b4; }
+.danger { color: var(--night-accent, #b22621); border-color: var(--night-accent, #e9b8b4); }
 .target-name { margin: 0 0 14px; font-weight: 600; }
 .card-sub { margin: 12px 0; color: var(--text-2); line-height: 1.65; }
 .session-rows li { padding: 0; border-top: 0; }

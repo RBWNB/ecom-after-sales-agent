@@ -1,4 +1,5 @@
 <script setup>
+import ThemeToggle from './ThemeToggle.vue'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Hide, Lock, View } from '@element-plus/icons-vue'
 import App from './App.vue'
@@ -102,6 +103,7 @@ onBeforeUnmount(() => {
   <App v-if="mode === 'demo'" />
   <main v-else-if="!ready || !mode || !profile" class="portal-entry sign-in">
     <section class="sign-in-sheet" aria-labelledby="login-heading">
+      <ThemeToggle />
       <img class="sign-in-logo" src="/project-logo-256.png" width="80" height="80" alt="">
       <h1 id="login-heading"><strong>有应</strong>登录售后工作台</h1>
       <p v-if="!ready" role="status">正在连接售后服务…</p>
@@ -141,6 +143,7 @@ onBeforeUnmount(() => {
     <main v-else-if="profile.customer_orders_enabled" class="portal-entry" role="status">正在打开我的订单…</main>
     <main v-else-if="profile.role === 'CUSTOMER' && !profile.order_id" class="portal-entry">
       <section class="portal-empty panel">
+        <ThemeToggle />
         <h1>暂无可查询的订单</h1>
         <el-button @click="logout">退出登录</el-button>
       </section>

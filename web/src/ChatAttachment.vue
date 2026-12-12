@@ -27,9 +27,9 @@ function retry() {
   </dialog>
 </template>
 <style scoped>
-.chat-photo{display:inline-grid;place-items:center;padding:3px;border:1px solid #d7ddd4;border-radius:13px;background:#fff;cursor:zoom-in;overflow:hidden}
+.chat-photo{display:inline-grid;place-items:center;padding:3px;border:1px solid var(--night-edge, #d7ddd4);border-radius:13px;background:var(--night-panel, #fff);cursor:zoom-in;overflow:hidden}
 .chat-photo img{display:block;max-width:min(55vw,215px);max-height:165px;border-radius:9px;object-fit:contain}
-.photo-fallback{display:inline-flex;gap:6px;align-items:center;padding:7px 10px;border:1px solid #d7ddd4;border-radius:9px;color:#45564a;background:#fff}
+.photo-fallback{display:inline-flex;gap:6px;align-items:center;padding:7px 10px;border:1px solid var(--night-edge, #d7ddd4);border-radius:9px;color:var(--night-muted, #45564a);background:var(--night-panel, #fff)}
 .photo-fallback svg,.photo-viewer button svg{width:17px;height:17px}
 .photo-viewer{padding:0;border:0;border-radius:15px;background:#1c241e;max-width:94vw;max-height:92dvh}
 .photo-viewer::backdrop{background:#171d19c4}

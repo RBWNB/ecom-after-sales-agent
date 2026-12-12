@@ -90,13 +90,13 @@ onBeforeUnmount(clear)
 <style scoped>
 .media-editor{display:grid;gap:8px}
 .media-actions,.media-preview{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.media-actions .quiet-button{min-height:44px;padding:0 12px;border:1px solid #d2d6d1;border-radius:9px;background:white;color:#2f3d36;font:inherit;cursor:pointer}
-.media-actions .quiet-button:hover:not(:disabled){background:#f0f3ef}
-.media-actions .quiet-button:focus-visible{outline:2px solid #476658;outline-offset:2px}
+.media-actions .quiet-button{min-height:44px;padding:0 12px;border:1px solid var(--night-control, #d2d6d1);border-radius:9px;background:var(--night-panel, white);color:var(--night-text, #2f3d36);font:inherit;cursor:pointer}
+.media-actions .quiet-button:hover:not(:disabled){background:var(--night-raised, #f0f3ef)}
+.media-actions .quiet-button:focus-visible{outline:2px solid var(--night-green, #476658);outline-offset:2px}
 .media-actions .quiet-button:disabled{opacity:.65;cursor:wait}
 .media-actions .media-save,.media-actions .media-save:hover:not(:disabled){background:#a43b30;color:white;border-color:#a43b30}
-.media-actions .media-remove,.media-error{color:#9b2b25}
-.media-preview img{width:60px;height:60px;border-radius:10px;object-fit:cover;background:#edf0eb}
-.media-preview div{min-width:0;display:grid;gap:2px}.media-preview small{color:#556158;overflow-wrap:anywhere}
+.media-actions .media-remove,.media-error{color:var(--night-accent, #9b2b25)}
+.media-preview img{width:60px;height:60px;border-radius:10px;object-fit:cover;background:var(--night-raised, #edf0eb)}
+.media-preview div{min-width:0;display:grid;gap:2px}.media-preview small{color:var(--night-muted, #556158);overflow-wrap:anywhere}
 .media-editor p{margin:0;font-size:.86rem}
 </style>

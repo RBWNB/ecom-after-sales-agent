@@ -206,22 +206,22 @@ onBeforeUnmount(stopReplay)
 .shipment header,.caption,.event,.itinerary,.shipment summary {padding:10px 14px}
 .shipment header,.shipment header span,.caption {display:flex;align-items:center;gap:6px}
 .shipment header {justify-content:space-between;font-size:.875rem}
-.shipment header strong {color:#34654c}
+.shipment header strong {color:var(--night-green, #34654c)}
 .shipment header svg,.caption svg {width:16px;height:16px}
 .mileage {display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:12px 14px 6px;font-size:.8rem;font-variant-numeric:tabular-nums}
-.mileage b {color:#97352e}
-.meter {height:4px;background:#e7e6e2;border-radius:3px;margin:0 14px;overflow:hidden}
+.mileage b {color:var(--night-accent, #97352e)}
+.meter {height:4px;background:var(--night-raised, #e7e6e2);border-radius:3px;margin:0 14px;overflow:hidden}
 .meter i {height:100%;display:block;background:#b33d32}
-.replay {min-height:44px;margin-left:14px;color:#80352e;font-size:.8rem}
+.replay {min-height:44px;margin-left:14px;color:var(--night-accent, #80352e);font-size:.8rem}
 .map-panel {position:relative;background:#f1f2e9}
 .map-viewport {aspect-ratio:410 / 356;overflow:hidden;touch-action:none;cursor:grab}
 .map-viewport.dragging {cursor:grabbing}
 .map-viewport:focus-visible {outline:3px solid var(--accent,#a44437);outline-offset:-3px}
 .route {display:block;width:100%;height:100%;user-select:none;pointer-events:none}
-.map-controls {position:absolute;right:8px;top:8px;display:flex;flex-direction:column;background:white;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.map-controls {position:absolute;right:8px;top:8px;display:flex;flex-direction:column;background:var(--night-panel, white);border:1px solid var(--line);border-radius:9px;overflow:hidden}
 .map-controls button {width:44px;height:44px;display:grid;place-items:center}
 .map-controls button + button {border-top:1px solid var(--line)}
-.map-controls button:hover:not(:disabled) {background:#f4e4dc}
+.map-controls button:hover:not(:disabled) {background:var(--night-tint, #f4e4dc)}
 .map-controls button:disabled {opacity:.4;cursor:default}
 .map-controls button:focus-visible {outline:2px solid var(--accent,#a44437);outline-offset:-3px}
 .map-controls svg {width:18px;height:18px}

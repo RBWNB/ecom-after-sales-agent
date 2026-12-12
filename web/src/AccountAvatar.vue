@@ -34,7 +34,7 @@ async function refresh() {
 
 <style scoped>
 .avatar-editor{display:flex;align-items:center;flex-wrap:wrap;gap:14px;min-width:0}
-.account-avatar{display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:50%;background:#e8eee7;color:#40594b;overflow:hidden}
+.account-avatar{display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:50%;background:var(--night-sage, #e8eee7);color:var(--night-green, #40594b);overflow:hidden}
 .account-avatar.large{width:60px;height:60px}
 .account-avatar :deep(img){width:100%;height:100%;object-fit:cover}
 .account-avatar :deep(svg){width:16px;height:16px}

@@ -1,4 +1,5 @@
 <script setup>
+import ThemeToggle from './ThemeToggle.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Headset, Tickets, Wallet, ArrowLeft, Notebook, Goods } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
@@ -435,6 +436,7 @@ watch(selectedTicketId, () => {
       <button :class="{ active: activeView === 'faqs' }" @click="activeView = 'faqs'">FAQ 维护</button>
     </nav>
       <div class="topbar-meta">
+        <ThemeToggle />
         <el-tag type="success" effect="light" round>模拟业务数据</el-tag>
         <span v-if="!profile || profile.order_id" class="order-chip">订单 {{ profile?.order_id || 'OD20261015001' }}</span>
         <template v-if="profile">
@@ -773,15 +775,15 @@ watch(selectedTicketId, () => {
 .message-row.system .bubble {background:var(--surface-2);color:var(--text-2)}
 .message-row.operator .bubble {background:var(--success-soft);border-color:var(--success-border);color:var(--text-1)}
 
-.staff-shell {max-width:1440px;background:#f7f7f5;color:#222621;--primary:#a43b30;--primary-soft:#f8eae5;--border:#e3e4df;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+.staff-shell {max-width:1440px;background:var(--night-page, #f7f7f5);color:var(--night-text, #222621);--primary:var(--night-accent, #a43b30);--primary-soft:var(--night-tint, #f8eae5);--border:var(--night-edge, #e3e4df);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
 .staff-shell .primary-button{background:#a43b30;color:white}
-.staff-sections{display:flex;flex-wrap:wrap;align-self:flex-start;gap:2px;background:#eaeae7;padding:4px;border-radius:12px}
+.staff-sections{display:flex;flex-wrap:wrap;align-self:flex-start;gap:2px;background:var(--night-raised, #eaeae7);padding:4px;border-radius:12px}
 .staff-sections button,.staff-back{display:inline-flex;align-items:center;gap:7px;padding:0 16px;min-height:42px;white-space:nowrap;background:transparent;border:0;border-radius:9px;color:inherit;cursor:pointer}
-.staff-sections svg,.staff-back svg{width:17px}.staff-sections button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #151c201a;font-weight:650}
-.staff-shell .panel{border-radius:16px;background:white}.staff-shell .tickets-layout{grid-template-columns:minmax(255px,1fr) minmax(0,2.3fr)}
-.staff-shell .review-only{grid-template-columns:1fr}.staff-welcome{margin:auto;text-align:center;padding:48px 16px;color:#68706a}.staff-welcome svg{width:36px;color:#a43b30}.staff-welcome h2{font-size:20px;color:#272c28}
+.staff-sections svg,.staff-back svg{width:17px}.staff-sections button[aria-pressed=true]{background:var(--night-panel, white);box-shadow:0 1px 4px #151c201a;font-weight:650}
+.staff-shell .panel{border-radius:16px;background:var(--night-panel, white)}.staff-shell .tickets-layout{grid-template-columns:minmax(255px,1fr) minmax(0,2.3fr)}
+.staff-shell .review-only{grid-template-columns:1fr}.staff-welcome{margin:auto;text-align:center;padding:48px 16px;color:var(--night-muted, #68706a)}.staff-welcome svg{width:36px;color:var(--night-accent, #a43b30)}.staff-welcome h2{font-size:20px;color:var(--night-text, #272c28)}
 .staff-shell .handoff-queue{padding:20px}.staff-shell .handoff-queue article{display:grid;grid-template-columns:1fr auto}.handoff-queue article small,.handoff-queue article p{grid-column:1/-1}.handoff-queue article button{justify-self:start}
-.staff-shell .operator-chat{display:flex;flex-direction:column;padding:20px;min-height:430px;gap:8px}.operator-chat ul{flex:1;min-height:110px;max-height:42vh}.operator-chat li{align-self:flex-start;max-width:86%}.operator-chat li.AGENT{align-self:flex-end;background:#f8eae5}.operator-chat li.SYSTEM{align-self:center;color:#69706b;background:transparent;border:0}.operator-chat li.SYSTEM strong{display:none}
+.staff-shell .operator-chat{display:flex;flex-direction:column;padding:20px;min-height:430px;gap:8px}.operator-chat ul{flex:1;min-height:110px;max-height:42vh}.operator-chat li{align-self:flex-start;max-width:86%}.operator-chat li.AGENT{align-self:flex-end;background:var(--night-tint, #f8eae5)}.operator-chat li.SYSTEM{align-self:center;color:var(--night-muted, #69706b);background:transparent;border:0}.operator-chat li.SYSTEM strong{display:none}
 .staff-shell .operator-chat details{margin:0;padding:8px 0;border-bottom:1px solid var(--border)}.operator-chat summary{cursor:pointer}.operator-chat .end-room{align-self:flex-end}.staff-back{display:none}
 @media(max-width:760px){.staff-shell .tickets-layout{display:block;min-height:0}.staff-shell .ticket-queue{min-height:0;max-height:none}.staff-shell .ticket-detail{min-height:0}.staff-shell .tickets-layout:not(.mobile-detail):not(.review-only) .ticket-detail,.staff-shell .mobile-detail .ticket-queue{display:none}.staff-back{display:inline-flex}.staff-shell .operator-chat{padding:12px}.staff-sections{align-self:stretch}.staff-sections button{flex:1;justify-content:center;padding:0 7px}}
 
@@ -799,17 +801,17 @@ watch(selectedTicketId, () => {
 .staff-inbox .ticket-detail-body{overflow:hidden}
 .staff-inbox .operator-chat{flex:1;min-height:0;gap:0;padding:0;border:0;overflow:hidden}
 .staff-inbox .room-bar{padding:12px 16px;border-bottom:1px solid var(--border);flex:0 0 auto}
-.room-bar>div{margin-right:auto}.room-bar small{color:#52665a}
+.room-bar>div{margin-right:auto}.room-bar small{color:var(--night-muted, #52665a)}
 .staff-inbox .end-room{align-self:center}
-.staff-inbox .operator-chat ul{min-height:0;max-height:none;margin:0;padding:16px;overflow-y:auto;background:#f8f8f6}
-.staff-inbox .operator-chat form{flex:0 0 auto;margin:0;padding:12px 16px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--border);background:white}
+.staff-inbox .operator-chat ul{min-height:0;max-height:none;margin:0;padding:16px;overflow-y:auto;background:var(--night-page, #f8f8f6)}
+.staff-inbox .operator-chat form{flex:0 0 auto;margin:0;padding:12px 16px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--border);background:var(--night-panel, white)}
 .room-tools{width:min(450px,94vw);max-height:80dvh;overflow:auto;border:1px solid var(--border);border-radius:16px;padding:20px;color:inherit}
 .room-tools::backdrop{background:#19201955}.room-tools header{justify-content:space-between}
 .tools-group{border-top:1px solid var(--border);margin-top:16px;padding-top:12px}.tools-group h3{margin:0 0 10px;font-size:15px}
 .tools-actions{display:flex;flex-wrap:wrap;gap:8px}.tools-group p{overflow-wrap:anywhere;line-height:1.55}
 @media(max-width:760px){.staff-inbox .room-bar,.staff-inbox .operator-chat form{padding:8px 12px}.room-tools{margin:auto auto 0;width:100%;border-radius:16px 16px 0 0}}
 .staff-avatar-button{display:inline-flex;align-items:center;gap:8px}
-.staff-avatar-dialog{width:min(420px,calc(100% - 32px));box-sizing:border-box;border:1px solid #e3e4df;border-radius:16px;padding:18px;color:#222621;background:white}
+.staff-avatar-dialog{width:min(420px,calc(100% - 32px));box-sizing:border-box;border:1px solid var(--night-edge, #e3e4df);border-radius:16px;padding:18px;color:var(--night-text, #222621);background:var(--night-panel, white)}
 .staff-avatar-dialog::backdrop{background:#22262170}
 .staff-avatar-dialog header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
 .staff-avatar-dialog h2{margin:0;font-size:1.125rem}

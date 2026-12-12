@@ -41,5 +41,5 @@ onMounted(refresh)
   </section>
 </template>
 <style scoped>
-.address-review{width:min(880px,100%);margin:0 auto;padding:24px;box-sizing:border-box}.address-review header{display:flex;align-items:center;justify-content:space-between}.address-review article{border-top:1px solid #ddd;padding:16px 0}.address-review small{display:block;margin-top:4px}.address-review button{margin-right:6px}.address-review label{display:block;margin-bottom:8px}.address-review input{margin-left:8px}
+.address-review{width:min(880px,100%);margin:0 auto;padding:24px;box-sizing:border-box}.address-review header{display:flex;align-items:center;justify-content:space-between}.address-review article{border-top:1px solid var(--night-edge, #ddd);padding:16px 0}.address-review small{display:block;margin-top:4px}.address-review button{margin-right:6px}.address-review label{display:block;margin-bottom:8px}.address-review input{margin-left:8px}
 </style>

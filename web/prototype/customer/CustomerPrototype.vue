@@ -1,4 +1,5 @@
 <script setup>
+import ThemeToggle from '../../src/ThemeToggle.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ArrowRight, Box, ChatDotRound, Document, SwitchButton, User } from '@element-plus/icons-vue'
 import { orders, shops } from './orders.js'
@@ -73,6 +74,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', syncRoute))
     <div class="bar-inner">
       <a class="brand" href="#orders" aria-label="有应售后，返回我的订单"><img class="brand-icon" src="/project-logo-256.png" alt=""><b>有应</b><span class="brand-divider"></span><span class="brand-service">售后服务</span></a>
       <div class="bar-account"><span class="demo-mark">模拟体验</span><a href="#me"><span class="initial">林</span><span class="account-name">小林</span></a></div>
+      <ThemeToggle />
     </div>
   </header>
 
