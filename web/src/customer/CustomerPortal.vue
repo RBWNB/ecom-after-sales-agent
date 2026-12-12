@@ -1,5 +1,5 @@
 <script setup>
-import { vGlide } from '../motion.js'
+import { vGlide, vAmount } from '../motion.js'
 import ThemeToggle from '../ThemeToggle.vue'
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { ArrowRight, Shop, ShoppingCart, Box, ChatDotRound, SwitchButton, User } from '@element-plus/icons-vue'
@@ -42,7 +42,7 @@ async function refreshCart() {
   }
 }
 
-async function updateCart(change) {
+async function updateCart(change, onAdded) {
   if (busy.value || !cart.value) return
   busy.value = true
   requestId++
@@ -57,7 +57,7 @@ async function updateCart(change) {
       location.hash = 'orders'
       hash.value = 'orders'
       notice.value = '模拟支付成功，已生成 ' + Object.keys(change.versions).length + ' 笔订单。'
-    } else if (tab.value === 'mall') notice.value = '已加入购物车'
+    } else if (tab.value === 'mall') onAdded?.()
   } catch (e) {
     notice.value = e.status === 409 ? '购物车或商品已变化，请重新核对。'
       : e.status === 422 ? '模拟余额不足，请减少购买数量。'
@@ -152,7 +152,7 @@ onBeforeUnmount(() => { window.removeEventListener('hashchange', route); window.
   <p v-if="error" class="empty" role="alert">{{ error }} <button class="secondary" @click="load">重试</button></p>
   <p v-if="!ready && !error" class="empty" role="status">正在读取本人订单…</p>
   <div v-if="ready" class="shell" :data-returning="returning || undefined" :class="{ 'chat-shell': active }">
-    <aside class="rail"><nav v-glide="tab" aria-label="顾客服务导航"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :class="{ active: tab === n.id }" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" class="count">{{ cartCount }}</b></a></nav>
+    <aside class="rail"><nav v-glide="tab" aria-label="顾客服务导航"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :class="{ active: tab === n.id }" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" v-amount="cartCount" class="count">{{ cartCount }}</b></a></nav>
       <div v-if="contacts.length" class="rail-recents"><h2>最近联系</h2><button v-for="c in contacts" :key="c.order.shop" class="rail-shop" @click="choose(c.order,c.thread_id)"><span class="seal" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span>{{ c.order.shopName }}</button></div>
     </aside>
     <ShoppingDesk v-if="tab === 'mall' || tab === 'cart'" :tab="tab" :cart="cart" :busy="busy"
@@ -181,7 +181,7 @@ onBeforeUnmount(() => { window.removeEventListener('hashchange', route); window.
       </section>
     </main>
   </div>
-  <nav v-if="ready && !active" class="tabbar" aria-label="手机导航"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" class="count">{{ cartCount }}</b></a></nav>
+  <nav v-if="ready && !active" class="tabbar" aria-label="手机导航"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" v-amount="cartCount" class="count">{{ cartCount }}</b></a></nav>
 </template>
 
 <style scoped>

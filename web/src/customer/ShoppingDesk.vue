@@ -1,5 +1,6 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { play, vAmount } from '../motion.js'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Box, Delete, Minus, Plus, Shop, ShoppingCart } from '@element-plus/icons-vue'
 import ManagedImage from '../ManagedImage.vue'
 
@@ -45,6 +46,59 @@ function toggle(rows, value) {
 function change(p, quantity) {
   emit('update', { product: p.product_id, quantity })
 }
+const flight = ref(null)
+const added = ref(false)
+let hideTimer
+function clearFeedback() {
+  clearTimeout(hideTimer)
+  added.value = false
+  flight.value?.getAnimations?.().forEach(animation => animation.cancel())
+}
+onBeforeUnmount(clearFeedback)
+watch(() => props.tab, clearFeedback)
+
+function add(p, button) {
+  clearFeedback()
+  emit('update', { product: p.product_id, quantity: p.quantity + 1 }, async () => {
+    if (!button.isConnected) return
+    added.value = true
+    hideTimer = setTimeout(() => { added.value = false }, 1600)
+    await nextTick()
+    if (!flight.value || !button.isConnected) return
+
+    // 优先飞向可见导航角标。滚动到页面下方且没有可见目标时仅反馈数量。
+    const center = el => {
+      const box = el.getBoundingClientRect()
+      if (box.width && box.top >= 0 && box.bottom <= innerHeight) {
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+      }
+    }
+    const from = center(button)
+    const to = [...document.querySelectorAll('.tabbar .count, .rail .count, .shopping .heading svg')]
+      .map(center).find(Boolean)
+    if (!from || !to) return
+    const point = (x, y) => `${x - 13}px ${y - 13}px`
+    play(flight.value, [
+      { translate: point(from.x, from.y), opacity: 1, scale: .82 },
+      { translate: point((from.x + to.x) / 2, Math.max(16, (from.y + to.y) / 2 - 56)), opacity: 1, scale: 1, offset: .5 },
+      { translate: point(to.x, to.y), opacity: 0, scale: .48 },
+    ], 420)
+  })
+}
+
+// 删除由服务端确认后才收拢，退出中的控件不能再次触发操作。
+function collapse(el, done) {
+  if (el.classList.contains('empty')) return done()
+  el.inert = true
+  el.style.overflow = 'hidden'
+  const animation = play(el, [
+    { height: el.offsetHeight + 'px', opacity: 1 },
+    { opacity: 0, offset: .65 },
+    { height: '0px', paddingBlock: '0px', borderBlockWidth: '0px', opacity: 0 },
+  ], 210)
+  if (animation) animation.finished.then(done, done)
+  else done()
+}
 function confirmRemoval(p) {
   pendingRemoval.value = p
   dialog.value.showModal()
@@ -68,10 +122,14 @@ watch([() => props.cart, () => props.tab], () => {
       <a v-if="tab === 'cart'" href="#mall">继续逛逛</a>
       <a v-else href="#cart"><ShoppingCart />购物车</a>
     </div>
+    <Teleport to="body">
+      <span v-if="tab === 'mall'" ref="flight" aria-hidden="true" class="cart-flight">+1</span>
+      <p v-if="added" role="status" class="added"><ShoppingCart />已加入购物车</p>
+    </Teleport>
     <p v-if="notice" role="status">{{ notice }}</p>
     <div v-if="!cart" class="empty">{{ failed ? '商品和余额暂时无法读取' : '正在加载…' }} <button v-if="failed" class="secondary" @click="emit('refresh')">重新读取</button></div>
     <section v-else-if="tab === 'mall'" class="catalog">
-      <article v-for="p in listed" :key="p.product_id">
+      <article v-for="(p, index) in listed" :style="{ '--delay': Math.min(index, 6) * 32 + 'ms' }" :key="p.product_id">
         <ManagedImage :src="source(p)" :fallback="photos[p.photo_key]" :alt="p.name"><Box /></ManagedImage>
         <div class="info">
           <small>{{ p.shop_name }}</small>
@@ -80,38 +138,42 @@ watch([() => props.cart, () => props.tab], () => {
         </div>
         <footer>
           <strong>¥{{ p.price }}</strong>
-          <button class="add" :aria-label="'加入购物车 ' + p.name" :disabled="busy || p.quantity >= 99" @click="change(p, p.quantity + 1)">
-            <Plus /><span v-if="p.quantity">{{ p.quantity }}</span>
+          <button class="add" :aria-label="'加入购物车 ' + p.name" :disabled="busy || p.quantity >= 99" @click="add(p, $event.currentTarget)">
+            <Plus /><span v-if="p.quantity" v-amount="p.quantity">{{ p.quantity }}</span>
           </button>
         </footer>
       </article>
       <p v-if="!listed.length">暂无上架商品</p>
     </section>
-    <div v-else-if="!items.length" class="empty"><ShoppingCart /><h2>购物车还是空的</h2><a href="#mall" class="contact">去逛商城</a></div>
     <template v-else>
-      <section v-for="group in groups" :key="group.id" class="store">
-        <label>
-          <input type="checkbox" :checked="checked(group.rows)" :disabled="!group.rows.some(p => p.listed)"
-            @change="toggle(group.rows, $event.target.checked)">
-          <Shop />{{ group.name }}
-        </label>
-        <article v-for="p in group.rows" :key="p.product_id" class="row">
-          <label><input v-model="selected" type="checkbox" :value="p.product_id" :aria-label="'选择 ' + p.name" :disabled="!p.listed"></label>
-          <ManagedImage :src="source(p)" :fallback="photos[p.photo_key]" :alt="p.name"><Box /></ManagedImage>
-          <div class="details"><h2>{{ p.name }}</h2><small>{{ p.variant }}</small></div>
-          <strong>{{ p.listed ? '¥' + p.price : '已下架' }}</strong>
-          <div class="stepper">
-            <button :disabled="busy || !p.listed || p.quantity <= 1" :aria-label="'减少 ' + p.name" @click="change(p, p.quantity - 1)"><Minus /></button>
-            {{ p.quantity }}
-            <button :disabled="busy || !p.listed || p.quantity >= 99" :aria-label="'增加 ' + p.name" @click="change(p, p.quantity + 1)"><Plus /></button>
-          </div>
-          <button class="remove" :aria-label="'删除 ' + p.name" :disabled="busy" @click="confirmRemoval(p)"><Delete /></button>
-        </article>
-      </section>
-      <footer class="summary">
+      <TransitionGroup :css="false" @leave="collapse">
+        <div v-if="!items.length" key="empty-cart" class="empty"><ShoppingCart /><h2>购物车还是空的</h2><a href="#mall" class="contact">去逛商城</a></div>
+        <section v-for="group in groups" :key="'shop-' + group.id" class="store">
+          <label>
+            <input type="checkbox" :checked="checked(group.rows)" :disabled="!group.rows.some(p => p.listed)"
+              @change="toggle(group.rows, $event.target.checked)">
+            <Shop />{{ group.name }}
+          </label>
+          <TransitionGroup :css="false" @leave="collapse">
+            <article v-for="p in group.rows" :key="p.product_id" class="row">
+              <label><input v-model="selected" type="checkbox" :value="p.product_id" :aria-label="'选择 ' + p.name" :disabled="!p.listed"></label>
+              <ManagedImage :src="source(p)" :fallback="photos[p.photo_key]" :alt="p.name"><Box /></ManagedImage>
+              <div class="details"><h2>{{ p.name }}</h2><small>{{ p.variant }}</small></div>
+              <strong>{{ p.listed ? '¥' + p.price : '已下架' }}</strong>
+              <div class="stepper">
+                <button :disabled="busy || !p.listed || p.quantity <= 1" :aria-label="'减少 ' + p.name" @click="change(p, p.quantity - 1)"><Minus /></button>
+                <span v-amount="p.quantity">{{ p.quantity }}</span>
+                <button :disabled="busy || !p.listed || p.quantity >= 99" :aria-label="'增加 ' + p.name" @click="change(p, p.quantity + 1)"><Plus /></button>
+              </div>
+              <button class="remove" :aria-label="'删除 ' + p.name" :disabled="busy" @click="confirmRemoval(p)"><Delete /></button>
+            </article>
+          </TransitionGroup>
+        </section>
+      </TransitionGroup>
+      <footer v-if="items.length" class="summary">
         <label><input type="checkbox" :checked="checked(available)" :disabled="!available.length" @change="toggle(available, $event.target.checked)">全选</label>
-        <div><small>合计</small> <strong>{{ money(total) }}</strong></div>
-        <button class="pay" :disabled="busy || !count" @click="pendingRemoval = null; dialog.showModal()">去结算 ({{ count }})</button>
+        <div><small>合计</small> <strong v-amount="total">{{ money(total) }}</strong></div>
+        <button class="pay" :class="{ 'has-selection': count > 0 }" :disabled="busy || !count" @click="pendingRemoval = null; dialog.showModal()">去结算 ({{ count }})</button>
       </footer>
     </template>
     <dialog ref="dialog" aria-labelledby="confirm-heading">
@@ -235,4 +297,45 @@ dialog footer { margin-top: 22px; }
   .row strong { grid-column: 3 / 5; }
   .stepper { grid-column: 3 / 5; grid-row: 3; }
 }
+.row:has(input:checked) { background-color: color-mix(in srgb, var(--accent) 4%, transparent); }
+.stepper span { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+.summary strong { display: inline-block; transform-origin: right center; }
+.cart-flight, .added {
+  position: fixed;
+  pointer-events: none;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 30px;
+  font-weight: 600;
+}
+.cart-flight {
+  top: 0; left: 0; width: 26px; height: 26px; opacity: 0;
+  color: var(--night-action, white); background: var(--accent); font-size: .8rem;
+}
+.added {
+  left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom));
+  gap: 8px; padding: 10px 18px; white-space: nowrap;
+  background: var(--ink); color: var(--paper); font-size: .875rem;
+  box-shadow: 0 5px 18px #151c2024;
+}
+.added svg { width: 18px; }
+@media (prefers-reduced-motion: no-preference) {
+  .catalog article { animation: reveal 260ms var(--yy-ease) var(--delay) backwards; }
+  .added { animation: reveal var(--yy-content) var(--yy-ease), dismiss 180ms 1420ms ease-in forwards; }
+  .store, .summary { animation: reveal var(--yy-content) var(--yy-ease); }
+  .add span, input:checked, .summary .pay.has-selection { animation: settle 220ms var(--yy-ease); }
+  .row { transition: background-color var(--yy-control); }
+  @media (hover:hover) and (pointer:fine) {
+    .catalog article { transition: translate var(--yy-content) var(--yy-ease), box-shadow var(--yy-content); }
+    .catalog article:hover { translate: 0 -3px; box-shadow: 0 9px 22px #151c2014; }
+    .catalog img { transition: scale 350ms var(--yy-ease); }
+    .catalog article:hover img { scale: 1.025; }
+    .remove:enabled:hover { color: var(--accent); }
+  }
+}
+@keyframes dismiss { to { opacity: 0; translate: 0 4px; } }
+@keyframes reveal { from { opacity: .25; translate: 0 9px; } }
+@keyframes settle { from { scale: .9; } 65% { scale: 1.04; } to { scale: 1; } }
 </style>

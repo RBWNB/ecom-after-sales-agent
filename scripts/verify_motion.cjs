@@ -19,14 +19,20 @@ async function screen(browser, role, mobile = false, reduced = false) {
   await page.addInitScript(() => {
     const animate = Element.prototype.animate
     window.productFlights = 0
+    window.addFlights = 0
     Element.prototype.animate = function (...args) {
       const animation = animate.apply(this,args)
       if (this.matches('.context-strip img')) window.productFlights++
+      if (this.matches('.cart-flight')) window.addFlights++
       return animation
     }
   })
   page.setDefaultTimeout(4000)
   page.on('pageerror', e => errors.push(e.message))
+  const cart = {revision:1,balance:'1000.00',products:orders.map((o,i)=>({
+    product_id:String(i),shop_id:o.shop_id,shop_name:o.shop_name,photo_key:o.photo_key,
+    name:o.item_name,price:o.amount,listed:true,quantity:0,version:1,
+  }))}
   await page.routeWebSocket('**/*', () => {})
   await page.route('**/*', route => {
     const req = route.request()
@@ -37,6 +43,15 @@ async function screen(browser, role, mobile = false, reduced = false) {
       return file.startsWith(dist + path.sep) ? route.fulfill({path:file}) : route.abort()
     }
     if (role === 'login' && p === '/api/auth/me') return route.fulfill({status:401})
+    if (p === '/api/customer/cart') {
+      if (req.method() === 'POST') {
+        const change = req.postDataJSON()
+        if (change.product === '1') return route.fulfill({status:409,json:{}})
+        cart.products[0].quantity = change.quantity
+        cart.revision++
+      }
+      return route.fulfill({json:cart})
+    }
     const fixtures = {
       '/api/auth/mode':{mode:'sa-token'},
       '/api/auth/me':{id:'test',role,display_name:'演示',shop_id:'demo',shop_mode:true,customer_orders_enabled:role==='CUSTOMER'},
@@ -88,6 +103,31 @@ async function checkCustomer(browser, mobile, reduced) {
   if (reduced) assert.equal(await page.evaluate(()=>document.getAnimations().filter(a=>a.animationName?.startsWith('yy-')).length),0)
   await page.close()
 }
+async function checkShopping(browser, mobile, reduced) {
+  const page = await screen(browser,'CUSTOMER',mobile,reduced)
+  const nav = mobile ? '.tabbar' : '.rail'
+  await page.locator(nav + ' a[href="#mall"]').click()
+  await button(page,'加入购物车 耳机').click()
+  await page.getByText('购物车或商品已变化，请重新核对。').waitFor()
+  assert.equal(await page.evaluate(()=>window.addFlights),0)
+  await button(page,'加入购物车 机械键盘').click()
+  await page.getByText('已加入购物车').waitFor()
+  assert.equal(await page.evaluate(()=>window.addFlights),reduced ? 0 : 1)
+  await page.locator(nav + ' a[href="#cart"]').click()
+  await page.getByLabel('选择 机械键盘').check()
+  await button(page,'增加 机械键盘').click()
+  await page.locator('.summary strong').getByText('¥198.00').waitFor()
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
+  await button(page,'减少 机械键盘').click()
+  await page.locator('.summary strong').getByText('¥99.00').waitFor()
+  await button(page,'删除 机械键盘').click()
+  await button(page,'取消').click()
+  await button(page,'删除 机械键盘').click()
+  await button(page,'确认删除').click()
+  await page.getByText('购物车还是空的').waitFor()
+  await page.locator('.store').waitFor({state:'detached'})
+  await page.close()
+}
 async function main() {
   const browser = await chromium.launch({channel:'chrome',headless:true})
   try {
@@ -101,6 +141,9 @@ async function main() {
     await checkCustomer(browser,false,false)
     await checkCustomer(browser,true,false)
     await checkCustomer(browser,false,true)
+    await checkShopping(browser,false,false)
+    await checkShopping(browser,true,false)
+    await checkShopping(browser,true,true)
     const admin = await screen(browser,'ADMIN')
     await button(admin,'新建账号').click()
     await admin.locator('.account-sheet[open]').waitFor()
@@ -120,7 +163,7 @@ async function main() {
     }
     await staff.close()
     assert.deepEqual(errors,[])
-    console.log('Motion checks passed: login, theme, customer, mobile, reduced motion, admin and agent.')
+    console.log('Motion checks passed: login, theme, customer, shopping, mobile, reduced motion, admin and agent.')
   } finally { await browser.close() }
 }
 main().catch(error=>{console.error(error);process.exitCode=1})

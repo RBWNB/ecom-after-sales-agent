@@ -25,7 +25,7 @@ if (import.meta.hot) import.meta.hot.dispose(() => {
   window.removeEventListener('youying:toggle-theme', stopAll, true)
 })
 
-function play(el, frames, duration) {
+export function play(el, frames, duration) {
   if (!enabled() || !el?.animate) return
   stop(el)
   const animation = el.animate(frames, { duration, easing: 'cubic-bezier(.2,.78,.22,1)' })
@@ -33,6 +33,7 @@ function play(el, frames, duration) {
   animation.onfinish = animation.oncancel = () => {
     if (running.get(el) === animation) running.delete(el)
   }
+  return animation
 }
 
 function arrive(el, x, y, duration) {
@@ -121,4 +122,17 @@ export const vGlide = {
     next.style.setProperty('--glide-width', String(prior.box.width / box.width))
     next.setAttribute('data-glide', '')
   },
+}
+
+// 只显示已确认的新值，增减方向由旧值决定，不插值金额。
+export const vAmount = {
+  updated(el, { value, oldValue }) {
+    if (value === oldValue || !enabled()) return
+    play(el, [
+      { translate: value > oldValue ? '0 5px' : '0 -5px', opacity: .45, scale: .96 },
+      { translate: '0 0', opacity: 1, scale: 1.07, offset: .62 },
+      { translate: '0 0', opacity: 1, scale: 1 },
+    ], 230)
+  },
+  beforeUnmount: stop,
 }
