@@ -16,6 +16,9 @@ from after_sales_agent.tool_registry import Effect, ToolSpec
 from after_sales_agent.business_routing import user_requested_human, user_requested_refund_check
 from langchain_core.messages import HumanMessage
 
+# 临时预览只进入当前 SSE，最终核验答复单独写入公开历史。
+reply_preview = ContextVar("reply_preview", default=None)
+model_progress = ContextVar("model_progress", default=None)
 order_lookup_only = ContextVar("order_lookup_only", default=False)
 storefront_resume = ContextVar("storefront_resume", default=False)
 storefront_chat = ContextVar("storefront_chat", default=False)

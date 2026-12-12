@@ -63,6 +63,8 @@ async function load() {
       id: o.order_id, shopRegistered: !!o.shop_id, shop: o.shop_id || 'legacy/' + o.order_id, shopName: o.shop_name || '历史订单（店铺未登记）',
       name: o.item_name, price: o.amount, status: labels[o.order_status] || o.order_status, variant: o.variant || '',
       date: o.paid_date, day: o.paid_date,
+      shipment: o.logistics_status ? {order_id:o.order_id, logistics_status:o.logistics_status,
+        last_event_summary:o.last_event_summary, last_event_at:o.last_event_at} : null,
       photo: account.value.media_enabled && o.image_id
         ? '/api/customer/orders/' + encodeURIComponent(o.order_id) + '/image?v=' + encodeURIComponent(o.image_id) : '',
       photoFallback: photos[o.photo_key],

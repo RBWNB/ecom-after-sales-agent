@@ -710,16 +710,24 @@ def build_graph(
             fallback = _direct_fact_answer(state.get("order_id"), current_results)
             events = []
             if fallback:
-                result = await shop_chat.invoke_chat(adapter, state, shop_chat.REPLY, [])
+                result = await shop_chat.invoke_chat(adapter, state, shop_chat.REPLY, [], facts=current_results)
                 events.append(chat_event(result, "根据本轮查询生成答复", []))
-                content = shop_chat.render_reply(result, current_results, fallback)
-                if content == fallback:
+                content = shop_chat.format_receipt(shop_chat.safe_text(result), current_results, "")
+                if not content:
+                    content = shop_chat.format_receipt("{结果}", current_results, fallback)
                     events.append(_event("plan_validated", reason_code="verified_summary",
                                          summary="使用核验后的查询摘要"))
             else:
                 content = "这次没能核对完整的订单信息，请稍后再试。"
+            reply = _event("assistant_message", content=content, citations=[])
+            if fallback and "query_logistics" not in current_results:
+                order = current_results["query_order"]
+                reply["order_receipt"] = {
+                    "order_id": order["order_id"], "item_name": order["item"], "order_status": order["status"],
+                    "paid_at": order["paid_at"], "amount": f"{order['paid_amount']:.2f}",
+                }
             return {"messages": [AIMessage(content=content)], "final_answer": content,
-                    "task_status": "COMPLETED", "events": [*events, _event("assistant_message", content=content, citations=[])]}
+                    "task_status": "COMPLETED", "events": [*events, reply]}
         conclusion = followup_policy_response(state, citations, faq_status)
         if not conclusion and current_status == "not_required":
             conclusion = (deterministic_policy_conclusion(state, citations, faq_status)

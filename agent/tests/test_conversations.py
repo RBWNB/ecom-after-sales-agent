@@ -200,6 +200,30 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("idempotency_key", encoded)
         self.assertNotIn("private-preview-", encoded)
 
+    async def test_store_preview_reaches_sse_only(self):
+        from after_sales_agent.execution import model_progress, storefront_chat
+        from after_sales_agent.models import ModelResult
+        adapter = MockModelAdapter()
+        adapter.provider = "failover"
+
+        async def stream_greeting(messages, tools):
+            model_progress.get()("您好，")
+            return ModelResult(AIMessage(content="您好，想问什么？"), "offline", "test",
+                               adapter.capabilities, {}, "stop")
+
+        adapter.invoke = stream_greeting
+        self.service.graph = build_graph(adapter, self.saver, faq_retriever=EmptyRetriever(), session_store=self.store)
+        thread = await self.create()
+        token = storefront_chat.set(True)
+        try:
+            events = await self.chat(thread, "你好")
+        finally:
+            storefront_chat.reset(token)
+        self.assertEqual([e["content"] for e in events if e["type"] == "assistant_preview"], ["您好，"])
+        detail = await self.detail(thread)
+        self.assertNotIn("assistant_preview", [e["type"] for e in detail["events"]])
+        self.assertEqual(detail["messages"][-1]["text"], "您好，想问什么？")
+
     async def test_direct_lookup_uses_current_java_facts_without_model_calls(self):
         adapter = MockModelAdapter()
         adapter.plan = AsyncMock(wraps=adapter.plan)

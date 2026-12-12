@@ -12,7 +12,7 @@ from langchain_core.messages import HumanMessage
 from langgraph.types import Command, Overwrite
 
 from after_sales_agent.call_logging import call_context
-from after_sales_agent.execution import execution_window, order_lookup_only, storefront_chat
+from after_sales_agent.execution import execution_window, order_lookup_only, storefront_chat, reply_preview
 from after_sales_agent.business_routing import requested_ticket_kind
 from after_sales_agent.graph import approval_has_pending_complaint, has_pending_interrupt, stream_graph
 from after_sales_agent.history_projection import project_approval, project_operation
@@ -404,6 +404,11 @@ class Conversations:
                 saved = await self.store.append_events(thread_id, [clean], owner_id=owner)
                 for value in saved:
                     await queue.put(value)
+            def preview(text):
+                queue.put_nowait({"type": "assistant_preview", "thread_id": thread_id,
+                                  "turn_id": turn_id, "content": safe_value(text)})
+
+            preview_token = reply_preview.set(preview if storefront_chat.get() else None)
             try:
                 with execution_window(), call_context(agent_thread_id=thread_id, turn_id=turn_id,
                                                       observe_call=observe_call if report else None):
@@ -417,6 +422,7 @@ class Conversations:
                 await publish({"type": "error", "error_code": "execution_interrupted",
                                "summary": "执行中断，请读取会话状态核对结果"})
             finally:
+                reply_preview.reset(preview_token)
                 try:
                     snapshot = await self.graph.aget_state(self.config(thread_id))
                     values = snapshot.values or {}

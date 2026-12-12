@@ -439,6 +439,7 @@ async function main() {
       assert.equal(chats.at(-1), text)
     }
     await typeLookup('查物流')
+    await page.getByRole('article',{name:'模拟物流地图'}).waitFor()
     await typeLookup('查询订单状态')
     await page.locator('.order-inspector').getByRole('button',{name:/键盘/}).click()
     await page.locator('.context-strip strong').filter({hasText:'键盘'}).waitFor()
@@ -475,7 +476,7 @@ async function main() {
     await phone.getByRole('button',{name:'本店订单'}).click()
     await phone.getByRole('dialog').getByRole('button',{name:/耳机/}).click()
     await phone.locator('.line.assistant').filter({hasText:'329'}).last().waitFor()
-    await ask(phone,'查物流',/物流|签收|DELIVERED/)
+    await phone.getByRole('button',{name:'查物流',exact:true}).click()
     const map = phone.locator('.shipment')
     await map.locator('.map-hint').filter({hasText:'杭州'}).waitFor()
     const track = map.locator('.route')

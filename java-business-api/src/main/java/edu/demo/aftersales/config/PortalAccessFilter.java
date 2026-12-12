@@ -74,6 +74,7 @@ public class PortalAccessFilter implements WebFilter {
         if (!under(path, "/api")) {
             return chain.filter(exchange);
         }
+        exchange.getResponse().getHeaders().set("X-Request-Id", exchange.getRequest().getId());
         exchange.getResponse().getHeaders().setCacheControl("no-store");
         if (HttpMethod.GET.equals(method) && "/api/auth/mode".equals(path)) {
             return chain.filter(exchange);

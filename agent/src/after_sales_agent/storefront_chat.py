@@ -2,7 +2,7 @@
 import re
 
 from after_sales_agent.business_routing import resolve_business_plan
-from after_sales_agent.execution import bounded
+from after_sales_agent.execution import bounded, model_progress, reply_preview
 from after_sales_agent.memory import build_model_context
 from after_sales_agent.models import TOOLS
 
@@ -38,13 +38,40 @@ def required_reads(query):
     return [name for name in route.required_business_tools if name in {"query_order", "query_logistics"}]
 
 
-async def invoke_chat(adapter, state, prompt, tools):
+async def invoke_chat(adapter, state, prompt, tools, *, facts=None):
     """使用已有历史隔离和调用期限，失败时交给本地查询或摘要。"""
+    emit = reply_preview.get()
+    previous = ""
+
+    def progress(content):
+        nonlocal previous
+        # 只预览完整且通过检查的句子。工具参数、半截占位符及思考字段不发给浏览器。
+        if not content:
+            previous = ""
+            emit("")
+            return
+        if len(content) > 120:
+            return
+        end = max(content.rfind(char) for char in "。！？!?，,")
+        if facts and "{结果}" in content:
+            end = max(end, content.index("{结果}") + len("{结果}") - 1)
+        prefix = content[:end+1].strip()
+        if facts:
+            prefix = format_receipt(prefix, facts, "")
+        elif CLAIM.search(prefix):
+            return
+        if prefix and prefix != previous:
+            previous = prefix
+            emit(prefix)
+
+    token = model_progress.set(progress if emit and not tools else None)
     try:
         context = build_model_context(prompt, state["messages"], summary=state.get("memory_summary"), tools=tools)
         return await bounded(adapter.invoke(context, tools))
     except Exception:
         return None
+    finally:
+        model_progress.reset(token)
 
 
 def read_proposals(result, tools):
@@ -65,10 +92,7 @@ def safe_text(result):
     return text if len(text) <= 120 and not result.message.invalid_tool_calls else ""
 
 
-def render_reply(result, facts, fallback):
-    text = safe_text(result)
-    if text.count("{结果}") != 1:
-        return fallback
+def format_receipt(text, facts, fallback):
     order = facts["query_order"]
     logistics = facts.get("query_logistics")
     if logistics:
@@ -81,6 +105,8 @@ def render_reply(result, facts, fallback):
         status = {"DELIVERED": "已签收", "WAITING_FOR_DELIVERY": "待收货", "CANCELLED": "已取消"}.get(
             order["status"], order["status"])
         outcome = f"这笔订单的状态是{status}。"
+    if text.count("{结果}") != 1:
+        return fallback
     fields = {
         "{结果}": outcome,
         "{商品}": "商品是" + order["item"],

@@ -8,6 +8,8 @@ Prompts, responses, user messages, and credentials are never part of this payloa
 from __future__ import annotations
 
 import asyncio
+import ssl
+import socket
 import logging
 import os
 import time
@@ -98,6 +100,20 @@ def _safe_error(exc: BaseException) -> tuple[str, str]:
         code = "TIMEOUT"
     elif "connection" in name or "network" in name or isinstance(exc, httpx.RequestError):
         code = "NETWORK_ERROR"
+        cause = exc
+        for _ in range(6):
+            if isinstance(cause, ssl.SSLError):
+                code = "TLS_ERROR"
+                break
+            if isinstance(cause, socket.gaierror):
+                code = "DNS_ERROR"
+                break
+            if isinstance(cause, (TimeoutError, httpx.TimeoutException)):
+                code = "TIMEOUT"
+                break
+            cause = cause.__cause__ or cause.__context__
+            if not cause:
+                break
     elif isinstance(exc, (ValueError, UnicodeError)):
         code = "BAD_RESPONSE"
     else:

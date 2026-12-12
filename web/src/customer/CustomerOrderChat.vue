@@ -5,6 +5,7 @@ import { useHandoff } from '../useHandoff.js'
 import { stopLabel } from './demo-routes.js'
 import CustomerRefundForms from '../CustomerRefundForms.vue'
 import { approvalPreviewStatus, canConfirmApproval, previewStatusTitle } from '../conversationTransport.js'
+import ShopWelcome from './ShopWelcome.vue'
 import OrderReply from './OrderReply.vue'
 import ShopFaqs from '../ShopFaqs.vue'
 import LogisticsCard from './LogisticsCard.vue'
@@ -16,12 +17,17 @@ import { attachmentTime, uploadChatAttachment, useChatAttachments } from '../cha
 const props = defineProps({ order: Object, shopMode:Boolean, shop: Object, shopOrders: Array, thread: String })
 const emit = defineEmits(['choose','refresh'])
 const draft = ref(''), error = ref('')
-const flow = useConversations({ storage: null, onError: msg => { error.value = msg }, fetchImpl(path, options = {}) {
+const flow = useConversations({ storage: null, onLiveEvent(event) {
+  // 历史回放不再次调用记录卡片的接口。仅使用本会话成功的物流回执。
+  if (event.type === 'tool_result' && event.tool === 'query_logistics' && event.ok === true) {
+    void showShipment()
+  }
+}, onError: msg => { error.value = msg }, fetchImpl(path, options = {}) {
   const headers = new Headers(options.headers)
   headers.set('X-After-Sales-Order', props.order.id)
   return portalFetch(path, { ...options, headers })
 } })
-const { messages, threadId, sessions, sessionCursor, hasMoreHistory, canChat, approval, question, busy, notice, syncError } = flow
+const { messages, progress, preview, threadId, sessions, sessionCursor, hasMoreHistory, canChat, approval, question, busy, notice, syncError } = flow
 const handoff = useHandoff(props.shopMode ? {role:'CUSTOMER'} : null, threadId, msg => {error.value = msg},
   () => flow.refreshCurrent({quiet:true}), props.order.id)
 const { active: room, live: human, connected, events: humanEvents, pending } = handoff
@@ -52,6 +58,9 @@ const readingOrder = ref(false)
 const legacyShipment = ref(null)
 const readingShipment = ref(false)
 const address = ref(null)
+const addressWarning = ref('')
+let addressFailures = 0
+let disposed = false
 const orderPath = '/api/customer/orders/' + encodeURIComponent(props.order.id)
 const attachmentPath = computed(() => props.shopMode && props.order.shopRegistered && threadId.value
   ? orderPath + '/chat/' + encodeURIComponent(threadId.value) + '/attachments' : '')
@@ -93,8 +102,17 @@ let addressSequence = 0
 async function refreshAddress() {
   if (!props.shopMode || !props.order.shopRegistered || !threadId.value) return
   const sequence = ++addressSequence
-  const data = await portalRequest(orderPath + '/address' + orderThread())
-  if (sequence === addressSequence) address.value = data
+  try {
+    const data = await portalRequest(orderPath + '/address' + orderThread())
+    if (sequence !== addressSequence) return
+    address.value = data
+    addressFailures = 0
+    addressWarning.value = ''
+  } catch (e) {
+    if (sequence !== addressSequence || disposed) return
+    if (++addressFailures >= 2) addressWarning.value = '物流信息暂时无法同步，正在重试'
+    if (e.status === 401 || e.status === 403) error.value = e.message
+  }
 }
 async function applyAddress(stop) {
   try {
@@ -102,11 +120,14 @@ async function applyAddress(stop) {
     await refreshAddress()
   } catch (e) {
     error.value = e.status === 409 ? '订单或改址申请已变化，请核对最新状态。' : e.message
-    await refreshAddress().catch(() => {})
+    await refreshAddress()
   }
 }
 const lines = computed(() => {
+  const receipts = new Map(flow.events.value.filter(e => e.type === 'assistant_message' && e.turn_id && e.order_receipt?.order_id === props.order.id)
+    .map(e => [e.turn_id, e.order_receipt]))
   const rows = messages.value.map(m => ({ id:m.id, who:m.role === 'operator' ? 'staff' : m.role,
+    snapshot:m.role === "assistant" ? receipts.get(m.turn_id) : undefined,
     text:m.text, citations:m.citations, timestamp:m.timestamp }))
   const saved = new Set(rows.map(row => row.id))
   for (const event of humanEvents.value) {
@@ -124,6 +145,11 @@ const lines = computed(() => {
   }))
   if (orderSnapshot.value) events.push(orderSnapshot.value)
   if (delivery?.shipment) events.push({id:'shipment',who:'assistant',shipment:delivery.shipment,timestamp:delivery.shipment_at})
+  // 旧会话可能已有物流工具回执而没有地图展示记录。使用本人订单列表的当前快照，回放不写库。
+  if (!delivery?.shipment && !legacyShipment.value && props.order.shipment && !readingShipment.value) {
+    const lookup = flow.events.value.findLast(e => e.type === 'tool_result' && e.ok && e.tool === 'query_logistics')
+    if (lookup) events.push({id:'shipment',who:'assistant',shipment:props.order.shipment,timestamp:lookup.timestamp})
+  }
   for (const entry of delivery?.requests ?? []) {
     const place = stopLabel(props.order.id,entry.requested_stop)
     events.push({id:'address-applied-' + entry.id,who:'system',timestamp:entry.created_at,
@@ -167,23 +193,26 @@ async function showShipment() {
       ++addressSequence
       address.value = await portalRequest(orderPath + '/shipment-card' + orderThread(),{method:'POST'})
       ++addressSequence
+      addressWarning.value = ''
+      addressFailures = 0
     } else {
       // 未绑定店铺的历史订单沿用只读物流展示。
       const orders = await portalRequest('/api/customer/orders')
       legacyShipment.value = orders.find(item => item.order_id === props.order.id) || null
     }
   } catch (e) {
-    error.value = e.message
+    error.value = '物流地图加载失败，请点击「查物流」重试。'
   } finally {
     readingShipment.value = false
   }
 }
 async function open() {
   error.value = ''
-  if (props.thread) await flow.selectSession(props.thread)
+  if (threadId.value) await flow.refreshCurrent({replace:true})
+  else if (props.thread) await flow.selectSession(props.thread)
   else await flow.createSession()
   await flow.refreshSessions()
-  await refreshAddress().catch(e => { error.value = e.message })
+  await refreshAddress()
   emit('refresh')
 }
 async function send(text) {
@@ -193,15 +222,24 @@ async function send(text) {
     if (handoff.send(text)) draft.value = ''
     return
   }
-  if (await flow.sendMessage(text) && draft.value === text) draft.value = ''
+  if (!canChat.value || !text.trim()) return
+  const thread = threadId.value
+  draft.value = ''
+  const sent = await flow.sendMessage(text)
+  if (!sent && !disposed && thread === threadId.value && !draft.value) {
+    draft.value = text
+    error.value = '发送结果待核对，已保留草稿。请先查看会话记录，避免重复发送。'
+  }
   emit('refresh')
 }
 onMounted(() => {
   open()
-  const pollAddress = () => refreshAddress().catch(e => {error.value = e.message})
-  addressTimer = setInterval(() => { if (!document.hidden) pollAddress() },5000)
+  addressTimer = setInterval(() => {
+    if (!document.hidden && !readingShipment.value && !busy.value) void refreshAddress()
+  }, 5000)
 })
 onBeforeUnmount(() => {
+  disposed = true
   discardPhoto()
   clearInterval(approvalClock)
   clearInterval(addressTimer)
@@ -210,7 +248,8 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <ShopChatLayout :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '智能客服 · 订单查询'" greeting="你好，可以问我商品使用、保养或本单物流的问题。" @choose="emit('choose', $event)">
+  <ShopChatLayout :progress="progress" :preview="preview" :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '智能客服 · 订单查询'" @choose="emit('choose', $event)">
+    <template #welcome><ShopWelcome :order="order" :shop="shop" /></template>
     <template #reply="{line}"><OrderReply :text="line.text" :snapshot="line.snapshot" :order="order" /></template>
     <template #shipment="{ snapshot }"><LogisticsCard :snapshot="snapshot" :address="address" @apply="applyAddress" /></template>
     <template #history><div v-if="sessions.length > 1 || sessionCursor" class="history-choice"><label>本单历史 <select :value="threadId" @change="emit('choose', order, $event.target.value)"><option v-for="s in sessions" :key="s.thread_id" :value="s.thread_id">{{ s.title }} · {{ s.created_at?.slice(0,10) }}</option></select></label><button v-if="sessionCursor" @click="flow.refreshSessions({append:true})">更多会话</button></div></template>
@@ -219,6 +258,7 @@ onBeforeUnmount(() => {
       :pending="!!approval" :busy="busy" :latest-event="humanEvents.at(-1)?.seq"
       @prepared="flow.refreshCurrent()" @review-changed="flow.refreshCurrent({quiet:true})" /></template>
     <template #composer><div class="composer">
+      <small v-if="addressWarning" role="status">{{ addressWarning }}</small>
       <p v-if="error || notice || syncError" role="alert">{{ error || notice || syncError }} <button class="secondary" @click="open">重新读取</button></p>
       <form v-if="approval" class="refund-preview approval-editor" @submit.prevent="flow.resume('confirm',refundReason,refundNotes)">
         <header><Wallet aria-hidden="true"/><strong>{{ previewStatusTitle(approvalPreviewStatus(approval,now)) }}</strong></header>
@@ -250,7 +290,7 @@ onBeforeUnmount(() => {
         <button v-if="photosEnabled" class="pick-photo" type="button" aria-label="选择照片"
           :disabled="sendingPhoto || busy" @click="photoInput.click()"><Picture /></button>
         <input v-model="draft" aria-label="咨询内容" maxlength="2000" :placeholder="question ? '补充所需信息' : '输入想咨询的问题'"><button class="send" :disabled="(human ? !connected || !!pending : !canChat) || sendingPhoto || !draft.trim()" aria-label="发送消息"><Position /></button></form>
-      <small v-if="busy" role="status">正在同步会话…</small>
+      <small v-if="busy && !progress && !preview" role="status">正在同步会话…</small>
     </div></template>
   </ShopChatLayout>
 </template>

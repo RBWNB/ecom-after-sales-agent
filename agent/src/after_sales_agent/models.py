@@ -5,6 +5,8 @@ import json
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from contextvars import ContextVar
+from contextlib import asynccontextmanager
 from typing import Any, Protocol
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
@@ -24,7 +26,7 @@ from after_sales_agent.evidence import (
     numbered_evidence_candidates,
     resolve_evidence_selection,
 )
-from after_sales_agent.execution import ExecutionLimit, remaining_seconds
+from after_sales_agent.execution import ExecutionLimit, remaining_seconds, model_progress
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,21 @@ SYSTEM_TEMPLATE = """你是电商售后客服 Agent，不能编造订单、物�
 """
 
 
+_provider_timeout = ContextVar("provider_timeout", default=None)
+
+
+@asynccontextmanager
+async def provider_window(seconds):
+    """保留供应商限时对象，区分到期取消与真正的外部取消。"""
+    timeout = asyncio.timeout(seconds)
+    token = _provider_timeout.set(timeout)
+    try:
+        async with timeout:
+            yield
+    finally:
+        _provider_timeout.reset(token)
+
+
 class _ChatCompletionsAdapter:
     """复用聊天、任务规划及 FAQ 核验的调用与校验。"""
 
@@ -95,7 +112,20 @@ class _ChatCompletionsAdapter:
         timer = CallTimer(provider=self.provider, model_name=self.model, call_type="AGENT_CHAT")
         usage: dict[str, Any] = {}
         try:
-            response = await client.ainvoke(messages)
+            progress = model_progress.get()
+            if progress is None:
+                response = await client.ainvoke(messages)
+            else:
+                response = None
+                progress("")
+                async for chunk in client.astream(messages, stream_usage=True):
+                    response = chunk if response is None else response + chunk
+                    if response.usage_metadata:
+                        usage = dict(response.usage_metadata)
+                    if isinstance(response.content, str) and not response.tool_calls:
+                        progress(response.content)
+                if response is None:
+                    raise ValueError("empty_chat_stream")
             metadata = response.response_metadata or {}
             usage = dict(response.usage_metadata or {})
             result = ModelResult(
@@ -107,7 +137,8 @@ class _ChatCompletionsAdapter:
                 finish_reason=metadata.get("finish_reason"),
             )
         except asyncio.CancelledError as exc:
-            timer.finish(usage=usage, error=exc)
+            timeout = _provider_timeout.get()
+            timer.finish(usage=usage, error=TimeoutError() if timeout and timeout.expired() else exc)
             raise
         except Exception as exc:
             timer.finish(usage=usage, error=exc)
@@ -304,7 +335,7 @@ class FailoverModelAdapter:
 
         try:
             # 临近执行期限时，为备用调用预留一部分剩余时间。
-            async with asyncio.timeout(min(self.primary_timeout, remaining / 2)):
+            async with provider_window(min(self.primary_timeout, remaining / 2)):
                 return await primary_call(*args)
         except (TimeoutError, APIConnectionError):
             pass
@@ -317,7 +348,7 @@ class FailoverModelAdapter:
         if remaining <= 0:
             raise ExecutionLimit("execution_deadline")
 
-        async with asyncio.timeout(min(self.backup_timeout, remaining)):
+        async with provider_window(min(self.backup_timeout, remaining)):
             return await backup_call(*args)
 
     async def invoke(
@@ -487,13 +518,15 @@ class MockModelAdapter:
 
 def create_model_adapter() -> ModelAdapter:
     provider = os.getenv("AGENT_MODEL_PROVIDER", "mock").strip().lower()
+    storefront = os.getenv("STOREFRONT_CHAT_MODE") == "true"
     if provider == "failover":
         return FailoverModelAdapter(
-            primary=QwenPlusAdapter(max_retries=0),
+            primary=QwenPlusAdapter(max_retries=0, disable_thinking=storefront),
+            primary_timeout=12.0 if storefront else 5.0,
             backup=DeepSeekAdapter(),
         )
     if provider == "qwen":
-        return QwenPlusAdapter()
+        return QwenPlusAdapter(disable_thinking=storefront)
     if provider == "mock":
         return MockModelAdapter()
     raise ValueError(f"不支持的 AGENT_MODEL_PROVIDER: {provider}")

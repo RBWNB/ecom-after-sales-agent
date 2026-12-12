@@ -224,6 +224,9 @@ export function publicEvent(event) {
   if (event.refund_draft) visible.refund_draft = publicDraft(event.refund_draft)
   if (event.type === 'approval_required' && event.complaint_pending === true) visible.complaint_pending = true
   if (event.preview_status !== undefined) visible.preview_status = publicPreviewStatus(event.preview_status)
+  if (event.type === 'assistant_message' && event.order_receipt) {
+    visible.order_receipt = fields(event.order_receipt, ['order_id', 'item_name', 'order_status', 'paid_at', 'amount'])
+  }
   if (event.type === 'tool_result') {
     const result = publicBusinessResult(event)
     if (Object.keys(result).length) visible.result = result

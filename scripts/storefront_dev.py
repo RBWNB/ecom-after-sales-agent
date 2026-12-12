@@ -100,6 +100,7 @@ def run_agent():
         AFTER_SALES_AUTH_MODE="sa-token",
         AFTER_SALES_INTERNAL_TOKEN=settings()["internal_token"],
         AGENT_MODEL_PROVIDER=model_provider,
+        STOREFRONT_CHAT_MODE="true",
         AGENT_CHECKPOINT_DB=str(DEV / "checkpoints.sqlite"),
         FAQ_CHROMA_PATH=str(DEV / "chroma"),
         FAQ_INDEX_SYNC_ENABLED="false",
@@ -167,8 +168,21 @@ def seed():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "agent", "seed"))
-    action = parser.parse_args().action
+    parser.add_argument("action", choices=("prepare", "agent", "seed", "welcome"))
+    parser.add_argument("--shop", help="已授权预生成导览的单个店铺编号")
+    args = parser.parse_args()
+    action = args.action
+    if action == "welcome":
+        if not args.shop:
+            parser.error("welcome requires --shop")
+        import asyncio
+        sys.path.insert(0, str(ROOT / "agent/src"))
+        from after_sales_agent.storefront_welcome import run_once
+        os.environ.update(AFTER_SALES_AUTH_MODE="sa-token", AFTER_SALES_INTERNAL_TOKEN=settings()["internal_token"],
+                          JAVA_BUSINESS_API=API, AI_CALL_LOG_ENABLED="true")
+        prepared = asyncio.run(run_once(args.shop, API))
+        print("Welcome prepared" if prepared else "No published sources")
+        return
     {"prepare": prepare, "agent": run_agent, "seed": seed}[action]()
 
 

@@ -381,3 +381,48 @@ test('server history still initializes when the browser denies localStorage acce
   assert.equal(client.threadId.value, 'a')
   assert.equal(client.messages.value[0].text, 'message-a')
 })
+
+test('live storefront previews replace each other, final answer is durable and cards run once', async t => {
+  let stream
+  const live = []
+  const client = useConversations({storage:null, onLiveEvent:event => live.push(event),
+    fetchImpl:async url => {
+      if (url === '/api/agent/chat') return new Response(new ReadableStream({start(c) { stream = c }}))
+      if (url.startsWith('/api/agent/sessions?')) return json({items:[]})
+      return json(snapshot('a', stream ? {
+        events:[{event_id:'logistics', type:'tool_result', tool:'query_logistics', ok:true}],
+        messages:[{id:'final',role:'assistant',text:'已签收。'}],
+      } : {}))
+    }})
+  t.after(() => client.dispose())
+  await client.selectSession('a')
+  const sending = client.sendMessage('查物流')
+  const push = data => stream.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(data) + '\n\n'))
+  await tick()
+  assert.ok(client.progress.value)
+  push({type:'tool_start',tool:'query_logistics'})
+  await tick()
+  assert.match(client.progress.value, /物流/)
+  const event = {event_id:'logistics',type:'tool_result',tool:'query_logistics',ok:true}
+  push(event)
+  push(event)
+  push({type:'assistant_preview',content:'您好，'})
+  await tick()
+  assert.equal(client.preview.value, '您好，')
+  push({type:'assistant_preview',content:'您好，已签收。'})
+  await tick()
+  assert.equal(client.preview.value, '您好，已签收。')
+  push({type:'assistant_message',content:'已签收。',event_id:'final'})
+  push({type:'done'})
+  stream.close()
+  await sending
+  assert.equal(client.preview.value, '')
+  assert.equal(client.progress.value, '')
+  assert.equal(live.filter(e => e.type === 'tool_result').length, 1)
+  assert.ok(!client.events.value.some(e => e.type === 'assistant_preview'))
+})
+
+test('order receipts expose only display fields', () => {
+  const event = publicEvent({type:'assistant_message',order_receipt:{order_id:'1',amount:'10.00',token:'private'}})
+  assert.deepEqual(event.order_receipt, {order_id:'1',amount:'10.00'})
+})

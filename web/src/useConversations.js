@@ -16,7 +16,7 @@ function sessionProjection(value) {
 }
 
 export function useConversations({
-  fetchImpl = globalThis.fetch, storage = browserStorage(), storageKey = SESSION_REFERENCE_KEY, onError = () => {},
+  fetchImpl = globalThis.fetch, storage = browserStorage(), storageKey = SESSION_REFERENCE_KEY, onLiveEvent = () => {}, onError = () => {},
 } = {}) {
   const threadId = ref('')
   const session = ref(null)
@@ -27,6 +27,8 @@ export function useConversations({
   const currentLoading = ref(false)
   const creating = ref(false)
   const streaming = ref(false)
+  const preview = ref('')
+  const progress = ref('')
   const syncError = ref('')
   const notice = ref('')
   const messages = ref([])
@@ -63,6 +65,7 @@ export function useConversations({
     clearTimeout(pollTimer)
     pollTimer = null
     streaming.value = false
+    progress.value = preview.value = ''
   }
 
   function updateDirectory(value) {
@@ -228,10 +231,22 @@ export function useConversations({
 
   function receiveEvent(raw, token) {
     if (!selection.accepts(token, raw) || disposed) return
+    if (raw.type === 'assistant_preview') {
+      preview.value = typeof raw.content === 'string' ? raw.content.slice(0, 500) : ''
+      return
+    }
     const event = publicEvent(raw)
     const identity = eventIdentity(event)
     if (identity && events.value.some(item => eventIdentity(item) === identity)) return
     events.value = mergeEvents(events.value, [event])
+    if (event.type === 'tool_start' || event.type === 'business_check_tool_scheduled') {
+      progress.value = ({query_order:'正在核对订单', query_logistics:'正在查询物流'})[event.tool] || '正在处理'
+    }
+    if (event.type === 'tool_result') progress.value = '正在整理回复'
+    if (['assistant_message', 'error', 'done', 'approval_required'].includes(event.type)) {
+      progress.value = preview.value = ''
+    }
+    onLiveEvent(event)
     if (event.turn_id) {
       for (const message of messages.value) if (message.transient && !message.turn_id) message.turn_id = event.turn_id
     }
@@ -256,6 +271,7 @@ export function useConversations({
     const controller = new AbortController()
     streamController = controller
     streaming.value = true
+    progress.value = optimisticText ? "正在理解您的问题" : "正在处理"
     syncError.value = ''
     if (optimisticText) messages.value.push({ id: `pending-${crypto.randomUUID()}`, role: 'user', text: optimisticText, citations: [], transient: true })
     try {
@@ -271,6 +287,7 @@ export function useConversations({
     } finally {
       if (selection.accepts(token) && !disposed) {
         streaming.value = false
+        progress.value = preview.value = ""
         streamController = null
         await refreshCurrent({ quiet: true })
         await refreshSessions({ quiet: true })
@@ -315,7 +332,7 @@ export function useConversations({
 
   return {
     threadId, session, sessions, sessionCursor, sessionsLoading, sessionsError, currentLoading,
-    creating, streaming, busy, readOnly, remoteRunning, canChat, syncError, notice, messages, events,
+    creating, streaming, progress, preview, busy, readOnly, remoteRunning, canChat, syncError, notice, messages, events,
     approval, question, unresolvedOperation, taskStatus, hasMoreHistory,
     initialize, dispose, refreshSessions, refreshCurrent, createSession, selectSession, sendMessage, resume,
   }

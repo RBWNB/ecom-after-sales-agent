@@ -168,7 +168,7 @@ Qwen适配器通过结构化输出生成TaskPlan；Mock仍按确定性规则生�
 | Python→Java | POST /internal/faqs/validate | 批量核对版本/hash/目标指纹及有效状态，返回权威来源快照 |
 | Java→Python | POST /internal/faq-index/sync | 带固定操作标识的UPSERT/DELETE，完整匹配回执后确认同步 |
 
-Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生 EventSource GET。用户命令与恢复是 HTTP，事件/最终答复通过同一响应流返回。现在传输节点事件和最终文本，未接入模型 token 增量。人工聊天使用同源 /api/handoffs/ws，客户与领取坐席的文字直接通过 Java 落库并推送。Agent 在交接点复核接待状态，管理员与客户历史按公开事件编号合并。[实时人工接待](LIVE_HANDOFF_REPORT.md)
+Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生 EventSource GET。用户命令与恢复是 HTTP，事件/最终答复通过同一响应流返回。店铺问候与本单查询的回复阶段支持模型流式读取，按已检查的片段发送临时预览。人工聊天使用同源 /api/handoffs/ws，客户与领取坐席的文字直接通过 Java 落库并推送。Agent 在交接点复核接待状态，管理员与客户历史按公开事件编号合并。[实时人工接待](LIVE_HANDOFF_REPORT.md)
 
 关键事件：agent_started、plan_created/adjusted/validated、clarification_required、tool_retry、route_plan、business_check_planned、business_check_tool_scheduled、search_faq_started/result、evidence_check_result、tool_start/result、rule_result、business_check_completed/failed、approval_required/decision、refund_cancelled、model_step、assistant_message、done/error。完整 UI 字段见 [事件映射](../outputs/聊天界面原型与执行事件映射-v1.md)。
 
@@ -334,6 +334,12 @@ Java 根据登录身份列出 `GET /api/customer/orders`。打开订单时用请
 - 首批范围是店铺顾客端的问候与订单、物流只读对话，复用现有工具和适配器。退款预检、人工确认、审核及写入沿用现有契约。真实模型调用另按项目授权执行。[设计讨论](../outputs/毕业设计-设计讨论与技术选型记录.md#2026-12-12-店铺聊天实施记录)
 
 店铺开发启动脚本对 qwen 和 failover 使用独立的 `STOREFRONT_AI_CALL_LOG_ENABLED`（默认 true），映射为 Agent 子进程的 `AI_CALL_LOG_ENABLED`。运行段的 `expected_calls` 在投递开关判断前计数。后台按轮次和会话关联已入库明细，关闭投递也可能出现运行完成但记录尚未对齐。
+
+### 店铺对话进度与导览（2026-12-13）
+
+- 顾客输入提交后立即清空，传输失败仅在没有新草稿时恢复。工具执行与完成事件驱动进度，`assistant_preview` 传当前已核验前缀，只在 SSE 中显示。模型选工具阶段不输出半截参数，回执占位符由 Java 事实替换。最终 `assistant_message` 替换预览并进入历史，订单卡在 `order_receipt` 携带展示字段。工具成功事件触发原物流卡接口，回放不重复写展示记录。未留卡片的旧物流查询可显示当前本人订单快照。
+- 店铺开发主模型限时 12 秒，备选 8 秒。模型流读取仍服从整轮执行期限。聊天适配器区分供应商超时、取消、DNS 和 TLS 错误。门户 API 返回请求编号，前端错误诊断只保留操作类别、HTTP 方法、状态、时间与请求编号。物流轮询连续失败才提示，恢复后清除。
+- Java 在本地定时预生成店铺导览，客户通过 `GET /api/customer/orders/{order}/welcome` 读取。候选包含本店有效短 FAQ 和检索已启用、索引指纹一致、已确认发布且无商品或材料限制的短售后父段。导览用限定主题和版本选取，未启动付费向量检索。可选单店生成任务从内部接口取候选问题，用 Qwen 生成受限欢迎语及排序，Java 复核版本、编号和可用措辞，展示原文。缓存按店铺保存在 Java 内存，读取前复核候选版本。无资料或失效时展示基础说明。
 
 ### 分店订单的模拟改址（登录库 V16）
 

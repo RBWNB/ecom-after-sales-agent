@@ -87,3 +87,75 @@ class StorefrontChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.java.requests)
         self.assertIn("查不到", result["final_answer"])
         self.assertIsNone(result["pending_question"])
+
+    async def test_verified_card_survives_failed_generation(self):
+        result = await self.chat("查订单", response(tool="query_order"), TimeoutError())
+        answer = next(e for e in result["events"] if e["type"] == "assistant_message")
+        self.assertEqual(answer["order_receipt"]["order_id"], ORDER)
+        self.assertEqual(answer["order_receipt"]["amount"], "199.00")
+        self.assertNotIn("付款时间", answer["content"])
+
+    async def test_receipt_progress_uses_verified_status(self):
+        from after_sales_agent.execution import model_progress, reply_preview
+        output = []
+        token = reply_preview.set(output.append)
+        self.addCleanup(reply_preview.reset, token)
+
+        async def generate(messages, tools):
+            if tools:
+                return response(tool="query_logistics")
+            for part in ["{结", "{结果}", "{结果}明天送达。"]:
+                model_progress.get()(part)
+            return response("{结果}明天送达。")
+
+        self.adapter.invoke.side_effect = generate
+        state = await self.graph.ainvoke(
+            {"messages": [HumanMessage(content="查物流")], "order_id": ORDER, "thread_id": "test",
+             "user_id": "buyer", "turn_id": "delivery", "task_id": "delivery", "final_answer": ""},
+            {"configurable": {"thread_id": "test"}})
+        self.assertEqual(output, [state["final_answer"]])
+        self.assertNotIn("明天", output[0])
+
+    async def test_adapter_streams_text_before_completion(self):
+        from unittest.mock import MagicMock
+        from langchain_core.messages import AIMessageChunk
+        from after_sales_agent.models import _ChatCompletionsAdapter
+        from after_sales_agent.execution import reply_preview
+        from after_sales_agent import storefront_chat
+        parts = []
+        token = reply_preview.set(parts.append)
+        self.addCleanup(reply_preview.reset, token)
+
+        async def chunks(*args, **kwargs):
+            yield AIMessageChunk(content="你好，")
+            self.assertEqual(parts[-1], "你好，")
+            yield AIMessageChunk(content="有什么想问的？")
+
+        client = MagicMock()
+        client.astream = chunks
+        adapter = _ChatCompletionsAdapter(client)
+        adapter.provider = adapter.model = "offline"
+        result = await storefront_chat.invoke_chat(adapter, {"messages": [HumanMessage(content="你好")]},
+                                                   storefront_chat.SELECT, [])
+        self.assertEqual(result.message.content, "你好，有什么想问的？")
+        self.assertEqual(parts[-1], result.message.content)
+
+    async def test_primary_timeout_is_not_external_cancellation(self):
+        import asyncio
+        from unittest.mock import MagicMock, patch
+        from after_sales_agent.models import _ChatCompletionsAdapter, FailoverModelAdapter
+
+        async def delayed(messages):
+            await asyncio.sleep(5)
+
+        client = MagicMock()
+        client.ainvoke = delayed
+        primary = _ChatCompletionsAdapter(client)
+        primary.provider = primary.model = "offline"
+        self.adapter.model = "backup"
+        self.adapter.invoke.return_value = response("你好")
+        adapter = FailoverModelAdapter(primary, self.adapter, primary_timeout=0.01)
+        with patch("after_sales_agent.models.CallTimer") as timer:
+            result = await adapter.invoke([], [])
+            self.assertIsInstance(timer.return_value.finish.call_args.kwargs["error"], TimeoutError)
+        self.assertEqual(result.message.content, "你好")

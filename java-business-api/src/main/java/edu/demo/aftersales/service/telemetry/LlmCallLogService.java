@@ -169,6 +169,8 @@ public class LlmCallLogService {
             case "TIMEOUT" -> "模型调用超时";
             case "RATE_LIMITED" -> "模型服务限流";
             case "AUTH_FAILED" -> "模型服务鉴权失败";
+            case "TLS_ERROR" -> "模型服务安全连接失败";
+            case "DNS_ERROR" -> "模型服务域名解析失败";
             case "NETWORK_ERROR" -> "模型服务连接失败";
             case "BAD_RESPONSE" -> "模型返回内容无效";
             case "CANCELLED" -> "模型调用已取消";
