@@ -47,6 +47,8 @@ async function reception() {
   finally {requesting.value = false}
 }
 const faqDialog = ref(null), faqOpen = ref(false)
+const orderSnapshot = ref(null)
+const readingOrder = ref(false)
 const legacyShipment = ref(null)
 const readingShipment = ref(false)
 const address = ref(null)
@@ -120,6 +122,7 @@ const lines = computed(() => {
     id:photo.attachment_id,who:'user',timestamp:photo.published_at,
     photoUrl:attachmentPath.value + '/' + encodeURIComponent(photo.attachment_id),
   }))
+  if (orderSnapshot.value) events.push(orderSnapshot.value)
   if (delivery?.shipment) events.push({id:'shipment',who:'assistant',shipment:delivery.shipment,timestamp:delivery.shipment_at})
   for (const entry of delivery?.requests ?? []) {
     const place = stopLabel(props.order.id,entry.requested_stop)
@@ -137,6 +140,24 @@ const lines = computed(() => {
   return rows
 })
 let addressTimer
+async function showOrder() {
+  if (readingOrder.value || !threadId.value) return
+  error.value = ''
+  readingOrder.value = true
+  const thread = threadId.value
+  try {
+    const orders = await portalRequest('/api/customer/orders')
+    if (thread !== threadId.value) return
+    const snapshot = orders.find(item => item.order_id === props.order.id)
+    if (!snapshot) throw new Error('未找到这笔订单，请刷新订单列表。')
+    orderSnapshot.value = { id: 'order-detail', who: 'assistant', snapshot, timestamp: new Date().toISOString() }
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    readingOrder.value = false
+  }
+}
+
 async function showShipment() {
   if (readingShipment.value || !threadId.value) return
   readingShipment.value = true
@@ -172,11 +193,6 @@ async function send(text) {
     if (handoff.send(text)) draft.value = ''
     return
   }
-  if (!question.value && /^(查物流|查询物流|查询物流状态)[？?。]?$/.test(text.trim())) {
-    await showShipment()
-    if (!error.value) draft.value = ''
-    return
-  }
   if (await flow.sendMessage(text) && draft.value === text) draft.value = ''
   emit('refresh')
 }
@@ -195,7 +211,7 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <ShopChatLayout :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '智能客服 · 订单查询'" greeting="你好，可以问我商品使用、保养或本单物流的问题。" @choose="emit('choose', $event)">
-    <template #reply="{line}"><OrderReply :text="line.text" :order="order" /></template>
+    <template #reply="{line}"><OrderReply :text="line.text" :snapshot="line.snapshot" :order="order" /></template>
     <template #shipment="{ snapshot }"><LogisticsCard :snapshot="snapshot" :address="address" @apply="applyAddress" /></template>
     <template #history><div v-if="sessions.length > 1 || sessionCursor" class="history-choice"><label>本单历史 <select :value="threadId" @change="emit('choose', order, $event.target.value)"><option v-for="s in sessions" :key="s.thread_id" :value="s.thread_id">{{ s.title }} · {{ s.created_at?.slice(0,10) }}</option></select></label><button v-if="sessionCursor" @click="flow.refreshSessions({append:true})">更多会话</button></div></template>
     <template #earlier><button v-if="hasMoreHistory" class="secondary" @click="flow.refreshCurrent({append:true})">继续载入记录</button></template>
@@ -219,7 +235,7 @@ onBeforeUnmount(() => {
       <dialog ref="faqDialog" class="shop-faq-dialog" aria-label="本店常见问题" @close="faqOpen=false">
         <header><strong>本店常见问题</strong><button class="secondary" @click="faqDialog.close()">关闭</button></header>
         <ShopFaqs v-if="faqOpen" :order="order.id" /></dialog>
-      <div class="quick-actions"><button v-if="shopMode && order.shopRegistered" @click="faqOpen=true; faqDialog.showModal()">本店常见问题</button><button v-if="shopMode && shopOrders[0]?.shopRegistered && room?.status !== 'ACTIVE'" :disabled="requesting || busy || !!approval || !!question || !threadId" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="!canChat || !!question" @click="send('查询订单状态')"><Box />查订单</button><button :disabled="readingShipment || !threadId" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
+      <div class="quick-actions"><button v-if="shopMode && order.shopRegistered" @click="faqOpen=true; faqDialog.showModal()">本店常见问题</button><button v-if="shopMode && shopOrders[0]?.shopRegistered && room?.status !== 'ACTIVE'" :disabled="requesting || busy || !!approval || !!question || !threadId" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="readingOrder || !threadId" @click="showOrder"><Box />{{ readingOrder ? '正在查询…' : '查订单' }}</button><button :disabled="readingShipment || !threadId" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
       <div v-if="photoDraft" class="photo-draft">
         <img :src="photoDraft.url" alt="待发送照片预览">
         <div><strong>发送给客服</strong><small>转人工后，本店接待坐席可查看。</small></div>

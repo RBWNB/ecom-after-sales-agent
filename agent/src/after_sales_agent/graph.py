@@ -25,6 +25,7 @@ from after_sales_agent.faq_publication import (
     complete_quality_scope_evidence, deterministic_policy_conclusion, followup_evidence,
     followup_policy_response, guard_policy_answer, has_current_ticket_receipt, mark_refund_address_gap, pure_policy_answer,
 )
+from after_sales_agent import storefront_chat as shop_chat
 from after_sales_agent.service_auth import java_client
 from after_sales_agent.models import ModelAdapter, TOOLS, system_message
 from after_sales_agent.rag import FAQRetriever, create_faq_retriever
@@ -368,6 +369,35 @@ def build_graph(
                 adjustments += 1
                 feedback = type(error).__name__
 
+    def chat_event(result, action, proposals):
+        if result is None:
+            return _event("plan_validated", reason_code="model_unavailable", summary="模型暂不可用，使用本地答复")
+        return _event("model_step", provider=result.provider, model=result.model,
+                      tool_calling=result.capabilities.tool_calling, usage=result.usage,
+                      finish_reason=result.finish_reason, proposed_tools=list(proposals), action=action)
+
+    async def store_chat_node(state: AgentState):
+        query = _planning_query(state)
+        greeting = shop_chat.GREETING.fullmatch(query.strip())
+        tools = [] if greeting else shop_chat.READ_TOOLS
+        result = await shop_chat.invoke_chat(adapter, state, shop_chat.SELECT, tools)
+        proposals = shop_chat.read_proposals(result, tools)
+        event = chat_event(result, "选择本单查询" if tools else "回应问候", proposals)
+        required = REGISTRY.expand(list(dict.fromkeys([*shop_chat.required_reads(query), *proposals])))
+        if required:
+            # 只传递经白名单筛选的工具名与调用 ID，参数由执行器按当前会话构建。
+            return {"required_business_tools": required, "business_check_required": True,
+                    "business_check_status": "pending", "planner_adjustments": 1,
+                    "task_plan": {"store_reads": proposals}, "tool_call_queue": [],
+                    "pending_question": None, "final_answer": "",
+                    "events": [event, _event("route_plan", required_business_tools=required,
+                                            business_check_required=True, faq_query_required=False)]}
+        text = shop_chat.safe_text(result)
+        if not text or shop_chat.CLAIM.search(text) or not greeting and not text.endswith(("？", "?")):
+            text = "你好呀，有什么我能帮忙的？" if greeting else "方便说说这笔订单遇到了什么问题吗？"
+        return {"messages": [AIMessage(content=text)], "final_answer": text, "task_status": "COMPLETED",
+                "pending_question": None, "events": [event, _event("assistant_message", content=text, citations=[])]}
+
     async def route_plan_node(state: AgentState) -> dict[str, Any]:
         query = _planning_query(state)
         route = resolve_business_plan(query)
@@ -675,6 +705,21 @@ def build_graph(
         current_status = state.get("business_check_status", "not_required")
         faq_status = state.get("faq_support_status", "not_checked")
         citations = state.get("faq_evidence", [])
+        if (storefront_chat.get() and current_status == "completed"
+                and "store_reads" in state.get("task_plan", {})):
+            fallback = _direct_fact_answer(state.get("order_id"), current_results)
+            events = []
+            if fallback:
+                result = await shop_chat.invoke_chat(adapter, state, shop_chat.REPLY, [])
+                events.append(chat_event(result, "根据本轮查询生成答复", []))
+                content = shop_chat.render_reply(result, current_results, fallback)
+                if content == fallback:
+                    events.append(_event("plan_validated", reason_code="verified_summary",
+                                         summary="使用核验后的查询摘要"))
+            else:
+                content = "这次没能核对完整的订单信息，请稍后再试。"
+            return {"messages": [AIMessage(content=content)], "final_answer": content,
+                    "task_status": "COMPLETED", "events": [*events, _event("assistant_message", content=content, citations=[])]}
         conclusion = followup_policy_response(state, citations, faq_status)
         if not conclusion and current_status == "not_required":
             conclusion = (deterministic_policy_conclusion(state, citations, faq_status)
@@ -860,11 +905,12 @@ def build_graph(
                 # here: all tool_call IDs belong to one valid assistant message.
                 return {"business_check_status": "pending"}
             next_name = missing[0]
+            proposed = state.get("task_plan", {}).get("store_reads", {})
             call = {
                 "name": next_name,
                 "args": next((step.get("args", {}) for step in state.get("task_plan", {}).get("steps", [])
                               if step.get("tool") == next_name), {}),
-                "id": f"guard-{uuid.uuid4().hex}",
+                "id": proposed.get(next_name) or f"guard-{uuid.uuid4().hex}",
             }
             ai_call = AIMessage(
                 content="",
@@ -881,7 +927,8 @@ def build_graph(
                     _event(
                         "business_check_tool_scheduled",
                         tool=next_name,
-                        summary=f"代码侧守卫补齐必需工具 {next_name}",
+                        summary=(f"模型提出查询 {next_name}" if next_name in proposed
+                                 else f"代码侧守卫补齐必需工具 {next_name}"),
                     )
                 ],
             }
@@ -1191,7 +1238,14 @@ def build_graph(
         from after_sales_agent.business_routing import user_requested_refund_check
         if storefront_chat.get():
             query = _planning_query(state)
-            if user_requested_refund_check(query) or is_direct_fact_lookup(query):
+            if user_requested_refund_check(query):
+                return "route_plan"
+            if adapter.provider != "mock" and (
+                shop_chat.GREETING.fullmatch(query.strip()) or shop_chat.required_reads(query)
+                or not shop_retriever and not resolve_business_plan(query).faq_query_required
+            ):
+                return "store_chat"
+            if is_direct_fact_lookup(query):
                 return "route_plan"
             if shop_retriever:
                 return "shop_knowledge"
@@ -1201,14 +1255,24 @@ def build_graph(
         return "memory"
 
     def store_question(state):
+        query = _planning_query(state)
+        if shop_chat.GREETING.fullmatch(query.strip()) or resolve_business_plan(query).faq_query_required:
+            text = ("你好呀，有什么我能帮忙的？" if shop_chat.GREETING.fullmatch(query.strip())
+                    else "我暂时查不到本店的政策依据，建议点「转人工」请店员帮你核实。")
+            return {"messages": [AIMessage(content=text)], "final_answer": text, "task_status": "COMPLETED",
+                    "pending_question": None, "events": [_event("assistant_message", content=text, citations=[])]}
         prompt = "想查订单、查物流，还是申请这笔订单的模拟退款？"
         pending = {"question_id": str(uuid.uuid4()), "kind":"store_choice", "goal":_planning_query(state), "prompt":prompt}
         return {"pending_question":pending,"task_status":"WAITING_USER","final_answer":prompt,
                 "messages":[AIMessage(content=prompt)],"events":[_event("clarification_required",**pending),_event("assistant_message",content=prompt)]}
 
+    graph.add_node("store_chat", scoped_node("store_chat", store_chat_node))
+    graph.add_conditional_edges("store_chat", lambda state: END if state["final_answer"] else "business_guard",
+                                {END: END, "business_guard": "business_guard"})
     graph.add_node("store_question",store_question)
     graph.add_edge("store_question",END)
     starts={"approval":"approval","memory":"memory","route_plan":"route_plan","store_question":"store_question"}
+    starts["store_chat"] = "store_chat"
     if shop_retriever:
         from after_sales_agent.shop_rag import ShopClarification, answer as shop_answer
         async def shop_node(state):

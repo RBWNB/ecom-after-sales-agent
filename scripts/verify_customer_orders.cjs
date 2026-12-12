@@ -425,7 +425,21 @@ async function main() {
     await signIn(page)
     assert.equal(await page.locator('.order-card').count(),3)
     await page.locator('.order-card').filter({hasText:'耳机'}).getByRole('button').click()
+    const chats = []
+    page.on('request', request => {
+      if (new URL(request.url()).pathname === '/api/agent/chat') chats.push(request.postDataJSON().message)
+    })
     await ask(page,'查订单',/329/)
+    assert.deepEqual(chats, [])
+    async function typeLookup(text) {
+      const before = await page.locator('.line.assistant').count()
+      await page.getByLabel('咨询内容').fill(text)
+      await page.getByRole('button',{name:'发送消息'}).click()
+      await page.locator('.line.assistant').nth(before).waitFor()
+      assert.equal(chats.at(-1), text)
+    }
+    await typeLookup('查物流')
+    await typeLookup('查询订单状态')
     await page.locator('.order-inspector').getByRole('button',{name:/键盘/}).click()
     await page.locator('.context-strip strong').filter({hasText:'键盘'}).waitFor()
     await ask(page,'查订单',/459/)
@@ -433,6 +447,7 @@ async function main() {
     await receipt.getByText('已签收',{exact:true}).waitFor()
     assert.match(await receipt.innerText(), /QH12020826/)
     assert.equal(await page.locator('.line.assistant').filter({hasText:'329'}).count(),0)
+    await typeLookup('查询订单状态')
     await page.reload()
     await page.locator('.line.assistant').filter({hasText:'459'}).last().waitFor()
     await ctx.close()

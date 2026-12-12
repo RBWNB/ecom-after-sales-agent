@@ -2,10 +2,15 @@
 import {computed} from 'vue'
 import RefundCard from './RefundCard.vue'
 import ManagedImage from '../ManagedImage.vue'
-const props = defineProps({text:String, order:Object})
+const props = defineProps({text:String, order:Object, snapshot:Object})
 const labels = {DELIVERED:'已签收',WAITING_FOR_DELIVERY:'待收货',CANCELLED:'已取消'}
 // 使用本轮回执的金额、状态与付款时间，以保留历史快照。
 const receipt = computed(() => {
+  if (props.snapshot) {
+    const row = props.snapshot
+    return { status: labels[row.order_status] || row.order_status, item: row.item_name,
+      amount: row.amount, paid: row.paid_date }
+  }
   const match = /^订单 (\S+?)：([A-Z_]+)。商品：(.+?)。实付金额 ¥([\d.]+)，付款时间：([^。]+)。?$/.exec(props.text)
   if (!match || match[1] !== props.order.id || !labels[match[2]]) return null
   const paid = new Date(match[5])
@@ -23,7 +28,7 @@ const refund = computed(() => {
   <article v-else-if="receipt" class="receipt" aria-label="订单查询结果">
     <header><strong>订单详情</strong><span>{{ receipt.status }}</span></header>
     <div class="product"><ManagedImage :src="order.photo" :fallback="order.photoFallback" /><section><b>{{ receipt.item }}</b><small>{{ order.variant }}</small></section></div>
-    <dl><dt>实付金额</dt><dd><strong>¥{{ receipt.amount }}</strong></dd><dt>订单号</dt><dd>{{ order.id }}</dd><dt>付款时间</dt><dd>{{ receipt.paid }}</dd></dl>
+    <dl><dt>实付金额</dt><dd><strong>¥{{ receipt.amount }}</strong></dd><dt>订单号</dt><dd>{{ order.id }}</dd><dt>{{ snapshot ? "付款日期" : "付款时间" }}</dt><dd>{{ receipt.paid }}</dd></dl>
   </article><p v-else>{{ text }}</p>
 </template>
 <style scoped>

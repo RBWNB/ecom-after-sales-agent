@@ -107,6 +107,7 @@ def run_agent():
     )
     if model_provider in ("qwen", "failover"):
         env.update(
+            AI_CALL_LOG_ENABLED=os.getenv("AI_CALL_LOG_ENABLED", "true"),
             QWEN_MODEL=os.getenv("QWEN_MODEL", "qwen-plus"),
             DASHSCOPE_API_KEY=os.getenv("DASHSCOPE_API_KEY", ""),
         )
