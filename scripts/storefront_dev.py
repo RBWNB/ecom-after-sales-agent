@@ -106,8 +106,12 @@ def run_agent():
         ANONYMIZED_TELEMETRY="False",
     )
     if model_provider in ("qwen", "failover"):
+        # 店铺开发独立控制投递，避免继承其他演示环境的全局关闭开关。
+        logging_enabled = os.getenv("STOREFRONT_AI_CALL_LOG_ENABLED", "true").strip().lower()
+        if logging_enabled not in ("true", "false"):
+            raise SystemExit("STOREFRONT_AI_CALL_LOG_ENABLED must be true or false")
         env.update(
-            AI_CALL_LOG_ENABLED=os.getenv("AI_CALL_LOG_ENABLED", "true"),
+            AI_CALL_LOG_ENABLED=logging_enabled,
             QWEN_MODEL=os.getenv("QWEN_MODEL", "qwen-plus"),
             DASHSCOPE_API_KEY=os.getenv("DASHSCOPE_API_KEY", ""),
         )
@@ -116,6 +120,8 @@ def run_agent():
             DEEPSEEK_MODEL=os.getenv("DEEPSEEK_MODEL", "deepseek-flash"),
             DEEPSEEK_API_KEY=os.getenv("DEEPSEEK_API_KEY", ""),
         )
+    print(f"Storefront Agent: provider={model_provider} AI_CALL_LOG_ENABLED={env.get('AI_CALL_LOG_ENABLED', 'false')}",
+          flush=True)
     os.chdir(DEV)
     os.execve(sys.executable, [sys.executable, "-m", "uvicorn", "after_sales_agent.api:app",
                               "--host", "127.0.0.1", "--port", "8000", "--workers", "1"], env)

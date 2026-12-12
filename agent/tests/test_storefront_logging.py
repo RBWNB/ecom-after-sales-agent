@@ -1,0 +1,56 @@
+"""离线验证店铺启动环境与调用日志投递，不读取本机凭据。"""
+import json
+import os
+import runpy
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+
+from after_sales_agent.call_logging import CallTimer, active_call_logging_from_env, call_context
+
+
+class StorefrontLoggingTests(unittest.IsolatedAsyncioTestCase):
+    """模拟进程切换和 Java 接收端，检查真实队列的批次和轮次关联。"""
+
+    def launch(self, provider, **options):
+        run_agent = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/storefront_dev.py"))["run_agent"]
+        with patch.dict(os.environ, {"AGENT_MODEL_PROVIDER": provider, "AI_CALL_LOG_ENABLED": "false",
+                                     **options}, clear=True), patch.dict(run_agent.__globals__, {
+                "settings": lambda: {"internal_token": "x" * 32}
+        }), patch("os.chdir"), patch("os.execve") as execute:
+            run_agent()
+            return execute.call_args.args[2]
+
+    async def test_inherited_disable_does_not_drop_storefront_calls(self):
+        batches = []
+
+        def receive(request):
+            batches.append((request.url.path, json.loads(request.content)["calls"]))
+            return httpx.Response(200, json={"accepted": len(batches[-1][1]), "duplicates": 0})
+
+        def client(**kwargs):
+            return httpx.AsyncClient(transport=httpx.MockTransport(receive), **kwargs)
+
+        with patch.dict(os.environ, self.launch("failover"), clear=True), patch(
+                "after_sales_agent.call_logging.java_client", client):
+            async with active_call_logging_from_env() as sink:
+                with call_context(agent_thread_id="test-thread", turn_id="01234567-1234-1234-1234-123456789abc"):
+                    for node in ("store_chat", "agent"):
+                        with call_context(node_name=node):
+                            CallTimer(provider="test", model_name="offline", call_type="AGENT_CHAT").finish()
+                self.assertEqual((await sink.flush())["delivered"], 2)
+        self.assertTrue(all(path == "/internal/telemetry/llm-calls/batch" for path, _ in batches))
+        calls = [row for _, rows in batches for row in rows]
+        self.assertEqual([row["node_name"] for row in calls], ["store_chat", "agent"])
+        self.assertEqual({row["agent_thread_id"] for row in calls}, {"test-thread"})
+        self.assertEqual(len({row["call_id"] for row in calls}), 2)
+        self.assertTrue(all(row["input_tokens"] is None for row in calls))
+
+    def test_mock_and_explicit_opt_out(self):
+        self.assertEqual(self.launch("qwen")["AI_CALL_LOG_ENABLED"], "true")
+        self.assertEqual(self.launch("mock").get("AI_CALL_LOG_ENABLED", "false"), "false")
+        self.assertEqual(self.launch("failover", STOREFRONT_AI_CALL_LOG_ENABLED="false")["AI_CALL_LOG_ENABLED"], "false")
+        with self.assertRaises(SystemExit):
+            self.launch("qwen", STOREFRONT_AI_CALL_LOG_ENABLED="typo")
