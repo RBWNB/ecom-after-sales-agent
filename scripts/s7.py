@@ -96,7 +96,7 @@ class Infrastructure(Stack):
                 os.link(exported, self.checkpoint)
             marker.touch()
 
-    def up(self, mysql_port=None, chroma_port=None, redis_port=None):
+    def up(self, mysql_port=None, chroma_port=None, redis_port=None, *, infrastructure_only=False):
         ports = self.ports()
         ports.update({key: value for key, value in (("mysql", mysql_port), ("chroma", chroma_port), ("redis", redis_port)) if value is not None})
         validate_ports(ports)
@@ -105,10 +105,12 @@ class Infrastructure(Stack):
         (self.directory / "infrastructure.json").write_text(json.dumps(ports) + "\n")
         # Fetch any missing images before stopping the former application containers.
         self.compose("pull", "--policy", "missing", "mysql", "chroma", "redis")
-        self.adopt_checkpoint()
+        if not infrastructure_only:
+            self.adopt_checkpoint()
         self.compose("up", "-d", "--wait", "--wait-timeout", "120", "mysql", "chroma", "redis")
         self.wait_for_chroma()
-        self.write_environments()
+        if not infrastructure_only:
+            self.write_environments()
 
     def backup(self, directory):
         # Native application processes are stopped by the operator before taking the snapshot.
@@ -231,6 +233,8 @@ def main():
     up.add_argument("--mysql-port", type=int)
     up.add_argument("--chroma-port", type=int)
     up.add_argument("--redis-port", type=int)
+    up.add_argument("--infrastructure-only", action="store_true",
+                    help="Start MySQL, Chroma and Redis for storefront development")
     for name in ("status", "stop", "down"):
         commands.add_parser(name)
     commands.add_parser("backup").add_argument("directory", type=Path)
@@ -247,11 +251,13 @@ def main():
         with stack.locked():
             if args.command in ("up", "restore"):
                 if args.command == "up":
-                    stack.up(args.mysql_port, args.chroma_port, args.redis_port)
+                    stack.up(args.mysql_port, args.chroma_port, args.redis_port,
+                             infrastructure_only=args.infrastructure_only)
                 else:
                     stack.restore(args.directory.resolve(), args.mysql_port, args.chroma_port, args.redis_port)
                 print(f"MySQL: 127.0.0.1:{stack.ports()['mysql']} · Chroma: {stack.chroma_url} · Redis: 127.0.0.1:{stack.ports()['redis']}")
-                print(f"Start Java and Agent manually with settings under {stack.directory}")
+                if args.command == "restore" or not args.infrastructure_only:
+                    print(f"Start Java and Agent manually with settings under {stack.directory}")
             elif args.command == "status":
                 stack.compose("ps", "mysql", "chroma", "redis")
             elif args.command == "backup":

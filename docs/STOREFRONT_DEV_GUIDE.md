@@ -23,10 +23,10 @@
    npm --prefix web ci
    ```
 
-4. 启动 S7 基础设施，再生成日常开发配置。S7 的 MySQL、Chroma、Redis 已就绪时，直接运行第二条命令。若已经用「快速开始」启动发布版 Compose，两套栈默认会占用同一组基础设施端口，先停止发布版容器再启动 S7。
+4. 启动共享基础设施，再生成店铺开发配置。MySQL、Chroma、Redis 已就绪时，可以直接运行第二条命令。两套环境并行运行时，在[发布演示](../README.md#发布演示)的 `.env` 中配置另一组端口。
 
    ```bash
-   python3 scripts/s7.py up
+   python3 scripts/s7.py up --infrastructure-only
    python3 scripts/storefront_dev.py prepare
    ```
 

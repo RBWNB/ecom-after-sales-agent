@@ -85,7 +85,9 @@ flowchart LR
 | 模型 | Qwen Plus + text-embedding-v4（可选，默认 Mock） | DashScope |
 | 运行时 | JDK 21 · Python 3.13.16 · Node 24.19.0 | 见 `.python-version` / `.nvmrc` |
 
-## 快速开始
+## 本地启动
+
+日常改代码和体验顾客订单、店铺客服，使用**店铺开发**。答辩或验证全新安装，使用**发布演示**。两套默认使用相同的回环端口，并行运行时为发布演示配置另一组端口。
 
 ### 环境要求
 
@@ -93,10 +95,10 @@ flowchart LR
 - JDK 21、Python 3.13.16（由 uv 管理）、Node 24.19.0（可用 `nvm use`）、uv、npm
 - 首次安装需要联网下载依赖和镜像
 
-### 1. 克隆并安装依赖
+### 安装依赖
 
 ```bash
-git clone -b release/v1.0 https://github.com/RBWNB/ecom-after-sales-agent.git
+git clone https://github.com/RBWNB/ecom-after-sales-agent.git
 cd ecom-after-sales-agent
 
 uv sync --project agent --frozen
@@ -105,7 +107,47 @@ npm --prefix web ci
 
 如果 uv 没有自动准备好 Python 3.13.16，先自行安装该版本再重试。
 
-### 2. 初始化配置与凭据
+### 店铺开发
+
+在仓库根目录启动共享 MySQL、Chroma 和 Redis。首次使用或需要重新生成开发配置时，再运行 `prepare`。Java 使用 `after_sales_storefront_dev`，Agent 使用 `work/storefront-dev/checkpoints.sqlite`。
+
+```bash
+python3 scripts/s7.py up --infrastructure-only
+python3 scripts/storefront_dev.py prepare
+```
+
+在 IDEA 运行 **AfterSalesApplication**，在 VS Code 运行 **Storefront Dev · Web + Agent**。也可以分别从仓库根目录开三个终端启动。
+
+```bash
+# Agent（Mock）
+AGENT_MODEL_PROVIDER=mock agent/.venv/bin/python scripts/storefront_dev.py agent
+
+# Java
+cd java-business-api
+SPRING_CONFIG_ADDITIONAL_LOCATION=file:../work/storefront-dev/java.properties \
+  MAVEN_USER_HOME=../work/cache/maven-home \
+  ./mvnw -Dmaven.repo.local=../work/cache/m2 spring-boot:run
+
+# Web（在仓库根目录的另一终端）
+S5_VITE_DISABLE_DOTENV=1 npm --prefix web run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+打开 [店铺开发登录页](http://127.0.0.1:5173/)。IDEA 首次设置、体验账号导入和 OSS 联调见[店铺前台开发指南](docs/STOREFRONT_DEV_GUIDE.md)。
+
+#### 店铺开发切换真实模型
+
+在 `agent/.env` 设置 `AGENT_MODEL_PROVIDER=failover`、`DASHSCOPE_API_KEY` 和 `DEEPSEEK_API_KEY`。停止当前 Agent 后，在仓库根目录运行：
+
+```bash
+agent/.venv/bin/dotenv -f agent/.env run -- \
+  agent/.venv/bin/python scripts/storefront_dev.py agent
+```
+
+这条命令继续使用店铺开发的服务凭据和会话文件。`failover` 以 Qwen 为主、DeepSeek 为备，实际模型或查询 Embedding 调用可能计费。
+
+### 发布演示
+
+#### 1. 初始化配置与凭据
 
 ```bash
 test -e .env || cp deploy/release.env.example .env
@@ -114,7 +156,7 @@ test -e .env || cp deploy/release.env.example .env
 
 `init` 会在 `data/secrets/` 下生成 MySQL 口令、服务间凭据和初始管理员口令，重复执行不会覆盖已有凭据。默认端口被占用时，修改根目录 `.env` 即可。
 
-### 3. 启动基础设施
+#### 2. 启动基础设施
 
 ```bash
 docker compose up -d --wait --wait-timeout 120
@@ -122,7 +164,7 @@ docker compose up -d --wait --wait-timeout 120
 
 启动 MySQL、Chroma 和 Redis 并等待健康检查通过。业务表由 Java 启动时通过 Flyway 自动创建或升级，迁移与逐版说明集中在 [db/migrations.sql](java-business-api/src/main/resources/db/migrations.sql)。
 
-### 4. 启动三个应用
+#### 3. 启动三个应用
 
 开三个终端，按顺序启动，等上一个就绪再启动下一个：
 
@@ -132,7 +174,7 @@ docker compose up -d --wait --wait-timeout 120
 ./scripts/release-v1.sh web     # Vue 前端
 ```
 
-### 访问地址
+#### 访问地址
 
 | 服务 | 地址 |
 | --- | --- |
@@ -143,7 +185,9 @@ docker compose up -d --wait --wait-timeout 120
 | Chroma | http://127.0.0.1:8001/ |
 | Redis | 127.0.0.1:6379，父段缓存 + 登录验证码票据，可随时重建 |
 
-### 默认账号与演示流程
+发布入口固定使用 Mock。FAQ 证据核验可能显示不可用，FAQ 来源仍可维护。
+
+#### 默认账号与演示流程
 
 1. 用 `admin` 登录管理后台（完成滑块拼图），初始口令查看 `cat data/secrets/admin_password`
 2. 管理员创建客户和坐席账号（坐席选一家店）；把客户绑定到 `demo-user`，即可使用内置的合成订单
@@ -162,28 +206,9 @@ docker compose up -d --wait --wait-timeout 120
 
 实现与验收细节见[登录验证码实施记录](docs/CAPTCHA_REPORT.md)。
 
-## 默认 Mock 与真实模型
-
-发布入口默认使用确定性 Mock 模型，并主动清除环境里的 API Key，整个演示离线运行、不产生任何费用。此模式下 FAQ 证据核验会显示"不可用"，属于预期行为，FAQ 来源维护不受影响。
-
-在现有 S7 登录环境接入真实模型时，按 [S7 真实模型启动方式](docs/S7_RUNBOOK.md#s7-真实模型启动方式) 配置 `agent/.env`，并运行该节的 Agent 启动命令。`failover` 使用 Qwen 为主、DeepSeek 为备，暂时性故障时会尝试一次备用模型。模型和 Embedding 调用可能计费。
-
-S7 的离线演示命令只加载生成的 `work/s7/demo/agent.env`，该文件默认选择 Mock。内存演示入口 `./scripts/run-demo.sh` 使用固定演示身份，无需 Docker。
-
 ## 文档知识能力开关
 
 文档知识能力默认关闭，索引发布、检索回答、多跳补查各有独立开关：Java 侧 `knowledge.enabled` / `knowledge.answer.enabled` / `knowledge.multihop.enabled` 与 Agent 侧 `KNOWLEDGE_ANSWER_ENABLED` / `KNOWLEDGE_MULTIHOP_ENABLED` 须两端一致，且要求登录模式。关闭回答时保留单轮来源卡，关闭多跳时仍可单轮核验；索引"已发布"不等于可回答。当前回答路径只允许 Mock，真实模型调用须另行授权，不能靠打开开关启动付费调用。配置与验收边界见[知识库实施记录](docs/KNOWLEDGE_RAG_REPORT.md)。
-
-## 日常开发（IDE 一键启动）
-
-想边改代码边体验「我的订单」、店铺客服和聊天照片，用 IDE 启动方式更顺手：VS Code 的内置任务一键拉起 Vue 和 Agent，IDEA 运行 Java，Docker Desktop 保持 MySQL / Chroma / Redis 常驻。首次先准备独立开发库和体验账号：
-
-```bash
-python3 scripts/s7.py up
-python3 scripts/storefront_dev.py prepare
-```
-
-然后按指南启动三个服务，用 `work/storefront-dev/login.txt` 里的 `buyer-lin` 登录即可体验；照片、商品图、头像默认落在本地 `work/storefront-dev/`，需要连真实 OSS 时指南里也有独立联调入口。完整步骤、导入体验订单和排错表见[店铺前台开发指南](docs/STOREFRONT_DEV_GUIDE.md)。
 
 ## 目录结构
 
@@ -199,10 +224,10 @@ python3 scripts/storefront_dev.py prepare
 
 ## 常见问题
 
-- **端口被占用**：修改根目录 `.env` 里的端口；多套实例并行时给每套设置不同的 `COMPOSE_PROJECT_NAME` 和空闲端口。
+- **端口被占用**：两套环境并行时，在发布演示的根目录 `.env` 中为各服务指定空闲端口。
 - **重启后要重新登录**：Java 登录态在内存中，重启或过期后重新登录、重做一次滑块即可。对话、退款、工单都持久化在 MySQL / SQLite 里，不会丢。
 - **滑块加载失败**：先看 Redis 容器是否在跑（回环 6379）；基础设施没起时登录会报服务不可用，起好后刷新重试。
-- **如何停止**：三个应用终端分别 Ctrl+C，再 `docker compose stop` 停基础设施。数据全部保存在 `data/` 目录，备份与恢复见 [S7 操作手册](docs/S7_RUNBOOK.md)。
+- **如何停止**：先退出三个应用。店铺开发的共享容器用 `python3 scripts/s7.py stop` 停止，发布演示的容器用 `docker compose stop` 停止。
 
 ## 更多文档
 
@@ -224,14 +249,3 @@ python3 scripts/storefront_dev.py prepare
 - 本项目为毕业设计演示系统，所有业务数据均为合成数据，退款不涉及真实资金
 - 默认只绑定本机回环地址，公网部署需要自行补充 HTTPS、会话与多实例方案
 - 版本以 tag 标记：`v1.0.0` 首发基线；`v1.1.0` 人工退款审核与日志中心；`v1.2.0` 文档知识库与 Redis 父段缓存；当前 `v1.3.0` 新增我的订单与店铺客服、聊天照片与商品图 / 头像、登录滑块验证码、模型故障转移、OpenAPI 接口文档与暖纸色新视觉
-
-## 演示组一次启动（S7）
-
-已有命名卷演示实例可用下面的命令同时管理 MySQL、Chroma、Redis；Vue / Java / Agent 仍手动启动。仓库只保留根目录一份 Compose，启动与恢复脚本按模式读取同一文件。
-
-```bash
-python3 scripts/s7.py up
-python3 scripts/s7.py status
-```
-
-默认回环端口 3309 / 8001 / 6379，Redis 提供可重建父段缓存和登录验证码票据。`docker compose up` 用于上文发布版的 `after-sales-v10` / `data` 布局，不能当作命名卷实例的替代命令。旧配置迁移及备份恢复见 [S7 操作手册](docs/S7_RUNBOOK.md#统一配置与旧入口迁移c107)。
