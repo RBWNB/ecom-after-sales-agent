@@ -38,6 +38,8 @@ Redis只缓存Java已核验的版本父段，128MiB/allkeys-lfu、无AOF/RDB、�
 
 **Agent**
 
+以下命令启动 S7 的离线 Mock。接入 Qwen 和 DeepSeek 时，使用下方的 [S7 真实模型启动方式](#s7-真实模型启动方式)。
+
 ```bash
 source work/s7/demo/agent.env
 PYTHONPATH=agent/src agent/.venv/bin/python -m uvicorn after_sales_agent.api:app \
@@ -66,6 +68,53 @@ S5_VITE_DISABLE_DOTENV=1 npm run dev -- --host 127.0.0.1 --port 5173 --strictPor
 ```
 
 打开 `http://127.0.0.1:5173/`。Vite 将 `/api` 同源代理至 Java，Java 代理 Agent SSE。现有 `demo` 实例的管理员、客户 `demo-customer` 和坐席 `demo-operator` 沿用原口令。新实例可用管理员创建客户和坐席，客户绑定合成订单所属的 `demo-user`。客户创建组合预检，确认后检查退款与工单双回执，再用坐席推进工单及管理员核对查阅审计。Java 重启后重新登录，原会话和业务数据从各自存储恢复。
+
+## S7 真实模型启动方式
+
+沿用当前 S7 实例的 MySQL、Chroma、Redis、Java 和 Vue。切换时只需重启 Agent，启动命令会沿用 S7 的内部认证和 SQLite 会话路径。本节仍使用本机模拟业务数据。
+
+在项目根目录的 `agent/.env` 设置以下五项。已有同名配置时更新原行，密钥填写自己的真实值。
+
+```dotenv
+AGENT_MODEL_PROVIDER=failover
+QWEN_MODEL=qwen-plus
+DASHSCOPE_API_KEY='你的 DashScope API Key'
+DEEPSEEK_MODEL=deepseek-flash
+DEEPSEEK_API_KEY='你的 DeepSeek API Key'
+```
+
+在原 Agent 终端按 `Ctrl+C`，然后从项目根目录运行以下命令。先加载 S7 基础配置，再只覆盖模型相关变量。S7 生成的配置可能在下次 `s7.py up` 时刷新，模型配置保存在 `agent/.env` 即可。
+
+```bash
+(
+  source work/s7/demo/agent.env || exit 1
+  PYTHONPATH=agent/src agent/.venv/bin/python - <<'PY'
+import os
+import sys
+
+from dotenv import dotenv_values
+
+settings = dotenv_values("agent/.env", interpolate=False)
+required = ("AGENT_MODEL_PROVIDER", "DASHSCOPE_API_KEY", "DEEPSEEK_API_KEY")
+if settings.get("AGENT_MODEL_PROVIDER") != "failover" or any(
+    not settings.get(name) for name in required
+):
+    raise SystemExit("请在 agent/.env 设置 failover 并填写两家 API Key")
+
+for name in (*required, "QWEN_MODEL", "DEEPSEEK_MODEL"):
+    value = settings.get(name)
+    if value:
+        os.environ[name] = value
+
+os.execv(sys.executable, [
+    sys.executable, "-m", "uvicorn", "after_sales_agent.api:app",
+    "--host", "127.0.0.1", "--port", "8000", "--workers", "1",
+])
+PY
+)
+```
+
+打开 [Agent 健康检查](http://127.0.0.1:8000/health)，确认 `status` 为 `ok`、`model_provider` 为 `failover`。健康检查只确认策略已加载。发送消息后实际发生的模型或 Embedding 调用可能计费。回到离线演示时，停止 Agent 并使用上面的 [Mock 启动命令](#分别启动-agentjava-和-vue)。
 
 ## 体验实时人工接待
 

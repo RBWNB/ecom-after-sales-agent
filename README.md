@@ -166,7 +166,9 @@ docker compose up -d --wait --wait-timeout 120
 
 发布入口默认使用确定性 Mock 模型，并主动清除环境里的 API Key，整个演示离线运行、不产生任何费用。此模式下 FAQ 证据核验会显示"不可用"，属于预期行为，FAQ 来源维护不受影响。
 
-要接入真实 Qwen 和 DashScope Embedding，使用开发入口配置 `agent/.env`（Embedding 调用会计费），具体配置见[架构文档](docs/ARCHITECTURE.md)。需要故障转移时把模型 provider 配为 `failover` 并备齐主备两家密钥（备用为 DeepSeek），暂时性故障会自动试一次备用模型。仓库还保留了无需 Docker 的内存演示入口 `./scripts/run-demo.sh`（固定演示身份），适合快速体验 AI 对话流程。
+在现有 S7 登录环境接入真实模型时，按 [S7 真实模型启动方式](docs/S7_RUNBOOK.md#s7-真实模型启动方式) 配置 `agent/.env`，并运行该节的 Agent 启动命令。`failover` 使用 Qwen 为主、DeepSeek 为备，暂时性故障时会尝试一次备用模型。模型和 Embedding 调用可能计费。
+
+S7 的离线演示命令只加载生成的 `work/s7/demo/agent.env`，该文件默认选择 Mock。内存演示入口 `./scripts/run-demo.sh` 使用固定演示身份，无需 Docker。
 
 ## 文档知识能力开关
 
