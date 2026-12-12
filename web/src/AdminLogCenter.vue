@@ -63,7 +63,8 @@ function resultTone(value) {
 }
 const PAGE_SIZE = 20
 const category = ref('logins')
-const filters = reactive({})
+const filterDefaults = { from: '', to: '', username: '', result: '', role: '', action: '', module: '', biz_id: '', thread_id: '', model_name: '' }
+const filters = reactive({ ...filterDefaults })
 const activeParams = ref('')
 const offset = ref(0)
 const rows = ref([])
@@ -109,7 +110,7 @@ function display(value, field, row = {}) {
 }
 
 function resetFilters() {
-  for (const key of Object.keys(filters)) delete filters[key]
+  Object.assign(filters, filterDefaults)
 }
 
 function closeSheet() {
@@ -256,11 +257,12 @@ onMounted(search)
     <nav class="surface-nav log-tabs" aria-label="日志分类">
       <button v-for="tab in tabs" :key="tab.id" type="button"
         :class="{ active: category === tab.id || tab.id === 'agent-runs' && category === 'model-calls' }"
+        :aria-pressed="category === tab.id || tab.id === 'agent-runs' && category === 'model-calls'"
         @click="select(tab.id)">{{ tab.label }}</button>
     </nav>
     <nav v-if="['agent-runs', 'model-calls'].includes(category)" class="surface-nav log-subtabs" aria-label="智能体日志分类">
-      <button type="button" :class="{ active: category === 'agent-runs' }" @click="select('agent-runs')">运行记录</button>
-      <button type="button" :class="{ active: category === 'model-calls' }" @click="select('model-calls')">模型调用明细</button>
+      <button type="button" :class="{ active: category === 'agent-runs' }" :aria-pressed="category === 'agent-runs'" @click="select('agent-runs')">运行记录</button>
+      <button type="button" :class="{ active: category === 'model-calls' }" :aria-pressed="category === 'model-calls'" @click="select('model-calls')">模型调用明细</button>
     </nav>
     <form class="log-filters" @submit.prevent="search">
       <label>开始日期<input v-model="filters.from" type="date"></label>
@@ -304,8 +306,9 @@ onMounted(search)
         <label>模型<input v-model="filters.model_name" maxlength="100"></label>
       </template>
       <div class="log-buttons">
-        <button class="primary-button" type="submit" :disabled="busy">{{ busy ? '查询中…' : '查询' }}</button>
+        <span v-if="!filters.from && !filters.to" class="log-help">默认查询最近 7 天</span>
         <button class="quiet-button" type="button" :disabled="busy" @click="resetFilters(); search()">重置</button>
+        <button class="primary-button" type="submit" :disabled="busy">{{ busy ? '查询中…' : '查询' }}</button>
       </div>
     </form>
     <p v-if="error" role="alert" class="conversation-notice error-notice">{{ error }}</p>
@@ -403,13 +406,16 @@ onMounted(search)
 </template>
 
 <style scoped>
-.log-center { display: grid; gap: 14px; padding: 18px; min-width: 0; }
-.log-center .surface-nav { flex-wrap: wrap; width: max-content; max-width: 100%; }
+.log-center { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 20px; min-width: 0; }
+.log-center .surface-nav { order: 0; flex-wrap: wrap; width: max-content; max-width: 100%; }
 .log-subtabs { margin-top: -6px; }
-.log-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.log-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; gap: 12px; }
+.log-filters .log-buttons { grid-column: 1 / -1; justify-content: flex-end; }
+.log-filters .log-help { margin-right: auto; }
+.log-filters button { min-width: 80px; }
 .log-filters label { display: grid; gap: 5px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); }
 .log-filters input, .log-filters select {
-  min-height: var(--control-h); max-width: 190px; padding: 6px 10px; border: 1px solid var(--border-strong);
+  min-height: var(--control-h); min-width: 0; width: 100%; padding: 6px 10px; border: 1px solid var(--border-strong);
   border-radius: 10px; background: var(--surface); color: var(--text-1); font-size: var(--fs-sm); transition: .15s;
 }
 .log-filters input:focus, .log-filters select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
@@ -452,6 +458,14 @@ onMounted(search)
 .log-sheet-body { flex: 1; min-height: 0; overflow: auto; display: grid; gap: 14px; align-content: start; padding: 18px 20px; }
 .log-sheet-body h3 { margin: 4px 0 0; font-size: 14px; }
 @media (max-width: 700px) {
+  .log-center { padding: 12px; }
+  .log-center .surface-nav { width: 100%; }
+  .log-center .surface-nav button { padding-inline: 4px; white-space: nowrap; font-size: 12px; }
+  .log-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .log-filters .log-help { width: 100%; }
+  .log-filters button { flex: 1; }
+  .log-filters label { min-width: 0; }
+  .log-table { min-width: 720px; }
   .log-sheet { width: 100vw; border-left: 0; border-radius: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {

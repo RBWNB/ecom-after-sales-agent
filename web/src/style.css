@@ -209,14 +209,12 @@ svg { flex: none; }
 .portal-card input:focus, .portal-card select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
 .portal-error, .portal-session-error { color: var(--danger); font-size: var(--fs-sm); }
 .portal-session-error { padding: 12px 24px 0; }
-.portal-admin-grid { display: grid; grid-template-columns: minmax(340px, .9fr) minmax(0, 1.1fr); gap: 16px; }
 .portal-card { padding: 20px; }
 .portal-card h2 { margin: 0 0 16px; font-size: 16px; }
 .portal-list { display: grid; gap: 0; padding: 0; list-style: none; }
 .portal-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; font-size: var(--fs-sm); }
 .portal-list li:first-child { border-top: 0; }
 .portal-list small { display: block; color: var(--text-2); margin-top: 3px; font-size: var(--fs-xs); }
-.portal-list-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .portal-messages { display: grid; gap: 10px; margin-top: 16px; }
 .portal-messages article { padding: 11px 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); overflow-wrap: anywhere; font-size: var(--fs-sm); }
 .portal-messages article p { white-space: pre-wrap; margin: 6px 0 0; line-height: 1.7; }
@@ -562,7 +560,6 @@ svg { flex: none; }
   .faq-list-heading { align-items: flex-start; flex-direction: column; gap: 12px; }
   .faq-detail-content, .faq-editor { padding: 16px; }
   .faq-detail-heading { flex-direction: column; gap: 8px; }
-  .portal-admin-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 720px) {
   .page-shell { padding: 12px 12px 8px; gap: 12px; }
@@ -628,6 +625,7 @@ svg { flex: none; }
 /* ===== 管理后台：与登录 / 坐席 / 客户端一致的暖色纸面 =====
    令牌在此域内重声明，子组件（日志中心、知识库、FAQ 维护）经继承自动换肤；
    --focus-ring 含 var()，须在域内重声明才会跟随本域主色。 */
+body:has(.admin-shell) { background: #f7f7f4; }
 .admin-shell {
   max-width: 1440px;
   --bg: #f7f7f4; --surface-2: #f7f7f4;

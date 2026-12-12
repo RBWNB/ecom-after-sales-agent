@@ -1,6 +1,6 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
-import { Document, Notebook, User } from '@element-plus/icons-vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { ArrowLeft, ChatDotRound, Close, Document, Notebook, Plus, Shop, User } from '@element-plus/icons-vue'
 import AdminLogCenter from './AdminLogCenter.vue'
 import KnowledgeLibrary from './KnowledgeLibrary.vue'
 import { portalRequest } from './portalTransport.js'
@@ -20,7 +20,12 @@ const shops = ref([])
 const offset = ref(0)
 const hasMoreAccounts = ref(false)
 const page = computed(() => Math.floor(offset.value / PAGE_SIZE) + 1)
-const customer = ref(null)
+const sheet = ref(null)
+const action = ref('')
+const target = ref(null)
+const selectedShop = ref('')
+const shopNames = computed(() => new Map(shops.value.map(shop => [shop.shop_id, shop.display_name])))
+const saving = computed(() => busy.value && action.value !== 'sessions')
 const sessions = ref([])
 const sessionCursor = ref(null)
 const selectedThread = ref(null)
@@ -35,7 +40,7 @@ const notice = ref('')
 let customerGeneration = 0
 
 function sessionPath() {
-  return `/api/admin/customers/${encodeURIComponent(customer.value.customer_id)}/sessions`
+  return `/api/admin/customers/${encodeURIComponent(target.value.customer_id)}/sessions`
 }
 
 async function perform(action) {
@@ -54,6 +59,24 @@ async function loadAccounts(next = offset.value) {
   hasMoreAccounts.value = result.has_more
 }
 
+async function openSheet(kind, account = null) {
+  error.value = ''
+  notice.value = ''
+  target.value = account
+  selectedShop.value = account?.shop_id || ''
+  action.value = kind
+  await nextTick()
+  sheet.value.showModal()
+}
+
+function resetSheet() {
+  if (sheet.value?.open) return
+  if (action.value === 'sessions') customerGeneration++
+  target.value = null
+  action.value = ''
+  Object.assign(form, { role: 'CUSTOMER', username: '', name: '', password: '', customerId: '', shopId: '' })
+}
+
 async function createAccount() {
   await perform(async () => {
     try {
@@ -62,10 +85,13 @@ async function createAccount() {
         shop_id: form.role === 'AGENT' && props.profile.shop_mode ? form.shopId : null,
         customer_id: form.role === 'CUSTOMER' && form.customerId ? form.customerId : null,
       } })
-      const role = form.role
-      Object.assign(form, { role, username: '', name: '', password: '', customerId: '', shopId: '' })
-      await Promise.all([loadAccounts(0), loadUnbound()])
+      sheet.value?.close()
       notice.value = '账号已创建。'
+      try {
+        await Promise.all([loadAccounts(0), loadUnbound()])
+      } catch {
+        error.value = '账号已创建，列表更新失败，请刷新页面。'
+      }
     } finally {
       form.password = ''
     }
@@ -76,36 +102,29 @@ async function loadUnbound() {
   unbound.value = await portalRequest('/api/admin/customers/unbound')
 }
 
-async function assignShop(account, select) {
-  const shop = select.value
-  select.value = account.shop_id || ''
-  await perform(async () => {
-    await portalRequest('/api/admin/accounts/' + account.id + '/shop', { method:'PATCH', body:{shop_id:shop} })
-    account.shop_id = shop
-    notice.value = '店铺分配已保存。'
-  })
-}
-
-function toggleAccount(account) {
+function saveAccount() {
+  const account = target.value
+  const assigning = action.value === 'shop'
+  const body = assigning ? { shop_id: selectedShop.value } : { enabled: !account.enabled }
   return perform(async () => {
-    await portalRequest(`/api/admin/accounts/${encodeURIComponent(account.id)}`, {
-      method: 'PATCH', body: { enabled: !account.enabled },
-    })
-    await loadAccounts()
-    notice.value = account.enabled ? '账号已停用。' : '账号已启用。'
+    const path = '/api/admin/accounts/' + encodeURIComponent(account.id)
+    await portalRequest(assigning ? path + '/shop' : path, { method: 'PATCH', body })
+    Object.assign(account, body)
+    notice.value = assigning ? '店铺分配已保存。' : account.enabled ? '账号已启用。' : '账号已停用。'
+    sheet.value.close()
   })
 }
 
 function openCustomer(account) {
   return perform(async () => {
     const generation = ++customerGeneration
-    customer.value = account
     selectedThread.value = null
     sessions.value = []
     sessionCursor.value = null
     messages.value = []
     messageSequence.value = 0
     hasMoreMessages.value = false
+    await openSheet('sessions', account)
     await loadSessions(generation)
   })
 }
@@ -164,13 +183,66 @@ onMounted(() => perform(async () => {
     <KnowledgeLibrary v-if="view === 'faqs'" />
     <AdminLogCenter v-else-if="view === 'logs'" />
     <template v-else>
-      <p v-if="error" class="conversation-notice error-notice" role="alert">{{ error }}</p>
+      <p v-if="error && !action" class="conversation-notice error-notice" role="alert">{{ error }}</p>
       <p v-if="notice" class="conversation-notice" role="status">{{ notice }}</p>
-      <div class="portal-admin-grid">
-        <section class="panel portal-card" aria-label="账号管理">
+      <section class="panel directory" aria-label="账号管理">
+        <header class="directory-head">
           <h2>账号管理</h2>
-          <p class="card-sub">创建客户与坐席账号，分配店铺或停用。</p>
-          <form class="portal-create-form" @submit.prevent="createAccount" :aria-busy="busy">
+          <button class="primary-button" :disabled="busy" @click="openSheet('create')">
+            <Plus aria-hidden="true" />新建账号
+          </button>
+        </header>
+        <div v-if="accounts.length" class="account-row column-labels" aria-hidden="true">
+          <span>名称与账号</span><span>角色</span><span>状态</span><span>操作</span>
+        </div>
+        <ul v-if="accounts.length" class="account-list">
+          <li v-for="account in accounts" :key="account.id" class="account-row">
+            <div class="account-copy">
+              <strong>{{ account.display_name }}</strong>
+              <small>{{ account.username }}</small>
+            </div>
+            <div class="account-role">
+              {{ roleLabels[account.role] || account.role }}
+              <small v-if="profile.shop_mode && account.role === 'AGENT'">
+                {{ shopNames.get(account.shop_id) || account.shop_id || '待分配店铺' }}
+              </small>
+            </div>
+            <span class="account-state" :class="{ off: !account.enabled }">{{ account.enabled ? '已启用' : '已停用' }}</span>
+            <div class="row-actions">
+              <button v-if="account.customer_id" :disabled="busy" @click="openCustomer(account)">
+                <ChatDotRound aria-hidden="true" />查看对话
+              </button>
+              <button v-if="profile.shop_mode && account.role === 'AGENT'" :disabled="busy" @click="openSheet('shop', account)">
+                <Shop aria-hidden="true" />{{ account.shop_id ? '调整店铺' : '分配店铺' }}
+              </button>
+              <button class="change-state" :disabled="busy" @click="openSheet('status', account)">
+                {{ account.enabled ? '停用' : '启用' }}
+              </button>
+            </div>
+          </li>
+        </ul>
+        <p v-else-if="busy" role="status">正在读取账号…</p>
+        <p v-else-if="!error">暂无账号，点击「新建账号」添加客户或坐席。</p>
+        <div v-if="offset || hasMoreAccounts" class="portal-pager">
+          <button class="quiet-button" type="button" :disabled="busy || !offset" @click="perform(() => loadAccounts(Math.max(0, offset - PAGE_SIZE)))">上一页</button>
+          <span>第 {{ page }} 页</span>
+          <button class="quiet-button" type="button" :disabled="busy || !hasMoreAccounts" @click="perform(() => loadAccounts(offset + PAGE_SIZE))">下一页</button>
+        </div>
+      </section>
+      <dialog ref="sheet" class="portal-card account-sheet" aria-labelledby="sheet-heading"
+        @cancel="saving && $event.preventDefault()" @close="resetSheet">
+        <header class="sheet-head">
+          <h2 id="sheet-heading">
+            <template v-if="action === 'create'">新建账号</template>
+            <template v-else-if="action === 'sessions'">{{ target.display_name }}的对话</template>
+            <template v-else-if="action === 'shop'">{{ target.shop_id ? '调整店铺' : '分配店铺' }}</template>
+            <template v-else-if="target">{{ target.enabled ? '停用账号' : '启用账号' }}</template>
+          </h2>
+          <button type="button" class="dismiss" aria-label="关闭" :disabled="saving" @click="sheet.close()"><Close /></button>
+        </header>
+        <p v-if="error" class="conversation-notice error-notice" role="alert">{{ error }}</p>
+        <form v-if="action === 'create'" class="portal-create-form" @submit.prevent="createAccount" :aria-busy="busy">
+          <fieldset :disabled="busy">
             <label>角色
               <select v-model="form.role"><option value="CUSTOMER">客户</option><option value="AGENT">坐席</option></select>
             </label>
@@ -188,51 +260,39 @@ onMounted(() => perform(async () => {
                 <option v-for="item in unbound" :key="item.customer_id" :value="item.customer_id">{{ item.display_name }} · {{ item.customer_id }}</option>
               </select>
             </label>
+          </fieldset>
+          <footer>
+            <button type="button" class="quiet-button" :disabled="busy" @click="sheet.close()">取消</button>
             <button class="primary-button" type="submit" :disabled="busy">{{ busy ? '提交中…' : '创建账号' }}</button>
-          </form>
-
-          <p v-if="busy && !accounts.length" class="card-sub" role="status">正在读取账号…</p>
-          <ul v-if="accounts.length" class="portal-list account-list">
-            <li v-for="account in accounts" :key="account.id">
-              <div class="account-copy">
-                <strong>{{ account.display_name }}</strong>
-                <small>{{ account.username }} · {{ roleLabels[account.role] || account.role }}</small>
-              </div>
-              <div class="portal-list-actions">
-                <span class="account-state" :class="{ off: !account.enabled }">{{ account.enabled ? '启用' : '停用' }}</span>
-                <label v-if="profile.shop_mode && account.role === 'AGENT'" class="shop-pick">负责店铺
-                  <select :value="account.shop_id || ''" :disabled="busy" @change="assignShop(account,$event.target)">
-                    <option value="" disabled>待分配</option>
-                    <option v-for="shop in shops" :key="shop.shop_id" :value="shop.shop_id">{{ shop.display_name }}</option>
-                  </select>
-                </label>
-                <button v-if="account.customer_id" class="quiet-button" type="button" :disabled="busy" @click="openCustomer(account)">查看对话</button>
-                <button class="quiet-button" type="button" :disabled="busy" @click="toggleAccount(account)">{{ account.enabled ? '停用' : '启用' }}</button>
-              </div>
-            </li>
-          </ul>
-          <p v-else-if="!busy" class="card-sub">暂无客户或坐席账号。用上方表单创建第一个账号。</p>
-          <div v-if="offset || hasMoreAccounts" class="portal-pager">
-            <button class="quiet-button" type="button" :disabled="busy || !offset" @click="perform(() => loadAccounts(Math.max(0, offset - PAGE_SIZE)))">上一页</button>
-            <span>第 {{ page }} 页</span>
-            <button class="quiet-button" type="button" :disabled="busy || !hasMoreAccounts" @click="perform(() => loadAccounts(offset + PAGE_SIZE))">下一页</button>
-          </div>
-        </section>
-
-        <section class="panel portal-card" aria-label="客户对话">
-          <h2>{{ customer ? `${customer.display_name}的对话` : '客户对话' }}</h2>
-          <div v-if="!customer" class="portal-empty-state">
-            <div class="empty-mark" aria-hidden="true">话</div>
-            <h3>选择客户查看历史对话</h3>
-            <p>在账号列表点击「查看对话」，这里会展示该客户的会话与公开消息。</p>
-          </div>
-          <p v-else-if="busy && !sessions.length" class="card-sub" role="status">正在读取对话…</p>
-          <p v-else-if="!sessions.length" class="card-sub">该客户暂无对话。</p>
-          <template v-else>
+          </footer>
+        </form>
+        <form v-else-if="action === 'shop' || action === 'status'" @submit.prevent="saveAccount">
+          <p class="target-name">{{ target.display_name }}（{{ target.username }}）</p>
+          <template v-if="action === 'shop'">
+            <label>负责店铺
+              <select v-model="selectedShop" required :disabled="busy">
+                <option disabled value="">选择店铺</option>
+                <option v-for="shop in shops" :key="shop.shop_id" :value="shop.shop_id">{{ shop.display_name }}</option>
+              </select>
+            </label>
+            <p v-if="target.shop_id" class="card-sub">调店后，进行中的接待将重新排队，正在处理的退款审核也会释放。</p>
+          </template>
+          <p v-else class="card-sub">{{ target.enabled ? '停用后，该账号将无法登录。' : '启用后，该账号可以重新登录。' }}</p>
+          <footer>
+            <button type="button" class="quiet-button" :disabled="busy" @click="sheet.close()">取消</button>
+            <button v-if="action === 'shop'" class="primary-button" :disabled="busy || !selectedShop || selectedShop === target.shop_id">保存分配</button>
+            <button v-else :class="target.enabled ? 'quiet-button danger' : 'primary-button'" :disabled="busy">
+              {{ target.enabled ? '确认停用' : '确认启用' }}
+            </button>
+          </footer>
+        </form>
+        <template v-else-if="action === 'sessions'">
+          <p v-if="busy && !sessions.length" role="status">正在读取对话…</p>
+          <p v-else-if="!sessions.length && !error">该客户暂无对话。</p>
+          <template v-else-if="!selectedThread">
             <ul class="portal-list session-rows">
               <li v-for="session in sessions" :key="session.thread_id">
-                <button class="session-pick" type="button" :class="{ selected: selectedThread === session.thread_id }"
-                  :disabled="busy" :aria-pressed="selectedThread === session.thread_id"
+                <button class="session-pick" type="button" :disabled="busy"
                   @click="perform(() => loadMessages(session.thread_id))">
                   <strong>{{ session.title || '新对话' }}</strong>
                   <small v-if="session.order_id">{{ session.order_id }}</small>
@@ -240,8 +300,12 @@ onMounted(() => perform(async () => {
               </li>
             </ul>
             <button v-if="sessionCursor" class="quiet-button" type="button" :disabled="busy" @click="perform(() => loadSessions())">更多对话</button>
-            <section v-if="selectedThread" class="portal-messages" aria-label="会话消息">
-              <p v-if="!messages.length && !busy">当前页没有消息。</p>
+          </template>
+          <template v-else>
+            <button class="back" :disabled="busy" @click="selectedThread = null"><ArrowLeft />返回对话列表</button>
+            <section class="portal-messages" aria-label="会话消息">
+              <p v-if="!messages.length && busy" role="status">正在读取消息…</p>
+              <p v-else-if="!messages.length && !error">当前页没有消息。</p>
               <article v-for="message in messages" :key="message.id">
                 <strong>{{ message.sender_name || senderLabels[message.role] || message.role }}</strong>
                 <time v-if="message.timestamp">{{ new Date(message.timestamp).toLocaleString() }}</time>
@@ -251,41 +315,106 @@ onMounted(() => perform(async () => {
                 @click="perform(() => loadMessages(selectedThread, true))">更多消息</button>
             </section>
           </template>
-        </section>
-      </div>
+        </template>
+      </dialog>
     </template>
   </main>
 </template>
 
 <style scoped>
-.brand-title { margin: 0; }
-.surface-nav svg { width: 16px; height: 16px; }
-.card-sub { margin: 0 0 14px; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.7; }
-.portal-create-form { margin-bottom: 18px; }
-.portal-create-form .primary-button { justify-self: start; padding-inline: 22px; }
-.account-list li { align-items: flex-start; }
-.account-copy { min-width: 0; display: grid; gap: 3px; }
-.account-state { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; background: var(--success-soft); color: var(--text-1); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
-.account-state::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
-.account-state.off { background: var(--surface-2); color: var(--text-2); }
-.account-state.off::before { background: var(--border-strong); }
-.shop-pick { display: grid; gap: 4px; color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
-.shop-pick select { font-size: var(--fs-xs); }
-.portal-pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 14px; color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.brand-title, .directory h2, .sheet-head h2 { margin: 0; }
+button svg { width: 17px; height: 17px; }
+.directory-head, .sheet-head, .row-actions, footer { display: flex; align-items: center; gap: 12px; }
+.directory-head, .sheet-head { justify-content: space-between; }
+.directory-head { padding: 18px 24px; }
+.directory h2 { font-size: 20px; }
+.directory > p { margin: 20px 24px 40px; color: var(--text-2); }
+.directory-head button, .row-actions button, .back, .dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.account-list { list-style: none; padding: 0; margin: 0; }
+.account-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(84px, .7fr) 186px;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.column-labels { background: var(--surface-2); color: var(--text-2); font-size: 13px; }
+.column-labels span:last-child { text-align: right; padding-right: 12px; }
+.account-list li:focus-within { background: var(--surface-2); }
+.account-copy strong { font-size: 15px; }
+.account-row small { display: block; margin-top: 4px; color: var(--text-2); font-size: 13px; }
+.account-state { display: inline-flex; gap: 7px; align-items: center; color: #24634b; font-size: 13px; }
+.account-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+.account-state.off { color: var(--text-2); }
+.account-state.off::before { background: #999d99; }
+.row-actions, footer { justify-content: flex-end; }
+.row-actions button, .back, .dismiss {
+  background: transparent;
+  color: var(--primary-deep);
+  border: 0;
+  padding: 0 10px;
+  min-width: 44px;
+  cursor: pointer;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.row-actions .change-state, .dismiss { color: var(--text-2); }
+.row-actions button:hover, .back:hover, .dismiss:hover { background: var(--primary-soft); color: var(--primary-deep); }
+button:disabled { opacity: .55; cursor: not-allowed; }
+.portal-pager { display: flex; justify-content: flex-end; align-items: center; gap: 12px; padding: 14px 20px; border-top: 1px solid var(--border); }
+.account-sheet {
+  width: min(480px, calc(100% - 24px));
+  max-width: none;
+  max-height: 92dvh;
+  border: 0;
+  border-radius: 20px;
+  color: var(--text-1);
+  padding: 0 24px 24px;
+  overflow-wrap: anywhere;
+}
+.account-sheet::backdrop { background: rgb(24 22 20 / 36%); }
+.sheet-head { position: sticky; top: 0; background: white; padding: 12px 0; margin-right: -10px; }
+.account-sheet fieldset { display: grid; gap: 14px; border: 0; min-width: 0; padding: 0; margin: 0; }
+.account-sheet label, .account-sheet select { min-width: 0; }
+.account-sheet footer { margin-top: 16px; }
+.account-sheet footer button { min-width: 82px; font-size: 14px; }
+.danger { color: #b22621; border-color: #e9b8b4; }
+.target-name { margin: 0 0 14px; font-weight: 600; }
+.card-sub { margin: 12px 0; color: var(--text-2); line-height: 1.65; }
 .session-rows li { padding: 0; border-top: 0; }
 .session-rows li + li { margin-top: 6px; }
 .session-pick { width: 100%; display: grid; gap: 3px; justify-items: start; padding: 11px 12px; border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: var(--text-2); text-align: left; cursor: pointer; transition: .15s; }
 .session-pick:hover { background: var(--surface-2); }
-.session-pick.selected { border-color: var(--primary-border); background: var(--primary-soft); }
 .session-pick strong { color: var(--text-1); font-size: var(--fs-sm); font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
 .session-pick small { color: var(--text-2); font-size: var(--fs-xs); }
 .session-pick:disabled { opacity: .6; cursor: not-allowed; }
-.portal-empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 260px; padding: 24px; color: var(--text-2); text-align: center; }
-.portal-empty-state h3 { margin: 10px 0 0; color: var(--text-1); font-size: 15px; }
-.portal-empty-state p { max-width: 300px; margin: 0; font-size: var(--fs-sm); line-height: 1.7; }
 .portal-messages time { display: block; margin-top: 2px; color: var(--text-2); font-size: var(--fs-xs); }
 @media (max-width: 900px) {
   .topbar { flex-wrap: wrap; }
   .surface-nav { order: 3; width: 100%; justify-content: center; }
+}
+@media (max-width: 720px) {
+  .topbar-meta span, .column-labels { display: none; }
+  .surface-nav button { padding-inline: 6px; white-space: nowrap; gap: 4px; }
+  .directory-head { padding: 14px 16px; }
+  .directory h2 { font-size: 17px; }
+  .account-list .account-row { grid-template-columns: minmax(0, 1fr) auto; padding: 14px 16px 4px; gap: 6px 10px; }
+  .account-state { grid-area: 1 / 2; }
+  .account-role { grid-column: 1 / -1; font-size: 13px; color: var(--text-2); }
+  .account-role small { display: inline; margin-left: 10px; }
+  .row-actions { grid-column: 1 / -1; justify-content: space-between; margin: 0 -10px; }
+  .change-state { margin-left: auto; }
+  .account-sheet { padding-inline: 18px; }
+}
+@media (max-width: 380px) {
+  .surface-nav svg { display: none; }
 }
 </style>
