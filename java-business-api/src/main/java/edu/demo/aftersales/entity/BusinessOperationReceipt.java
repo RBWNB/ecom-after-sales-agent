@@ -12,7 +12,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
  * @date 2026/11/05
  * @Description 记录业务写入的请求摘要与确定回执，支持同键重放及异内容冲突检查。
  */
-@TableName("business_operation_receipt")
+@TableName("sys_operation_receipt")
 public class BusinessOperationReceipt {
     @TableId(value = "receipt_id", type = IdType.INPUT)
     public String receiptId;

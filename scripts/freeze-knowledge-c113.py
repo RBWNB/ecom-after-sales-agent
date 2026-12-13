@@ -1,5 +1,6 @@
 """Check the approved continuation and materialize a launch gate without provider credentials."""
 
+from portal_evidence_tables import evidence_tables
 import hashlib
 import json
 from pathlib import Path
@@ -58,11 +59,12 @@ def main():
         for row in replay['results']:
             assert row['query']==queries[row['case']]
             assert row['status']==('out_of_scope' if row['case']=='Q10' else 'supported' if row['case']=='Q01' else 'verified')
-    baseline={table:int(sql('SELECT COUNT(*) FROM '+table)) for table in ('ai_llm_call_log','refund_application','service_ticket','refund_preview')}
+    tables = evidence_tables(sql)
+    baseline={table:int(sql(f'SELECT COUNT(*) FROM {tables[table]};')) for table in ('ai_llm_call_log','refund_application','service_ticket','refund_preview')}
     parent_audit=json.loads((PARENT/'final-audit.json').read_text())
     assert baseline==parent_audit['counts'] and baseline['ai_llm_call_log']==(94 if C115 else 43 if C114 else 27)
     assert baseline['refund_application']==baseline['service_ticket']==0
-    present=set(sql('SELECT call_id FROM ai_llm_call_log').split())
+    present=set(sql(f"SELECT call_id FROM {tables['ai_llm_call_log']}").split())
     expected={row['call_id'] for row in parent_audit['ledger']['attempts']}
     if C114:
         expected.update(row['call_id'] for row in json.loads((SOURCE/'final-audit.json').read_text())['ledger']['attempts'])

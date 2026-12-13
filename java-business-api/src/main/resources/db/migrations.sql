@@ -929,3 +929,69 @@ SET p.form_id=b.form_id,p.review_id=b.refund_id,p.binding_version=b.version;
 DROP TABLE refund_review_preview;
 DROP TABLE refund_review, ticket_resolution, store_order_detail;
 -- @end
+
+-- V23 登录模式统一业务表名及中文表注释。保留 Flyway 管理的历史表和原有索引、约束名称。
+-- @migration portal V23__standardize_portal_table_names.sql
+RENAME TABLE
+    customer_account TO user_customer,
+    portal_account TO user_account,
+    service_shop TO shop_info,
+    customer_cart_item TO shop_cart_item,
+    sales_order TO order_main,
+    delivery_address_request TO order_address_request,
+    storefront_shipment_card TO order_shipment_card,
+    staff_refund_form TO refund_staff_form,
+    refund_review_revision TO refund_revision,
+    refund_review_ticket TO refund_ticket,
+    service_ticket TO ticket_main,
+    business_operation_receipt TO sys_operation_receipt,
+    live_handoff TO handoff_session,
+    live_handoff_event TO handoff_event,
+    live_handoff_request TO handoff_request,
+    live_handoff_ticket TO handoff_ticket,
+    faq_document TO faq_global,
+    shop_faq TO faq_shop,
+    chat_attachment TO media_chat_attachment,
+    portal_media TO media_asset,
+    sys_login_log TO log_login,
+    sys_operation_log TO log_operation,
+    agent_run_log TO log_agent_run,
+    ai_llm_call_log TO log_llm_call;
+
+ALTER TABLE user_customer COMMENT = '客户业务信息、模拟余额及购物车版本';
+ALTER TABLE user_account COMMENT = '登录账号、角色、店铺归属及会话状态';
+ALTER TABLE shop_info COMMENT = '店铺基础信息';
+ALTER TABLE shop_product COMMENT = '店铺商品、规格及上下架状态';
+ALTER TABLE shop_cart_item COMMENT = '客户购物车商品及数量';
+ALTER TABLE order_main COMMENT = '订单主体、实付金额及商城商品快照';
+ALTER TABLE order_logistics COMMENT = '订单物流状态和最近一次物流事件';
+ALTER TABLE order_address_request COMMENT = '订单收货地址变更申请及审核结果';
+ALTER TABLE order_shipment_card COMMENT = '订单物流卡片在会话中的展示记录';
+ALTER TABLE refund_application COMMENT = '模拟退款申请及当前审核信息';
+ALTER TABLE refund_preview COMMENT = '模拟退款资格预检、金额快照及确认状态';
+ALTER TABLE refund_staff_form COMMENT = '人工客服发出的模拟退款表单';
+ALTER TABLE refund_revision COMMENT = '模拟退款申请历次修订及确认信息';
+ALTER TABLE refund_review_history COMMENT = '模拟退款审核操作历史';
+ALTER TABLE refund_ticket COMMENT = '模拟退款申请与工单的关联';
+ALTER TABLE ticket_main COMMENT = '售后工单主体及办结信息';
+ALTER TABLE ticket_matter COMMENT = '工单事项及当前工单关联';
+ALTER TABLE ticket_status_history COMMENT = '工单状态变更历史';
+ALTER TABLE ticket_supplement COMMENT = '工单补充信息';
+ALTER TABLE sys_operation_receipt COMMENT = '业务写入操作回执及幂等校验信息';
+ALTER TABLE handoff_session COMMENT = '人工接管会话及坐席分配状态';
+ALTER TABLE handoff_event COMMENT = '人工接管会话消息及事件';
+ALTER TABLE handoff_request COMMENT = '人工接管请求与会话的幂等映射';
+ALTER TABLE handoff_ticket COMMENT = '人工接管会话与工单的关联';
+ALTER TABLE faq_global COMMENT = '平台通用常见问题及政策文档';
+ALTER TABLE faq_shop COMMENT = '店铺专属常见问题与解答';
+ALTER TABLE knowledge_document COMMENT = '知识库文档主体';
+ALTER TABLE knowledge_version COMMENT = '知识库文档版本及发布状态';
+ALTER TABLE knowledge_chunk COMMENT = '知识文档分块及来源定位';
+ALTER TABLE knowledge_task COMMENT = '知识文档解析及索引处理任务';
+ALTER TABLE media_chat_attachment COMMENT = '客户聊天附件及发布和清理状态';
+ALTER TABLE media_asset COMMENT = '商品图片及用户头像等媒体资源';
+ALTER TABLE log_login COMMENT = '账号登录审计日志';
+ALTER TABLE log_operation COMMENT = '业务操作及结果审计日志';
+ALTER TABLE log_agent_run COMMENT = '智能体工作流运行摘要及耗时';
+ALTER TABLE log_llm_call COMMENT = '模型调用及用量日志';
+-- @end

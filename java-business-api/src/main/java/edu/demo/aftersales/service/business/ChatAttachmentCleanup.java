@@ -42,19 +42,19 @@ public class ChatAttachmentCleanup {
 
     void sweep() {
         var rows = jdbc.queryForList("""
-                select attachment_id,object_key from chat_attachment
+                select attachment_id,object_key from media_chat_attachment
                 where retry_at<=utc_timestamp(6) and state in ('UPLOADING','FAILED','DELETE')
                 order by retry_at limit 20
                 """);
         for (var row : rows) {
             Object id = row.get("attachment_id");
             if (jdbc.update("""
-                    update chat_attachment set state='DELETE',retry_at=utc_timestamp(6)+interval 10 minute
+                    update media_chat_attachment set state='DELETE',retry_at=utc_timestamp(6)+interval 10 minute
                     where attachment_id=? and retry_at<=utc_timestamp(6) and state in ('UPLOADING','FAILED','DELETE')
                     """, id) == 0) continue;
             try {
                 storage.delete((String) row.get("object_key"));
-                jdbc.update("delete from chat_attachment where attachment_id=? and state='DELETE'", id);
+                jdbc.update("delete from media_chat_attachment where attachment_id=? and state='DELETE'", id);
             } catch (IOException | RuntimeException failure) {
                 // 保留到下一次重试，日志只记录稳定错误，不记录存储响应。
                 org.slf4j.LoggerFactory.getLogger(getClass()).warn("聊天附件对象清理待重试");

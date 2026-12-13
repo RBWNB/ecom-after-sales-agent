@@ -60,7 +60,7 @@ public class ShopWelcome {
 
     public Sources sources(String shop) {
         var topics = jdbc.query("""
-                SELECT faq_id,revision,question,answer FROM shop_faq
+                SELECT faq_id,revision,question,answer FROM faq_shop
                 WHERE shop_id=? AND NOT deleted AND char_length(question)<=60 AND char_length(answer)<=400
                 ORDER BY updated_at DESC,faq_id LIMIT 8
                 """, (rs, n) -> new Topic("faq:" + rs.getString(1) + ":" + rs.getInt(2),
@@ -114,7 +114,7 @@ public class ShopWelcome {
     // 单次后台扫描只做本地选取，绝不隐式发起付费生成。
     @Scheduled(fixedDelay = 60000)
     public void prepare() {
-        var shops = jdbc.queryForList("SELECT shop_id FROM service_shop", String.class);
+        var shops = jdbc.queryForList("SELECT shop_id FROM shop_info", String.class);
         cache.keySet().retainAll(shops);
         for (var shop : shops) {
             var snapshot = sources(shop);

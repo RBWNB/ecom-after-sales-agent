@@ -53,7 +53,7 @@ public class AgentRunLogs {
         Mono<String> registration = Mono.fromCallable(() -> {
             String id = UUID.randomUUID().toString();
             jdbc.update("""
-                    INSERT INTO agent_run_log (id, account_id, username, customer_id, kind, status, created_at)
+                    INSERT INTO log_agent_run (id, account_id, username, customer_id, kind, status, created_at)
                     VALUES (?, ?, ?, ?, ?, 'PENDING', UTC_TIMESTAMP(6))
                     """, id, actor.id(), actor.username(), actor.customerId(), kind);
             return id;
@@ -75,7 +75,7 @@ public class AgentRunLogs {
                 ? code.is4xxClientError() ? "REJECTED" : code.is5xxServerError() ? "ERROR" : signal
                 : signal;
         return Mono.fromRunnable(() -> jdbc.update("""
-                UPDATE agent_run_log SET transport=?, proxy_ms=CASE WHEN kind='FORM_PREPARE' THEN NULL ELSE ? END,
+                UPDATE log_agent_run SET transport=?, proxy_ms=CASE WHEN kind='FORM_PREPARE' THEN NULL ELSE ? END,
                     status=CASE WHEN status='PENDING' AND ?='REJECTED' THEN 'REJECTED' ELSE status END
                     WHERE id=?
                 """, result, elapsed, result, id)).subscribeOn(scheduler).onErrorResume(error -> {
@@ -92,7 +92,7 @@ public class AgentRunLogs {
         };
         if (id == null || outcome == null) return Mono.empty();
         return Mono.fromRunnable(() -> jdbc.update("""
-                UPDATE agent_run_log SET status=?, expected_calls=0
+                UPDATE log_agent_run SET status=?, expected_calls=0
                     WHERE id=? AND kind='FORM_PREPARE' AND status='PENDING' AND turn_id IS NULL
                 """, outcome, id)).subscribeOn(scheduler).onErrorResume(error -> {
             LOG.warn("退款表单运行日志未更新: {}", error.getClass().getSimpleName());
@@ -119,7 +119,7 @@ public class AgentRunLogs {
         int updated;
         if (terminal) {
             updated = jdbc.update("""
-                    UPDATE agent_run_log SET thread_id=?, turn_id=?, task_id=?, provider=?, status=?,
+                    UPDATE log_agent_run SET thread_id=?, turn_id=?, task_id=?, provider=?, status=?,
                         started_at=?, finished_at=?, duration_ms=?, expected_calls=?,
                         error_code=CASE WHEN ?='INTERRUPTED' THEN 'EXECUTION_INTERRUPTED' ELSE NULL END
                     WHERE id=? AND customer_id=? AND status='PENDING'
@@ -129,7 +129,7 @@ public class AgentRunLogs {
                     id.toString(), value.customer_id(), turn, value.thread_id());
         } else {
             updated = jdbc.update("""
-                    UPDATE agent_run_log SET thread_id=?, turn_id=?, task_id=?, provider=?, started_at=?
+                    UPDATE log_agent_run SET thread_id=?, turn_id=?, task_id=?, provider=?, started_at=?
                     WHERE id=? AND customer_id=? AND status='PENDING'
                         AND (turn_id IS NULL OR (turn_id=? AND thread_id=?))
                     """, value.thread_id(), turn, value.task_id(), value.provider(), started, id.toString(),
@@ -138,7 +138,7 @@ public class AgentRunLogs {
         if (updated == 0) {
             // A retried completion may only replay the same metadata.
             var rows = jdbc.queryForList("""
-                    SELECT 1 FROM agent_run_log WHERE id=? AND customer_id=? AND turn_id=? AND thread_id=?
+                    SELECT 1 FROM log_agent_run WHERE id=? AND customer_id=? AND turn_id=? AND thread_id=?
                         AND provider=? AND task_id <=> ? AND started_at=?
                         AND (? IS NULL OR (status=? AND finished_at=? AND duration_ms=? AND expected_calls <=> ?))
                     """, id.toString(), value.customer_id(), turn, value.thread_id(), value.provider(), value.task_id(),

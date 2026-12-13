@@ -45,20 +45,20 @@ public class PortalMediaCleanup {
 
     private void sweep() {
         var rows = jdbc.queryForList("""
-                SELECT asset_id,object_key FROM portal_media
+                SELECT asset_id,object_key FROM media_asset
                 WHERE state IN ('STAGED','DELETE') AND retry_at<=UTC_TIMESTAMP(6)
                 ORDER BY retry_at LIMIT 20
                 """);
         for (var row : rows) {
             Object id = row.get("asset_id");
             int claimed = jdbc.update("""
-                    UPDATE portal_media SET state='DELETE',retry_at=UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE
+                    UPDATE media_asset SET state='DELETE',retry_at=UTC_TIMESTAMP(6)+INTERVAL 10 MINUTE
                     WHERE asset_id=? AND state IN ('STAGED','DELETE') AND retry_at<=UTC_TIMESTAMP(6)
                     """, id);
             if (claimed == 0) continue;
             try {
                 storage.delete((String) row.get("object_key"));
-                jdbc.update("DELETE FROM portal_media WHERE asset_id=? AND state='DELETE'", id);
+                jdbc.update("DELETE FROM media_asset WHERE asset_id=? AND state='DELETE'", id);
             } catch (IOException | RuntimeException failure) {
                 LOG.warn("商品图与头像对象删除待重试");
             }

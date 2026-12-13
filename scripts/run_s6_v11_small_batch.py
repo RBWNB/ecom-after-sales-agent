@@ -35,7 +35,11 @@ PROTECTED = (
 # V22 后仍按原逻辑事件计数。新建主体时直接携带状态、后续首次补写都必须消耗额度。
 MERGED_EVENTS = {
     "refund_review": ("refund_application", "review_status"),
-    "ticket_resolution": ("service_ticket", "resolved_at"),
+    "ticket_resolution": ("ticket_main", "resolved_at"),
+    "service_ticket": ("ticket_main", None),
+    "refund_review_revision": ("refund_revision", None),
+    "staff_refund_form": ("refund_staff_form", None),
+    "live_handoff": ("handoff_session", None),
 }
 ARCHIVES = (
     "4a6b9b6e-0cad-439b-b019-db4f9df691aa",
@@ -140,7 +144,7 @@ def counts(sql):
     queries = []
     for name in PROTECTED:
         table, field = MERGED_EVENTS.get(name, (name, "*"))
-        queries.append(f"(SELECT COUNT({field}) FROM {table})")
+        queries.append(f"(SELECT COUNT({field or '*'}) FROM {table})")
     values = sql("SELECT " + ",".join(queries)).split()
     return dict(zip(PROTECTED, map(int, values), strict=True))
 
@@ -156,7 +160,7 @@ def reconcile(ledger, sql):
     def read_logs():
         raw = sql(
             "SELECT JSON_ARRAY(call_id,turn_id,node_name,call_type,status,input_tokens,output_tokens) "
-            "FROM ai_llm_call_log ORDER BY id"
+            "FROM log_llm_call ORDER BY id"
         )
         return {r[0]: r for r in map(json.loads, raw.splitlines())}
 
@@ -341,7 +345,7 @@ def execute(run, db, parent, api, chroma, java, stack):
             profile = _fixture_profile(sample["fixture"])
             summary_hex = profile["event_summary"].encode().hex()
             sql(
-                f"UPDATE sales_order SET order_status='{profile['order_status']}' WHERE order_id='OD20261015001';"
+                f"UPDATE order_main SET order_status='{profile['order_status']}' WHERE order_id='OD20261015001';"
                 f"UPDATE order_logistics SET logistics_status='{profile['logistics_status']}',last_event_at="
                 f"UTC_TIMESTAMP(6)-INTERVAL {profile['hours_since_event']} HOUR,last_event_summary="
                 f"CONVERT(X'{summary_hex}' USING utf8mb4) WHERE order_id='OD20261015001';"

@@ -36,7 +36,7 @@ public class DeploymentReadinessController {
     public Mono<ResponseEntity<Void>> ready() {
         ResponseEntity<Void> unavailable = ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
         return Mono.fromCallable(() -> captcha.ready() && jdbc.queryForObject(
-                        "SELECT EXISTS (SELECT 1 FROM portal_account WHERE role = 'ADMIN' AND enabled = TRUE)",
+                        "SELECT EXISTS (SELECT 1 FROM user_account WHERE role = 'ADMIN' AND enabled = TRUE)",
                         Boolean.class))
                 .subscribeOn(scheduler)
                 .map(found -> ResponseEntity.status(found ? HttpStatus.NO_CONTENT : HttpStatus.SERVICE_UNAVAILABLE)

@@ -12,7 +12,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
  * @date 2026/10/30
  * @Description FAQ权威源记录实体，保存不可变正文、逻辑删除信息及派生索引的持久同步状态。
  */
-@TableName("faq_document")
+@TableName("faq_global")
 public class FaqDocument {
     @TableId(value = "faq_id", type = IdType.INPUT)
     public String faqId;

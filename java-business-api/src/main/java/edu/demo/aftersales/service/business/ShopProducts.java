@@ -28,7 +28,7 @@ public class ShopProducts {
         return jdbc.queryForList("""
                 select p.product_id,p.name,p.variant,p.description,p.price,p.photo_key,p.listed,p.version,
                        p.image_asset_id as image_id
-                from shop_product p join portal_account a on a.shop_id=p.shop_id
+                from shop_product p join user_account a on a.shop_id=p.shop_id
                 where a.account_id=? and a.enabled and a.role='AGENT'
                 order by p.name,p.product_id
                 """,actor);
@@ -38,7 +38,7 @@ public class ShopProducts {
     public void setListing(String actor, String product, boolean listed, int version) {
         // 调店与更新串行化，外店编号和不存在的编号都返回未找到。
         var shop = jdbc.queryForList("""
-                select shop_id from portal_account where account_id=? and enabled and role='AGENT' for share
+                select shop_id from user_account where account_id=? and enabled and role='AGENT' for share
                 """,String.class,actor);
         if (shop.isEmpty() || shop.getFirst() == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var current = jdbc.queryForList(

@@ -38,7 +38,7 @@ class MysqlKnowledgeIndexTest {
     @Autowired org.springframework.transaction.support.TransactionTemplate transaction;
     @BeforeEach void independentDatabaseOnly() throws Exception {KnowledgeTestDatabase.assertIsolated(jdbc);}
     private final List<String> documents=new ArrayList<>();
-    private String actor() {return jdbc.queryForObject("SELECT account_id FROM portal_account WHERE role='ADMIN' LIMIT 1",String.class);}
+    private String actor() {return jdbc.queryForObject("SELECT account_id FROM user_account WHERE role='ADMIN' LIMIT 1",String.class);}
     private JsonNode fixture() throws Exception {return json.readTree(getClass().getResourceAsStream("/knowledge-c104-fixture.json"));}
     private String prepare(String document) throws Exception {
         var metadata=json.valueToTree(Map.of("request_id",UUID.randomUUID().toString(),"title","K2 合成说明","category","任意类别",

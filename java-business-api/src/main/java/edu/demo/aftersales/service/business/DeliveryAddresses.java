@@ -31,7 +31,7 @@ public class DeliveryAddresses {
         String query = """
                 select o.delivery_stop,o.order_id,o.order_status,l.logistics_status,l.last_event_summary,
                        date_format(l.last_event_at,'%Y-%m-%dT%H:%i:%sZ') last_event_at
-                from sales_order o
+                from order_main o
                 left join order_logistics l using(order_id) where o.shop_id is not null and o.order_id=?
                 """;
         if (owner != null) query += " and o.customer_id=?";
@@ -58,7 +58,7 @@ public class DeliveryAddresses {
     public Map<String,Object> showShipment(String owner, String id, String thread) {
         var row = order(id,owner,true);
         jdbc.update("""
-                insert into storefront_shipment_card(order_id,thread_id,shown_at)
+                insert into order_shipment_card(order_id,thread_id,shown_at)
                 values(?,?,utc_timestamp(6)) on duplicate key update shown_at=utc_timestamp(6)
                 """,id,thread);
         return history(id,thread,row);
@@ -69,19 +69,19 @@ public class DeliveryAddresses {
         result.put("stop",order.get("delivery_stop"));
         result.put("eligible",eligible(id,order));
         result.put("pending",Boolean.TRUE.equals(jdbc.queryForObject("""
-                select exists(select 1 from delivery_address_request where order_id=? and status='PENDING')
+                select exists(select 1 from order_address_request where order_id=? and status='PENDING')
                 """,Boolean.class,id)));
         String query = """
                 select id,previous_stop,requested_stop,status,reason,
                        date_format(created_at,'%Y-%m-%dT%H:%i:%s.%fZ') created_at,
                        date_format(reviewed_at,'%Y-%m-%dT%H:%i:%s.%fZ') reviewed_at
-                from delivery_address_request where order_id=?
+                from order_address_request where order_id=?
                 """;
         result.put("requests",thread == null ? jdbc.queryForList(query + " order by id desc",id)
                 : jdbc.queryForList(query + " and thread_id=? order by id desc",id,thread));
         if (thread != null) {
             var shown = jdbc.queryForList("""
-                    select date_format(shown_at,'%Y-%m-%dT%H:%i:%s.%fZ') from storefront_shipment_card
+                    select date_format(shown_at,'%Y-%m-%dT%H:%i:%s.%fZ') from order_shipment_card
                     where order_id=? and thread_id=?
                     """,String.class,id,thread);
             if (!shown.isEmpty()) {
@@ -97,19 +97,19 @@ public class DeliveryAddresses {
         var row = order(id,owner,true);
         if (!STOPS.contains(stop)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         if (!eligible(id,row) || row.get("delivery_stop").equals(stop)
-                || jdbc.queryForObject("select count(*) from delivery_address_request where order_id=? and status='PENDING'",Integer.class,id)>0)
+                || jdbc.queryForObject("select count(*) from order_address_request where order_id=? and status='PENDING'",Integer.class,id)>0)
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         jdbc.update("""
-                insert into delivery_address_request(order_id,previous_stop,requested_stop,thread_id,created_at)
+                insert into order_address_request(order_id,previous_stop,requested_stop,thread_id,created_at)
                 values(?,?,?,?,utc_timestamp(6))
                 """,id,row.get("delivery_stop"),stop,thread);
     }
 
     public List<Map<String,Object>> queue(String actor) {
         return jdbc.queryForList("""
-                select r.id,r.order_id,r.previous_stop,r.requested_stop,d.item_name from delivery_address_request r
-                join sales_order d using(order_id)
-                join portal_account a on a.shop_id=d.shop_id and a.enabled
+                select r.id,r.order_id,r.previous_stop,r.requested_stop,d.item_name from order_address_request r
+                join order_main d using(order_id)
+                join user_account a on a.shop_id=d.shop_id and a.enabled
                 where a.account_id=? and r.status='PENDING' order by r.id
                 """,actor);
     }
@@ -117,8 +117,8 @@ public class DeliveryAddresses {
     @Transactional
     public void review(String actor, long request, boolean approve, String reason) {
         var requests = jdbc.queryForList("""
-                select r.order_id from delivery_address_request r join sales_order d using(order_id)
-                join portal_account a on a.shop_id=d.shop_id and a.enabled
+                select r.order_id from order_address_request r join order_main d using(order_id)
+                join user_account a on a.shop_id=d.shop_id and a.enabled
                 where a.account_id=? and r.id=? for update
                 """,String.class,actor,request);
         if (requests.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -127,12 +127,12 @@ public class DeliveryAddresses {
         if (approve && !eligible(id,row)) throw new ResponseStatusException(HttpStatus.CONFLICT);
         if (!approve && reason.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         if (jdbc.update("""
-                update delivery_address_request set status=?,reviewer=?,reason=?,reviewed_at=utc_timestamp(6)
+                update order_address_request set status=?,reviewer=?,reason=?,reviewed_at=utc_timestamp(6)
                 where id=? and status='PENDING'
                 """,approve?"APPROVED":"REJECTED",actor,reason.strip(),request)!=1)
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         if (approve) jdbc.update("""
-                update sales_order d join delivery_address_request r on r.order_id=d.order_id
+                update order_main d join order_address_request r on r.order_id=d.order_id
                 set d.delivery_stop=r.requested_stop where r.id=?
                 """,request);
     }

@@ -58,14 +58,14 @@ public class PortalMediaService {
         avatarVersion(actor, expected, false);
         return replace("user-avatars/", StaticImage.AVATAR_EDGE, original,
                 () -> avatarVersion(actor, expected, true),
-                id -> jdbc.update("UPDATE portal_account SET avatar_asset_id=? WHERE account_id=?", id, actor.id()));
+                id -> jdbc.update("UPDATE user_account SET avatar_asset_id=? WHERE account_id=?", id, actor.id()));
     }
 
     public Image productImage(PortalAccount actor, String product, UUID version) {
         return download("""
                 SELECT m.object_key,m.content_type,m.byte_size
-                FROM shop_product p JOIN portal_account a ON a.shop_id=p.shop_id
-                JOIN portal_media m ON m.asset_id=p.image_asset_id
+                FROM shop_product p JOIN user_account a ON a.shop_id=p.shop_id
+                JOIN media_asset m ON m.asset_id=p.image_asset_id
                 WHERE a.account_id=? AND a.enabled AND a.session_generation=? AND a.role='AGENT'
                     AND p.product_id=? AND m.asset_id=? AND m.state='READY'
                 """, actor.id(), actor.sessionGeneration(), product, version.toString());
@@ -74,26 +74,26 @@ public class PortalMediaService {
     public Image catalogImage(PortalAccount actor, String product, UUID version) {
         return download("""
                 SELECT m.object_key,m.content_type,m.byte_size FROM shop_product p
-                JOIN portal_media m ON m.asset_id=p.image_asset_id
+                JOIN media_asset m ON m.asset_id=p.image_asset_id
                 WHERE p.product_id=? AND m.asset_id=? AND m.state='READY'
-                AND (p.listed OR EXISTS (SELECT 1 FROM customer_cart_item c
+                AND (p.listed OR EXISTS (SELECT 1 FROM shop_cart_item c
                     WHERE c.customer_id=? AND c.product_id=p.product_id))
                 """, product, version.toString(), actor.customerId());
     }
 
     public Image orderImage(PortalAccount actor, String order, UUID version) {
         return download("""
-                SELECT m.object_key,m.content_type,m.byte_size FROM sales_order o
+                SELECT m.object_key,m.content_type,m.byte_size FROM order_main o
                 JOIN shop_product p ON p.product_id=o.product_id AND p.shop_id=o.shop_id
-                JOIN portal_media m ON m.asset_id=p.image_asset_id
+                JOIN media_asset m ON m.asset_id=p.image_asset_id
                 WHERE o.customer_id=? AND o.order_id=? AND m.asset_id=? AND m.state='READY'
                 """, actor.customerId(), order, version.toString());
     }
 
     public Image avatarImage(PortalAccount actor, UUID version) {
         return download("""
-                SELECT m.object_key,m.content_type,m.byte_size FROM portal_account a
-                JOIN portal_media m ON m.asset_id=a.avatar_asset_id
+                SELECT m.object_key,m.content_type,m.byte_size FROM user_account a
+                JOIN media_asset m ON m.asset_id=a.avatar_asset_id
                 WHERE a.account_id=? AND a.enabled AND a.session_generation=?
                     AND m.asset_id=? AND m.state='READY'
                 """, actor.id(), actor.sessionGeneration(), version.toString());
@@ -102,7 +102,7 @@ public class PortalMediaService {
     private String productVersion(PortalAccount actor, String product, int version, boolean lock) {
         // 与调店、上下架保持账号先于商品的加锁顺序。
         String shop = require(jdbc.queryForList("""
-                SELECT shop_id FROM portal_account
+                SELECT shop_id FROM user_account
                 WHERE account_id=? AND enabled AND session_generation=? AND role='AGENT' AND shop_id IS NOT NULL
                 """ + (lock ? " FOR SHARE" : ""), String.class, actor.id(), actor.sessionGeneration()));
         var current = require(jdbc.queryForList("""
@@ -114,7 +114,7 @@ public class PortalMediaService {
 
     private String avatarVersion(PortalAccount actor, UUID expected, boolean lock) {
         var account = require(jdbc.queryForList("""
-                SELECT avatar_asset_id FROM portal_account
+                SELECT avatar_asset_id FROM user_account
                 WHERE account_id=? AND enabled AND session_generation=?
                 """ + (lock ? " FOR UPDATE" : ""), actor.id(), actor.sessionGeneration()));
         String current = (String) account.get("avatar_asset_id");
@@ -132,14 +132,14 @@ public class PortalMediaService {
         String id = UUID.randomUUID().toString();
         String key = prefix + prefixSuffix + id;
         jdbc.update("""
-                INSERT INTO portal_media(asset_id,object_key,content_type,byte_size,state,retry_at)
+                INSERT INTO media_asset(asset_id,object_key,content_type,byte_size,state,retry_at)
                 VALUES (?,?,?,?,'STAGED',UTC_TIMESTAMP(6)+INTERVAL 30 MINUTE)
                 """, id, key, image.mediaType(), image.bytes().length);
         try {
             transactions.executeWithoutResult(transaction -> {
                 // 上传只锁暂存资源，坐席和商品行在对象上传后才锁定。
                 require(jdbc.queryForList("""
-                        SELECT asset_id FROM portal_media WHERE asset_id=? AND state='STAGED' FOR UPDATE
+                        SELECT asset_id FROM media_asset WHERE asset_id=? AND state='STAGED' FOR UPDATE
                         """, String.class, id));
                 try {
                     storage.put(key, image.bytes(), image.mediaType());
@@ -151,7 +151,7 @@ public class PortalMediaService {
         } catch (RuntimeException failure) {
             // 未知提交结果只允许加速回收仍处于暂存状态的对象。
             try {
-                jdbc.update("UPDATE portal_media SET retry_at=UTC_TIMESTAMP(6) WHERE asset_id=? AND state='STAGED'", id);
+                jdbc.update("UPDATE media_asset SET retry_at=UTC_TIMESTAMP(6) WHERE asset_id=? AND state='STAGED'", id);
             } catch (RuntimeException cleanupFailure) {
                 failure.addSuppressed(cleanupFailure);
             }
@@ -163,11 +163,11 @@ public class PortalMediaService {
     private void publish(Supplier<String> lockBinding, Consumer<String> bind, String id) {
         String old = lockBinding.get();
         if (id != null) {
-            jdbc.update("UPDATE portal_media SET state='READY',retry_at=NULL WHERE asset_id=?", id);
+            jdbc.update("UPDATE media_asset SET state='READY',retry_at=NULL WHERE asset_id=?", id);
         }
         if (id != null || old != null) bind.accept(id);
         if (old != null) {
-            jdbc.update("UPDATE portal_media SET state='DELETE',retry_at=UTC_TIMESTAMP(6) WHERE asset_id=?", old);
+            jdbc.update("UPDATE media_asset SET state='DELETE',retry_at=UTC_TIMESTAMP(6) WHERE asset_id=?", old);
         }
     }
 

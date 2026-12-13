@@ -111,10 +111,10 @@ async function verify(page, phase) {
     } else {
       await button('快递没收到，帮我退款并投诉').click()
     }
-    const amount = draft.getByLabel(/退款金额/)
+    const amount = draft.locator('.approval-amount')
     await amount.waitFor()
-    assert.equal(await amount.inputValue(), '¥199.00')
-    assert.equal(await amount.evaluate(field => field.readOnly), true)
+    assert.equal(await amount.innerText(), '¥199.00')
+    assert.equal(await amount.evaluate(field => !field.isContentEditable && field.matches("dd")), true)
     await page.reload()
     await draft.waitFor()
     if (phase === 'cancel') {
@@ -134,20 +134,23 @@ async function verify(page, phase) {
   assert.equal(refund.result_kind, 'created')
   assert.equal(ticket.result_kind, 'created')
   await page.reload()
+  await page.getByLabel('技术事件').check()
   for (const id of [refund.refund_id, ticket.ticket_id]) {
     await page.locator('#execution-timeline .timeline-item').filter({ hasText: id }).first().waitFor()
   }
   await button('退出登录').click()
   await login('operator')
   const row = page.locator('.ticket-row').filter({ hasText: ticket.ticket_id })
-  await row.click()
   await button('接入').first().click()
   await button('结束接待').click()
+  await button('退款审核').click()
   const refundRow = page.locator('.refund-queue li').filter({ hasText: refund.refund_id })
   await refundRow.getByRole('button', { name: '领取审核' }).click()
   await page.getByLabel('顾客可见的审核意见').fill('已复核物流停滞及退款资料')
   await button('通过模拟申请').click()
   await page.locator('.refund-review-detail h3').filter({ hasText: '模拟退款申请审核通过' }).waitFor()
+  await button('工单').click()
+  await row.click()
   await page.getByLabel('工单处理结论').fill('模拟退款申请已完成审核')
   await button('标记已处理').click()
   await row.filter({ hasText: '已处理' }).waitFor()

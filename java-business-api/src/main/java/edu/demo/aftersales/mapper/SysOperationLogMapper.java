@@ -15,8 +15,8 @@ import org.apache.ibatis.annotations.Update;
  */
 @Mapper
 public interface SysOperationLogMapper extends BaseMapper<SysOperationLog> {
-    @Select("SELECT COUNT(*) FROM sys_operation_log WHERE operation_type = 'SUBMIT_REFUND' AND result = 'SUCCESS' AND request_id = #{requestId}")
+    @Select("SELECT COUNT(*) FROM log_operation WHERE operation_type = 'SUBMIT_REFUND' AND result = 'SUCCESS' AND request_id = #{requestId}")
     long countSuccessfulRefundAuditByRequestId(@Param("requestId") String requestId);
-    @Update("UPDATE sys_operation_log SET actor_id = #{actorId} WHERE id = #{id}")
+    @Update("UPDATE log_operation SET actor_id = #{actorId} WHERE id = #{id}")
     void assignPortalActor(@Param("id") String id, @Param("actorId") String actorId);
 }

@@ -15,7 +15,7 @@ import org.apache.ibatis.type.StringTypeHandler;
  * @date 2026/10/29
  * @Description 售后工单实体，保存客户诉求、处理状态及交接上下文快照。
  */
-@TableName(value = "service_ticket", autoResultMap = true)
+@TableName(value = "ticket_main", autoResultMap = true)
 public class ServiceTicket {
     @TableId(value = "ticket_id", type = IdType.INPUT)
     public String ticketId;

@@ -126,7 +126,7 @@ def exercise_workflows(stack, node, browser_env):
     credentials = {"PORTAL_ADMIN_PASSWORD": admin_password, "PORTAL_OPERATOR_PASSWORD": operator,
         "PORTAL_A_PASSWORD": customer_a, "PORTAL_B_PASSWORD": customer_b, "PORTAL_EMPTY_PASSWORD": empty}
     first_migrations = stack.sql(MIGRATIONS)
-    assert [row.split()[0] for row in first_migrations.splitlines()] == list("123456789")
+    assert [row.split()[0] for row in first_migrations.splitlines()] == [str(n) for n in range(1, 24)]
     seeded = json.loads(stack.seed(capture=True))
     assert seeded == json.loads(stack.seed(capture=True)) and len(seeded["items"]) == 6
     with ExitStack() as clients:
@@ -137,7 +137,7 @@ def exercise_workflows(stack, node, browser_env):
         agent = account(admin, "operator", "测试坐席", operator, "AGENT")
         account(admin, "empty-client", "无订单客户", empty, "CUSTOMER")
         owner = account_b["customer_id"]
-        stack.sql(f"""INSERT INTO sales_order (order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at)
+        stack.sql(f"""INSERT INTO order_main (order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at)
                 VALUES ('{ORDER_B}','{owner}','S7 合成订单',29.90,'WAITING_FOR_DELIVERY',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))""")
         assert login(a, "client-a", customer_a)["order_id"] == "OD20261015001"
         assert login(b, "client-b", customer_b)["order_id"] == ORDER_B
@@ -158,7 +158,7 @@ def exercise_workflows(stack, node, browser_env):
                 event["type"] == "done" for event in detail["events"])
 
         wait_for(recovered_history, "customer history following SSE disconnect")
-        audit_sql = (f"SELECT COUNT(*) FROM sys_operation_log WHERE operation_type='PORTAL_HISTORY_READ' "
+        audit_sql = (f"SELECT COUNT(*) FROM log_operation WHERE operation_type='PORTAL_HISTORY_READ' "
                      f"AND actor_id='{first_admin['id']}' AND customer_id='{owner}'")
         before = int(stack.sql(audit_sql))
         path = f"/api/admin/customers/{owner}/sessions"
@@ -180,7 +180,7 @@ def exercise_workflows(stack, node, browser_env):
         assert stack.sql("SELECT COUNT(*) FROM refund_preview WHERE preview_status='CANCELLED'") == "1"
         pending = browser(stack, node, browser_env, credentials, "preview")
         assert stack.sql("SELECT COUNT(*) FROM refund_application") == "0"
-        assert stack.sql("SELECT COUNT(*) FROM service_ticket") == "0"
+        assert stack.sql("SELECT COUNT(*) FROM ticket_main") == "0"
         stack.compose("restart", "agent")
         stack.up()
         assert a.get("/api/auth/me").status_code == 200
@@ -190,13 +190,13 @@ def exercise_workflows(stack, node, browser_env):
         finished = browser(stack, node, browser_env, credentials, "finish")
         assert finished["thread_id"] == pending["thread_id"]
         assert stack.sql("SELECT refund_id FROM refund_application WHERE amount=199.00") == finished["refund_id"]
-        assert stack.sql("SELECT ticket_id FROM service_ticket WHERE status='RESOLVED'") == finished["ticket_id"]
+        assert stack.sql("SELECT ticket_id FROM ticket_main WHERE status='RESOLVED'") == finished["ticket_id"]
         assert stack.sql(f"SELECT COUNT(*) FROM ticket_status_history WHERE actor_type='AGENT' AND remark LIKE '%{agent['id']}%'") == "2"
-        assert stack.sql("SELECT COUNT(*) FROM ai_llm_call_log") == "0"
+        assert stack.sql("SELECT COUNT(*) FROM log_llm_call") == "0"
         assert stack.sql(MIGRATIONS) == first_migrations
         index = run_index(stack, build=True)
         assert index["count"] == 6
-        assert stack.sql("SELECT COUNT(*) FROM faq_document WHERE deleted_at IS NOT NULL") == "1"
+        assert stack.sql("SELECT COUNT(*) FROM faq_global WHERE deleted_at IS NOT NULL") == "1"
         stack.compose("up", "-d", "--no-build", "--wait", "--wait-timeout", "100", "java", java_environment={"SA_TOKEN_TIMEOUT": "4"})
         with web_client(stack) as anonymous:
             wait_for(lambda: anonymous.get("/api/auth/mode").status_code == 200, "short session Java")
@@ -205,7 +205,7 @@ def exercise_workflows(stack, node, browser_env):
     return {"browser": roles, "receipt": finished, "sse": query_events, "disconnect_recovered": True,
             "java_recreated": True, "agent_restarted": True, "expiry": expiry, "chosen_index": index,
             "administrator": first_admin["id"], "operator": agent["id"], "audit_rows": stack.sql(
-                "SELECT COUNT(*) FROM sys_operation_log WHERE operation_type='PORTAL_HISTORY_READ'")}, credentials
+                "SELECT COUNT(*) FROM log_operation WHERE operation_type='PORTAL_HISTORY_READ'")}, credentials
 
 
 def verify_restore(source, restored, port, evidence, credentials):
@@ -237,10 +237,10 @@ def verify_restore(source, restored, port, evidence, credentials):
     evidence["restore_seconds"] = round(monotonic() - started, 3)
     assert restored.sql(MIGRATIONS) == source.sql(MIGRATIONS)
     assert restored.sql("SELECT refund_id FROM refund_application WHERE amount=199.00") == result["refund_id"]
-    assert restored.sql("SELECT ticket_id FROM service_ticket WHERE status='RESOLVED'") == result["ticket_id"]
-    assert restored.sql("SELECT COUNT(*) FROM faq_document WHERE deleted_at IS NOT NULL") == "1"
-    assert restored.sql("SELECT COUNT(*) FROM ai_llm_call_log") == "0"
-    assert restored.sql("SELECT COUNT(*) FROM sys_operation_log WHERE operation_type='PORTAL_HISTORY_READ'") == evidence["audit_rows"]
+    assert restored.sql("SELECT ticket_id FROM ticket_main WHERE status='RESOLVED'") == result["ticket_id"]
+    assert restored.sql("SELECT COUNT(*) FROM faq_global WHERE deleted_at IS NOT NULL") == "1"
+    assert restored.sql("SELECT COUNT(*) FROM log_llm_call") == "0"
+    assert restored.sql("SELECT COUNT(*) FROM log_operation WHERE operation_type='PORTAL_HISTORY_READ'") == evidence["audit_rows"]
     assert run_index(restored, build=False) == evidence["chosen_index"]
     with web_client(restored) as a, web_client(restored) as admin:
         assert login(admin, "admin", credentials["PORTAL_ADMIN_PASSWORD"])["id"] == evidence["administrator"]
@@ -268,9 +268,9 @@ def verify_upgrade(upgraded, port, tag):
         docker("stop", f"{upgraded.project}-v7")
     upgraded.up()
     final = upgraded.sql(MIGRATIONS).splitlines()
-    assert final[:-2] == initial.splitlines() and [row.split()[0] for row in final[-2:]] == ["8", "9"]
-    assert upgraded.sql("SELECT COUNT(*) FROM sales_order WHERE order_id='OD20261015001'") == "1"
-    assert upgraded.sql("SELECT COUNT(*) FROM portal_account WHERE role='ADMIN'") == "1"
+    assert final[:7] == initial.splitlines() and [row.split()[0] for row in final[7:]] == [str(n) for n in range(8, 24)]
+    assert upgraded.sql("SELECT COUNT(*) FROM order_main WHERE order_id='OD20261015001'") == "1"
+    assert upgraded.sql("SELECT COUNT(*) FROM user_account WHERE role='ADMIN'") == "1"
 
 
 def main():
@@ -301,7 +301,7 @@ def main():
         evidence.update(status="passed", zero_supplier_calls=True, upgrade_v7_v9=True,
                         verified_utc=datetime.now(timezone.utc).isoformat())
         (source.directory / "result.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n")
-        print("S7 isolated V7 to V9 upgrade passed", flush=True)
+        print("S7 isolated V7 to V23 upgrade passed", flush=True)
     finally:
         for stack in (upgraded, restored, source):
             if (stack.directory / "settings.json").exists():

@@ -1,4 +1,5 @@
 """Read-only C99 K3 database/derived-index evidence; never inspect original/demo databases or model keys."""
+from portal_evidence_tables import evidence_tables
 from compose_config import mysql_compose
 from pathlib import Path
 import hashlib
@@ -20,7 +21,8 @@ def sql(query):
         'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql --batch --raw --skip-column-names -u"$MYSQL_USER" "$MYSQL_DATABASE"',
         input=query,capture=True)
 
-counts={table:int(sql(f'SELECT COUNT(*) FROM {table};')) for table in ('ai_llm_call_log','refund_application','service_ticket')}
+tables = evidence_tables(sql)
+counts={table:int(sql(f'SELECT COUNT(*) FROM {tables[table]};')) for table in ('ai_llm_call_log','refund_application','service_ticket')}
 assert all(value==0 for value in counts.values())
 active=int(sql("SELECT COUNT(*) FROM knowledge_document WHERE scope_id='knowledge-k3-browser' AND (deleted_at IS NULL OR current_version_id IS NOT NULL);"))
 assert active==0

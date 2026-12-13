@@ -81,24 +81,69 @@ flowchart LR
 
 Web 入口 [Portal.vue](../web/src/Portal.vue) 用 Vue 实现「有应」登录页，沿用顾客与坐席端的暖白底、砖红主色。表单按系统偏好切换深浅色，口令可临时显示，提交时恢复遮挡。各角色页使用同一透明方形标志，门户和顾客入口都声明 32px PNG favicon。
 
-`AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8–V22。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。默认演示入口仍使用独立的固定身份与 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
+`AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8–V23。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。默认演示入口仍使用独立的固定身份与 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
 
 登录页默认使用 SLIDER 滑块拼图。Java 提供匿名的 `POST /api/auth/captcha/generate` 和 `/api/auth/captcha/check`，两者仍要求 `X-After-Sales-Request`；校验成功后签发 120 秒一次性 ticket，登录接口在密码校验前消费 ticket。挑战数据和 ticket 由 `after-sales.auth.captcha.store=local|redis` 选择存储；S7 手动模式使用 Redis，C89 全栈回放显式关闭。Redis 异常按 fail-closed 返回 503；Sa-Token 会话仍在 Java 内存，不构成多实例会话共享。[实施记录](CAPTCHA_REPORT.md)
 
-MySQL 迁移集中在一个 [db/migrations.sql](../java-business-api/src/main/resources/db/migrations.sql)。Flyway 按分段标记读取 SQL 正文，以原迁移名分别解析、校验和执行。每版的中文说明放在段外。演示和持久化冒烟模式读取 V1–V7，Sa-Token 业务模式额外读取 V8–V22，已有库可按原历史升级。新增迁移应追加新段，并使用 `base` 或 `portal` 标明模式。
+MySQL 迁移集中在一个 [db/migrations.sql](../java-business-api/src/main/resources/db/migrations.sql)。Flyway 按分段标记读取 SQL 正文，以原迁移名分别解析、校验和执行。每版的中文说明放在段外。演示和持久化冒烟模式读取 V1–V7，Sa-Token 业务模式额外读取 V8–V23，已有库可按原历史升级。新增迁移应追加新段，并使用 `base` 或 `portal` 标明模式。
 
 ### 登录模式的业务表合并（V22）
 
 登录模式全新库共 37 张表，包含 Flyway 历史。旧版迁移仍按原顺序执行。登录模式下用下表定位原有字段。
 
-| 旧表 | 当前表 | 读取与写入约束 |
+| 旧表 | V22 表名 | 读取与写入约束 |
 |---|---|---|
 | `store_order_detail` | `sales_order` | 有店铺的订单才有商品快照、数量和配送站点。改址申请和物流卡片引用生成键 `store_order_id`，普通演示订单不能被误引用。 |
 | `ticket_resolution` | `service_ticket` | 以 `resolved_at` 标识已有结论，只允许首次办结写入。内部备注仍由坐席接口单独投影。 |
 | `refund_review` | `refund_application` | `review_status` 独立于申请状态，保留审核时间、版本、修订号、审核人和历史关联。生成键 `review_id` 只允许引用已进入审核的申请。 |
 | `refund_review_preview` | `refund_preview` | 普通预检无绑定。绑定预检须保留版本，且只能指向人工表单或补充审核中的一个。 |
 
-物流快照、退款修订、审核历史、工单历史和回执继续独立维护。固定身份模式 V1–V7 不依赖合并字段。旧版本 Java 与 V22 不兼容，升级和恢复步骤见 [README](../README.md#v22-升级)。
+物流快照、退款修订、审核历史、工单历史和回执继续独立维护。固定身份模式 V1–V7 不依赖合并字段。V22 表名仅用于追溯迁移，当前登录模式请查下表。
+
+### 登录模式表名与注释（V23）
+
+登录模式使用小写英文和下划线，按业务模块统一前缀。V23 用一条 MySQL RENAME TABLE 语句同时改名 24 张表，随后逐表写入 36 条中文表注释。Flyway 自管的 `flyway_schema_history` 保持原样。字段、业务编号、接口及原有显式约束名称不变。MySQL 可随表名更新自动生成的外键和检查约束名称。
+
+固定身份演示和持久化冒烟库继续使用 V1–V7。共享 Mapper 在固定身份模式用 MyBatis-Plus 表名处理器映射回 V7 的六个旧表名。该处理器不作用于 JdbcTemplate，新增跨模式查询时要分别验证两个库。历史评测证据保留原键名。升级要求见 [README](../README.md#v23-升级)。
+
+| V22 表名 | V23 表名 | MySQL 表注释 |
+|---|---|---|
+| `customer_account` | `user_customer` | 客户业务信息、模拟余额及购物车版本 |
+| `portal_account` | `user_account` | 登录账号、角色、店铺归属及会话状态 |
+| `service_shop` | `shop_info` | 店铺基础信息 |
+| `shop_product` | `shop_product` | 店铺商品、规格及上下架状态 |
+| `customer_cart_item` | `shop_cart_item` | 客户购物车商品及数量 |
+| `sales_order` | `order_main` | 订单主体、实付金额及商城商品快照 |
+| `order_logistics` | `order_logistics` | 订单物流状态和最近一次物流事件 |
+| `delivery_address_request` | `order_address_request` | 订单收货地址变更申请及审核结果 |
+| `storefront_shipment_card` | `order_shipment_card` | 订单物流卡片在会话中的展示记录 |
+| `refund_application` | `refund_application` | 模拟退款申请及当前审核信息 |
+| `refund_preview` | `refund_preview` | 模拟退款资格预检、金额快照及确认状态 |
+| `staff_refund_form` | `refund_staff_form` | 人工客服发出的模拟退款表单 |
+| `refund_review_revision` | `refund_revision` | 模拟退款申请历次修订及确认信息 |
+| `refund_review_history` | `refund_review_history` | 模拟退款审核操作历史 |
+| `refund_review_ticket` | `refund_ticket` | 模拟退款申请与工单的关联 |
+| `service_ticket` | `ticket_main` | 售后工单主体及办结信息 |
+| `ticket_matter` | `ticket_matter` | 工单事项及当前工单关联 |
+| `ticket_status_history` | `ticket_status_history` | 工单状态变更历史 |
+| `ticket_supplement` | `ticket_supplement` | 工单补充信息 |
+| `business_operation_receipt` | `sys_operation_receipt` | 业务写入操作回执及幂等校验信息 |
+| `live_handoff` | `handoff_session` | 人工接管会话及坐席分配状态 |
+| `live_handoff_event` | `handoff_event` | 人工接管会话消息及事件 |
+| `live_handoff_request` | `handoff_request` | 人工接管请求与会话的幂等映射 |
+| `live_handoff_ticket` | `handoff_ticket` | 人工接管会话与工单的关联 |
+| `faq_document` | `faq_global` | 平台通用常见问题及政策文档 |
+| `shop_faq` | `faq_shop` | 店铺专属常见问题与解答 |
+| `knowledge_document` | `knowledge_document` | 知识库文档主体 |
+| `knowledge_version` | `knowledge_version` | 知识库文档版本及发布状态 |
+| `knowledge_chunk` | `knowledge_chunk` | 知识文档分块及来源定位 |
+| `knowledge_task` | `knowledge_task` | 知识文档解析及索引处理任务 |
+| `chat_attachment` | `media_chat_attachment` | 客户聊天附件及发布和清理状态 |
+| `portal_media` | `media_asset` | 商品图片及用户头像等媒体资源 |
+| `sys_login_log` | `log_login` | 账号登录审计日志 |
+| `sys_operation_log` | `log_operation` | 业务操作及结果审计日志 |
+| `agent_run_log` | `log_agent_run` | 智能体工作流运行摘要及耗时 |
+| `ai_llm_call_log` | `log_llm_call` | 模型调用及用量日志 |
 
 ## 3. 当前 Agent 流程及目标差距
 
@@ -211,13 +256,13 @@ Agent 复用当前模型适配器及调用日志，不提供工具，受控评�
 |---|---|---|
 | 订单/物流/退款/工单/业务审计/AI 调用元数据 | MySQL after_sales_demo | Java 负责读写 |
 | 图状态/会话历史/HITL/未决操作 | SQLite | LangGraph与应用自管表分工；含私有状态，公开接口只返回安全投影 |
-| FAQ/政策正文与派生索引 | 所选MySQL的faq_document＋Chroma | Java/MySQL为在线权威源，Python经HTTP取源及核验；Markdown保留来源档案，Chroma可重建 |
+| FAQ/政策正文与派生索引 | 登录库 `faq_global` 或固定身份库 `faq_document`，另有 Chroma 派生索引 | Java/MySQL为在线权威源，Python经HTTP取源及核验；Markdown保留来源档案，Chroma可重建 |
 
 原演示库仍为Flyway V1—V4九表。S3独立库追加V5后为十表，S4代码追加V6和V7后为十三表。V1部分表由business-mysql复用，V1—V5脚本保留原样。
 
 S7 登录模式使用独立 MySQL `after_sales_s7`。V8 增加认证账号及审计操作者列，V9 增加接待、关联工单、排队申请与聊天事件。V10 增加客服退款表单、审核与资料版本、关联工单及办结记录。[审核契约与验收](STAFF_REFUND_REVIEW_REPORT.md)MySQL 与 Chroma 使用各自的 Compose 命名卷。SQLite 会话由宿主机 Agent 写入 `infra/dev/<实例>/data/checkpoints.sqlite`。
 
-| 表 | 用途与核心关系 |
+| 固定身份 V7 表 | 用途与核心关系 |
 |---|---|
 | customer_account | 一条演示客户，非账号认证表 |
 | sales_order | 客户订单；单商品展示摘要，paid_amount 为 DECIMAL(12,2) |

@@ -13,7 +13,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
  * @date 2026/10/29
  * @Description 模型调用日志实体，保存调用关联、Token用量和耗时等观测元数据。
  */
-@TableName("ai_llm_call_log")
+@TableName("log_llm_call")
 public class AiLlmCallLog {
     @TableId(value = "id", type = IdType.INPUT)
     public String id;

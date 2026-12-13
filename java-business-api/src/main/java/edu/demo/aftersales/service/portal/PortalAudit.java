@@ -23,7 +23,7 @@ public final class PortalAudit {
                 ? null : remote.getAddress().getHostAddress().split("%", 2)[0];
         String username = account == null ? attempted : account.username();
         jdbc.update("""
-                INSERT INTO sys_login_log
+                INSERT INTO log_login
                 (id, account_id, username, role, action, result, fail_code, ip_address, browser, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))
                 """, UUID.randomUUID().toString(), account == null ? null : account.id(), username,
@@ -44,7 +44,7 @@ public final class PortalAudit {
     public static void operation(JdbcTemplate jdbc, String actor, String customer, String action, String module,
                                  String target, String thread, String failure) {
         jdbc.update("""
-                INSERT INTO sys_operation_log
+                INSERT INTO log_operation
                 (id, actor_id, customer_id, operation_type, biz_type, biz_id, result, agent_thread_id, fail_code, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))
                 """, UUID.randomUUID().toString(), actor, customer, action, module, target,

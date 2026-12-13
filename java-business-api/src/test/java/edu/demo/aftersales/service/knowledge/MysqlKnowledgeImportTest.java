@@ -37,7 +37,7 @@ class MysqlKnowledgeImportTest {
     @Autowired org.springframework.test.web.reactive.server.WebTestClient client;
     @BeforeEach void independentDatabaseOnly() throws Exception {KnowledgeTestDatabase.assertIsolated(jdbc);}
     private final List<String> documents=new ArrayList<>();
-    private String actor() { return jdbc.queryForObject("SELECT account_id FROM portal_account WHERE role='ADMIN' LIMIT 1",String.class); }
+    private String actor() { return jdbc.queryForObject("SELECT account_id FROM user_account WHERE role='ADMIN' LIMIT 1",String.class); }
     private JsonNode metadata(String request) {
         return json.valueToTree(Map.of("request_id",request,"title","A17 合成说明","category","商品资料","product_refs",List.of("A17"),"material_refs",List.of("F03"),"aliases",List.of(),"synthetic",true));
     }
@@ -59,7 +59,7 @@ class MysqlKnowledgeImportTest {
         assertThat((String)row.get("created_at")).endsWith("Z");
         assertThat(service.original((String)row.get("version_id"))).isEqualTo("A17".getBytes());
         assertThatThrownBy(()->service.upload(null,actor(),meta,"a.txt","different".getBytes())).isInstanceOf(IllegalStateException.class);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM sys_operation_log WHERE biz_id=? AND operation_type='UPLOAD_KNOWLEDGE' AND result='SUCCESS'",Integer.class,row.get("version_id"))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM log_operation WHERE biz_id=? AND operation_type='UPLOAD_KNOWLEDGE' AND result='SUCCESS'",Integer.class,row.get("version_id"))).isEqualTo(1);
     }
     @Test void parsingConfirmAndReplayAreAtomicButNeverPublishBeforeIndex() throws Exception {
         var row=upload();String id=(String)row.get("version_id");
@@ -94,7 +94,7 @@ class MysqlKnowledgeImportTest {
         assertThatThrownBy(()->service.original(id)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(()->tx.parsed(id,(String)claim.get("lease_token"),snapshot())).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(()->service.upload(doc,actor(),metadata(UUID.randomUUID().toString()),"a.txt","new".getBytes())).isInstanceOf(IllegalStateException.class);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM sys_operation_log WHERE biz_id=? AND operation_type='DELETE_KNOWLEDGE' AND result='SUCCESS'",Integer.class,doc)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM log_operation WHERE biz_id=? AND operation_type='DELETE_KNOWLEDGE' AND result='SUCCESS'",Integer.class,doc)).isEqualTo(1);
     }
     @Test void multipartHttpBindsAuthenticatedActorAndProtectsOriginalRoute() {
         client.get().uri("/api/admin/knowledge/documents").exchange().expectStatus().isUnauthorized();

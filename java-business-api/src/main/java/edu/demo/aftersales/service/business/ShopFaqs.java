@@ -24,14 +24,14 @@ public class ShopFaqs {
     public ShopFaqs(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     private void checkSeat(String actor, String shop) {
-        var shops = jdbc.queryForList("select shop_id from portal_account where account_id=? and enabled for share",
+        var shops = jdbc.queryForList("select shop_id from user_account where account_id=? and enabled for share",
                 String.class, actor);
         if (!shops.contains(shop)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     }
 
     private List<Map<String,Object>> entries(String shop) {
         return jdbc.queryForList("""
-                select faq_id,question,answer,revision from shop_faq
+                select faq_id,question,answer,revision from faq_shop
                 where shop_id=? and not deleted order by updated_at desc,faq_id
                 """, shop);
     }
@@ -44,7 +44,7 @@ public class ShopFaqs {
 
     public List<Map<String,Object>> customer(String owner, String order) {
         var shops = jdbc.queryForList("""
-                select o.shop_id from sales_order o
+                select o.shop_id from order_main o
                 where o.shop_id is not null and o.customer_id=? and o.order_id=?
                 """, String.class, owner, order);
         if (shops.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -57,12 +57,12 @@ public class ShopFaqs {
         if (version == 0) {
             try {
                 jdbc.update("""
-                        insert into shop_faq(faq_id,shop_id,question,answer,revision,updated_at)
+                        insert into faq_shop(faq_id,shop_id,question,answer,revision,updated_at)
                         values(?,?,?,?,1,utc_timestamp(6))
                         """, id.toString(), shop, question.strip(), answer.strip());
             } catch (org.springframework.dao.DuplicateKeyException duplicate) {
                 var existing = jdbc.queryForList("""
-                        select question,answer from shop_faq where shop_id=? and faq_id=?
+                        select question,answer from faq_shop where shop_id=? and faq_id=?
                         and revision=1 and not deleted for share
                         """, shop, id.toString());
                 if (existing.isEmpty() || !question.strip().equals(existing.getFirst().get("question"))
@@ -70,7 +70,7 @@ public class ShopFaqs {
             }
         } else {
             changed(jdbc.update("""
-                    update shop_faq set question=?,answer=?,revision=revision+1,updated_at=utc_timestamp(6)
+                    update faq_shop set question=?,answer=?,revision=revision+1,updated_at=utc_timestamp(6)
                     where shop_id=? and faq_id=? and revision=? and not deleted
                     """, question.strip(), answer.strip(), shop, id.toString(), version));
         }
@@ -79,7 +79,7 @@ public class ShopFaqs {
     @Transactional
     public void remove(String actor, String shop, UUID id, int version) {
         checkSeat(actor, shop);
-        changed(jdbc.update("update shop_faq set deleted=true,revision=revision+1 where shop_id=? and faq_id=? and revision=? and not deleted",
+        changed(jdbc.update("update faq_shop set deleted=true,revision=revision+1 where shop_id=? and faq_id=? and revision=? and not deleted",
                 shop, id.toString(), version));
     }
 

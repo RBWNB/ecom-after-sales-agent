@@ -17,14 +17,14 @@ import org.apache.ibatis.annotations.Update;
  */
 @Mapper
 public interface ServiceTicketMapper extends BaseMapper<ServiceTicket> {
-    @Select("SELECT * FROM service_ticket WHERE customer_id = #{customerId} AND idempotency_key = #{key} FOR UPDATE")
+    @Select("SELECT * FROM ticket_main WHERE customer_id = #{customerId} AND idempotency_key = #{key} FOR UPDATE")
     ServiceTicket selectByCustomerAndKeyForUpdate(@Param("customerId") String customerId,
                                                         @Param("key") String key);
 
-    @Select("SELECT * FROM service_ticket WHERE ticket_id = #{ticketId} FOR UPDATE")
+    @Select("SELECT * FROM ticket_main WHERE ticket_id = #{ticketId} FOR UPDATE")
     ServiceTicket selectByIdForUpdate(@Param("ticketId") String ticketId);
 
-    @Update("UPDATE service_ticket SET status = #{nextStatus}, updated_at = #{updatedAt} "
+    @Update("UPDATE ticket_main SET status = #{nextStatus}, updated_at = #{updatedAt} "
             + "WHERE ticket_id = #{ticketId} AND status = #{expectedStatus}")
     int advanceStatus(@Param("ticketId") String ticketId, @Param("expectedStatus") String expectedStatus,
                       @Param("nextStatus") String nextStatus, @Param("updatedAt") LocalDateTime updatedAt);

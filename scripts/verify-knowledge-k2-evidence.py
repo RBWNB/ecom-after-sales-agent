@@ -1,4 +1,5 @@
 """K2 independent database evidence and an explicitly scoped expired-lease fault fixture; no provider config."""
+from portal_evidence_tables import evidence_tables
 from compose_config import mysql_compose
 from pathlib import Path
 import json
@@ -37,7 +38,8 @@ if mode=='expire':
     (work/'k2-recovery-before.json').write_text(json.dumps(evidence,indent=2))
     print(json.dumps(evidence))
 elif mode=='audit':
-    counts={table:int(sql(f'SELECT COUNT(*) FROM {table};')) for table in ('ai_llm_call_log','refund_application','service_ticket')}
+    tables = evidence_tables(sql)
+    counts={table:int(sql(f'SELECT COUNT(*) FROM {tables[table]};')) for table in ('ai_llm_call_log','refund_application','service_ticket')}
     assert all(value==0 for value in counts.values())
     evidence={'counts':counts,'migrations':sql('SELECT version,checksum,success FROM flyway_schema_history ORDER BY installed_rank;'),
         'versions':sql("SELECT v.version_id,v.state,IFNULL(d.current_version_id,'NULL'),IF(d.deleted_at IS NULL,0,1),t.kind,t.state,t.attempts,IFNULL(t.safe_error_code,'NULL'),IFNULL(t.manifest_hash,'NULL') FROM knowledge_document d JOIN knowledge_version v ON v.document_id=d.document_id JOIN knowledge_task t ON t.version_id=v.version_id WHERE d.scope_id='knowledge-k2-browser' ORDER BY v.created_at,t.kind;"),

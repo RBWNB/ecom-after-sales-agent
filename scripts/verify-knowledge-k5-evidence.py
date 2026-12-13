@@ -1,4 +1,5 @@
 """Read-only new K5 database/index/checkpoint reconciliation; never a provider key or business write."""
+from portal_evidence_tables import evidence_tables
 import asyncio
 import hashlib
 import json
@@ -24,7 +25,8 @@ async def checkpoints():
                 turns[flow['turn_id']]={'status':flow['status'],'rounds':flow['rounds'],'queries':sum(q['state']=='searched' for q in flow['subquestions']),'tokens':n,'model_calls':calls,'stop_reason':flow['stop_reason']}
     return turns
 
-counts={table:int(sql('SELECT COUNT(*) FROM '+table)) for table in ('ai_llm_call_log','refund_application','service_ticket','refund_preview')}
+tables = evidence_tables(sql)
+counts={table:int(sql(f'SELECT COUNT(*) FROM {tables[table]};')) for table in ('ai_llm_call_log','refund_application','service_ticket','refund_preview')}
 assert all(counts[k]==0 for k in ('ai_llm_call_log','refund_application','service_ticket'))
 path=ROOT/'java-business-api/src/main/resources/db/migrations.sql'
 assert path.read_bytes()==subprocess.check_output(['git','show','ec37e69:java-business-api/src/main/resources/db/migrations.sql'],cwd=ROOT)
@@ -42,7 +44,7 @@ for key,source in fixtures['documents'].items():
     assert all(hashlib.sha256(c['text'].encode()).hexdigest()==c['hash'] for c in children)
     manifest[key]={'document_id':source['document_id'],'version_id':version,**row,'chunks':children}
 faq_id=fixtures['faq']['faq_id']
-faq_state=sql("SELECT sync_state FROM faq_document WHERE faq_id='"+faq_id+"'");assert faq_state.strip()=='READY'
+faq_state=sql(f"SELECT sync_state FROM {tables['faq_document']} WHERE faq_id='"+faq_id+"'");assert faq_state.strip()=='READY'
 result={'schema':1,'fake_only':True,'counts':counts,'tasks':sql("SELECT t.kind,t.state,COUNT(*) FROM knowledge_task t JOIN knowledge_version v ON t.version_id=v.version_id JOIN knowledge_document d ON d.document_id=v.document_id WHERE d.scope_id='knowledge-k5-browser' GROUP BY t.kind,t.state"),'audit':sql("SELECT operation_type,result,COUNT(*) FROM sys_operation_log GROUP BY operation_type,result"),'migrations':sql('SELECT version,checksum,success FROM flyway_schema_history ORDER BY installed_rank'),'migration_sha256':hashlib.sha256(path.read_bytes()).hexdigest(),'documents':manifest,'faq':{**fixtures['faq'],'sync_state':faq_state.strip(),'synced_revision':1,'effective':True},'turns':asyncio.run(checkpoints()),'derived':{'vectors':vector.count(),'lexical_manifests':len(lexical)}}
 (WORK/'free-evidence.json').write_text(json.dumps(result,ensure_ascii=False,indent=2))
 print(json.dumps({'counts':counts,'documents':8,'children_each':1,'turns':len(result['turns']),'indexes_reconciled':True}))

@@ -61,8 +61,8 @@ public class ChatAttachmentService {
     public Scope staffScope(PortalAccount actor, String room) {
         var handoff = handoffs.requireOperator(actor, room);
         var orders = jdbc.queryForList("""
-                select distinct t.order_id from live_handoff_ticket h join service_ticket t using(ticket_id)
-                join sales_order d using(order_id)
+                select distinct t.order_id from handoff_ticket h join ticket_main t using(ticket_id)
+                join order_main d using(order_id)
                 where h.handoff_id=? and t.customer_id=? and d.shop_id=?
                 """, String.class, room, handoff.get("customer_id"), handoff.get("shop_id"));
         if (orders.size() != 1) throw missing();
@@ -71,14 +71,14 @@ public class ChatAttachmentService {
 
     public List<Map<String, Object>> list(Scope scope) {
         return jdbc.queryForList("select " + PUBLIC_FIELDS + """
-                from chat_attachment where customer_id=? and thread_id=? and order_id=? and state='READY'
+                from media_chat_attachment where customer_id=? and thread_id=? and order_id=? and state='READY'
                 order by published_at,attachment_id
                 """, scope.customer(), scope.thread(), scope.order());
     }
 
     public Download download(Scope scope, String id) {
         var rows = jdbc.queryForList("""
-                select object_key,content_type,byte_size from chat_attachment
+                select object_key,content_type,byte_size from media_chat_attachment
                 where attachment_id=? and customer_id=? and thread_id=? and order_id=? and state='READY'
                 """, id, scope.customer(), scope.thread(), scope.order());
         if (rows.isEmpty()) throw missing();
@@ -102,18 +102,18 @@ public class ChatAttachmentService {
                 storage.put(reservation.key(), photo.bytes(), photo.mediaType());
             } catch (IOException | RuntimeException failure) {
                 jdbc.update("""
-                        update chat_attachment set state='FAILED'
+                        update media_chat_attachment set state='FAILED'
                         where attachment_id=? and state='UPLOADING'
                         """, reservation.id());
                 throw unavailable();
             }
             if (jdbc.update("""
-                    update chat_attachment set state='READY',published_at=utc_timestamp(6),retry_at=null
+                    update media_chat_attachment set state='READY',published_at=utc_timestamp(6),retry_at=null
                     where attachment_id=? and state='UPLOADING'
                     """, reservation.id()) != 1) throw conflict();
         }
         return jdbc.queryForList("select " + PUBLIC_FIELDS + """
-                from chat_attachment where attachment_id=? and state='READY'
+                from media_chat_attachment where attachment_id=? and state='READY'
                 """, reservation.id()).stream().findFirst().orElseThrow(ChatAttachmentService::missing);
     }
 
@@ -122,14 +122,14 @@ public class ChatAttachmentService {
         String candidate = BusinessNumber.next("AT");
         String key = prefix + candidate;
         jdbc.update("""
-                insert into chat_attachment(attachment_id,customer_id,order_id,thread_id,request_id,
+                insert into media_chat_attachment(attachment_id,customer_id,order_id,thread_id,request_id,
                     request_hash,object_key,content_type,byte_size,state,retry_at)
                 values(?,?,?,?,?,?,?,?,?,'UPLOADING',utc_timestamp(6)+interval 10 minute)
                 on duplicate key update attachment_id=attachment_id
                 """, candidate, scope.customer(), scope.order(), scope.thread(), id.toString(),
                 hash, key, photo.mediaType(), photo.bytes().length);
         var row = jdbc.queryForList("""
-                select attachment_id,order_id,object_key,request_hash,state from chat_attachment
+                select attachment_id,order_id,object_key,request_hash,state from media_chat_attachment
                 where customer_id=? and thread_id=? and request_id=? for update
                 """, scope.customer(), scope.thread(), id.toString()).stream().findFirst()
                 .orElseThrow(ChatAttachmentService::conflict);
@@ -141,7 +141,7 @@ public class ChatAttachmentService {
             case "READY" -> new Reservation(saved, savedKey, true);
             case "FAILED" -> {
                 jdbc.update("""
-                        update chat_attachment set state='UPLOADING',content_type=?,byte_size=?,
+                        update media_chat_attachment set state='UPLOADING',content_type=?,byte_size=?,
                             retry_at=utc_timestamp(6)+interval 10 minute where attachment_id=?
                         """, photo.mediaType(), photo.bytes().length, saved);
                 yield new Reservation(saved, savedKey, false);

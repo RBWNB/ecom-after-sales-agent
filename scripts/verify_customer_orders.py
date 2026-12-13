@@ -111,7 +111,7 @@ def verify_joint_shop(staff, lin, zhou, sql, run, ledger_path, browser_command, 
     if resume:
         qh = sql("SELECT current_version_id FROM knowledge_document WHERE scope_id='shop:qinghe'")
         mc = sql("SELECT current_version_id FROM knowledge_document WHERE scope_id='shop:muchuan'")
-        faq_id = sql("SELECT faq_id FROM shop_faq WHERE shop_id='muchuan' AND NOT deleted")
+        faq_id = sql("SELECT faq_id FROM faq_shop WHERE shop_id='muchuan' AND NOT deleted")
         for identifier in (qh,mc,faq_id):
             UUID(identifier)
     else:
@@ -119,14 +119,14 @@ def verify_joint_shop(staff, lin, zhou, sql, run, ledger_path, browser_command, 
         faq_id = str(uuid4())
         faq = {"revision":0, "question":"购买台灯时附送什么清洁工具？", "answer":"随台灯附送一把软毛刷。"}
         staff[2][0].put("/api/staff/shop-faqs/muchuan/" + faq_id,json=faq).raise_for_status()
-        sql("UPDATE sales_order SET order_status='WAITING_FOR_DELIVERY' WHERE order_id='MC12010999'")
+        sql("UPDATE order_main SET order_status='WAITING_FOR_DELIVERY' WHERE order_id='MC12010999'")
         sql("UPDATE order_logistics SET logistics_status='STALLED',last_event_at=UTC_TIMESTAMP()-INTERVAL 80 HOUR WHERE order_id='MC12010999'")
     env = {**browser_env,"STORE_ZHOU_PASSWORD":passwords["buyer-zhou"],
            "STORE_STAFF_PASSWORD":passwords["muchuan-one"],"STORE_OTHER_STAFF_PASSWORD":passwords["qinghe-one"],
            "JOINT_QINGHE_VERSION":qh,"JOINT_MUCHUAN_VERSION":mc,"JOINT_FAQ_ID":faq_id}
     if resume:
         env["JOINT_FROM_HISTORY"] = "1"
-    assert sql("SELECT COUNT(*) FROM service_ticket") == "0"
+    assert sql("SELECT COUNT(*) FROM ticket_main") == "0"
     assert sql("SELECT COUNT(*) FROM refund_application") == "0"
     try:
         subprocess.run([*browser_command,"joint"],check=True,cwd=run,env=env)
@@ -146,12 +146,12 @@ def verify_joint_shop(staff, lin, zhou, sql, run, ledger_path, browser_command, 
     assert sum(row[2] for row in rows) <= 2_000_000
     assert sql("SELECT COUNT(*) FROM refund_application") == "1"
     assert sql("SELECT COUNT(*) FROM refund_preview") == "1"
-    assert sql("SELECT COUNT(*) FROM service_ticket") == "1"
+    assert sql("SELECT COUNT(*) FROM ticket_main") == "1"
     assert sql("""
         SELECT COUNT(*) FROM refund_application a
-        JOIN staff_refund_form f USING(refund_id) JOIN live_handoff h ON h.id=f.handoff_id
-        JOIN live_handoff_ticket ht ON ht.handoff_id=h.id
-        JOIN service_ticket t ON t.ticket_id=ht.ticket_id
+        JOIN refund_staff_form f USING(refund_id) JOIN handoff_session h ON h.id=f.handoff_id
+        JOIN handoff_ticket ht ON ht.handoff_id=h.id
+        JOIN ticket_main t ON t.ticket_id=ht.ticket_id
         WHERE a.order_id='MC12010999' AND a.customer_id='store-customer-b' AND a.amount=219.00
           AND a.agent_thread_id=f.thread_id AND f.thread_id=h.thread_id AND t.order_id=a.order_id
           AND h.shop_id='muchuan' AND f.status='SUBMITTED' AND a.review_source='STAFF' AND a.review_status='APPROVED'
@@ -180,7 +180,7 @@ def recover_joint_target(previous, passwords, node):
             const digest = crypto.pbkdf2Sync(password,salt,600000,32,'sha256')
             process.stdout.write(salt.toString('base64')+'$'+digest.toString('base64'))
         """],input=password,text=True)
-        assert mysql(container,database,f"UPDATE portal_account SET password_hash='{encoded}' WHERE username='{username}'; SELECT ROW_COUNT()") == "1"
+        assert mysql(container,database,f"UPDATE user_account SET password_hash='{encoded}' WHERE username='{username}'; SELECT ROW_COUNT()") == "1"
     return container, database, port, {"user":settings["MYSQL_USER"],"password":settings["MYSQL_PASSWORD"]}
 
 
@@ -216,13 +216,13 @@ def verify_product_media(node, run, sql, browser_env, passwords, live):
             scope = (f"object_key LIKE 'product-images/smoke/{run.name}/%' OR "
                      f"object_key LIKE 'user-avatars/smoke/{run.name}/%'")
             sql(f"""START TRANSACTION;
-                    UPDATE shop_product p JOIN portal_media m ON p.image_asset_id=m.asset_id
+                    UPDATE shop_product p JOIN media_asset m ON p.image_asset_id=m.asset_id
                     SET p.image_asset_id=NULL WHERE {scope};
-                    UPDATE portal_account a JOIN portal_media m ON a.avatar_asset_id=m.asset_id
+                    UPDATE user_account a JOIN media_asset m ON a.avatar_asset_id=m.asset_id
                     SET a.avatar_asset_id=NULL WHERE {scope};
-                    UPDATE portal_media SET state='DELETE',retry_at=UTC_TIMESTAMP(6) WHERE {scope};
+                    UPDATE media_asset SET state='DELETE',retry_at=UTC_TIMESTAMP(6) WHERE {scope};
                     COMMIT;""")
-        wait_until(lambda: sql("SELECT COUNT(*) FROM portal_media") == "0", "等待媒体对象删除回执", 35)
+        wait_until(lambda: sql("SELECT COUNT(*) FROM media_asset") == "0", "等待媒体对象删除回执", 35)
     if not live:
         assert not any(path.is_file() for path in (run / "media").rglob("*"))
     print("商品图与头像的上传、读取、权限及对象清理通过。", flush=True)
@@ -244,10 +244,10 @@ def verify_cart(buyer, other, staff, sql):
     payment = {"revision": cart["revision"], "versions": {product: item["version"]}}
     assert other.post(checkout, json={**payment, "revision": 0}).status_code == 409
     before = buyer.get("/api/customer/orders").json()
-    sql("UPDATE customer_account SET simulated_balance=0 WHERE customer_id='store-customer-a'")
+    sql("UPDATE user_customer SET simulated_balance=0 WHERE customer_id='store-customer-a'")
     assert buyer.post(checkout, json=payment).status_code == 422
     assert buyer.get("/api/customer/orders").json() == before
-    sql("UPDATE customer_account SET simulated_balance=5000 WHERE customer_id='store-customer-a'")
+    sql("UPDATE user_customer SET simulated_balance=5000 WHERE customer_id='store-customer-a'")
     sql(f"UPDATE shop_product SET listed=false WHERE product_id='{product}'")
     assert buyer.post(checkout, json=payment).status_code == 409
     sql(f"UPDATE shop_product SET listed=true WHERE product_id='{product}'")
@@ -362,7 +362,7 @@ def main():
                 "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             }, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "22"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "23"
             if not resume:
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
@@ -422,7 +422,7 @@ def main():
                            "S6_PLAYWRIGHT_MODULE":os.environ["S6_PLAYWRIGHT_MODULE"],
                            "S6_CHROMIUM_EXECUTABLE":os.environ["S6_CHROMIUM_EXECUTABLE"]}
             subprocess.run(browser_command, check=True, cwd=run, env=browser_env)
-            for table in ("service_ticket", "refund_application", "refund_preview", "ai_llm_call_log"):
+            for table in ("ticket_main", "refund_application", "refund_preview", "log_llm_call"):
                 assert sql(f"SELECT COUNT(*) FROM {table}") == "0", table
             staff = []
             for name, shop in [("qinghe-one","qinghe"),("qinghe-two","qinghe"),("muchuan-one","muchuan")]:
@@ -524,8 +524,8 @@ def main():
             assert peer.delete(entry, params={"revision":2}).status_code == 204
             assert seat.put(entry, json=draft).status_code == 409
             assert not lin.get(customer_faq).json()
-            assert sql("SELECT COUNT(*) FROM ai_llm_call_log") == "0"
-            assert sql("SELECT COUNT(*) FROM staff_refund_form") == "0"
+            assert sql("SELECT COUNT(*) FROM log_llm_call") == "0"
+            assert sql("SELECT COUNT(*) FROM refund_staff_form") == "0"
             room = lin.post("/api/handoffs", headers=order,
                 json={"thread_id":thread, "request_id":str(uuid4())}).raise_for_status().json()["id"]
             def waiting(actor):
@@ -545,7 +545,7 @@ def main():
             assert room in waiting(staff[codes.index(409)][0])
             admin.patch(assign, json={"shop_id":"qinghe"}).raise_for_status()
             if not args.live_shop_rag and not args.attachments:
-                sql("UPDATE sales_order SET order_status='WAITING_FOR_DELIVERY' WHERE order_id='MC12010999'")
+                sql("UPDATE order_main SET order_status='WAITING_FOR_DELIVERY' WHERE order_id='MC12010999'")
                 sql("UPDATE order_logistics SET logistics_status='STALLED',last_event_at=UTC_TIMESTAMP()-INTERVAL 80 HOUR WHERE order_id='MC12010999'")
                 subprocess.run([*browser_command,"refund"],check=True,cwd=run,
                                env={**browser_env,"STORE_PASSWORD":passwords["buyer-zhou"],"STORE_STAFF_PASSWORD":passwords["muchuan-one"]})
@@ -559,33 +559,33 @@ def main():
                     env["LIVE_ATTACHMENT_SMOKE"] = "1"
                 try:
                     subprocess.run([*browser_command,"attachments"],check=True,cwd=run,env=env)
-                    records = sql("SELECT attachment_id,object_key FROM chat_attachment WHERE state='READY' ORDER BY published_at").splitlines()
+                    records = sql("SELECT attachment_id,object_key FROM media_chat_attachment WHERE state='READY' ORDER BY published_at").splitlines()
                     if args.oss_attachment_env:
                         assert len(records) == 1 and records[0].split("\t")[1].startswith(
                             f"chat-attachments/smoke/{run.name}/")
                     else:
                         assert len(records) == 2
                         assert all((run/"photos"/row.split("\t")[1]).is_file() for row in records)
-                        sql("UPDATE chat_attachment SET state='DELETE',retry_at=utc_timestamp(6) WHERE attachment_id='"
+                        sql("UPDATE media_chat_attachment SET state='DELETE',retry_at=utc_timestamp(6) WHERE attachment_id='"
                             + records[0].split("\t")[0] + "'")
-                        wait_until(lambda: sql("SELECT COUNT(*) FROM chat_attachment") == "1","过期附件清理",10)
+                        wait_until(lambda: sql("SELECT COUNT(*) FROM media_chat_attachment") == "1","过期附件清理",10)
                         assert not (run/"photos"/records[0].split("\t")[1]).exists()
                 finally:
                     if args.oss_attachment_env:
-                        sql("UPDATE chat_attachment SET state='DELETE',retry_at=utc_timestamp(6) WHERE object_key LIKE "
+                        sql("UPDATE media_chat_attachment SET state='DELETE',retry_at=utc_timestamp(6) WHERE object_key LIKE "
                             + f"'chat-attachments/smoke/{run.name}/%'")
-                        wait_until(lambda: sql("SELECT COUNT(*) FROM chat_attachment") == "0","独立前缀 OSS 删除回执",30)
+                        wait_until(lambda: sql("SELECT COUNT(*) FROM media_chat_attachment") == "0","独立前缀 OSS 删除回执",30)
                 print("两端照片、跨店隔离、重试与清理验收通过。",flush=True)
             if not any(live_modes) and not args.attachments:
                 verify_cart(lin, zhou, qinghe, sql)
-            print("V22、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            print("V23、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve and not args.live_shop_rag:
                 # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
                 sql("""SET @demo_order=concat('O',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16)));
-                       INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at)
+                       INSERT INTO order_main(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at)
                        VALUES (@demo_order,'store-customer-a','林间阅读灯（退款演示）',219,'WAITING_FOR_DELIVERY',
                                UTC_TIMESTAMP()-INTERVAL 5 DAY,UTC_TIMESTAMP(),UTC_TIMESTAMP());
-                       UPDATE sales_order SET shop_id='muchuan',variant='模拟物流停滞',photo_key='lamp',
+                       UPDATE order_main SET shop_id='muchuan',variant='模拟物流停滞',photo_key='lamp',
                               quantity=1,delivery_stop=100 WHERE order_id=@demo_order;
                        INSERT INTO order_logistics(order_id,logistics_status,last_event_at,last_event_summary,updated_at)
                        VALUES (@demo_order,'STALLED',UTC_TIMESTAMP()-INTERVAL 80 HOUR,'模拟包裹停滞超过72小时',UTC_TIMESTAMP());""")

@@ -189,7 +189,7 @@ def inherit_c66_index(run: Path) -> str:
     return _INDEX_SHA
 
 
-def install_c66_policy(run: Path, parent: dict) -> None:
+def install_c66_policy(run: Path, parent: dict, *, portal: bool = False) -> None:
     """仅在新隔离库的空 FAQ 表恢复已核对的七条权威快照。"""
     container, database, _ = check_target(run)
     rows = parent["rows"]
@@ -208,8 +208,9 @@ def install_c66_policy(run: Path, parent: dict) -> None:
     tuples = ",\n".join("(" + ",".join(literal(row[key]) for key in _COLUMNS) + ")" for row in rows)
     # Single-purpose database is locked to this run. Check the baseline
     # before inserting so an unexpected prior installation is preserved.
-    if mysql(container, database, "SELECT COUNT(*) FROM faq_document;") != "0":
+    table = "faq_global" if portal else "faq_document"
+    if mysql(container, database, f"SELECT COUNT(*) FROM {table};") != "0":
         raise ValueError("s6_c67_policy_destination_invalid")
-    sql = f"START TRANSACTION; INSERT INTO faq_document ({','.join(_COLUMNS)}) VALUES {tuples}; SELECT ROW_COUNT(); COMMIT;"
+    sql = f"START TRANSACTION; INSERT INTO {table} ({','.join(_COLUMNS)}) VALUES {tuples}; SELECT ROW_COUNT(); COMMIT;"
     if mysql(container, database, sql) != "7":
         raise ValueError("s6_c67_policy_install_failed")

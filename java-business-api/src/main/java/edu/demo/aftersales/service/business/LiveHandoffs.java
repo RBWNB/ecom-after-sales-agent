@@ -32,7 +32,7 @@ public class LiveHandoffs {
     private final Sinks.Many<String> changes = Sinks.many().multicast().directBestEffort();
     private static final String EVENTS =
             "select e.event_id,e.seq,e.sender_role,e.sender_name,e.content,e.created_at,e.client_id,e.event_type,e.resource_id from "
-            + "live_handoff_event e ";
+            + "handoff_event e ";
     public LiveHandoffs(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
@@ -56,7 +56,7 @@ public class LiveHandoffs {
     }
 
     public Map<String, Object> current(String customer, String thread) {
-        return jdbc.queryForList("select * from live_handoff where customer_id=? and active_thread=?", customer, thread)
+        return jdbc.queryForList("select * from handoff_session where customer_id=? and active_thread=?", customer, thread)
                 .stream()
                 .findFirst()
                 .orElse(Map.of());
@@ -64,7 +64,7 @@ public class LiveHandoffs {
 
     private void lockCustomer(String customer) {
         jdbc.queryForObject(
-                "select customer_id from customer_account where customer_id=? for update", String.class, customer);
+                "select customer_id from user_customer where customer_id=? for update", String.class, customer);
     }
 
     // 按客户串行化按钮重试和同一会话从工单工具发起的申请。
@@ -73,7 +73,7 @@ public class LiveHandoffs {
             String customer, String order, String thread, UUID request, BusinessService business) {
         lockCustomer(customer);
         var prior = jdbc.queryForList(
-                "select thread_id,handoff_id from live_handoff_request where customer_id=? and request_id=?", customer,
+                "select thread_id,handoff_id from handoff_request where customer_id=? and request_id=?", customer,
                 request.toString());
         if (!prior.isEmpty()) {
             if (!thread.equals(prior.get(0).get("thread_id")))
@@ -86,7 +86,7 @@ public class LiveHandoffs {
                     "issue_type", "人工协助", "customer_goal", "转人工", "idempotency_key", "handoff:" + request));
             active = current(customer, thread);
         }
-        jdbc.update("insert into live_handoff_request values(?,?,?,?)", customer, request.toString(), thread,
+        jdbc.update("insert into handoff_request values(?,?,?,?)", customer, request.toString(), thread,
                 active.get("id"));
         PortalAudit.operation(jdbc, null, customer, "REQUEST_HANDOFF", "HANDOFF",
                 active.get("id").toString(), thread, null);
@@ -102,18 +102,18 @@ public class LiveHandoffs {
         String id = active.isEmpty() ? BusinessNumber.next("H") : active.get("id").toString();
         if (active.isEmpty()) {
             if (scoped) {
-                int inserted = jdbc.update("insert into live_handoff(id,customer_id,thread_id,status,shop_id) "
-                        + "select ?,?,?,'WAITING',o.shop_id from sales_order o "
+                int inserted = jdbc.update("insert into handoff_session(id,customer_id,thread_id,status,shop_id) "
+                        + "select ?,?,?,'WAITING',o.shop_id from order_main o "
                         + "where o.shop_id is not null and o.customer_id=? and o.order_id=?", id, draft.customerId(), thread,
                         draft.customerId(), draft.orderId());
                 if (inserted != 1) throw new ResponseStatusException(CONFLICT, "订单尚未登记店铺");
             } else {
-                jdbc.update("insert into live_handoff(id,customer_id,thread_id,status) values(?,?,?,'WAITING')",
+                jdbc.update("insert into handoff_session(id,customer_id,thread_id,status) values(?,?,?,'WAITING')",
                         id, draft.customerId(), thread);
             }
         }
-        jdbc.update("insert into live_handoff_ticket values(?,?) on duplicate key update "
-                    + "ticket_id=live_handoff_ticket.ticket_id",
+        jdbc.update("insert into handoff_ticket values(?,?) on duplicate key update "
+                    + "ticket_id=handoff_ticket.ticket_id",
                 id, ticket);
         String text = "COMPLAINT".equals(draft.issueType()) ? "投诉已登记" : "已申请人工服务";
         system(id,
@@ -123,7 +123,7 @@ public class LiveHandoffs {
     }
 
     private Map<String, Object> row(String id, boolean lock) {
-        return jdbc.queryForList("select * from live_handoff where id=?" + (lock ? " for update" : ""), id)
+        return jdbc.queryForList("select * from handoff_session where id=?" + (lock ? " for update" : ""), id)
                 .stream()
                 .findFirst()
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND));
@@ -137,7 +137,7 @@ public class LiveHandoffs {
     private void participant(PortalAccount actor, Map<String, Object> h) {
         require(("CUSTOMER".equals(actor.role()) && actor.customerId().equals(h.get("customer_id")))
                 || ("AGENT".equals(actor.role()) && actor.id().equals(h.get("operator_id"))
-                    && (!scoped || jdbc.queryForObject("select count(*) from portal_account where account_id=? "
+                    && (!scoped || jdbc.queryForObject("select count(*) from user_account where account_id=? "
                             + "and enabled and shop_id=?", Integer.class, actor.id(), h.get("shop_id")) == 1)));
     }
 
@@ -145,12 +145,12 @@ public class LiveHandoffs {
         require("AGENT".equals(actor.role()));
         return jdbc.queryForList("""
                 select h.id,h.status,h.created_at,h.last_seq,t.ticket_id,t.customer_goal,t.issue_type,
-                       (select e.content from live_handoff_event e where e.handoff_id=h.id and e.sender_role='CUSTOMER'
+                       (select e.content from handoff_event e where e.handoff_id=h.id and e.sender_role='CUSTOMER'
                         order by e.seq desc limit 1) as latest_note
-                from live_handoff h join live_handoff_ticket l on l.handoff_id=h.id
-                join service_ticket t on t.ticket_id=l.ticket_id
+                from handoff_session h join handoff_ticket l on l.handoff_id=h.id
+                join ticket_main t on t.ticket_id=l.ticket_id
                 where (h.status='WAITING' or (h.status='ACTIVE' and h.operator_id=?))
-                  and (?=false or h.shop_id=(select shop_id from portal_account where account_id=? and enabled))
+                  and (?=false or h.shop_id=(select shop_id from user_account where account_id=? and enabled))
                 order by h.created_at,h.id,t.created_at
                 """, actor.id(), scoped, actor.id());
     }
@@ -160,7 +160,7 @@ public class LiveHandoffs {
         String shop = null;
         if (scoped && "claim".equals(action)) {
             require("AGENT".equals(actor.role()));
-            shop = jdbc.queryForObject("select shop_id from portal_account where account_id=? and enabled for update",
+            shop = jdbc.queryForObject("select shop_id from user_account where account_id=? and enabled for update",
                     String.class, actor.id());
         }
         var h = row(id, true);
@@ -177,9 +177,9 @@ public class LiveHandoffs {
                     throw new ResponseStatusException(CONFLICT);
                 next = "ACTIVE";
                 text = "坐席" + actor.displayName() + "已接入";
-                jdbc.update("update live_handoff set operator_id=? where id=?", actor.id(), id);
+                jdbc.update("update handoff_session set operator_id=? where id=?", actor.id(), id);
                 for (var ticket :
-                        jdbc.queryForList("select t.ticket_id from service_ticket t join live_handoff_ticket l on "
+                        jdbc.queryForList("select t.ticket_id from ticket_main t join handoff_ticket l on "
                                           + "l.ticket_id=t.ticket_id where l.handoff_id=? and t.status='PENDING'",
                                 String.class, id)) {
                     business.updateSharedTicket(ticket, "处理中", actor.id());
@@ -207,7 +207,7 @@ public class LiveHandoffs {
             }
             default -> throw new ResponseStatusException(NOT_FOUND);
         }
-        jdbc.update("update live_handoff set status=? where id=?", next, id);
+        jdbc.update("update handoff_session set status=? where id=?", next, id);
         String operation = switch (action) {
             case "claim" -> "CLAIM_HANDOFF";
             case "cancel" -> "CANCEL_HANDOFF";
@@ -233,10 +233,10 @@ public class LiveHandoffs {
 
     private long append(String id, String role, String sender, String name, String client, String content,
                         String type, String resourceId) {
-        jdbc.update("update live_handoff set last_seq=last_seq+1, updated_at=utc_timestamp(6) where id=?", id);
-        long seq = jdbc.queryForObject("select last_seq from live_handoff where id=?", Long.class, id);
+        jdbc.update("update handoff_session set last_seq=last_seq+1, updated_at=utc_timestamp(6) where id=?", id);
+        long seq = jdbc.queryForObject("select last_seq from handoff_session where id=?", Long.class, id);
         jdbc.update(
-                "insert into live_handoff_event(handoff_id,seq,sender_role,sender_id,sender_name,client_id,content,event_type,resource_id) "
+                "insert into handoff_event(handoff_id,seq,sender_role,sender_id,sender_name,client_id,content,event_type,resource_id) "
                 + "values(?,?,?,?,?,?,?,?,?)",
                 id, seq, role, sender, name, client, content, type, resourceId);
         changed(id);
@@ -258,7 +258,7 @@ public class LiveHandoffs {
         participant(actor, h);
         if (text == null || text.isBlank() || text.length() > 2000)
             throw new ResponseStatusException(BAD_REQUEST);
-        var existing = jdbc.queryForList("select seq,content from live_handoff_event where handoff_id=? and "
+        var existing = jdbc.queryForList("select seq,content from handoff_event where handoff_id=? and "
                                          + "sender_role=? and sender_id=? and client_id=?",
                 id, actor.role(), actor.id(), client.toString());
         if (!existing.isEmpty()) {
@@ -272,15 +272,15 @@ public class LiveHandoffs {
         if ("CUSTOMER".equals(actor.role())
                 && requestsComplaint(text)) {
             boolean complaint =
-                    jdbc.queryForObject("select count(*) from live_handoff_ticket l join service_ticket t on "
+                    jdbc.queryForObject("select count(*) from handoff_ticket l join ticket_main t on "
                                         + "l.ticket_id=t.ticket_id where l.handoff_id=? and t.issue_type='COMPLAINT'",
                             Integer.class, id)
                     > 0;
             if (!complaint) {
                 var request = new java.util.HashMap<String,Object>(Map.of("user_id", actor.customerId(), "agent_thread_id", h.get("thread_id"),
                         "issue_type", "投诉", "customer_goal", text, "idempotency_key", "complaint:" + client));
-                if (scoped) request.put("order_id", jdbc.queryForObject("select t.order_id from live_handoff_ticket l "
-                        + "join service_ticket t using(ticket_id) where l.handoff_id=? and t.order_id is not null limit 1",
+                if (scoped) request.put("order_id", jdbc.queryForObject("select t.order_id from handoff_ticket l "
+                        + "join ticket_main t using(ticket_id) where l.handoff_id=? and t.order_id is not null limit 1",
                         String.class, id));
                 business.createTicket(request);
             }
@@ -316,7 +316,7 @@ public class LiveHandoffs {
     @Transactional(readOnly = true)
     public List<Map<String, Object>> context(PortalAccount actor, String id, MysqlTicketService tickets) {
         var handoff = requireOperator(actor, id);
-        var ids = jdbc.queryForList("select ticket_id from live_handoff_ticket where handoff_id=?", String.class, id);
+        var ids = jdbc.queryForList("select ticket_id from handoff_ticket where handoff_id=?", String.class, id);
         var details = tickets.linkedTickets(ids);
         for (var ticket : details) ticket.put("agent_thread_id", handoff.get("thread_id"));
         return details;
@@ -324,22 +324,22 @@ public class LiveHandoffs {
 
     public List<Map<String, Object>> history(String customer, String thread, long after) {
         return jdbc.queryForList(EVENTS
-                        + ("join live_handoff h on h.id=e.handoff_id where h.customer_id=? and h.thread_id=? and "
+                        + ("join handoff_session h on h.id=e.handoff_id where h.customer_id=? and h.thread_id=? and "
                            + "e.event_id>? order by e.event_id limit 100"),
                 customer, thread, after);
     }
 
     public void requeueDisabled(String operator) {
         for (String id :
-                jdbc.queryForList("select id from live_handoff where operator_id=? and status='ACTIVE' for update",
+                jdbc.queryForList("select id from handoff_session where operator_id=? and status='ACTIVE' for update",
                         String.class, operator)) {
-            jdbc.update("update live_handoff set status='WAITING',operator_id=null where id=?", id);
+            jdbc.update("update handoff_session set status='WAITING',operator_id=null where id=?", id);
             system(id, "原坐席暂时无法接待，已重新进入人工队列。");
         }
     }
 
     public boolean protectedThread(String customer, String thread) {
-        return jdbc.queryForObject("select count(*) from live_handoff where customer_id=? and thread_id=? and "
+        return jdbc.queryForObject("select count(*) from handoff_session where customer_id=? and thread_id=? and "
                                    + "(active_thread is not null or updated_at>=utc_timestamp(6)-interval 30 day)",
                        Integer.class, customer, thread)
                 > 0;
@@ -350,27 +350,27 @@ public class LiveHandoffs {
         if (protectedThread(customer, thread))
             throw new ResponseStatusException(CONFLICT);
         jdbc.update("""
-                update chat_attachment set state='DELETE',retry_at=utc_timestamp(6)+interval 10 minute
+                update media_chat_attachment set state='DELETE',retry_at=utc_timestamp(6)+interval 10 minute
                 where customer_id=? and thread_id=? and state<>'DELETE'
                 """, customer, thread);
-        for (String table : List.of("live_handoff_event", "live_handoff_ticket", "live_handoff_request")) {
+        for (String table : List.of("handoff_event", "handoff_ticket", "handoff_request")) {
             jdbc.update("delete d from " + table
-                            + " d join live_handoff h on h.id=d.handoff_id where h.customer_id=? and h.thread_id=?",
+                            + " d join handoff_session h on h.id=d.handoff_id where h.customer_id=? and h.thread_id=?",
                     customer, thread);
         }
-        jdbc.update("delete from live_handoff where customer_id=? and thread_id=?", customer, thread);
+        jdbc.update("delete from handoff_session where customer_id=? and thread_id=?", customer, thread);
     }
 
     public void requireTicketShop(String operator, String ticket) {
         if (!scoped || operator == null) return;
-        var shops = jdbc.queryForList("select shop_id from portal_account where account_id=? and enabled for update", operator);
-        require(!shops.isEmpty() && jdbc.queryForObject("select count(*) from service_ticket t join sales_order d "
+        var shops = jdbc.queryForList("select shop_id from user_account where account_id=? and enabled for update", operator);
+        require(!shops.isEmpty() && jdbc.queryForObject("select count(*) from ticket_main t join order_main d "
                 + "on d.order_id=t.order_id where t.ticket_id=? and d.shop_id=?", Integer.class,
                 ticket, shops.getFirst().get("shop_id")) == 1);
     }
 
     public boolean openTicket(String ticket) {
-        return jdbc.queryForObject("select count(*) from live_handoff_ticket l join live_handoff h on "
+        return jdbc.queryForObject("select count(*) from handoff_ticket l join handoff_session h on "
                                    + "h.id=l.handoff_id where l.ticket_id=? and h.active_thread is not null",
                        Integer.class, ticket)
                 > 0;

@@ -14,7 +14,7 @@ import org.apache.ibatis.annotations.Select;
  */
 @Mapper
 public interface BusinessOperationReceiptMapper extends BaseMapper<BusinessOperationReceipt> {
-    @Select("SELECT * FROM business_operation_receipt WHERE customer_id = #{customer} "
+    @Select("SELECT * FROM sys_operation_receipt WHERE customer_id = #{customer} "
             + "AND operation_type = #{operation} AND idempotency_key = #{key}")
     BusinessOperationReceipt find(@Param("customer") String customer, @Param("operation") String operation,
                                   @Param("key") String key);

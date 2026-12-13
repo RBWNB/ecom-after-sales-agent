@@ -151,7 +151,7 @@ public class KnowledgeTransactions {
         jdbc.update("INSERT INTO knowledge_task(task_id,version_id,kind,state,updated_at) VALUES(?,?,?,'PENDING',?)",UUID.randomUUID().toString(),id,kind,now);
     }
     private void audit(String id,String actor,String operation,LocalDateTime now) {
-        jdbc.update("INSERT INTO sys_operation_log(id,customer_id,actor_id,operation_type,biz_type,biz_id,result,request_id,created_at) VALUES(?,NULL,?,?,'KNOWLEDGE_DOCUMENT',?,'SUCCESS',?,?)",UUID.randomUUID().toString(),actor,operation,id,UUID.randomUUID().toString(),now);
+        jdbc.update("INSERT INTO log_operation(id,customer_id,actor_id,operation_type,biz_type,biz_id,result,request_id,created_at) VALUES(?,NULL,?,?,'KNOWLEDGE_DOCUMENT',?,'SUCCESS',?,?)",UUID.randomUUID().toString(),actor,operation,id,UUID.randomUUID().toString(),now);
     }
     private static LocalDateTime now() { return LocalDateTime.now(ZoneOffset.UTC); }
 }

@@ -1,4 +1,4 @@
-"""在新 V11 库和独立 HTTP Chroma 上核对 C66 的七条真实索引。此入口不加载供应商凭据。"""
+"""在新 V23 库和独立 HTTP Chroma 上核对 C66 的七条真实索引。此入口不加载供应商凭据。"""
 
 import asyncio
 import json
@@ -186,9 +186,9 @@ def main(execute=None):
                 db["database"],
                 "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
             )
-            if versions.splitlines() != [str(i) for i in range(1, 12)]:
-                raise ValueError("v11_migration_missing")
-            install_c66_policy(run, parent)
+            if versions.splitlines() != [str(i) for i in range(1, 24)]:
+                raise ValueError("v23_migration_missing")
+            install_c66_policy(run, parent, portal=True)
             os.environ.update(
                 AFTER_SALES_INTERNAL_TOKEN=internal, AFTER_SALES_AUTH_MODE="sa-token"
             )
@@ -224,7 +224,7 @@ def main(execute=None):
                 "supplier_http": 0,
             }
             _write_private_json(run / "v11-index-proof.json", proof)
-            print("V11 + HTTP Chroma: 7 x 1024, Java authority verified", flush=True)
+            print("V23 + HTTP Chroma: 7 x 1024, Java authority verified", flush=True)
             if execute is not None:
                 execute(run, db, parent, api, chroma, java_env, stack)
     finally:

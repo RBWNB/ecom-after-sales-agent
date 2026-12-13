@@ -40,7 +40,7 @@ def main():
         target = provision_mysql(run)
         with ExitStack() as stack:
             java_env = {**env, **guard, "AFTER_SALES_ADMIN_PASSWORD": admin_password,
-                        "MAVEN_USER_HOME": str(ROOT / "work/cache/maven-home"), "SPRING_PROFILES_ACTIVE": "business-mysql",
+                        "SPRING_PROFILES_ACTIVE": "business-mysql",
                         "MYSQL_USER": target["user"], "MYSQL_PASSWORD": target["password"],
                         "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{target['port']}/{target['database']}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
                         "PYTHON_AGENT_URL": agent_url, "SERVER_PORT": str(java_port), "SERVER_ADDRESS": "127.0.0.1", "FAQ_INDEX_SYNC_ENABLED": "false"}
@@ -48,8 +48,8 @@ def main():
             agent_stack = stack.enter_context(ExitStack())
 
             def start_java(log, settings):
-                command = [str(ROOT / "java-business-api/mvnw"), "-o", "-f", str(ROOT / "java-business-api/pom.xml"),
-                           f"-Dmaven.repo.local={ROOT / 'work/cache/m2'}", "-Dmaven.test.skip=true", "spring-boot:run"]
+                jar, = (ROOT / "java-business-api/target").glob("after-sales-business-api-*.jar")
+                command = ["java", "-jar", str(jar)]
                 return java_stack.enter_context(launch(run / log, command, settings, run))
 
             def start_agent(log):
@@ -116,10 +116,10 @@ def main():
                 response = admin.post("/api/admin/accounts", json={"username": name, "display_name": "重复测试",
                                       "password": secrets.token_hex(16), "role": "CUSTOMER", "customer_id": owner})
                 assert response.status_code == 409
-            assert sql("SELECT COUNT(*) FROM customer_account") == "3"
+            assert sql("SELECT COUNT(*) FROM user_customer") == "3"
             customer_b = account_b["customer_id"]
-            assert sql("SELECT max(version+0) FROM flyway_schema_history WHERE success") == "11"
-            sql(f"""INSERT INTO sales_order
+            assert sql("SELECT max(version+0) FROM flyway_schema_history WHERE success") == "23"
+            sql(f"""INSERT INTO order_main
                 (order_id, customer_id, item_name, paid_amount, order_status, paid_at, created_at, updated_at)
                 VALUES ('OD20261201002','{customer_b}','验证订单乙',29.90,'WAITING_FOR_DELIVERY',
                         UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),UTC_TIMESTAMP(6));""")
@@ -148,10 +148,10 @@ def main():
             history = admin.get(path + "/" + thread_b).raise_for_status().json()
             assert set(history) == {"session", "messages", "next_sequence", "has_more"}
             assert any(message["text"] == "请查订单状态" for message in history["messages"])
-            assert sql(f"""SELECT COUNT(*) FROM sys_operation_log
+            assert sql(f"""SELECT COUNT(*) FROM log_operation
                 WHERE operation_type='PORTAL_HISTORY_READ' AND actor_id='{admin_actor["id"]}'
                 AND customer_id='{customer_b}' AND agent_thread_id='{thread_b}';""") == "1"
-            assert sql(f"""SELECT COUNT(*) FROM sys_operation_log
+            assert sql(f"""SELECT COUNT(*) FROM log_operation
                 WHERE operation_type='QUERY_ORDER' AND customer_id='{customer_b}' AND biz_id='OD20261201002';""") == "1"
 
             log_path = "/api/admin/logs/"
@@ -188,14 +188,14 @@ def main():
             assert run_events[-1]["type"] == "done" and all("content" not in row for row in run_events)
             assert admin.get(run_path + "/calls").raise_for_status().json()["items"] == []
             assert anonymous.post("/internal/telemetry/agent-runs/" + run_entry["id"], json={}).status_code == 403
-            sql("RENAME TABLE sys_login_log TO sys_login_log_fault_fixture")
+            sql("RENAME TABLE log_login TO sys_login_log_fault_fixture")
             try:
                 denied = client()
                 assert denied.post("/api/auth/login", json={"username": "admin", "password": admin_password}).status_code == 503
                 assert not denied.cookies and denied.get("/api/auth/me").status_code == 401
                 assert denied.post("/api/auth/login", json={"username": "admin", "password": "invalid"}).status_code == 401
             finally:
-                sql("RENAME TABLE sys_login_log_fault_fixture TO sys_login_log")
+                sql("RENAME TABLE sys_login_log_fault_fixture TO log_login")
 
             assert a.get("/api/tickets").status_code == 403
             outcome = b.post("/api/agent/chat", json={"thread_id": thread_b, "message": "我要投诉配送通知显示过早，请建一张投诉工单。"}).raise_for_status().text
@@ -239,11 +239,11 @@ def main():
             cancelled = browser("cancel")
             assert sql("SELECT COUNT(*) FROM refund_preview WHERE customer_id='demo-user' AND preview_status='CANCELLED'") == "1"
             assert sql("SELECT COUNT(*) FROM refund_application") == "0"
-            assert sql("SELECT COUNT(*) FROM service_ticket WHERE customer_id='demo-user'") == "0"
+            assert sql("SELECT COUNT(*) FROM ticket_main WHERE customer_id='demo-user'") == "0"
             pending = browser("preview")
             assert sql("SELECT COUNT(*) FROM refund_preview WHERE customer_id='demo-user' AND preview_status='ELIGIBLE'") == "1"
             assert sql("SELECT COUNT(*) FROM refund_application") == "0"
-            assert sql("SELECT COUNT(*) FROM service_ticket WHERE customer_id='demo-user'") == "0"
+            assert sql("SELECT COUNT(*) FROM ticket_main WHERE customer_id='demo-user'") == "0"
             java_stack.close()
             agent_stack.close()
             agent = start_agent("agent-restart.log")
@@ -254,20 +254,20 @@ def main():
             for actor in (admin, seat, b):
                 assert actor.get("/api/auth/me").status_code == 401
             sign_in(admin, "admin", admin_password)
-            assert sql("SELECT COUNT(*) FROM portal_account WHERE role='ADMIN'") == "1"
+            assert sql("SELECT COUNT(*) FROM user_account WHERE role='ADMIN'") == "1"
             assert sign_in(seat, "operator", operator_password)["id"] == operator["id"]
             finished = browser("finish")
             assert finished["thread_id"] == pending["thread_id"]
             assert finished["thread_id"] != cancelled["thread_id"]
             assert finished["refund_id"] == sql("SELECT refund_id FROM refund_application WHERE customer_id='demo-user' "
                                                 "AND order_id='OD20261015001' AND amount=199.00")
-            assert finished["ticket_id"] == sql("SELECT ticket_id FROM service_ticket WHERE customer_id='demo-user' AND status='RESOLVED'")
+            assert finished["ticket_id"] == sql("SELECT ticket_id FROM ticket_main WHERE customer_id='demo-user' AND status='RESOLVED'")
             assert sql("SELECT COUNT(*) FROM refund_application") == "1"
-            assert sql("SELECT COUNT(*) FROM service_ticket WHERE status='RESOLVED'") == "2"
+            assert sql("SELECT COUNT(*) FROM ticket_main WHERE status='RESOLVED'") == "2"
             assert sql(f"SELECT COUNT(*) FROM ticket_status_history WHERE ticket_id='{finished['ticket_id']}' "
                        f"AND actor_type='AGENT' AND remark LIKE '%{operator['id']}%'") == "2"
-            assert sql("SELECT COUNT(*) FROM faq_document WHERE deleted_at IS NOT NULL") == "1"
-            assert sql("SELECT COUNT(*) FROM ai_llm_call_log") == "0"
+            assert sql("SELECT COUNT(*) FROM faq_global WHERE deleted_at IS NOT NULL") == "1"
+            assert sql("SELECT COUNT(*) FROM log_llm_call") == "0"
 
             # Exercise real page boundaries and compare each successful read with its audit row.
             for index in range(18):
@@ -276,11 +276,11 @@ def main():
             last = admin.get("/api/admin/accounts?offset=20").raise_for_status().json()
             assert first["has_more"] and not last["has_more"] and len(first["items"]) == 20
             ids = [item["id"] for item in first["items"] + last["items"]]
-            assert len(ids) == len(set(ids)) == int(sql("SELECT COUNT(*) FROM portal_account WHERE role<>'ADMIN'"))
+            assert len(ids) == len(set(ids)) == int(sql("SELECT COUNT(*) FROM user_account WHERE role<>'ADMIN'"))
             sign_in(b, "client-b", customer_b_password)
             for _ in range(20):
                 b.post("/api/agent/sessions").raise_for_status()
-            audit_sql = (f"SELECT COUNT(*) FROM sys_operation_log WHERE operation_type='PORTAL_HISTORY_READ' "
+            audit_sql = (f"SELECT COUNT(*) FROM log_operation WHERE operation_type='PORTAL_HISTORY_READ' "
                          f"AND actor_id='{admin_actor['id']}' AND customer_id='{customer_b}'")
             before = int(sql(audit_sql))
             first = admin.get(path).raise_for_status().json()
@@ -340,7 +340,7 @@ def main():
             assert {row["source"] for row in models} == {"UNLINKED", "SYSTEM"}
             assert all(row["provider"] == "integration_test" for row in models)
             fixture_run = str(uuid4())
-            sql(f"""INSERT INTO agent_run_log (id, account_id, username, customer_id, kind, status, created_at)
+            sql(f"""INSERT INTO log_agent_run (id, account_id, username, customer_id, kind, status, created_at)
                 VALUES ('{fixture_run}', '{account_b["id"]}', 'client-b', '{customer_b}', 'CHAT', 'PENDING', UTC_TIMESTAMP(6))""")
             report = {"customer_id": customer_b, "thread_id": fixture_thread, "turn_id": fixture_turn,
                       "task_id": fixture_turn, "provider": "integration_test", "started_at": now,

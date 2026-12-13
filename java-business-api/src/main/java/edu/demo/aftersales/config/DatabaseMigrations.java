@@ -1,5 +1,7 @@
 package edu.demo.aftersales.config;
 
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.DynamicTableNameInnerInterceptor;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
@@ -11,6 +13,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import org.flywaydb.core.api.ResourceProvider;
 import org.flywaydb.core.api.resource.LoadableResource;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.flyway.FlywayConfigurationCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -30,6 +33,25 @@ public class DatabaseMigrations {
     private static final Pattern SECTION = Pattern.compile(
             "^-- @migration (base|portal) (V[1-9][0-9]*__[a-z0-9_]+\\.sql)\\n(.*?)^-- @end$",
             Pattern.MULTILINE | Pattern.DOTALL);
+
+    // 固定身份库继续停在 V7，保留评测夹具、历史校验和及后续升级到登录模式的路径。
+    // 只在共享 Mapper 生成 SQL 时转换表标识符，不替换用户参数或登录模式的 JDBC 语句。
+    @Bean
+    @ConditionalOnProperty(name = "after-sales.auth.mode", havingValue = "demo", matchIfMissing = true)
+    MybatisPlusInterceptor demoTableNames() {
+        var legacy = Map.of(
+                "order_main", "sales_order",
+                "ticket_main", "service_ticket",
+                "log_operation", "sys_operation_log",
+                "log_llm_call", "ai_llm_call_log",
+                "faq_global", "faq_document",
+                "sys_operation_receipt", "business_operation_receipt");
+        var tables = new DynamicTableNameInnerInterceptor();
+        tables.setTableNameHandler((sql, table) -> legacy.getOrDefault(table, table));
+        var interceptor = new MybatisPlusInterceptor();
+        interceptor.addInnerInterceptor(tables);
+        return interceptor;
+    }
 
     @Bean
     FlywayConfigurationCustomizer migrationSections(Environment environment) {

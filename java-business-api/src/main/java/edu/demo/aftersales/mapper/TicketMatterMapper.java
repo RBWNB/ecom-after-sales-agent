@@ -27,7 +27,7 @@ public interface TicketMatterMapper extends BaseMapper<TicketMatter> {
     @Select("""
             SELECT t.ticket_id, t.matter_id, t.status, t.order_id, m.original_goal AS customer_goal
             FROM ticket_matter m
-            JOIN service_ticket t ON t.ticket_id = m.current_ticket_id AND t.matter_id = m.matter_id
+            JOIN ticket_main t ON t.ticket_id = m.current_ticket_id AND t.matter_id = m.matter_id
             WHERE m.customer_id = #{customerId} AND m.agent_thread_id = #{threadId}
             ORDER BY m.created_at DESC, m.matter_id DESC
             """)

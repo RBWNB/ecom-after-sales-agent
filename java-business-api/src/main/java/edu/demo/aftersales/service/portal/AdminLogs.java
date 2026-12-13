@@ -33,7 +33,7 @@ public class AdminLogs {
                    SUM(input_tokens) input_tokens, SUM(output_tokens) output_tokens,
                    SUM(input_tokens IS NULL OR (output_tokens IS NULL
                        AND call_type NOT IN ('QUERY_EMBEDDING','INDEX_EMBEDDING'))) unknown_usage
-            FROM ai_llm_call_log WHERE turn_id IS NOT NULL AND call_type<>'INDEX_EMBEDDING' GROUP BY turn_id, agent_thread_id
+            FROM log_llm_call WHERE turn_id IS NOT NULL AND call_type<>'INDEX_EMBEDDING' GROUP BY turn_id, agent_thread_id
             """;
     private final JdbcTemplate jdbc;
 
@@ -138,7 +138,7 @@ public class AdminLogs {
             if (value == null) continue;
             if (source == Source.RUNS && "model_name".equals(key)) {
                 sql.append("""
-                         AND EXISTS (SELECT 1 FROM ai_llm_call_log filter_call
+                         AND EXISTS (SELECT 1 FROM log_llm_call filter_call
                             WHERE filter_call.turn_id=entries.turn_id AND filter_call.agent_thread_id=entries.thread_id
                             AND filter_call.model_name=?)
                         """);
@@ -187,7 +187,7 @@ public class AdminLogs {
     private enum Source {
         LOGINS("logins", "LOGIN_LOG", Set.of("username", "role", "action", "result"), """
                 SELECT id, account_id, username, role, action, result, fail_code, ip_address, browser,
-                       created_at AS logged_at FROM sys_login_log
+                       created_at AS logged_at FROM log_login
                 """),
         OPERATIONS("operations", "OPERATION_LOG", Set.of("username", "role", "module", "result", "biz_id", "thread_id"), """
                 SELECT o.id, o.customer_id, actor.account_id, actor.username, o.actor_id,
@@ -195,10 +195,10 @@ public class AdminLogs {
                          THEN 'SYSTEM' ELSE actor.role END AS role,
                     o.biz_type AS module, o.operation_type AS action, o.biz_id,
                     o.result, o.request_id, o.agent_thread_id AS thread_id, o.fail_code, o.created_at AS logged_at
-                FROM sys_operation_log o
-                LEFT JOIN portal_account actor ON actor.account_id=CASE
+                FROM log_operation o
+                LEFT JOIN user_account actor ON actor.account_id=CASE
                     WHEN o.actor_id IS NOT NULL THEN o.actor_id
-                    ELSE (SELECT p.account_id FROM portal_account p
+                    ELSE (SELECT p.account_id FROM user_account p
                           WHERE p.customer_id=o.customer_id AND p.created_at<=o.created_at
                             AND o.operation_type IN ('QUERY_ORDER','QUERY_LOGISTICS','PREVIEW_REFUND','CANCEL_REFUND_PREVIEW',
                                 'INVALIDATE_REFUND_PREVIEW','SUBMIT_REFUND','REFUND_ALREADY_EXISTS','REQUEST_HANDOFF',
@@ -216,7 +216,7 @@ public class AdminLogs {
                     CASE WHEN r.expected_calls IS NULL THEN 'UNKNOWN'
                          WHEN r.expected_calls=0 AND m.call_count IS NULL THEN 'NO_CALLS'
                          WHEN r.expected_calls=m.call_count THEN 'MATCHED' ELSE 'INCOMPLETE' END AS log_state
-                FROM agent_run_log r LEFT JOIN (
+                FROM log_agent_run r LEFT JOIN (
                 """ + RUN_METRICS + ") m ON m.turn_id=r.turn_id AND m.agent_thread_id=r.thread_id"),
         CALLS("model-calls", "MODEL_CALL_LOG", Set.of("username", "thread_id", "result", "model_name", "call_type"), """
                 SELECT c.id,c.call_id,c.agent_thread_id AS thread_id,c.turn_id,c.node_name,c.provider,c.model_name,
@@ -226,7 +226,7 @@ public class AdminLogs {
                          WHEN r.id IS NULL THEN 'UNLINKED' ELSE 'CHAT' END AS source,
                     (c.input_tokens IS NULL OR (c.output_tokens IS NULL AND
                         c.call_type NOT IN ('QUERY_EMBEDDING','INDEX_EMBEDDING'))) AS unknown_usage
-                FROM ai_llm_call_log c LEFT JOIN agent_run_log r
+                FROM log_llm_call c LEFT JOIN log_agent_run r
                     ON r.turn_id=c.turn_id AND r.thread_id=c.agent_thread_id AND c.call_type<>'INDEX_EMBEDDING'
                 """);
 

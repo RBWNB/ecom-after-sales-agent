@@ -54,7 +54,7 @@ public class PortalAccounts {
 
     public void bootstrapAdmin(String username, String password) {
         if (Objects.requireNonNull(jdbc.queryForObject(
-                "SELECT COUNT(*) FROM portal_account WHERE role = ?", Integer.class, ADMIN)) != 0) {
+                "SELECT COUNT(*) FROM user_account WHERE role = ?", Integer.class, ADMIN)) != 0) {
             return;
         }
         if (password == null || password.length() < 12 || password.length() > 128 || password.isBlank()) {
@@ -65,7 +65,7 @@ public class PortalAccounts {
 
     public String login(String username, String password, ServerWebExchange exchange) {
         String normalized = username.strip().toLowerCase(Locale.ROOT);
-        LoginRow row = jdbc.query("SELECT " + COLUMNS + ", password_hash FROM portal_account WHERE username = ?",
+        LoginRow row = jdbc.query("SELECT " + COLUMNS + ", password_hash FROM user_account WHERE username = ?",
                 (rs, number) -> new LoginRow(account(rs), rs.getString("password_hash")),
                 normalized).stream().findFirst().orElse(null);
         boolean valid = PortalPasswords.matches(password, row == null ? dummyHash : row.passwordHash());
@@ -94,7 +94,7 @@ public class PortalAccounts {
         if (!(identifier instanceof String loginId) || loginId.length() != 73 || loginId.charAt(36) != '/') {
             return null;
         }
-        return jdbc.query("SELECT " + COLUMNS + " FROM portal_account "
+        return jdbc.query("SELECT " + COLUMNS + " FROM user_account "
                         + "WHERE account_id = ? AND session_generation = ? AND enabled = TRUE",
                 (rs, number) -> account(rs), loginId.substring(0, 36), loginId.substring(37))
                 .stream().findFirst().orElse(null);
@@ -120,14 +120,14 @@ public class PortalAccounts {
     }
 
     public List<PortalAccount> list(int offset, int limit) {
-        return jdbc.query("SELECT " + COLUMNS + " FROM portal_account WHERE role IN (?, ?) "
+        return jdbc.query("SELECT " + COLUMNS + " FROM user_account WHERE role IN (?, ?) "
                         + "ORDER BY username LIMIT ? OFFSET ?", (rs, number) -> account(rs),
                 CUSTOMER, AGENT, limit, offset);
     }
 
     public List<Map<String, Object>> unboundCustomers() {
-        return jdbc.query("SELECT c.customer_id, c.display_name FROM customer_account c "
-                        + "LEFT JOIN portal_account p ON p.customer_id = c.customer_id "
+        return jdbc.query("SELECT c.customer_id, c.display_name FROM user_customer c "
+                        + "LEFT JOIN user_account p ON p.customer_id = c.customer_id "
                         + "WHERE p.account_id IS NULL ORDER BY c.customer_id LIMIT 100",
                 (rs, number) -> Map.of("customer_id", rs.getString("customer_id"),
                         "display_name", rs.getString("display_name")));
@@ -138,7 +138,7 @@ public class PortalAccounts {
         if (CUSTOMER.equals(role)) {
             if (customerId == null) {
                 customerId = "customer-" + UUID.randomUUID();
-                jdbc.update("INSERT INTO customer_account (customer_id, display_name, status, created_at) "
+                jdbc.update("INSERT INTO user_customer (customer_id, display_name, status, created_at) "
                             + "VALUES (?, ?, 'ACTIVE', UTC_TIMESTAMP(6))", customerId, name.strip());
             } else {
                 requireCustomer(customerId);
@@ -159,7 +159,7 @@ public class PortalAccounts {
     @Transactional
     public void setEnabled(String id, boolean enabled, PortalAccount actor) {
         // A fresh generation prevents an old token waking up after re-enablement.
-        int changed = jdbc.update("UPDATE portal_account SET enabled = ?, session_generation = ? "
+        int changed = jdbc.update("UPDATE user_account SET enabled = ?, session_generation = ? "
                         + "WHERE account_id = ? AND role IN (?, ?) AND enabled <> ?",
                 enabled, UUID.randomUUID().toString(), id, CUSTOMER, AGENT, enabled);
         if (changed > 0 && !enabled) {
@@ -167,12 +167,12 @@ public class PortalAccounts {
             reviews.releaseDisabled(id);
         }
         if (changed > 0) {
-            String customer = jdbc.queryForObject("SELECT customer_id FROM portal_account WHERE account_id = ?", String.class, id);
+            String customer = jdbc.queryForObject("SELECT customer_id FROM user_account WHERE account_id = ?", String.class, id);
             PortalAudit.operation(jdbc, actor.id(), customer, enabled ? "ENABLE_ACCOUNT" : "DISABLE_ACCOUNT",
                     "ACCOUNT", id, null, null);
         }
         if (changed == 0 && jdbc.queryForList(
-                "SELECT account_id FROM portal_account WHERE account_id = ? AND role IN (?, ?)",
+                "SELECT account_id FROM user_account WHERE account_id = ? AND role IN (?, ?)",
                 String.class, id, CUSTOMER, AGENT).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "账号不存在");
         }
@@ -193,7 +193,7 @@ public class PortalAccounts {
     }
 
     public String avatar(String id) {
-        return jdbc.queryForObject("SELECT avatar_asset_id FROM portal_account WHERE account_id=?", String.class, id);
+        return jdbc.queryForObject("SELECT avatar_asset_id FROM user_account WHERE account_id=?", String.class, id);
     }
 
     public List<Map<String, Object>> customerOrders(String customerId) {
@@ -204,8 +204,8 @@ public class PortalAccounts {
                        p.image_asset_id AS image_id,
                        l.logistics_status, l.last_event_summary,
                        DATE_FORMAT(l.last_event_at, '%Y-%m-%dT%H:%i:%sZ') AS last_event_at
-                  FROM sales_order o
-                  LEFT JOIN service_shop s ON s.shop_id=o.shop_id
+                  FROM order_main o
+                  LEFT JOIN shop_info s ON s.shop_id=o.shop_id
                   LEFT JOIN shop_product p ON p.product_id=o.product_id AND p.shop_id=o.shop_id
                   LEFT JOIN order_logistics l ON l.order_id=o.order_id
                  WHERE o.customer_id=? ORDER BY o.paid_at DESC, o.order_id DESC
@@ -213,46 +213,46 @@ public class PortalAccounts {
     }
 
     public List<Map<String, Object>> shops() {
-        return jdbc.queryForList("select shop_id,display_name from service_shop order by display_name");
+        return jdbc.queryForList("select shop_id,display_name from shop_info order by display_name");
     }
 
     public String assignedShop(String id) {
-        return jdbc.queryForObject("select shop_id from portal_account where account_id=?", String.class, id);
+        return jdbc.queryForObject("select shop_id from user_account where account_id=?", String.class, id);
     }
 
     @Transactional
     public void assignShop(String id, String shop, PortalAccount admin) {
         if (!customerOrdersEnabled || !ADMIN.equals(admin.role())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        var old = jdbc.queryForList("select shop_id from portal_account where account_id=? and role='AGENT' for update", id);
+        var old = jdbc.queryForList("select shop_id from user_account where account_id=? and role='AGENT' for update", id);
         if (old.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        if (jdbc.queryForObject("select count(*) from service_shop where shop_id=?", Integer.class, shop) != 1)
+        if (jdbc.queryForObject("select count(*) from shop_info where shop_id=?", Integer.class, shop) != 1)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         if (shop.equals(old.getFirst().get("shop_id"))) return;
         handoffs.requeueDisabled(id);
         reviews.releaseDisabled(id);
-        jdbc.update("update portal_account set shop_id=? where account_id=?", shop, id);
+        jdbc.update("update user_account set shop_id=? where account_id=?", shop, id);
         PortalAudit.operation(jdbc, admin.id(), null, "ASSIGN_AGENT_SHOP", "ACCOUNT", id, null, null);
     }
 
     public String ownedOrder(String customerId, String orderId) {
-        return jdbc.queryForList("SELECT order_id FROM sales_order WHERE customer_id=? AND order_id=?",
+        return jdbc.queryForList("SELECT order_id FROM order_main WHERE customer_id=? AND order_id=?",
                 String.class, customerId, orderId).stream().findFirst().orElse(null);
     }
 
     public String firstOrder(String customerId) {
-        return jdbc.queryForList("SELECT order_id FROM sales_order WHERE customer_id = ? ORDER BY order_id LIMIT 1",
+        return jdbc.queryForList("SELECT order_id FROM order_main WHERE customer_id = ? ORDER BY order_id LIMIT 1",
                 String.class, customerId).stream().findFirst().orElse(null);
     }
 
     public void requireCustomer(String customerId) {
-        if (customerId == null || jdbc.queryForList("SELECT customer_id FROM customer_account WHERE customer_id = ?",
+        if (customerId == null || jdbc.queryForList("SELECT customer_id FROM user_customer WHERE customer_id = ?",
                 String.class, customerId).stream().noneMatch(customerId::equals)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "客户不存在");
         }
     }
 
     public void recordHistoryRead(String actorId, String customerId, String threadId) {
-        jdbc.update("INSERT INTO sys_operation_log "
+        jdbc.update("INSERT INTO log_operation "
                         + "(id, actor_id, customer_id, operation_type, biz_type, biz_id, result, agent_thread_id, created_at) "
                         + "VALUES (?, ?, ?, 'PORTAL_HISTORY_READ', 'CONVERSATION', ?, 'SUCCESS', ?, UTC_TIMESTAMP(6))",
                 UUID.randomUUID().toString(), actorId, customerId, threadId == null ? customerId : threadId, threadId);
@@ -266,7 +266,7 @@ public class PortalAccounts {
         PortalAccount account = new PortalAccount(UUID.randomUUID().toString(), normalized, name.strip(), role,
                 customerId, true, UUID.randomUUID().toString());
         try {
-            jdbc.update("INSERT INTO portal_account (" + COLUMNS + ", password_hash, created_at) "
+            jdbc.update("INSERT INTO user_account (" + COLUMNS + ", password_hash, created_at) "
                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))",
                     account.id(), account.username(), account.displayName(), account.role(), account.customerId(),
                     account.enabled(), account.sessionGeneration(), PortalPasswords.encode(password));

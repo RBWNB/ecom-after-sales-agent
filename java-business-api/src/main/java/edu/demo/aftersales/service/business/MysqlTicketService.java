@@ -133,8 +133,8 @@ public class MysqlTicketService {
     private List<Map<String, Object>> listTickets(boolean shared, String operator, String ticketId) {
         List<ServiceTicket> tickets = ticketMapper.selectList(new QueryWrapper<ServiceTicket>()
                 .eq(ticketId != null, "ticket_id", ticketId)
-                .apply(shared && scoped, "exists(select 1 from sales_order d join portal_account p "
-                        + "on p.shop_id=d.shop_id where d.order_id=service_ticket.order_id and p.enabled and p.account_id={0})", operator)
+                .apply(shared && scoped, "exists(select 1 from order_main d join user_account p "
+                        + "on p.shop_id=d.shop_id where d.order_id=ticket_main.order_id and p.enabled and p.account_id={0})", operator)
                 .eq(!shared, "customer_id", DEMO_CUSTOMER_ID).orderByDesc("created_at", "ticket_id"));
         List<String> ids = tickets.stream().filter(ticket -> ticket.matterId != null)
                 .map(ticket -> ticket.ticketId).toList();

@@ -1,4 +1,5 @@
 """Read-only C112 startup/final evidence. Java remains authoritative; no Key loading or supplier calls here."""
+from portal_evidence_tables import evidence_tables
 import json
 from pathlib import Path
 import sqlite3
@@ -48,13 +49,14 @@ if mode=='index':
 if mode=='index':
     response=httpx.get('http://127.0.0.1:18097/internal/knowledge-live/evidence',headers={'X-After-Sales-Internal':creds['internal_token']},timeout=15,trust_env=False);response.raise_for_status();assert response.json()['logs']['reconciled']
 state=ledger()
-counts={table:int(sql('SELECT COUNT(*) FROM '+table)) for table in ('ai_llm_call_log','refund_application','service_ticket','refund_preview')}
+tables = evidence_tables(sql)
+counts={table:int(sql(f'SELECT COUNT(*) FROM {tables[table]};')) for table in ('ai_llm_call_log','refund_application','service_ticket','refund_preview')}
 assert counts['refund_application']==counts['service_ticket']==0
 records=[]
 if state:
     for row in state['attempts']:
         call=str(uuid.UUID(row['call_id']))
-        raw=sql("SELECT JSON_OBJECT('call_id',call_id,'model_name',model_name,'call_type',call_type,'input_tokens',input_tokens,'output_tokens',output_tokens,'status',status,'error_code',error_code,'turn_id',turn_id) FROM ai_llm_call_log WHERE call_id='"+call+"'")
+        raw=sql(f"SELECT JSON_OBJECT('call_id',call_id,'model_name',model_name,'call_type',call_type,'input_tokens',input_tokens,'output_tokens',output_tokens,'status',status,'error_code',error_code,'turn_id',turn_id) FROM {tables['ai_llm_call_log']} WHERE call_id='"+call+"'")
         if raw.strip():records.append(json.loads(raw))
     ids={r['call_id'] for r in records};expected={r['call_id'] for r in state['attempts']}
     reconciliation={'expected':len(expected),'persisted':len(ids),'match':ids==expected,'missing':sorted(expected-ids)}

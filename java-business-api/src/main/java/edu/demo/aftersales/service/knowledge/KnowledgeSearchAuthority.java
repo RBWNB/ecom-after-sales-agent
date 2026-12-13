@@ -37,7 +37,7 @@ public class KnowledgeSearchAuthority {
         var items=new ArrayList<Map<String,Object>>();
         for (var row:rows) items.add(Map.of("document_id",row.get("document_id"),"version_id",row.get("version_id"),"index_fingerprint",row.get("target_fingerprint"),"manifest_hash",row.get("manifest_hash"),"metadata",read(row.get("metadata_json"))));
         var faqs=library.scope().startsWith("shop:") ? jdbc.queryForList(
-            "select faq_id,question,answer,revision from shop_faq where shop_id=? and not deleted order by faq_id",library.scope().substring(5)) : List.of();
+            "select faq_id,question,answer,revision from faq_shop where shop_id=? and not deleted order by faq_id",library.scope().substring(5)) : List.of();
         return Map.of("faqs",faqs,"scope_id",library.scope(),"items",items,"intent_terms",search.intents,"synonyms",search.synonyms,
             "scope_description",search.scopeDescription,"scope_subjects",search.scopeSubjects,"aspect_terms",search.aspectTerms,
             "capabilities",Map.of("answer",search.answerEnabled,"multihop",search.multihopEnabled));

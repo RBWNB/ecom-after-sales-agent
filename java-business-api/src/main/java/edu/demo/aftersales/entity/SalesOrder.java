@@ -13,7 +13,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
  * @date 2026/10/29
  * @Description 销售订单实体，提供订单归属、商品摘要及实付金额等业务事实。
  */
-@TableName("sales_order")
+@TableName("order_main")
 public class SalesOrder {
     @TableId(value = "order_id", type = IdType.INPUT)
     public String orderId;

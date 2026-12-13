@@ -179,9 +179,11 @@ class Infrastructure(Stack):
         common = {"AFTER_SALES_AUTH_MODE": "sa-token", "AFTER_SALES_INTERNAL_TOKEN": secret("internal_token"),
                   "FAQ_INDEX_SYNC_ENABLED": "false", "FAQ_COLLECTION_NAME": "after_sales_faq_managed_v1",
                   "FAQ_EMBEDDING_MODEL": "text-embedding-v4", "FAQ_EMBEDDING_DIMENSION": "1024"}
-        has_table = self.sql("SELECT COUNT(*) FROM information_schema.tables "
-                             "WHERE table_schema=DATABASE() AND table_name='portal_account'") == "1"
-        has_admin = has_table and self.sql("SELECT COUNT(*) FROM portal_account WHERE role='ADMIN'") != "0"
+        # 首次升级前仍需识别旧表，避免误判需要初始化管理员。
+        account = self.sql("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE() "
+                           "AND table_name IN ('user_account','portal_account') ORDER BY table_name DESC LIMIT 1")
+        has_admin = account in {"user_account", "portal_account"} and self.sql(
+            f"SELECT COUNT(*) FROM {account} WHERE role='ADMIN'") != "0"
         write_environment(self.directory / "java.env", {**common, "SPRING_PROFILES_ACTIVE": "business-mysql",
             "KNOWLEDGE_REDIS_ENABLED": "true", "KNOWLEDGE_REDIS_HOST": "127.0.0.1", "KNOWLEDGE_REDIS_PORT": str(self.ports()["redis"]),
             "AFTER_SALES_AUTH_CAPTCHA_ENABLED": "true", "AFTER_SALES_AUTH_CAPTCHA_TYPE": "SLIDER",

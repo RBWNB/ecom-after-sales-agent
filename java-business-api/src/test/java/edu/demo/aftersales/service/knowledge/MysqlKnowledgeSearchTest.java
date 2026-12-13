@@ -42,7 +42,7 @@ class MysqlKnowledgeSearchTest {
     @Autowired JdbcTemplate jdbc;
     @MockitoSpyBean KnowledgeParentCache cache;
     private final List<String> documents=new ArrayList<>();
-    private String actor() {return jdbc.queryForObject("SELECT account_id FROM portal_account WHERE role='ADMIN' LIMIT 1",String.class);}
+    private String actor() {return jdbc.queryForObject("SELECT account_id FROM user_account WHERE role='ADMIN' LIMIT 1",String.class);}
     @BeforeEach void independentOnly() throws Exception {KnowledgeTestDatabase.assertIsolated(jdbc);}
     private String published() throws Exception {
         JsonNode fixture=json.readTree(getClass().getResourceAsStream("/knowledge-c104-fixture.json"));

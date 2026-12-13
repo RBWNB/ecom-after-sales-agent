@@ -30,14 +30,14 @@ public class CustomerCart {
     public Map<String, Object> read(String customer) {
         var result = jdbc.queryForMap("""
                 SELECT CAST(simulated_balance AS CHAR) balance, cart_version revision
-                FROM customer_account WHERE customer_id=?
+                FROM user_customer WHERE customer_id=?
                 """, customer);
         result.put("products", jdbc.queryForList("""
                 SELECT p.product_id,p.shop_id,s.display_name shop_name,p.name,p.variant,p.photo_key,
                        CAST(p.price AS CHAR) price,p.listed,p.version,p.image_asset_id image_id,
                        COALESCE(c.quantity,0) quantity
-                FROM shop_product p JOIN service_shop s ON s.shop_id=p.shop_id
-                LEFT JOIN customer_cart_item c ON c.product_id=p.product_id AND c.customer_id=?
+                FROM shop_product p JOIN shop_info s ON s.shop_id=p.shop_id
+                LEFT JOIN shop_cart_item c ON c.product_id=p.product_id AND c.customer_id=?
                 WHERE p.listed OR c.quantity IS NOT NULL ORDER BY p.shop_id,p.name,p.product_id
                 """, customer));
         return result;
@@ -46,7 +46,7 @@ public class CustomerCart {
     // 每次写入消费一个版本。并发标签页或重复提交只能有一次成功，失败时随事务回滚。
     private void advance(String customer, long revision) {
         if (jdbc.update("""
-                UPDATE customer_account SET cart_version=cart_version+1
+                UPDATE user_customer SET cart_version=cart_version+1
                 WHERE customer_id=? AND cart_version=?
                 """, customer, revision) != 1) throw new ResponseStatusException(HttpStatus.CONFLICT);
     }
@@ -60,7 +60,7 @@ public class CustomerCart {
             if (jdbc.queryForList("SELECT product_id FROM shop_product WHERE product_id=? AND listed FOR SHARE",
                     String.class, product).isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT);
             jdbc.update("""
-                    INSERT INTO customer_cart_item(customer_id,product_id,quantity) VALUES(?,?,?)
+                    INSERT INTO shop_cart_item(customer_id,product_id,quantity) VALUES(?,?,?)
                     ON DUPLICATE KEY UPDATE quantity=?
                     """, customer, product, quantity, quantity);
         }
@@ -68,7 +68,7 @@ public class CustomerCart {
     }
 
     private void remove(String customer, String product) {
-        if (jdbc.update("DELETE FROM customer_cart_item WHERE customer_id=? AND product_id=?", customer, product) != 1)
+        if (jdbc.update("DELETE FROM shop_cart_item WHERE customer_id=? AND product_id=?", customer, product) != 1)
             throw new ResponseStatusException(HttpStatus.CONFLICT);
     }
 
@@ -78,7 +78,7 @@ public class CustomerCart {
         BigDecimal total = BigDecimal.ZERO;
         for (String id : versions.keySet().stream().sorted().toList()) {
             var lines = jdbc.queryForList("""
-                    SELECT p.*, c.quantity FROM customer_cart_item c JOIN shop_product p USING(product_id)
+                    SELECT p.*, c.quantity FROM shop_cart_item c JOIN shop_product p USING(product_id)
                     WHERE c.customer_id=? AND p.product_id=? AND p.listed AND p.version=? FOR UPDATE
                     """, customer, id, versions.get(id));
             if (lines.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT);
@@ -92,7 +92,7 @@ public class CustomerCart {
             remove(customer, id);
         }
         if (jdbc.update("""
-                UPDATE customer_account SET simulated_balance=simulated_balance-?
+                UPDATE user_customer SET simulated_balance=simulated_balance-?
                 WHERE customer_id=? AND simulated_balance>=?
                 """, total, customer, total) != 1) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY);
         return read(customer);
@@ -101,7 +101,7 @@ public class CustomerCart {
     private void createOrder(String customer, Map<String, Object> line, BigDecimal amount) {
         String order = BusinessNumber.next("O");
         jdbc.update("""
-                INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at,
+                INSERT INTO order_main(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at,
                                         shop_id,product_id,variant,photo_key,quantity,delivery_stop)
                 VALUES(?,?,?,?,'WAITING_FOR_DELIVERY',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),?,?,?,?,?,100)
                 """, order, customer, line.get("name"), amount,

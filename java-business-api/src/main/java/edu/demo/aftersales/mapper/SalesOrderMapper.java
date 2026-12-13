@@ -14,9 +14,9 @@ import org.apache.ibatis.annotations.Select;
  */
 @Mapper
 public interface SalesOrderMapper extends BaseMapper<SalesOrder> {
-    @Select("SELECT * FROM sales_order WHERE order_id = #{orderId} AND customer_id = #{customerId}")
+    @Select("SELECT * FROM order_main WHERE order_id = #{orderId} AND customer_id = #{customerId}")
     SalesOrder selectOwnedOrder(@Param("orderId") String orderId, @Param("customerId") String customerId);
 
-    @Select("SELECT * FROM sales_order WHERE order_id = #{orderId} AND customer_id = #{customerId} FOR UPDATE")
+    @Select("SELECT * FROM order_main WHERE order_id = #{orderId} AND customer_id = #{customerId} FOR UPDATE")
     SalesOrder selectOwnedOrderForUpdate(@Param("orderId") String orderId, @Param("customerId") String customerId);
 }

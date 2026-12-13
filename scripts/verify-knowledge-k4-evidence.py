@@ -1,4 +1,5 @@
 """Read-only C108/C99 K4 verification: scoped database counters and bounded private checkpoints, no provider keys."""
+from portal_evidence_tables import evidence_tables
 import asyncio
 from pathlib import Path
 import hashlib
@@ -40,7 +41,8 @@ async def checkpoints():
     return list(turns.values())
 
 mode=sys.argv[1] if len(sys.argv)>1 else 'final'
-counts={name:int(sql(f'SELECT COUNT(*) FROM {name};')) for name in ('ai_llm_call_log','refund_application','service_ticket','refund_preview')}
+tables = evidence_tables(sql)
+counts={name:int(sql(f'SELECT COUNT(*) FROM {tables[name]};')) for name in ('ai_llm_call_log','refund_application','service_ticket','refund_preview')}
 assert all(counts[name]==0 for name in ('ai_llm_call_log','refund_application','service_ticket'))
 path=ROOT/'java-business-api/src/main/resources/db/migrations.sql'
 assert path.read_bytes()==subprocess.check_output(['git','show','4a2e5fd:java-business-api/src/main/resources/db/migrations.sql'],cwd=ROOT)

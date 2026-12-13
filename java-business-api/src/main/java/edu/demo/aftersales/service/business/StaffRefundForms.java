@@ -72,7 +72,7 @@ public class StaffRefundForms {
         if (!jdbc.queryForList("select refund_id from refund_application where pending_order_id=? for update", order).isEmpty()) {
             throw conflict("该订单已有在办或已通过的退款申请");
         }
-        var open = jdbc.queryForList("select * from staff_refund_form where active_order_id=? for update", order);
+        var open = jdbc.queryForList("select * from refund_staff_form where active_order_id=? for update", order);
         String id;
         if (!open.isEmpty()) {
             var form = open.getFirst();
@@ -81,7 +81,7 @@ public class StaffRefundForms {
         } else {
             id = BusinessNumber.next("F");
             jdbc.update("""
-                    insert into staff_refund_form(form_id,handoff_id,customer_id,order_id,thread_id,sender_id)
+                    insert into refund_staff_form(form_id,handoff_id,customer_id,order_id,thread_id,sender_id)
                     values(?,?,?,?,?,?)
                     """, id, handoff, owner, order, thread, actor.id());
             handoffs.refundFormEvent(handoff, id);
@@ -95,7 +95,7 @@ public class StaffRefundForms {
     public List<Map<String, Object>> listing(PortalAccount actor, String thread, String order) {
         return jdbc.queryForList("""
                 select f.form_id,f.order_id,f.status,f.version,f.refund_id,f.created_at,p.reason,p.notes
-                from staff_refund_form f left join refund_preview p on p.preview_id=f.latest_preview_id and f.status='OPEN'
+                from refund_staff_form f left join refund_preview p on p.preview_id=f.latest_preview_id and f.status='OPEN'
                 where f.customer_id=? and f.thread_id=? and f.order_id=? order by f.created_at desc limit 50
                 """, customer(actor), thread, order);
     }
@@ -125,7 +125,7 @@ public class StaffRefundForms {
         if (prior != null) return prior;
         requireVersion(form, version);
         if (!"OPEN".equals(form.get("status"))) throw conflict("该表单已处理");
-        jdbc.update("update staff_refund_form set status='CANCELLED',version=version+1,latest_preview_id=null where form_id=?", id);
+        jdbc.update("update refund_staff_form set status='CANCELLED',version=version+1,latest_preview_id=null where form_id=?", id);
         reviews.audit(owner, value(form, "thread_id"), actor.id(), "CANCEL_REFUND_FORM", "REFUND_FORM", id, key);
         var result = Map.<String, Object>of("form_id", id, "status", "CANCELLED");
         receipts.save(owner, "CANCEL_REFUND_FORM", key, hash, result);
@@ -135,7 +135,7 @@ public class StaffRefundForms {
     public List<Map<String, Object>> staffListing(PortalAccount actor, String handoff) {
         var room = handoffs.requireOperator(actor, handoff);
         return jdbc.queryForList("""
-                select form_id,order_id,status,version from staff_refund_form
+                select form_id,order_id,status,version from refund_staff_form
                 where customer_id=? and thread_id=? and status='OPEN'
                 """, room.get("customer_id"), room.get("thread_id"));
     }
@@ -161,17 +161,17 @@ public class StaffRefundForms {
     /** 接待关联的工单确定订单。旧版无订单工单仅在顾客确有唯一订单时兼容。 */
     private String orderFor(Map<String, Object> room, String owner) {
         var linked = jdbc.queryForList("""
-                select distinct t.order_id from live_handoff_ticket l join service_ticket t using(ticket_id)
+                select distinct t.order_id from handoff_ticket l join ticket_main t using(ticket_id)
                 where l.handoff_id=? and t.customer_id=? and t.order_id is not null limit 2
                 """, String.class, room.get("id"), owner);
         if (linked.isEmpty() && room.get("shop_id") == null) {
-            linked = jdbc.queryForList("select order_id from sales_order where customer_id=? limit 2",
+            linked = jdbc.queryForList("select order_id from order_main where customer_id=? limit 2",
                     String.class, owner);
         }
         if (linked.size() != 1) throw conflict("无法确定本次接待的订单");
         String order = linked.getFirst();
         if (room.get("shop_id") != null && jdbc.queryForList(
-                "select order_id from sales_order where order_id=? and shop_id=?",
+                "select order_id from order_main where order_id=? and shop_id=?",
                 String.class, order, room.get("shop_id")).isEmpty()) throw new ResponseStatusException(NOT_FOUND);
         return order;
     }
@@ -202,7 +202,7 @@ public class StaffRefundForms {
             }
             jdbc.update(revision
                     ? "update refund_application set latest_preview_id=? where refund_id=?"
-                    : "update staff_refund_form set latest_preview_id=? where form_id=?", preview, id);
+                    : "update refund_staff_form set latest_preview_id=? where form_id=?", preview, id);
         }
         return result;
     }
