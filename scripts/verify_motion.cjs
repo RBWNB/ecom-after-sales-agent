@@ -52,9 +52,18 @@ async function screen(browser, role, mobile = false, reduced = false) {
       }
       return route.fulfill({json:cart})
     }
+    if (p.endsWith('/draft') && req.method()==='POST') return route.fulfill({json:{
+      provider:'mock',conclusion:'您好，方便确认一下收货情况吗？',note:'核实签收记录'
+    }})
     const fixtures = {
+      '/api/tickets':orders.map((order,i)=>({
+        ticket_id:'TK20261211-ABE0BF4AD7FF21F'+i,type:'人工协助',priority:'普通',status:'处理中',
+        user_id:'store-customer-a',order_id:order.order_id,customer_goal:i ? '转人工' : '包裹显示已签收，还没收到',
+        facts:'物流显示已签收',completed_actions:'已查询订单和物流',unresolved_issues:'顾客未收到包裹',
+        next_action:'联系顾客核实签收情况',updated_at:'2026-12-12T12:10:00Z',created_at:'2026-12-12T12:00:00Z',
+      })),
       '/api/auth/mode':{mode:'sa-token'},
-      '/api/auth/me':{id:'test',role,display_name:'演示',shop_id:'demo',shop_mode:true,customer_orders_enabled:role==='CUSTOMER'},
+      '/api/auth/me':{id:'test',role,display_name:'青禾坐席一',documents_enabled:false,shop_id:'demo',shop_mode:true,customer_orders_enabled:role==='CUSTOMER'},
       '/api/customer/orders':orders, '/api/customer/recent':[],
       '/api/agent/sessions':req.method()==='POST' ? session : {items:[session]},
       '/api/agent/sessions/local-test':{session,events:[],messages:[]},
@@ -162,6 +171,34 @@ async function main() {
       await checkGlide(staff,'.staff-sections [aria-pressed=true]')
     }
     await staff.close()
+    for (const mobile of [false,true]) {
+      const desk = await screen(browser,'AGENT',mobile)
+      if (!mobile) await desk.setViewportSize({width:1150,height:828})
+      await button(desk,'工单').click()
+      await desk.locator('.ticket-row').first().click()
+      await desk.getByLabel('工单处理结论').fill('原文')
+      await button(desk,'AI 辅写').click()
+      await button(desk,'结论已有内容').waitFor()
+      assert.ok(await button(desk,'结论已有内容').isDisabled())
+      await button(desk,'填入备注').click()
+      assert.equal(await desk.getByLabel('内部备注（选填）').inputValue(),'核实签收记录')
+      assert.ok(await desk.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      if (process.env.SEAT_PREVIEW) await desk.screenshot({path:process.env.SEAT_PREVIEW + (mobile ? '-390.png' : '-1150.png'),animations:'disabled',fullPage:true,timeout:10000})
+      await desk.locator('.theme-toggle').click()
+      await desk.locator('html.dark:not(.theme-switching)').waitFor()
+      assert.ok(await desk.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      if (process.env.SEAT_PREVIEW && !mobile) await desk.screenshot({path:process.env.SEAT_PREVIEW + '-dark.png',animations:'disabled',fullPage:true,timeout:10000})
+      if (mobile) await button(desk,'返回工单列表').click()
+      await desk.locator('.ticket-row').last().click()
+      assert.equal(await desk.getByLabel('工单处理结论').inputValue(),'')
+      if (mobile) await button(desk,'返回工单列表').click()
+      await desk.locator('.ticket-row').first().click()
+      assert.equal(await desk.getByLabel('工单处理结论').inputValue(),'原文')
+      await button(desk,'本店语料').click()
+      await button(desk,'文档资料').click()
+      await desk.getByText('当前环境未开启文档管理').waitFor()
+      await desk.close()
+    }
     assert.deepEqual(errors,[])
     console.log('Motion checks passed: login, theme, customer, shopping, mobile, reduced motion, admin and agent.')
   } finally { await browser.close() }

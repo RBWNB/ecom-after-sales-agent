@@ -19,6 +19,7 @@ from after_sales_agent.call_logging import active_call_logging_from_env
 from after_sales_agent.conversations import Conversations
 from after_sales_agent.graph import build_graph
 from after_sales_agent.models import create_model_adapter
+from after_sales_agent.ticket_draft import TicketContext, suggest
 from after_sales_agent.rag import create_faq_retriever
 from after_sales_agent.faq_contracts import FAQContractError, FaqSyncRequest
 from after_sales_agent.faq_sync import FaqIndexSynchronizer
@@ -136,6 +137,7 @@ async def lifespan(app: FastAPI):
                     await retention.sweep()
                     sweep_task = asyncio.create_task(retention.run_forever())
                     app.state.conversations, app.state.graph = conversations, graph
+                    app.state.ticket_adapter = None if runtime else adapter
                     app.state.model_provider, app.state.call_log_sink = adapter.provider, sink
                     app.state.session_store = store
                     try:
@@ -229,6 +231,17 @@ async def prepare_staff_refund(request: StaffRefundPrepare):
             version=request.version, reason=request.reason, notes=request.notes, run_id=request.run_id)
     except httpx.HTTPStatusError as error:
         raise HTTPException(error.response.status_code, "退款预检未完成") from None
+
+
+@app.post("/internal/tickets/draft")
+async def ticket_draft(request: TicketContext):
+    adapter = getattr(app.state, "ticket_adapter", None)
+    if not internal_token() or adapter is None:
+        raise HTTPException(404)
+    try:
+        return await suggest(adapter, request)
+    except Exception:
+        raise HTTPException(503, "工单建议暂不可用") from None
 
 
 @app.post("/internal/refund-review/assistance")

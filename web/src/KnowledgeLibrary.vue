@@ -6,7 +6,7 @@ import FaqMaintenance from './FaqMaintenance.vue'
 import { portalFetch } from './portalTransport.js'
 import { createKnowledgeTransport, knowledgeMetadata, knowledgeStates, validateKnowledgeFile } from './knowledgeTransport.js'
 
-const props = defineProps({shop:String, staff:Boolean})
+const props = defineProps({shop:String, staff:Boolean, documentsEnabled:{type:Boolean,default:undefined}})
 const api = createKnowledgeTransport(portalFetch, props.staff ? '/api/staff/knowledge/' + encodeURIComponent(props.shop) : undefined)
 const tab = ref('faq')
 const enabled = ref(false)
@@ -43,7 +43,8 @@ function stateTone(item) {
 }
 
 async function refresh({ append = false } = {}) {
-  if (loading.value || disposed) return
+  if (loading.value || disposed || props.documentsEnabled === false) return
+  if (!enabled.value) error.value = ''
   loading.value = true
   try {
     const target = append ? items.value.length + 20 : Math.max(20, items.value.length)
@@ -57,7 +58,7 @@ async function refresh({ append = false } = {}) {
     }
     if (!disposed) { enabled.value = true; items.value = [...fresh.values()]; hasMore.value = more }
   } catch (failure) {
-    if (!disposed && failure.status !== 404) error.value = failure.message
+    if (!disposed && (props.staff || failure.status !== 404)) error.value = failure.status === 404 ? '找不到本店文档入口，请检查服务配置和店铺权限。' : failure.message
   } finally { if (!disposed) loading.value = false }
 }
 async function choose(id, quiet = false) {
@@ -152,10 +153,15 @@ onBeforeUnmount(() => { disposed = true; controller.abort(); clearInterval(timer
     <ShopFaqs v-if="staff && tab === 'faq'" :shop="shop"/>
     <FaqMaintenance v-else-if="tab === 'faq'" />
     <section v-else class="knowledge-workspace" aria-label="店铺文档资料">
-      <div class="faq-intro"><div><h1>文档资料</h1><p>上传商品说明、材料或政策并核对解析内容。索引发布后，检索与回答能力需单独开启。</p></div></div>
+      <div class="faq-intro"><div><h1>文档资料</h1><p>上传说明书或售后政策，核对解析内容后发布索引。文档检索和回答需单独启用。</p></div></div>
       <p v-if="error" class="conversation-notice error-notice" role="alert">{{ error }}</p>
       <p v-if="notice" class="conversation-notice" role="status">{{ notice }}</p>
-      <p v-if="staff && !enabled && !loading">文档服务尚未启用或暂不可用。</p>
+      <section v-if="staff && !enabled" class="panel portal-card docs-state">
+        <h2>{{ documentsEnabled === false ? '当前环境未开启文档管理' : loading ? '正在读取文档…' : '文档列表读取失败' }}</h2>
+        <p v-if="documentsEnabled === false">店铺问答仍可单独维护。如需上传文档，请联系管理员启用文档服务。</p>
+        <button v-else-if="!loading" class="quiet-button" @click="refresh()">重新读取</button>
+        <button class="quiet-button" @click="tab = 'faq'">返回店铺问答</button>
+      </section>
       <div v-if="enabled" class="knowledge-columns">
         <section class="panel portal-card">
           <h2>{{ documentId ? '上传新版本' : '上传文档' }}</h2>

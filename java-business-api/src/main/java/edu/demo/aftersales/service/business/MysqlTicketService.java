@@ -121,7 +121,18 @@ public class MysqlTicketService {
     private boolean scoped;
 
     private List<Map<String, Object>> listTickets(boolean shared, String operator) {
+        return listTickets(shared, operator, null);
+    }
+
+    /** 复用坐席列表的店铺过滤，在数据库内限定单张工单。 */
+    public Map<String, Object> assistanceTicket(String operator, String ticketId) {
+        return listTickets(true, operator, ticketId).stream().findFirst()
+                .orElseThrow(java.util.NoSuchElementException::new);
+    }
+
+    private List<Map<String, Object>> listTickets(boolean shared, String operator, String ticketId) {
         List<ServiceTicket> tickets = ticketMapper.selectList(new QueryWrapper<ServiceTicket>()
+                .eq(ticketId != null, "ticket_id", ticketId)
                 .apply(shared && scoped, "exists(select 1 from sales_order d join portal_account p "
                         + "on p.shop_id=d.shop_id where d.order_id=service_ticket.order_id and p.enabled and p.account_id={0})", operator)
                 .eq(!shared, "customer_id", DEMO_CUSTOMER_ID).orderByDesc("created_at", "ticket_id"));

@@ -49,6 +49,8 @@ public class PortalController {
     private final LoginCaptcha captcha;
     private final WebClient agent;
     private final Scheduler scheduler;
+    @Value("${knowledge.enabled:false}")
+    private boolean documentsEnabled;
     private final boolean secureCookie;
     private final long cookieTimeout;
 
@@ -87,6 +89,7 @@ public class PortalController {
     public Mono<Map<String, Object>> me(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
         return Mono.fromCallable(() -> {
             Map<String, Object> profile = publicAccount(actor);
+            if (PortalAccounts.AGENT.equals(actor.role())) profile.put("documents_enabled", documentsEnabled);
             if (accounts.customerOrdersEnabled() && accounts.portalMediaEnabled()) {
                 profile.put("media_enabled", true);
                 profile.put("avatar_id", accounts.avatar(actor.id()));

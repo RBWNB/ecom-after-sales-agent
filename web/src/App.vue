@@ -1,5 +1,6 @@
 <script setup>
 import { vGlide, vRefresh, vArrival } from './motion.js'
+import TicketAssistant from './TicketAssistant.vue'
 import ThemeToggle from './ThemeToggle.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Headset, Tickets, Wallet, ArrowLeft, Notebook, Goods } from '@element-plus/icons-vue'
@@ -60,6 +61,7 @@ function changeSection(id) {
   if (id === 'ticket') refreshTickets()
 }
 function openTicket(id) {
+  if (!visibleTickets.value.some(t => t.ticket_id === id)) ticketFilter.value = '全部'
   selectedTicketId.value = id
   staffTab.value = 'ticket'
   mobileDetail.value = true
@@ -69,8 +71,19 @@ const tickets = ref([])
 const ticketsLoading = ref(false)
 const ticketsError = ref('')
 const selectedTicketId = ref('')
+const savingTicket = ref(false)
+const ticketFilter = ref('全部')
+const visibleTickets = computed(() => tickets.value.filter(t => ticketFilter.value === '全部' || t.status === ticketFilter.value)
+  .sort((a,b) => Number(a.status === '已处理') - Number(b.status === '已处理')))
+const pendingDrafts = new Map()
 const ticketConclusion = ref('')
 const ticketInternalNote = ref('')
+function filterTickets(status) {
+  ticketFilter.value = status
+  if (!visibleTickets.value.some(t => t.ticket_id === selectedTicketId.value)) {
+    selectedTicketId.value = visibleTickets.value[0]?.ticket_id || ''
+  }
+}
 const sendingRefundForm = ref(false)
 const openRefundForms = ref([])
 const receptionFacts = ref(null)
@@ -386,9 +399,7 @@ async function refreshTickets() {
     const response = await portalFetch('/api/tickets')
     if (!response.ok) throw new Error(`工单读取失败 (${response.status})`)
     tickets.value = await response.json()
-    if (!tickets.value.some((ticket) => ticket.ticket_id === selectedTicketId.value)) {
-      selectedTicketId.value = tickets.value[0]?.ticket_id || ''
-    }
+    filterTickets(ticketFilter.value)
   } catch (error) {
     ticketsError.value = error.message || '暂时无法读取工单'
   } finally {
@@ -397,7 +408,8 @@ async function refreshTickets() {
 }
 
 async function advanceTicket() {
-  if (!selectedTicket.value || !nextTicketStatus.value) return
+  if (savingTicket.value || !selectedTicket.value || !nextTicketStatus.value) return
+  savingTicket.value = true
   try {
     const response = await portalFetch(`/api/tickets/${encodeURIComponent(selectedTicket.value.ticket_id)}/status`, {
       method: 'PATCH',
@@ -409,13 +421,21 @@ async function advanceTicket() {
     if (!response.ok) throw new Error(result.message || `状态更新失败 (${response.status})`)
     const index = tickets.value.findIndex((ticket) => ticket.ticket_id === result.ticket_id)
     if (index >= 0) tickets.value[index] = result
+    if (selectedTicketId.value === result.ticket_id) ticketFilter.value = '全部'
+    if (result.status === '已处理') pendingDrafts.delete(result.ticket_id)
   } catch (error) {
     ElMessage.error(error.message || '工单状态更新失败')
+  } finally {
+    savingTicket.value = false
   }
 }
-watch(selectedTicketId, () => {
-  ticketConclusion.value = ''
-  ticketInternalNote.value = ''
+watch(selectedTicketId, (id, previous) => {
+  if (tickets.value.some(t => t.ticket_id === previous && t.status === '处理中')) {
+    pendingDrafts.set(previous, [ticketConclusion.value, ticketInternalNote.value])
+  }
+  const saved = pendingDrafts.get(id)
+  ticketConclusion.value = saved?.[0] || ''
+  ticketInternalNote.value = saved?.[1] || ''
 })
 </script>
 
@@ -438,7 +458,8 @@ watch(selectedTicketId, () => {
     </nav>
       <div class="topbar-meta">
         <ThemeToggle />
-        <el-tag type="success" effect="light" round>模拟业务数据</el-tag>
+        <span v-if="isStaff" class="demo-scope">订单、物流与退款均为模拟</span>
+        <el-tag v-else type="success" effect="light" round>模拟业务数据</el-tag>
         <span v-if="!profile || profile.order_id" class="order-chip">订单 {{ profile?.order_id || 'OD20261015001' }}</span>
         <template v-if="profile">
           <button v-if="isStaff && profile.media_enabled" class="quiet-button staff-avatar-button"
@@ -619,8 +640,8 @@ watch(selectedTicketId, () => {
     <span role="status" class="sr-queue">{{ pendingRooms.length ? pendingRooms.length + ' 位客户等待接入' : '暂无待接入客户' }}</span></nav>
   <AddressReview v-if="staffTab === 'address'" />
   <ShopProductDesk v-else-if="staffTab === 'products'" :media-enabled="profile.media_enabled" />
-  <KnowledgeLibrary staff v-else-if="staffTab === 'knowledge'" :shop="profile.shop_id" />
-  <section v-else v-refresh="staffTab" class="tickets-layout" :class="{'mobile-detail': mobileDetail, 'review-only': staffTab === 'review'}">
+  <KnowledgeLibrary staff :documents-enabled="profile.documents_enabled" v-else-if="staffTab === 'knowledge'" :shop="profile.shop_id" />
+  <section v-else v-refresh="staffTab" class="tickets-layout" :class="{'work-orders': staffTab === 'ticket', 'mobile-detail': mobileDetail, 'review-only': staffTab === 'review'}">
     <aside v-if="staffTab !== 'review'" class="panel ticket-queue">
       <section v-if="isStaff && staffTab === 'inbox'" class="handoff-queue">
         <h2>接待队列</h2>
@@ -636,14 +657,19 @@ watch(selectedTicketId, () => {
       </section>
       <template v-if="staffTab === 'ticket'">
       <div class="panel-heading ticket-queue-heading">
-        <div><h1>坐席待办</h1><p>{{ openTicketCount }} 项待处理或处理中</p></div>
+        <div><h1>工单列表</h1><p>{{ openTicketCount }} 项待办 · 共 {{ tickets.length }} 项</p></div>
         <button class="quiet-button" :disabled="ticketsLoading" @click="refreshTickets">刷新</button>
       </div>
+      <nav v-if="isStaff" aria-label="按工单状态筛选" class="ticket-tabs">
+        <button v-for="status in ['全部','待处理','处理中','已处理']" :key="status" :aria-pressed="ticketFilter === status" @click="filterTickets(status)">{{ status }}</button>
+      </nav>
       <div v-if="ticketsError" class="ticket-state-message error-message">{{ ticketsError }}</div>
       <div v-else-if="ticketsLoading && !tickets.length" class="ticket-state-message">正在读取工单…</div>
       <div v-else-if="!tickets.length" class="ticket-state-message">暂无工单。用户明确投诉或需要人工协助后，工单会出现在这里。</div>
+      <p v-else-if="!visibleTickets.length" class="ticket-state-message">此状态下没有工单。</p>
       <button
-        v-for="ticket in tickets"
+        v-for="ticket in visibleTickets"
+        :aria-current="selectedTicketId === ticket.ticket_id ? 'true' : undefined"
         :key="ticket.ticket_id"
         class="ticket-row"
         :class="{ selected: selectedTicketId === ticket.ticket_id }"
@@ -691,27 +717,24 @@ watch(selectedTicketId, () => {
       </section>
       <div v-else-if="staffTab === 'inbox'" class="staff-welcome"><Headset/><h2>选择要接待的客户</h2><p>从队列接入后，即可查看咨询记录并回复。</p></div>
       <template v-if="staffTab === 'ticket' && selectedTicket">
-          <div class="panel-heading ticket-detail-heading">
-          <div><div class="ticket-kicker">{{ selectedTicket.ticket_id }} · {{ selectedTicket.type }}</div><h1>{{ selectedTicket.customer_goal }}</h1><p>用户 {{ selectedTicket.user_id }}<template v-if="selectedTicket.order_id"> · 订单 {{ selectedTicket.order_id }}</template> · 创建于 {{ formatDate(selectedTicket.created_at) }}<template v-if="selectedTicket.previous_ticket_id"> · 关联前单 {{ selectedTicket.previous_ticket_id }}</template></p></div>
-
-        </div>
+        <header class="panel-heading ticket-detail-heading">
+          <div>
+            <div class="ticket-kicker">{{ selectedTicket.ticket_id }} · {{ selectedTicket.type }} · {{ selectedTicket.priority }}优先级</div>
+            <h1>{{ selectedTicket.customer_goal }}</h1>
+            <p>顾客 {{ selectedTicket.user_id }}<template v-if="selectedTicket.order_id">　订单 {{ selectedTicket.order_id }}</template>　创建于 {{ formatDate(selectedTicket.created_at) }}</p>
+            <p v-if="selectedTicket.previous_ticket_id">关联前单 {{ selectedTicket.previous_ticket_id }}</p>
+          </div>
+          <span class="ticket-status" :class="ticketStatusClasses[selectedTicket.status]">{{ selectedTicket.status }}</span>
+        </header>
         <div v-refresh="selectedTicketId" class="ticket-detail-content">
-          <div v-if="selectedTicket.resolution?.conclusion" class="summary-card">
-            <strong>工单处理结论</strong><p>{{ selectedTicket.resolution.conclusion }}</p>
-            <p v-if="selectedTicket.resolution.internal_note">内部备注 · {{ selectedTicket.resolution.internal_note }}</p>
-          </div>
-          <div v-if="profile && nextTicketStatus === '已处理'" class="refund-workspace">
-            <label>工单处理结论<textarea v-model="ticketConclusion" maxlength="500" rows="2" /></label>
-            <label>内部备注<textarea v-model="ticketInternalNote" maxlength="500" rows="2" /></label>
-          </div>
-          <button v-if="nextTicketStatus" class="primary-button"
-            :disabled="Boolean(profile && nextTicketStatus === '已处理' && !ticketConclusion.trim())"
-            @click="advanceTicket">{{ nextTicketStatus === '处理中' ? '开始处理' : '标记已处理' }}</button>
-          <div class="ticket-summary-grid">
-            <article class="summary-card"><span>建单时业务事实</span><p>{{ selectedTicket.facts || '暂无已查询事实' }}</p></article>
-            <article class="summary-card"><span>建单时 Agent 已完成</span><p>{{ selectedTicket.completed_actions || '已记录用户售后诉求' }}</p></article>
-            <article class="summary-card"><span>建单时未解决事项</span><p>{{ selectedTicket.unresolved_issues || '无' }}</p></article>
-            <article class="summary-card next-action-card"><span>建单时建议下一步</span><p>{{ selectedTicket.next_action || '联系用户核实诉求' }}</p></article>
+          <div class="handover">
+            <h2>建单交接</h2>
+            <dl>
+              <dt>待核实</dt><dd>{{ selectedTicket.unresolved_issues || '未记录' }}</dd>
+              <dt>建议下一步</dt><dd>{{ selectedTicket.next_action || '联系顾客核实诉求' }}</dd>
+              <dt>业务事实</dt><dd>{{ selectedTicket.facts || '暂未查询' }}</dd>
+              <dt>已完成</dt><dd>{{ selectedTicket.completed_actions || '已记录顾客诉求' }}</dd>
+            </dl>
           </div>
           <section v-if="ticketSupplements.length" class="ticket-supplements" aria-labelledby="ticket-supplements-title">
             <h2 id="ticket-supplements-title">后续补充记录</h2>
@@ -731,7 +754,19 @@ watch(selectedTicketId, () => {
               <p v-if="record.next_action">建议下一步 {{ record.next_action }}</p>
             </article>
           </section>
-          <div class="ticket-meta-strip"><span>优先级：{{ selectedTicket.priority }}</span><span class="ticket-status" :class="ticketStatusClasses[selectedTicket.status]">{{ selectedTicket.status }}</span><span>最近更新：{{ formatDate(selectedTicket.updated_at) }}</span></div>
+          <div v-if="selectedTicket.resolution?.conclusion" class="summary-card">
+            <strong>工单处理结论</strong><p>{{ selectedTicket.resolution.conclusion }}</p>
+            <p v-if="selectedTicket.resolution.internal_note">内部备注 · {{ selectedTicket.resolution.internal_note }}</p>
+          </div>
+          <TicketAssistant v-if="isStaff && nextTicketStatus === '已处理'"
+            :key="selectedTicketId + selectedTicket.updated_at + ticketSupplements.length"
+            :ticket="selectedTicket" v-model:conclusion="ticketConclusion" v-model:note="ticketInternalNote" />
+          <footer class="ticket-actions">
+            <span>更新于 {{ formatDate(selectedTicket.updated_at) }}</span>
+            <button v-if="nextTicketStatus" class="primary-button"
+              :disabled="savingTicket || Boolean(profile && nextTicketStatus === '已处理' && !ticketConclusion.trim())"
+              @click="advanceTicket">{{ nextTicketStatus === '处理中' ? '开始处理' : '标记已处理' }}</button>
+          </footer>
         </div>
       </template>
       <div v-else-if="staffTab === 'ticket'" class="ticket-detail-empty">

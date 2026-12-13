@@ -622,8 +622,8 @@ html.dark .sign-in {
 /* ===== 管理后台：与登录 / 坐席 / 客户端一致的暖色纸面 =====
    令牌在此域内重声明，子组件（日志中心、知识库、FAQ 维护）经继承自动换肤；
    --focus-ring 含 var()，须在域内重声明才会跟随本域主色。 */
-body:has(.admin-shell) { background: var(--night-page, #f7f7f4); }
-.admin-shell {
+body:has(.admin-shell, .staff-shell) { background: var(--night-page, #f7f7f4); }
+.admin-shell, .staff-shell {
   max-width: 1440px;
   --bg: #f7f7f4; --surface-2: #f7f7f4;
   --border: #e5e5e1; --border-strong: #d8dad5;
@@ -687,3 +687,40 @@ html.dark, html.dark :is(.admin-shell, .staff-shell) {
 }
 html.dark .el-button--primary { --el-button-text-color: var(--night-action); --el-button-hover-text-color: var(--night-action); }
 html.dark .el-tag--success { --el-tag-text-color: var(--success); }
+
+/* 坐席以队列定位事项，交接与办结在同一阅读列。 */
+.staff-shell .demo-scope { font-size:12px; color:var(--text-2); }
+.staff-shell .staff-sections button[aria-pressed=true] { color:var(--primary-deep); }
+.staff-shell .work-orders { grid-template-columns:clamp(285px,27vw,352px) minmax(0,1fr); }
+.staff-shell .work-orders .panel { min-width:0; box-shadow:0 2px 8px #302b2310; }
+.staff-shell .ticket-row { margin:0 10px 4px; padding:14px; border-color:transparent; border-radius:12px; }
+.staff-shell .ticket-row:hover { background:var(--surface-2); }
+.staff-shell .ticket-row.selected { background:var(--primary-soft); box-shadow: inset 3px 0 var(--primary); }
+.staff-shell .ticket-row strong { font-size:15px; overflow-wrap:anywhere; }
+.staff-shell .ticket-row-bottom { font-size:12px; flex-wrap:wrap; }
+.staff-shell .ticket-status { flex:none; font-size:12px; font-weight:600; }
+.staff-shell .ticket-status.progress { color:var(--night-green,#23634e); background:var(--night-sage,#e4f3ec); }
+.staff-shell .ticket-tabs { display:flex; gap:2px; padding:10px; }
+.staff-shell .ticket-tabs button { flex:1; background:transparent; border:0; color:var(--text-2); font-size:13px; padding:0; min-height:38px; cursor:pointer; border-radius:8px; }
+.staff-shell .ticket-tabs button:is(:hover,[aria-pressed=true]) { background:var(--surface-2); color:var(--text-1); }
+.staff-shell .ticket-tabs button[aria-pressed=true] { font-weight:650; box-shadow:inset 0 -2px var(--primary); }
+.work-orders .ticket-detail-heading { overflow-wrap:anywhere; }
+.work-orders .ticket-detail-heading h1 { font-size:21px; }
+.work-orders .ticket-detail-content { display:grid; gap:20px; container-type:inline-size; overflow-wrap:anywhere; }
+.handover { border-bottom:1px solid var(--border); padding-bottom:18px; }
+.handover h2,.docs-state h2 { margin:0; font-size:16px; color:var(--text-1); }
+.handover dl { margin:14px 0 0; display:grid; grid-template-columns:84px minmax(0,1fr); gap:9px 12px; font-size:14px; line-height:1.65; }
+.handover dt,.ticket-actions span,.docs-state p { color:var(--text-2); }
+.handover dd { margin:0; }
+.handover dd:nth-child(4) { font-weight:600; }
+.ticket-actions { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; font-size:12px; }
+.staff-shell .docs-state { padding:24px; margin-top:16px; }
+.docs-state button { margin:10px 8px 0 0; }
+@media(max-width:760px) {
+  .staff-shell .demo-scope { display:none; }
+  .staff-shell .work-orders .ticket-detail-heading { gap:8px; }
+  .work-orders .ticket-detail-content { padding:16px; }
+  .handover dl { grid-template-columns:70px minmax(0,1fr); gap:9px; }
+  .staff-shell .staff-sections button { flex:1 0 29%; }
+  .ticket-actions .primary-button { width:100%; }
+}
