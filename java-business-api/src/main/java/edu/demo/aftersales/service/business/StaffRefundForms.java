@@ -171,7 +171,7 @@ public class StaffRefundForms {
         if (linked.size() != 1) throw conflict("无法确定本次接待的订单");
         String order = linked.getFirst();
         if (room.get("shop_id") != null && jdbc.queryForList(
-                "select order_id from store_order_detail where order_id=? and shop_id=?",
+                "select order_id from sales_order where order_id=? and shop_id=?",
                 String.class, order, room.get("shop_id")).isEmpty()) throw new ResponseStatusException(NOT_FOUND);
         return order;
     }
@@ -194,10 +194,14 @@ public class StaffRefundForms {
                 RefundCommand.bounded(notes, "", 200), thread, null, revision ? id : null);
         if (Boolean.TRUE.equals(result.get("eligible"))) {
             Object preview = result.get("preview_id");
-            jdbc.update("insert into refund_review_preview values(?,?,?,?)", preview,
-                    revision ? null : id, revision ? id : null, version);
+            if (jdbc.update("""
+                    update refund_preview set form_id=?,review_id=?,binding_version=?
+                    where preview_id=? and binding_version is null
+                    """, revision ? null : id, revision ? id : null, version, preview) != 1) {
+                throw new IllegalStateException("退款预检不存在或已绑定");
+            }
             jdbc.update(revision
-                    ? "update refund_review set latest_preview_id=? where refund_id=?"
+                    ? "update refund_application set latest_preview_id=? where refund_id=?"
                     : "update staff_refund_form set latest_preview_id=? where form_id=?", preview, id);
         }
         return result;

@@ -101,13 +101,11 @@ public class CustomerCart {
     private void createOrder(String customer, Map<String, Object> line, BigDecimal amount) {
         String order = BusinessNumber.next("O");
         jdbc.update("""
-                INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at)
-                VALUES(?,?,?,?,'WAITING_FOR_DELIVERY',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
-                """, order, customer, line.get("name"), amount);
-        jdbc.update("""
-                INSERT INTO store_order_detail(order_id,shop_id,product_id,variant,photo_key,quantity)
-                VALUES(?,?,?,?,?,?)
-                """, order, line.get("shop_id"), line.get("product_id"), line.get("variant"),
+                INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at,
+                                        shop_id,product_id,variant,photo_key,quantity,delivery_stop)
+                VALUES(?,?,?,?,'WAITING_FOR_DELIVERY',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),?,?,?,?,?,100)
+                """, order, customer, line.get("name"), amount,
+                line.get("shop_id"), line.get("product_id"), line.get("variant"),
                 line.get("photo_key"), line.get("quantity"));
         jdbc.update("""
                 INSERT INTO order_logistics(order_id,logistics_status,last_event_at,last_event_summary,updated_at)

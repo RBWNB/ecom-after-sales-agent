@@ -103,8 +103,8 @@ public class LiveHandoffs {
         if (active.isEmpty()) {
             if (scoped) {
                 int inserted = jdbc.update("insert into live_handoff(id,customer_id,thread_id,status,shop_id) "
-                        + "select ?,?,?,'WAITING',d.shop_id from store_order_detail d join sales_order o using(order_id) "
-                        + "where o.customer_id=? and o.order_id=?", id, draft.customerId(), thread,
+                        + "select ?,?,?,'WAITING',o.shop_id from sales_order o "
+                        + "where o.shop_id is not null and o.customer_id=? and o.order_id=?", id, draft.customerId(), thread,
                         draft.customerId(), draft.orderId());
                 if (inserted != 1) throw new ResponseStatusException(CONFLICT, "订单尚未登记店铺");
             } else {
@@ -364,7 +364,7 @@ public class LiveHandoffs {
     public void requireTicketShop(String operator, String ticket) {
         if (!scoped || operator == null) return;
         var shops = jdbc.queryForList("select shop_id from portal_account where account_id=? and enabled for update", operator);
-        require(!shops.isEmpty() && jdbc.queryForObject("select count(*) from service_ticket t join store_order_detail d "
+        require(!shops.isEmpty() && jdbc.queryForObject("select count(*) from service_ticket t join sales_order d "
                 + "on d.order_id=t.order_id where t.ticket_id=? and d.shop_id=?", Integer.class,
                 ticket, shops.getFirst().get("shop_id")) == 1);
     }

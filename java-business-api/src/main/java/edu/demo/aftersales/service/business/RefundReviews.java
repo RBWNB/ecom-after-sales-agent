@@ -39,14 +39,14 @@ import org.springframework.web.server.ResponseStatusException;
 public class RefundReviews {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(RefundReviews.class);
     private static final String VIEW = """
-            SELECT r.refund_id,r.source,r.status,r.reviewer_id,r.version,r.revision,r.latest_preview_id,r.customer_message,
-                   a.customer_id,a.order_id,a.agent_thread_id,a.application_status,v.reason,v.notes,v.amount,
-                   v.confirmed,v.preview_id,p.rule_version,p.confirmation_snapshot,r.created_at
-            FROM refund_review r JOIN refund_application a ON a.refund_id=r.refund_id
+            SELECT r.refund_id,r.review_source as source,r.review_status as status,r.reviewer_id,r.review_version as version,r.revision,r.latest_preview_id,r.customer_message,
+                   r.customer_id,r.order_id,r.agent_thread_id,r.application_status,v.reason,v.notes,v.amount,
+                   v.confirmed,v.preview_id,p.rule_version,p.confirmation_snapshot,r.review_created_at as created_at
+            FROM refund_application r
             JOIN refund_review_revision v ON v.refund_id=r.refund_id AND v.revision=r.revision
             JOIN refund_preview p ON p.preview_id=v.preview_id
             """;
-    private static final String LOCK_REVIEW = "select refund_id from refund_review where refund_id=? for update";
+    private static final String LOCK_REVIEW = "select refund_id from refund_application where review_id=? for update";
     private final JdbcTemplate jdbc;
     private final SalesOrderMapper orders;
     private final OrderLogisticsMapper logistics;
@@ -66,7 +66,7 @@ public class RefundReviews {
     private boolean scoped;
 
     private void requireShop(PortalAccount actor, Map<String,Object> review) {
-        if (scoped && jdbc.queryForObject("select count(*) from store_order_detail d join portal_account p "
+        if (scoped && jdbc.queryForObject("select count(*) from sales_order d join portal_account p "
                 + "on p.shop_id=d.shop_id where d.order_id=? and p.account_id=? and p.enabled",
                 Integer.class, review.get("order_id"), actor.id()) != 1) throw new ResponseStatusException(NOT_FOUND);
     }
@@ -74,28 +74,28 @@ public class RefundReviews {
     public List<Map<String, Object>> queue(PortalAccount actor, String before) {
         requireAgent(actor);
         return jdbc.queryForList("""
-                select r.refund_id,r.source,r.status,r.version,r.reviewer_id is not null as assigned,
-                       r.created_at
-                from refund_review r where (r.reviewer_id=? or
-                    (r.reviewer_id is null and r.status in ('PENDING_REVIEW','NEEDS_INFO')))
-                    and (?=false or exists(select 1 from refund_application a join store_order_detail d using(order_id)
-                        join portal_account p on p.shop_id=d.shop_id where a.refund_id=r.refund_id and p.account_id=? and p.enabled))
-                    and (? is null or (r.created_at,r.refund_id) <
-                        (select x.created_at,x.refund_id from refund_review x where x.refund_id=?))
-                order by r.created_at desc,r.refund_id desc limit 50
+                select r.refund_id,r.review_source as source,r.review_status as status,r.review_version as version,r.reviewer_id is not null as assigned,
+                       r.review_created_at as created_at
+                from refund_application r where (r.reviewer_id=? or
+                    (r.reviewer_id is null and r.review_status in ('PENDING_REVIEW','NEEDS_INFO')))
+                    and (?=false or exists(select 1 from sales_order d
+                        join portal_account p on p.shop_id=d.shop_id where d.order_id=r.order_id and p.account_id=? and p.enabled))
+                    and (? is null or (r.review_created_at,r.refund_id) <
+                        (select x.review_created_at,x.refund_id from refund_application x where x.review_id=?))
+                order by r.review_created_at desc,r.refund_id desc limit 50
                 """, actor.id(), scoped, actor.id(), before, before);
     }
 
     public List<Map<String, Object>> customerList(PortalAccount actor, String thread, String order) {
         return jdbc.queryForList("""
-                select r.refund_id,r.status,r.version,r.revision,r.customer_message,a.order_id,v.amount,
+                select r.refund_id,r.review_status as status,r.review_version as version,r.revision,r.customer_message,r.order_id,v.amount,
                     coalesce(p.reason,v.reason) as reason,coalesce(p.notes,v.notes) as notes
-                from refund_review r join refund_application a on a.refund_id=r.refund_id
+                from refund_application r
                 join refund_review_revision v on v.refund_id=r.refund_id and v.revision=r.revision
-                left join refund_preview p on p.preview_id=r.latest_preview_id and r.status='NEEDS_INFO'
-                where a.customer_id=? and a.order_id=? and (a.agent_thread_id=?
-                    or (a.agent_thread_id is null and r.source='LEGACY'))
-                order by r.created_at desc limit 50
+                left join refund_preview p on p.preview_id=r.latest_preview_id and r.review_status='NEEDS_INFO'
+                where r.customer_id=? and r.order_id=? and (r.agent_thread_id=?
+                    or (r.agent_thread_id is null and r.review_source='LEGACY'))
+                order by r.review_created_at desc limit 50
                 """, customer(actor), order, thread);
     }
 
@@ -156,7 +156,7 @@ public class RefundReviews {
         if (!isOpen(review) || review.get("reviewer_id") != null && !actor.id().equals(review.get("reviewer_id"))) {
             throw conflict("该审核已领取或已结束");
         }
-        jdbc.update("update refund_review set reviewer_id=?,version=version+1 where refund_id=?", actor.id(), id);
+        jdbc.update("update refund_application set reviewer_id=?,review_version=review_version+1 where refund_id=?", actor.id(), id);
         record(review, "CLAIM", value(review, "status"), actor.id(), null, null, key);
         var result = Map.<String, Object>of("refund_id", id, "version", version + 1);
         receipts.save(value(review, "customer_id"), "CLAIM_REFUND_REVIEW", key, hash, result);
@@ -195,7 +195,7 @@ public class RefundReviews {
             throw conflict("审核依据已变化或条件未通过，请刷新检查");
         }
         jdbc.update("""
-                update refund_review set status=?,customer_message=?,version=version+1,latest_preview_id=null
+                update refund_application set review_status=?,customer_message=?,review_version=review_version+1,latest_preview_id=null
                 where refund_id=?
                 """, status, note, id);
         if (!"NEEDS_INFO".equals(status)) {
@@ -245,8 +245,13 @@ public class RefundReviews {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void created(RefundApplication application, String source, String actor) {
-        jdbc.update("insert into refund_review(refund_id,source,status) values(?,?,'PENDING_REVIEW')",
-                application.refundId, source);
+        if (jdbc.update("""
+                update refund_application set review_source=?,review_status='PENDING_REVIEW',
+                    review_version=1,revision=1,review_created_at=utc_timestamp(6)
+                where refund_id=? and review_status is null
+                """, source, application.refundId) != 1) {
+            throw new IllegalStateException("退款申请不存在或已进入审核");
+        }
         jdbc.update("insert into refund_review_revision values(?,1,?,?,?,?,true,?)",
                 application.refundId, application.previewId, application.amount, application.reason,
                 application.notes, application.createdAt);
@@ -260,7 +265,7 @@ public class RefundReviews {
         jdbc.update("insert into refund_review_revision values(?,?,?,?,?,?,true,utc_timestamp(6))",
                 id, revision, preview.previewId, preview.amountSnapshot, command.reason(), command.notes());
         jdbc.update("""
-                update refund_review set status='PENDING_REVIEW',revision=?,version=version+1,
+                update refund_application set review_status='PENDING_REVIEW',revision=?,review_version=review_version+1,
                     customer_message=null,latest_preview_id=null where refund_id=?
                 """, revision, id);
         jdbc.update("""
@@ -279,7 +284,7 @@ public class RefundReviews {
     }
 
     Map<String, Object> binding(RefundPreview preview) {
-        var bindings = jdbc.queryForList("select * from refund_review_preview where preview_id=?", preview.previewId);
+        var bindings = jdbc.queryForList("select form_id,review_id as refund_id from refund_preview where preview_id=? and binding_version is not null", preview.previewId);
         if (bindings.isEmpty()) return Map.of();
         var binding = bindings.getFirst();
         boolean supplement = binding.get("refund_id") != null;
@@ -331,11 +336,11 @@ public class RefundReviews {
 
     public void releaseDisabled(String operator) {
         for (String id : jdbc.queryForList("""
-                select refund_id from refund_review where reviewer_id=? and status in ('PENDING_REVIEW','NEEDS_INFO')
+                select refund_id from refund_application where reviewer_id=? and review_status in ('PENDING_REVIEW','NEEDS_INFO')
                 order by refund_id for update
                 """, String.class, operator)) {
             var review = read(id, true);
-            jdbc.update("update refund_review set reviewer_id=null,version=version+1,latest_preview_id=null where refund_id=?", id);
+            jdbc.update("update refund_application set reviewer_id=null,review_version=review_version+1,latest_preview_id=null where refund_id=?", id);
             record(review, "RELEASE", value(review, "status"), null, null, null, UUID.randomUUID().toString());
         }
     }
@@ -377,8 +382,8 @@ public class RefundReviews {
     void linkVerified(TicketPayloads.Draft draft, String ticket) {
         if (draft.refundId() == null) return;
         var ids = jdbc.queryForList("""
-                select r.refund_id from refund_review r join refund_application a on a.refund_id=r.refund_id
-                where a.refund_id=? and a.customer_id=? and a.order_id=? and a.agent_thread_id=?
+                select r.refund_id from refund_application r
+                where r.review_id=? and r.customer_id=? and r.order_id=? and r.agent_thread_id=?
                 """, String.class, draft.refundId(), draft.customerId(), draft.orderId(), draft.agentThreadId());
         if (ids.isEmpty()) throw new IllegalArgumentException("退款申请与工单的归属不一致");
         link(ids.getFirst(), ticket);
@@ -386,22 +391,26 @@ public class RefundReviews {
 
     void resolveTicket(String ticket, String actor, String conclusion, String note) {
         boolean open = Boolean.TRUE.equals(jdbc.queryForObject("""
-                select exists(select 1 from refund_review_ticket t join refund_review r on r.refund_id=t.refund_id
-                    where t.ticket_id=? and r.status in ('PENDING_REVIEW','NEEDS_INFO'))
+                select exists(select 1 from refund_review_ticket t join refund_application r on r.refund_id=t.refund_id
+                    where t.ticket_id=? and r.review_status in ('PENDING_REVIEW','NEEDS_INFO'))
                     or exists(select 1 from live_handoff_ticket t join staff_refund_form f on f.handoff_id=t.handoff_id
                         where t.ticket_id=? and f.status='OPEN')
                 """, Boolean.class, ticket, ticket));
         if (open) throw new IllegalStateException("请先处理关联的退款表单或审核");
         String safeConclusion = RefundCommand.optional(conclusion, 500);
         if (safeConclusion == null) throw new IllegalArgumentException("请填写工单处理结论");
-        jdbc.update("""
-                insert into ticket_resolution(ticket_id,actor_id,conclusion,internal_note) values(?,?,?,?)
-                """, ticket, actor, safeConclusion, RefundCommand.optional(note, 500));
+        if (jdbc.update("""
+                update service_ticket set resolved_by=?,conclusion=?,internal_note=?,resolved_at=utc_timestamp(6)
+                where ticket_id=? and resolved_at is null
+                """, actor, safeConclusion, RefundCommand.optional(note, 500), ticket) != 1) {
+            throw new IllegalStateException("工单不存在或已办结");
+        }
     }
 
     Map<String, Object> resolution(String ticket) {
         return jdbc.queryForList("""
-                select actor_id,conclusion,internal_note,created_at from ticket_resolution where ticket_id=?
+                select resolved_by as actor_id,conclusion,internal_note,resolved_at as created_at
+                from service_ticket where ticket_id=? and resolved_at is not null
                 """, ticket).stream().findFirst().orElse(Map.of());
     }
 
@@ -414,8 +423,8 @@ public class RefundReviews {
 
     public boolean protects(String customer, String thread) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
-                select exists(select 1 from refund_review r join refund_application a on a.refund_id=r.refund_id
-                    where a.customer_id=? and a.agent_thread_id=? and r.status in ('PENDING_REVIEW','NEEDS_INFO'))
+                select exists(select 1 from refund_application r
+                    where r.customer_id=? and r.agent_thread_id=? and r.review_status in ('PENDING_REVIEW','NEEDS_INFO'))
                     or exists(select 1 from staff_refund_form f where f.customer_id=? and f.thread_id=? and f.status='OPEN')
                 """, Boolean.class, customer, thread, customer, thread));
     }

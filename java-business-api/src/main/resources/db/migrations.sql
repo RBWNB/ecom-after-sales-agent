@@ -850,3 +850,82 @@ CREATE TABLE customer_cart_item (
     FOREIGN KEY (product_id) REFERENCES shop_product(product_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 -- @end
+
+-- 登录模式停写并备份后升级。保留原审核时间和版本，生成键让子表仍然只能引用商城订单或已有审核的申请。
+-- @migration portal V22__merge_order_ticket_and_refund_details.sql
+ALTER TABLE sales_order
+    ADD shop_id VARCHAR(40),
+    ADD product_id VARCHAR(36),
+    ADD variant VARCHAR(120),
+    ADD photo_key VARCHAR(40),
+    ADD delivery_stop INT,
+    ADD quantity INT,
+    ADD store_order_id VARCHAR(40) GENERATED ALWAYS AS (IF(shop_id IS NULL,NULL,order_id)) STORED,
+    ADD UNIQUE KEY uk_store_order (store_order_id),
+    ADD FOREIGN KEY (shop_id) REFERENCES service_shop(shop_id),
+    ADD FOREIGN KEY (product_id) REFERENCES shop_product(product_id),
+    ADD CHECK ((shop_id IS NULL AND product_id IS NULL AND variant IS NULL AND photo_key IS NULL
+                AND delivery_stop IS NULL AND quantity IS NULL)
+            OR (shop_id IS NOT NULL AND variant IS NOT NULL AND delivery_stop IS NOT NULL AND quantity IS NOT NULL));
+UPDATE sales_order o JOIN store_order_detail d USING(order_id)
+SET o.shop_id=d.shop_id,o.product_id=d.product_id,o.variant=d.variant,o.photo_key=d.photo_key,
+    o.delivery_stop=d.delivery_stop,o.quantity=d.quantity;
+ALTER TABLE delivery_address_request
+    DROP FOREIGN KEY delivery_address_request_ibfk_1,
+    ADD FOREIGN KEY (order_id) REFERENCES sales_order(store_order_id);
+ALTER TABLE storefront_shipment_card
+    DROP FOREIGN KEY storefront_shipment_card_ibfk_1,
+    ADD FOREIGN KEY (order_id) REFERENCES sales_order(store_order_id);
+
+ALTER TABLE service_ticket
+    ADD resolved_by CHAR(36),
+    ADD conclusion VARCHAR(500),
+    ADD internal_note VARCHAR(500),
+    ADD resolved_at DATETIME(6),
+    ADD CHECK ((resolved_at IS NULL AND resolved_by IS NULL AND conclusion IS NULL AND internal_note IS NULL)
+            OR (resolved_at IS NOT NULL AND resolved_by IS NOT NULL AND conclusion IS NOT NULL));
+UPDATE service_ticket t JOIN ticket_resolution x USING(ticket_id)
+SET t.resolved_by=x.actor_id,t.conclusion=x.conclusion,t.internal_note=x.internal_note,t.resolved_at=x.created_at;
+
+ALTER TABLE refund_application
+    ADD review_source ENUM('LEGACY','AI','STAFF'),
+    ADD review_status ENUM('PENDING_REVIEW','NEEDS_INFO','APPROVED','REJECTED'),
+    ADD reviewer_id CHAR(36),
+    ADD review_version BIGINT,
+    ADD revision BIGINT,
+    ADD latest_preview_id CHAR(36),
+    ADD customer_message VARCHAR(500),
+    ADD review_created_at DATETIME(6),
+    ADD review_id CHAR(36) GENERATED ALWAYS AS (IF(review_status IS NULL,NULL,refund_id)) STORED,
+    ADD UNIQUE KEY uk_review_id (review_id),
+    ADD KEY idx_refund_review_queue (review_status,review_created_at,refund_id),
+    ADD FOREIGN KEY (reviewer_id) REFERENCES portal_account(account_id),
+    ADD CHECK ((review_status IS NULL AND review_source IS NULL AND review_version IS NULL AND revision IS NULL
+                AND review_created_at IS NULL AND reviewer_id IS NULL AND latest_preview_id IS NULL AND customer_message IS NULL)
+            OR (review_status IS NOT NULL AND review_source IS NOT NULL AND review_version IS NOT NULL
+                AND revision IS NOT NULL AND review_created_at IS NOT NULL));
+UPDATE refund_application a JOIN refund_review r USING(refund_id)
+SET a.review_source=r.source,a.review_status=r.status,a.reviewer_id=r.reviewer_id,a.review_version=r.version,
+    a.revision=r.revision,a.latest_preview_id=r.latest_preview_id,a.customer_message=r.customer_message,
+    a.review_created_at=r.created_at;
+ALTER TABLE refund_review_revision DROP FOREIGN KEY refund_review_revision_ibfk_1,
+    ADD FOREIGN KEY (refund_id) REFERENCES refund_application(review_id);
+ALTER TABLE refund_review_history DROP FOREIGN KEY refund_review_history_ibfk_1,
+    ADD FOREIGN KEY (refund_id) REFERENCES refund_application(review_id);
+ALTER TABLE refund_review_ticket DROP FOREIGN KEY refund_review_ticket_ibfk_1,
+    ADD FOREIGN KEY (refund_id) REFERENCES refund_application(review_id);
+
+ALTER TABLE refund_preview
+    ADD form_id CHAR(36),
+    ADD review_id CHAR(36),
+    ADD binding_version BIGINT,
+    ADD FOREIGN KEY (form_id) REFERENCES staff_refund_form(form_id),
+    ADD FOREIGN KEY (review_id) REFERENCES refund_application(review_id),
+    ADD CHECK ((binding_version IS NULL AND form_id IS NULL AND review_id IS NULL)
+            OR (binding_version IS NOT NULL AND ((form_id IS NULL) <> (review_id IS NULL))));
+UPDATE refund_preview p JOIN refund_review_preview b USING(preview_id)
+SET p.form_id=b.form_id,p.review_id=b.refund_id,p.binding_version=b.version;
+
+DROP TABLE refund_review_preview;
+DROP TABLE refund_review, ticket_resolution, store_order_detail;
+-- @end

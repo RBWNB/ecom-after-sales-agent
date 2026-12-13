@@ -84,8 +84,7 @@ public class PortalMediaService {
     public Image orderImage(PortalAccount actor, String order, UUID version) {
         return download("""
                 SELECT m.object_key,m.content_type,m.byte_size FROM sales_order o
-                JOIN store_order_detail d ON d.order_id=o.order_id
-                JOIN shop_product p ON p.product_id=d.product_id AND p.shop_id=d.shop_id
+                JOIN shop_product p ON p.product_id=o.product_id AND p.shop_id=o.shop_id
                 JOIN portal_media m ON m.asset_id=p.image_asset_id
                 WHERE o.customer_id=? AND o.order_id=? AND m.asset_id=? AND m.state='READY'
                 """, actor.customerId(), order, version.toString());

@@ -21,12 +21,13 @@ FROM service_shop s JOIN (
     UNION ALL SELECT 'qinghe','原野 68 无线机械键盘','燕麦色 · 线性轴','68 键紧凑布局，支持无线连接。','keyboard',459.00
     UNION ALL SELECT 'muchuan','林间 LED 阅读台灯','鼠尾草绿 · 可调光','桌面阅读灯，支持亮度调节。','lamp',219.00
 ) p ON p.shop_id=s.shop_id;
-INSERT INTO store_order_detail(order_id,shop_id,variant,photo_key,product_id)
-SELECT f.order_id,p.shop_id,p.variant,p.photo_key,p.product_id
-FROM (
+UPDATE sales_order o JOIN (
     SELECT 'QH12050318' AS order_id, 'qinghe' AS shop_id, 'earbuds' AS photo_key
     UNION ALL SELECT 'QH12020826','qinghe','keyboard'
     UNION ALL SELECT 'MC12010462','muchuan','lamp'
     UNION ALL SELECT 'MC12010999','muchuan','lamp'
-) f JOIN shop_product p ON p.shop_id=f.shop_id AND p.photo_key=f.photo_key;
+) f ON f.order_id=o.order_id
+JOIN shop_product p ON p.shop_id=f.shop_id AND p.photo_key=f.photo_key
+SET o.shop_id=p.shop_id,o.variant=p.variant,o.photo_key=p.photo_key,o.product_id=p.product_id,
+    o.quantity=1,o.delivery_stop=100;
 COMMIT;

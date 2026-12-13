@@ -139,13 +139,13 @@ def verify_joint_shop(staff, lin, zhou, sql, run, ledger_path, browser_command, 
     assert sql("SELECT COUNT(*) FROM refund_preview") == "1"
     assert sql("SELECT COUNT(*) FROM service_ticket") == "1"
     assert sql("""
-        SELECT COUNT(*) FROM refund_application a JOIN refund_review r USING(refund_id)
+        SELECT COUNT(*) FROM refund_application a
         JOIN staff_refund_form f USING(refund_id) JOIN live_handoff h ON h.id=f.handoff_id
         JOIN live_handoff_ticket ht ON ht.handoff_id=h.id
         JOIN service_ticket t ON t.ticket_id=ht.ticket_id
         WHERE a.order_id='MC12010999' AND a.customer_id='store-customer-b' AND a.amount=219.00
           AND a.agent_thread_id=f.thread_id AND f.thread_id=h.thread_id AND t.order_id=a.order_id
-          AND h.shop_id='muchuan' AND f.status='SUBMITTED' AND r.source='STAFF' AND r.status='APPROVED'
+          AND h.shop_id='muchuan' AND f.status='SUBMITTED' AND a.review_source='STAFF' AND a.review_status='APPROVED'
         """) == "1"
     print("同单 RAG 引用、转人工、确认前无申请、退款审核和刷新回显通过。",flush=True)
 
@@ -353,7 +353,7 @@ def main():
                 "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             }, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "21"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "22"
             if not resume:
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
@@ -569,15 +569,15 @@ def main():
                 print("两端照片、跨店隔离、重试与清理验收通过。",flush=True)
             if not any(live_modes) and not args.attachments:
                 verify_cart(lin, zhou, qinghe, sql)
-            print("V21、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            print("V22、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve and not args.live_shop_rag:
                 # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
                 sql("""SET @demo_order=concat('O',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16)));
                        INSERT INTO sales_order(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at)
                        VALUES (@demo_order,'store-customer-a','林间阅读灯（退款演示）',219,'WAITING_FOR_DELIVERY',
                                UTC_TIMESTAMP()-INTERVAL 5 DAY,UTC_TIMESTAMP(),UTC_TIMESTAMP());
-                       INSERT INTO store_order_detail(order_id,shop_id,variant,photo_key)
-                       VALUES (@demo_order,'muchuan','模拟物流停滞','lamp');
+                       UPDATE sales_order SET shop_id='muchuan',variant='模拟物流停滞',photo_key='lamp',
+                              quantity=1,delivery_stop=100 WHERE order_id=@demo_order;
                        INSERT INTO order_logistics(order_id,logistics_status,last_event_at,last_event_summary,updated_at)
                        VALUES (@demo_order,'STALLED',UTC_TIMESTAMP()-INTERVAL 80 HOUR,'模拟包裹停滞超过72小时',UTC_TIMESTAMP());""")
             if args.serve:

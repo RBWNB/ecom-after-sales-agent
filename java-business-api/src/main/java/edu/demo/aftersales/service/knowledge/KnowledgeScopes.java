@@ -37,7 +37,7 @@ public class KnowledgeScopes {
     }
 
     public String orderScope(String owner,String order) {
-        var rows=jdbc.queryForList("select d.shop_id from sales_order o join store_order_detail d using(order_id) where o.customer_id=? and o.order_id=?",String.class,owner,order);
+        var rows=jdbc.queryForList("select o.shop_id from sales_order o where o.shop_id is not null and o.customer_id=? and o.order_id=?",String.class,owner,order);
         if (!shops || rows.size()!=1) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         return "shop:"+rows.getFirst();
     }

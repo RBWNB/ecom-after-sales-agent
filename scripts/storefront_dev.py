@@ -131,7 +131,7 @@ def run_agent():
 def seed():
     """Load sample orders and create demo accounts through the Java admin API."""
     passwords = settings()["passwords"]
-    migration = mysql("SELECT COUNT(*) FROM flyway_schema_history WHERE version='20' AND success;", DB)
+    migration = mysql("SELECT COUNT(*) FROM flyway_schema_history WHERE version='22' AND success;", DB)
     if migration != "1":
         raise SystemExit("Start storefront Java and let Flyway finish before seeding.")
     client = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
@@ -150,7 +150,7 @@ def seed():
         raise SystemExit("For first-time seeding only, start Java with --after-sales.auth.captcha.enabled=false.")
     request("/api/auth/login", {"username": "admin", "password": passwords["admin"]})
     ids = "'QH12050318','QH12020826','MC12010462','MC12010999'"
-    count = mysql(f"SELECT COUNT(*) FROM store_order_detail WHERE order_id IN ({ids});", DB)
+    count = mysql(f"SELECT COUNT(*) FROM sales_order WHERE shop_id IS NOT NULL AND order_id IN ({ids});", DB)
     if count == "0":
         mysql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text(encoding="utf-8"), DB)
     elif count != "4":

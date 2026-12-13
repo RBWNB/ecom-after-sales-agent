@@ -32,6 +32,11 @@ PROTECTED = (
     "refund_review_history",
     "ticket_resolution",
 )
+# V22 后仍按原逻辑事件计数。新建主体时直接携带状态、后续首次补写都必须消耗额度。
+MERGED_EVENTS = {
+    "refund_review": ("refund_application", "review_status"),
+    "ticket_resolution": ("service_ticket", "resolved_at"),
+}
 ARCHIVES = (
     "4a6b9b6e-0cad-439b-b019-db4f9df691aa",
     "a6a69252-ea2a-4560-b890-0417577d414b",
@@ -102,17 +107,21 @@ def install_write_guards(db):
         "CREATE TABLE eval_write_limit (name VARCHAR(50) PRIMARY KEY, remaining INT NOT NULL);"
     ]
     for table in PROTECTED:
-        statement.extend(
-            [
-                f"INSERT INTO eval_write_limit VALUES ('{table}',0);",
+        statement.append(f"INSERT INTO eval_write_limit VALUES ('{table}',0);")
+        target, field = MERGED_EVENTS.get(table, (table, None))
+        for action in (("INSERT", "UPDATE") if field else ("INSERT",)):
+            condition = f"NEW.{field} IS NOT NULL" if field else "TRUE"
+            if action == "UPDATE":
+                condition += f" AND OLD.{field} IS NULL"
+            statement.extend([
                 "DELIMITER //",
-                f"CREATE TRIGGER eval_{table} BEFORE INSERT ON {table} FOR EACH ROW BEGIN "
+                f"CREATE TRIGGER eval_{table}_{action} BEFORE {action} ON {target} FOR EACH ROW BEGIN "
+                f"IF {condition} THEN "
                 f"UPDATE eval_write_limit SET remaining=remaining-1 WHERE name='{table}' AND remaining>0; "
                 "IF ROW_COUNT()<>1 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='S6_STAGE_WRITE_DENIED'; "
-                "END IF; END//",
+                "END IF; END IF; END//",
                 "DELIMITER ;",
-            ]
-        )
+            ])
     root_sql(db, "\n".join(statement))
 
 
@@ -128,19 +137,12 @@ def write_scope(sql, limits):
 
 
 def counts(sql):
-    return dict(
-        zip(
-            PROTECTED,
-            map(
-                int,
-                sql(
-                    "SELECT "
-                    + ",".join("(SELECT COUNT(*) FROM " + t + ")" for t in PROTECTED)
-                ).split(),
-            ),
-            strict=True,
-        )
-    )
+    queries = []
+    for name in PROTECTED:
+        table, field = MERGED_EVENTS.get(name, (name, "*"))
+        queries.append(f"(SELECT COUNT({field}) FROM {table})")
+    values = sql("SELECT " + ",".join(queries)).split()
+    return dict(zip(PROTECTED, map(int, values), strict=True))
 
 
 def reconcile(ledger, sql):

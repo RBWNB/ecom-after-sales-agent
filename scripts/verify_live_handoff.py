@@ -26,7 +26,8 @@ def main():
     java = shutil.which("java")
     jar = next((ROOT / "java-business-api/target").glob("after-sales-business-api-*.jar"))
     assert all(Path(path).exists() for path in (node, chrome, playwright, java))
-    ports = [18170, 18171, 18172]
+    first_port = int(os.environ.get("HANDOFF_TEST_PORT", "18170"))
+    ports = range(first_port, first_port + 3)
     for port in ports:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", port))
@@ -77,11 +78,41 @@ def main():
         with ExitStack() as v10:
             start(v10, "v10", {**settings, "SPRING_FLYWAY_TARGET": "10"})
             assert sql("SELECT max(version+0) FROM flyway_schema_history") == "10"
+        # 补齐旧版四张扩展表和引用，避免只验证空表升级。
+        with ExitStack() as v21:
+            start(v21, "v21", {**settings, "SPRING_FLYWAY_TARGET": "21"})
+            sql("""
+                INSERT INTO service_shop(shop_id,display_name) VALUES('legacy-shop','旧店');
+                INSERT INTO store_order_detail(order_id,shop_id,variant,delivery_stop,quantity)
+                    VALUES('OD-LEGACY','legacy-shop','旧规格',222,3);
+                INSERT INTO storefront_shipment_card VALUES('OD-LEGACY','old-thread',UTC_TIMESTAMP());
+                INSERT INTO delivery_address_request(order_id,previous_stop,requested_stop,created_at)
+                    VALUES('OD-LEGACY',222,333,UTC_TIMESTAMP());
+                INSERT INTO service_ticket(ticket_id,customer_id,order_id,issue_type,priority,status,customer_goal,
+                    context_snapshot,idempotency_key,request_hash,created_at,updated_at)
+                    VALUES('old-ticket','legacy-fixture','OD-LEGACY','OTHER','NORMAL','RESOLVED','历史问题',
+                           JSON_OBJECT('schema_version',1),'old-ticket',REPEAT('1',64),UTC_TIMESTAMP(),UTC_TIMESTAMP());
+                INSERT INTO ticket_resolution(ticket_id,actor_id,conclusion,internal_note,created_at)
+                    VALUES('old-ticket','old-agent','历史结论','内部记录','2026-12-01 12:34:56.123456');
+                INSERT INTO refund_review_preview SELECT preview_id,NULL,refund_id,7 FROM refund_application;
+                UPDATE refund_review SET version=7,created_at='2026-12-01 01:02:03.123456';
+            """)
         with ExitStack() as stack:
             servers = stack.enter_context(ExitStack())
             start(servers, "java", settings)
-            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "11"
-            assert sql("SELECT concat(source,':',status) FROM refund_review") == "LEGACY:NEEDS_INFO"
+            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "22"
+            assert sql("SELECT concat(review_source,':',review_status) FROM refund_application") == "LEGACY:NEEDS_INFO"
+            assert sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()") == "37"
+            assert sql("""
+                SELECT COUNT(*) FROM sales_order o JOIN delivery_address_request d USING(order_id)
+                JOIN storefront_shipment_card c USING(order_id) JOIN service_ticket t USING(order_id)
+                JOIN refund_application a USING(order_id) JOIN refund_preview p ON p.review_id=a.review_id
+                WHERE o.order_id='OD-LEGACY' AND o.shop_id='legacy-shop' AND o.variant='旧规格'
+                  AND o.delivery_stop=222 AND o.quantity=3 AND t.resolved_by='old-agent'
+                  AND t.conclusion='历史结论' AND t.internal_note='内部记录'
+                  AND t.resolved_at='2026-12-01 12:34:56.123456' AND p.binding_version=7
+                  AND a.review_version=7 AND a.review_created_at='2026-12-01 01:02:03.123456'
+            """) == "1"
             proc = stack.enter_context(launch(run/"agent.log", [str(ROOT/"agent/.venv/bin/python"), "-m", "uvicorn",
                 "after_sales_agent.api:app", "--port", str(ports[1]), "--no-access-log"], {**base, **guard,
                 "PYTHONPATH": str(ROOT/"agent/src"), "JAVA_BUSINESS_API": api, "AGENT_MODEL_PROVIDER": "mock",
@@ -116,7 +147,7 @@ def main():
             assert sql("SELECT COUNT(*) FROM refund_application WHERE application_status='APPROVED'") == "1"
             assert sql("SELECT COUNT(*) FROM refund_review_revision WHERE revision=2 AND confirmed=true") == "2"
             assert sql("SELECT COUNT(*) FROM refund_review_history WHERE action='REJECT'") == "1"
-            assert sql("SELECT COUNT(*) FROM ticket_resolution WHERE conclusion='已告知驳回结果'") == "1"
+            assert sql("SELECT COUNT(*) FROM service_ticket WHERE conclusion='已告知驳回结果'") == "1"
             with httpx.Client(base_url=api, headers={"X-After-Sales-Request": "1"}, timeout=20) as customer, \
                     httpx.Client(base_url=api, headers={"X-After-Sales-Request": "1"}) as seat:
                 def session():
@@ -151,17 +182,17 @@ def main():
                 assert "approval_required" in customer.post("/api/agent/chat",
                     json={"thread_id": thread, "message": "帮我退款"}).raise_for_status().text
                 counts_before_failure = {table: count(table) for table in
-                    ("refund_application", "refund_review", "refund_review_revision", "business_operation_receipt")}
-                existing = sql("SELECT refund_id FROM refund_review").splitlines()
+                    ("refund_application", "refund_review_revision", "business_operation_receipt")}
+                existing = sql("SELECT refund_id FROM refund_application").splitlines()
                 allowlist = ",".join(f"'{value}'" for value in existing)
-                sql(f"ALTER TABLE refund_review ADD CONSTRAINT fail_new_review CHECK (refund_id IN ({allowlist}))")
+                sql(f"ALTER TABLE refund_application ADD CONSTRAINT fail_new_review CHECK (review_status IS NULL OR refund_id IN ({allowlist}))")
                 try:
                     receipt = refund_decision().raise_for_status().text
                     assert "write_outcome_unknown" in receipt
                     assert all(count(table) == expected for table, expected in counts_before_failure.items())
                     assert sql(f"SELECT preview_status FROM refund_preview WHERE agent_thread_id='{thread}'") == "ELIGIBLE"
                 finally:
-                    sql("ALTER TABLE refund_review DROP CHECK fail_new_review")
+                    sql("ALTER TABLE refund_application DROP CHECK fail_new_review")
                 thread = session()
                 assert "approval_required" in customer.post("/api/agent/chat",
                     json={"thread_id": thread, "message": "帮我退款"}).raise_for_status().text
@@ -177,7 +208,7 @@ def main():
                     seat_id = seat.get("/api/auth/me").raise_for_status().json()["id"]
                     assert admin.patch(f"/api/admin/accounts/{seat_id}", json={"enabled": False}).status_code == 204
                     assert seat.get(review_path).status_code == 401
-                    assert sql("SELECT COUNT(*) FROM refund_review WHERE source='AI' AND status='PENDING_REVIEW' AND reviewer_id IS NULL") == "1"
+                    assert sql("SELECT COUNT(*) FROM refund_application WHERE review_source='AI' AND review_status='PENDING_REVIEW' AND reviewer_id IS NULL") == "1"
                     assert admin.patch(f"/api/admin/accounts/{seat_id}", json={"enabled": True}).status_code == 204
                     seat.post("/api/auth/login", json={"username": "second", "password": password}).raise_for_status()
                 tickets = count("service_ticket")
@@ -212,8 +243,8 @@ def main():
             assert sql("SELECT COUNT(*) FROM live_handoff_event WHERE content='重试同一条消息'") == "1"
             assert sql("SELECT COUNT(*) FROM live_handoff WHERE status='ACTIVE'") == "0"
             assert sql("SELECT COUNT(*) FROM ai_llm_call_log") == "0"
-            summary = {"migration":"V9->V10->V11","browser":"passed","messages":int(sql("SELECT COUNT(*) FROM live_handoff_event")),
-                       "review_states":sql("SELECT source,status,count(*) FROM refund_review GROUP BY source,status"),
+            summary = {"migration":"V9->V10->V21->V22","browser":"passed","messages":int(sql("SELECT COUNT(*) FROM live_handoff_event")),
+                       "review_states":sql("SELECT review_source,review_status,count(*) FROM refund_application GROUP BY review_source,review_status"),
                        "handoffs":int(sql("SELECT COUNT(*) FROM live_handoff")),"provider":"mock","run":run.name}
             (run/"handoff-result.json").write_text(json.dumps(summary,ensure_ascii=False)+"\n")
             print(summary, flush=True)

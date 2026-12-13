@@ -151,6 +151,7 @@ async function verify(browser) {
     assert.equal(await other.getByLabel('表单补充说明').count(), 0)
     await approvedCard.screenshot({path:'refund-customer-approved.png'})
     await seat.reload()
+    await button(seat,'退款审核').click()
     await incoming(seat,'通过')
     await seat.screenshot({path:'refund-staff-queue.png'})
     const chat = await post(other,'/api/agent/chat',{thread_id:room.thread_id,message:'帮我退款'})
@@ -201,6 +202,7 @@ async function verify(browser) {
       button(customer,'转人工').click(),
     ])
     assert.equal(created.status(),200)
+    await button(seat,'接待').click()
     await button(seat,'接入').waitFor()
     const q=await (await seat.request.get('/api/handoffs/queue')).json()
     const path='/api/handoffs/'+q[0].id+'/claim'
@@ -227,6 +229,7 @@ async function verify(browser) {
     const linked=await (await seat.request.get('/api/handoffs/queue')).json()
     assert.equal(new Set(linked.map(item=>item.id)).size,1)
     assert.equal(linked.length,2)
+    await button(seat,'接入').waitFor()
     assert.equal(await seat.locator('.handoff-queue article').count(),1)
     assert.equal((await post(seat,'/api/handoffs/'+linked[0].id+'/claim')).status(),200)
     const account=await (await seat.request.get('/api/auth/me')).json()

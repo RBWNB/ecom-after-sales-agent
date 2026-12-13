@@ -62,7 +62,7 @@ public class ChatAttachmentService {
         var handoff = handoffs.requireOperator(actor, room);
         var orders = jdbc.queryForList("""
                 select distinct t.order_id from live_handoff_ticket h join service_ticket t using(ticket_id)
-                join store_order_detail d using(order_id)
+                join sales_order d using(order_id)
                 where h.handoff_id=? and t.customer_id=? and d.shop_id=?
                 """, String.class, room, handoff.get("customer_id"), handoff.get("shop_id"));
         if (orders.size() != 1) throw missing();

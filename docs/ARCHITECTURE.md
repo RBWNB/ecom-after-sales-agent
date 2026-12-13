@@ -81,11 +81,24 @@ flowchart LR
 
 Web 入口 [Portal.vue](../web/src/Portal.vue) 用 Vue 实现「有应」登录页，沿用顾客与坐席端的暖白底、砖红主色。表单按系统偏好切换深浅色，口令可临时显示，提交时恢复遮挡。各角色页使用同一透明方形标志，门户和顾客入口都声明 32px PNG favicon。
 
-`AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8–V11。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。默认演示入口仍使用独立的固定身份与 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
+`AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8–V22。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。默认演示入口仍使用独立的固定身份与 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
 
 登录页默认使用 SLIDER 滑块拼图。Java 提供匿名的 `POST /api/auth/captcha/generate` 和 `/api/auth/captcha/check`，两者仍要求 `X-After-Sales-Request`；校验成功后签发 120 秒一次性 ticket，登录接口在密码校验前消费 ticket。挑战数据和 ticket 由 `after-sales.auth.captcha.store=local|redis` 选择存储；S7 手动模式使用 Redis，C89 全栈回放显式关闭。Redis 异常按 fail-closed 返回 503；Sa-Token 会话仍在 Java 内存，不构成多实例会话共享。[实施记录](CAPTCHA_REPORT.md)
 
-MySQL 迁移集中在一个 [db/migrations.sql](../java-business-api/src/main/resources/db/migrations.sql)。Flyway 按分段标记读取 SQL 正文，以原迁移名分别解析、校验和执行。每版的中文说明放在段外。演示和持久化冒烟模式读取 V1–V7，Sa-Token 业务模式额外读取 V8–V11，已有库可按原历史升级。新增迁移应追加新段，并使用 `base` 或 `portal` 标明模式。
+MySQL 迁移集中在一个 [db/migrations.sql](../java-business-api/src/main/resources/db/migrations.sql)。Flyway 按分段标记读取 SQL 正文，以原迁移名分别解析、校验和执行。每版的中文说明放在段外。演示和持久化冒烟模式读取 V1–V7，Sa-Token 业务模式额外读取 V8–V22，已有库可按原历史升级。新增迁移应追加新段，并使用 `base` 或 `portal` 标明模式。
+
+### 登录模式的业务表合并（V22）
+
+登录模式全新库共 37 张表，包含 Flyway 历史。旧版迁移仍按原顺序执行。登录模式下用下表定位原有字段。
+
+| 旧表 | 当前表 | 读取与写入约束 |
+|---|---|---|
+| `store_order_detail` | `sales_order` | 有店铺的订单才有商品快照、数量和配送站点。改址申请和物流卡片引用生成键 `store_order_id`，普通演示订单不能被误引用。 |
+| `ticket_resolution` | `service_ticket` | 以 `resolved_at` 标识已有结论，只允许首次办结写入。内部备注仍由坐席接口单独投影。 |
+| `refund_review` | `refund_application` | `review_status` 独立于申请状态，保留审核时间、版本、修订号、审核人和历史关联。生成键 `review_id` 只允许引用已进入审核的申请。 |
+| `refund_review_preview` | `refund_preview` | 普通预检无绑定。绑定预检须保留版本，且只能指向人工表单或补充审核中的一个。 |
+
+物流快照、退款修订、审核历史、工单历史和回执继续独立维护。固定身份模式 V1–V7 不依赖合并字段。旧版本 Java 与 V22 不兼容，升级和恢复步骤见 [README](../README.md#v22-升级)。
 
 ## 3. 当前 Agent 流程及目标差距
 

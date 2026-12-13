@@ -29,10 +29,10 @@ public class DeliveryAddresses {
 
     private Map<String,Object> order(String id, String owner, boolean lock) {
         String query = """
-                select d.delivery_stop,o.order_id,o.order_status,l.logistics_status,l.last_event_summary,
+                select o.delivery_stop,o.order_id,o.order_status,l.logistics_status,l.last_event_summary,
                        date_format(l.last_event_at,'%Y-%m-%dT%H:%i:%sZ') last_event_at
-                from store_order_detail d join sales_order o using(order_id)
-                left join order_logistics l using(order_id) where d.order_id=?
+                from sales_order o
+                left join order_logistics l using(order_id) where o.shop_id is not null and o.order_id=?
                 """;
         if (owner != null) query += " and o.customer_id=?";
         if (lock) query += " for update";
@@ -107,8 +107,8 @@ public class DeliveryAddresses {
 
     public List<Map<String,Object>> queue(String actor) {
         return jdbc.queryForList("""
-                select r.id,r.order_id,r.previous_stop,r.requested_stop,o.item_name from delivery_address_request r
-                join store_order_detail d using(order_id) join sales_order o using(order_id)
+                select r.id,r.order_id,r.previous_stop,r.requested_stop,d.item_name from delivery_address_request r
+                join sales_order d using(order_id)
                 join portal_account a on a.shop_id=d.shop_id and a.enabled
                 where a.account_id=? and r.status='PENDING' order by r.id
                 """,actor);
@@ -117,7 +117,7 @@ public class DeliveryAddresses {
     @Transactional
     public void review(String actor, long request, boolean approve, String reason) {
         var requests = jdbc.queryForList("""
-                select r.order_id from delivery_address_request r join store_order_detail d using(order_id)
+                select r.order_id from delivery_address_request r join sales_order d using(order_id)
                 join portal_account a on a.shop_id=d.shop_id and a.enabled
                 where a.account_id=? and r.id=? for update
                 """,String.class,actor,request);
@@ -132,7 +132,7 @@ public class DeliveryAddresses {
                 """,approve?"APPROVED":"REJECTED",actor,reason.strip(),request)!=1)
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         if (approve) jdbc.update("""
-                update store_order_detail d join delivery_address_request r on r.order_id=d.order_id
+                update sales_order d join delivery_address_request r on r.order_id=d.order_id
                 set d.delivery_stop=r.requested_stop where r.id=?
                 """,request);
     }

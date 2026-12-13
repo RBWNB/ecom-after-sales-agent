@@ -44,8 +44,8 @@ public class ShopFaqs {
 
     public List<Map<String,Object>> customer(String owner, String order) {
         var shops = jdbc.queryForList("""
-                select d.shop_id from store_order_detail d join sales_order o using(order_id)
-                where o.customer_id=? and o.order_id=?
+                select o.shop_id from sales_order o
+                where o.shop_id is not null and o.customer_id=? and o.order_id=?
                 """, String.class, owner, order);
         if (shops.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         return entries(shops.getFirst());

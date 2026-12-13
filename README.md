@@ -109,6 +109,8 @@ npm --prefix web ci
 
 ### 店铺开发
 
+**已有登录库请先查看 [V22 升级](#v22-升级)**。新版 Java 启动时会自动合并四张表。
+
 在仓库根目录启动共享 MySQL、Chroma 和 Redis。首次使用或需要重新生成开发配置时，再运行 `prepare`。Java 使用 `after_sales_storefront_dev`，Agent 使用 `work/storefront-dev/checkpoints.sqlite`。
 
 ```bash
@@ -268,3 +270,12 @@ docker compose up -d --wait --wait-timeout 120
 - 本项目为毕业设计演示系统，所有业务数据均为合成数据，退款不涉及真实资金
 - 默认只绑定本机回环地址，公网部署需要自行补充 HTTPS、会话与多实例方案
 - 版本以 tag 标记：`v1.0.0` 首发基线；`v1.1.0` 人工退款审核与日志中心；`v1.2.0` 文档知识库与 Redis 父段缓存；当前 `v1.3.0` 新增我的订单与店铺客服、聊天照片与商品图 / 头像、登录滑块验证码、模型故障转移、OpenAPI 接口文档与暖纸色新视觉
+
+## V22 升级
+
+登录模式从 V21 的 41 张表合并至 37 张，包含 Flyway 历史表。[字段归属和约束](docs/ARCHITECTURE.md#登录模式的业务表合并v22) 适用于店铺开发库及其他 Sa-Token 登录库。
+
+1. 先停止旧版 Java 及其他写入，备份整个目标库（包含 Flyway 历史），并在独立 MySQL 实例验证可恢复。备份可能含账号和用户数据，须限制权限且不得提交。
+2. 用新版 Java 单实例启动。Flyway 先回填四组字段并重建外键，随后删除旧扩展表。不要手动整份执行 migrations.sql，也不要让新旧服务混跑。
+3. 检查 Flyway V22 成功，核对订单、工单、退款申请和预检总数。按原扩展表行数分别核对订单 shop_id、工单 resolved_at、申请 review_id、预检 binding_version 的非空数量，复核店铺、工单和审核历史后再恢复写入。
+4. MySQL 多条 DDL 无法整体回滚。若中途失败，保持停写，在独立空库恢复升级前备份并核验后，配套切回旧版 Java。若已恢复写入，须先保留并对账新增数据，避免用旧备份直接覆盖。
