@@ -13,9 +13,9 @@ python3 scripts/s7.py up
 python3 scripts/s7.py status
 ```
 
-命令在 `after-sales-s7-demo` 同组启动 MySQL `127.0.0.1:3309`、Chroma `127.0.0.1:8001` 和 Redis `127.0.0.1:6379`，等待数据库认证查询和 Chroma heartbeat，通过后生成 `work/s7/demo/java.env` 和 `work/s7/demo/agent.env`。首次使用新实例时会创建独立配置和私有口令文件。端口冲突时可以在 `up` 加 `--mysql-port`、`--chroma-port` 或 `--redis-port`，重新 `source` 生成的配置后再启动对应应用。
+命令在 `after-sales-s7-demo` 同组启动 MySQL `127.0.0.1:3309`、Chroma `127.0.0.1:8001` 和 Redis `127.0.0.1:6379`，等待数据库认证查询和 Chroma heartbeat，通过后生成 `infra/dev/demo/java.env` 和 `infra/dev/demo/agent.env`。首次使用新实例时会创建独立配置和私有口令文件。端口冲突时可以在 `up` 加 `--mysql-port`、`--chroma-port` 或 `--redis-port`，重新 `source` 生成的配置后再启动对应应用。
 
-从 C89 全栈切换时，脚本停止同一 S7 实例的旧网关、Agent、Java，复制原 SQLite 工作流状态到 `work/s7/demo/data/checkpoints.sqlite`，并沿用该实例原有的 MySQL 和 Chroma 卷。原应用容器保留为停止状态。浏览器入口改为下方 Vite 的 `5173`。旧 Java 进程的登录态会失效，仍可使用原业务账号和口令重新登录。
+从 C89 全栈切换时，脚本停止同一 S7 实例的旧网关、Agent、Java，复制原 SQLite 工作流状态到 `infra/dev/demo/data/checkpoints.sqlite`，并沿用该实例原有的 MySQL 和 Chroma 卷。原应用容器保留为停止状态。浏览器入口改为下方 Vite 的 `5173`。旧 Java 进程的登录态会失效，仍可使用原业务账号和口令重新登录。
 
 ## 统一配置与旧入口迁移（C107）
 
@@ -41,7 +41,7 @@ Redis只缓存Java已核验的版本父段，128MiB/allkeys-lfu、无AOF/RDB、�
 以下命令启动 S7 的离线 Mock。接入 Qwen 和 DeepSeek 时，使用下方的 [S7 真实模型启动方式](#s7-真实模型启动方式)。
 
 ```bash
-source work/s7/demo/agent.env
+source infra/dev/demo/agent.env
 PYTHONPATH=agent/src agent/.venv/bin/python -m uvicorn after_sales_agent.api:app \
   --host 127.0.0.1 --port 8000 --workers 1
 ```
@@ -49,7 +49,7 @@ PYTHONPATH=agent/src agent/.venv/bin/python -m uvicorn after_sales_agent.api:app
 **Java**
 
 ```bash
-source work/s7/demo/java.env
+source infra/dev/demo/java.env
 cd java-business-api
 MAVEN_USER_HOME=../work/cache/maven-home \
   ./mvnw -Dmaven.repo.local=../work/cache/m2 spring-boot:run
@@ -87,7 +87,7 @@ DEEPSEEK_API_KEY='你的 DeepSeek API Key'
 
 ```bash
 (
-  source work/s7/demo/agent.env || exit 1
+  source infra/dev/demo/agent.env || exit 1
   PYTHONPATH=agent/src agent/.venv/bin/python - <<'PY'
 import os
 import sys
@@ -147,8 +147,8 @@ PYTHONPATH=agent/src agent/.venv/bin/python -m after_sales_agent.faq_index check
 备份前手动退出 Vue、Java 和 Agent，给 MySQL、Chroma 和 SQLite 留出一致的快照时点。快照含账号哈希及私有会话，按私有数据保存。恢复到新实例和空卷，保持当时的门户账号与口令。选择恢复实例时，在手动启动命令中把 `demo` 换成对应实例名。
 
 ```bash
-python3 scripts/s7.py backup work/s7/demo/snapshot-01
-python3 scripts/s7.py --instance recovered restore work/s7/demo/snapshot-01 \
+python3 scripts/s7.py backup infra/dev/demo/snapshot-01
+python3 scripts/s7.py --instance recovered restore infra/dev/demo/snapshot-01 \
   --mysql-port 3310 --chroma-port 8002 --redis-port 6380
 python3 scripts/s7.py stop
 ```

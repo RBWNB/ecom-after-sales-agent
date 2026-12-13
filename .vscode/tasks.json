@@ -9,6 +9,7 @@
       "options": {
         "cwd": "${workspaceFolder}/web",
         "env": {
+          "PATH": "${workspaceFolder}/web/runtime/node/bin:${env:PATH}",
           "VITE_JAVA_PROXY": "http://127.0.0.1:8080",
           "S5_VITE_DISABLE_DOTENV": "1"
         }
@@ -19,8 +20,8 @@
       "label": "Storefront Dev · Agent (8000)",
       "type": "process",
       "command": "${workspaceFolder}/agent/.venv/bin/python",
-      "args": ["scripts/storefront_dev.py", "agent"],
-      "options": { "cwd": "${workspaceFolder}" },
+      "args": ["../scripts/storefront_dev.py", "agent"],
+      "options": { "cwd": "${workspaceFolder}/agent", "env": { "AGENT_MODEL_PROVIDER": "mock" } },
       "problemMatcher": []
     },
     {

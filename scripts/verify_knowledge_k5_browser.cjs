@@ -1,7 +1,7 @@
 // K5 actual Chrome workflow with Mock/Fake only. Never a real semantic quality benchmark.
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path')
-const {chromium}=require('../work/c78-browser/node_modules/playwright')
-const work=path.resolve(__dirname,'../work/knowledge/k5'),base='http://127.0.0.1:15181',phase=process.argv[2]||'query'
+const {chromium}=require('../web/runtime/browser/node_modules/playwright')
+const work=path.resolve(__dirname,'../experiments/work/knowledge/k5'),base='http://127.0.0.1:15181',phase=process.argv[2]||'query'
 async function eventually(fn){const until=Date.now()+45000;while(Date.now()<until){if(await fn())return;await new Promise(r=>setTimeout(r,250))}throw Error('K5 expected UI state not observed')}
 async function main(){
  const credentials=JSON.parse(await fs.readFile(path.join(work,'runtime.json'),'utf8'))

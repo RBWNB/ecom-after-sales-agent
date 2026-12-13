@@ -21,7 +21,7 @@ from after_sales_agent.live_budget import (
 
 
 _C66_MANIFEST_SHA = "06b4260ecc6260f23f019badd10416af2c6bb3b0103752a4a06c9ecf87347a89"
-V4_DATASET = DATA.parent.parent / "work/s6-reevaluation/independent-v4"
+V4_DATASET = DATA.parent.parent / "experiments/work/s6-reevaluation/independent-v4"
 V4_DATASET_SHA = "6945080e32462e7574c1b98c5a9e882f8bdbdbe685238bfe88aba6a1f59286e1"
 V4_APPLICATION = "f1798c8d4f3d7703365ffe02f2a6c9699ce7c264"
 _FAULT_IDS = {"S17", "S18", "S19", "S20"}

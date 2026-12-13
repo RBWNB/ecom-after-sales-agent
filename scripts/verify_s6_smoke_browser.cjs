@@ -12,7 +12,7 @@ const path = require('node:path')
 const readline = require('node:readline/promises')
 
 const ROOT = fs.realpathSync(path.join(__dirname, '..'))
-const WORK = path.join(ROOT, 'work', 's6-smoke')
+const WORK = path.join(ROOT, 'experiments', 'work', 's6-smoke')
 const PYTHON = path.join(ROOT, 'agent', '.venv', 'bin', 'python')
 const SERVICES = { java_url: 'http://127.0.0.1:8080', python_url: 'http://127.0.0.1:8000', web_url: 'http://127.0.0.1:5173' }
 const WEB = SERVICES.web_url
@@ -40,7 +40,7 @@ function proofFile(run, name, value) {
 }
 
 function preflight(run, offline) {
-  assert.equal(path.dirname(run), WORK, 'expected isolated work/s6-smoke/<run>')
+  assert.equal(path.dirname(run), WORK, 'expected isolated experiments/work/s6-smoke/<run>')
   assert.equal(fs.realpathSync(run), run, 'linked S6 run directory refused')
   assert.match(path.basename(run), RUN_ID)
   const manifest = readJson(path.join(run, 'execution-manifest.json'))

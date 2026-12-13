@@ -8,10 +8,10 @@ from knowledge_k5_config import ROOT,credentials
 from after_sales_agent.knowledge_encoding import load_local_encoding
 from after_sales_agent.knowledge_split import split_snapshot,chunk_manifest
 
-work=ROOT/'work/knowledge/k5-live-c112';path=work/'sources.json';corpus=json.loads((ROOT/'scripts/fixtures/knowledge-k5/corpus.json').read_text());freeze=json.loads((ROOT/'scripts/fixtures/knowledge-k5/freeze.json').read_text())
+work=ROOT/'experiments/work/knowledge/k5-live-c112';path=work/'sources.json';corpus=json.loads((ROOT/'scripts/fixtures/knowledge-k5/corpus.json').read_text());freeze=json.loads((ROOT/'scripts/fixtures/knowledge-k5/freeze.json').read_text())
 assert hashlib.sha256((ROOT/'scripts/fixtures/knowledge-k5/corpus.json').read_bytes()).hexdigest()==freeze['corpus_sha256']
 state=json.loads(path.read_text()) if path.exists() else {'documents':{}}
-encoding=load_local_encoding(ROOT/'work/knowledge/tokenizers/cl100k_base.tiktoken')
+encoding=load_local_encoding(ROOT/'agent/runtime/dev/tokenizers/cl100k_base.tiktoken')
 def save():path.write_text(json.dumps(state,ensure_ascii=False,indent=2))
 def wait(fn):
     end=time.monotonic()+90

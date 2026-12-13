@@ -8,7 +8,7 @@ import sys
 import time
 
 root = Path(__file__).resolve().parents[1]
-work = root / 'work/knowledge'
+work = root / 'experiments/work/knowledge'
 work.mkdir(parents=True, exist_ok=True)
 work.chmod(0o700)
 runtime = work / 'runtime.json'
@@ -21,7 +21,7 @@ assert set(values) == {'COMPOSE_PROJECT_NAME', 'MYSQL_HOST_PORT', 'MYSQL_DATABAS
 assert values['MYSQL_DATABASE'] == 'after_sales_knowledge_c99' and values['MYSQL_HOST_PORT'] == '3339' and values['COMPOSE_PROJECT_NAME'] == 'after-sales-knowledge-c99'
 env = {key: os.environ[key] for key in ('PATH', 'HOME', 'JAVA_HOME', 'TMPDIR') if key in os.environ}
 env.update(KNOWLEDGE_INDEX_MODE='fake', KNOWLEDGE_INDEX_PATH=str(work/'k2-index'),
-    KNOWLEDGE_INDEX_COLLECTION='knowledge_k2_verify_c104', KNOWLEDGE_TOKENIZER_PATH=str(work/'tokenizers/cl100k_base.tiktoken'))
+    KNOWLEDGE_INDEX_COLLECTION='knowledge_k2_verify_c104', KNOWLEDGE_TOKENIZER_PATH=str(root/'agent/runtime/dev/tokenizers/cl100k_base.tiktoken'))
 env.update(values, AFTER_SALES_AUTH_MODE='sa-token', AFTER_SALES_AUTH_CAPTCHA_ENABLED='false', AFTER_SALES_INTERNAL_TOKEN=credentials['internal_token'],
     AFTER_SALES_ADMIN_PASSWORD='KnowledgeOfflineTest123!', AGENT_MODEL_PROVIDER='mock', FAQ_INDEX_SYNC_ENABLED='false',
     KNOWLEDGE_ENABLED='true', AI_CALL_LOG_ENABLED='false', ANONYMIZED_TELEMETRY='False', JAVA_BUSINESS_API='http://127.0.0.1:18090',

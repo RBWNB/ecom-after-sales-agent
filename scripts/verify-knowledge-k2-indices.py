@@ -8,7 +8,7 @@ from after_sales_agent.chroma_client import open_chroma
 from after_sales_agent.knowledge_split import chunk_manifest
 
 root=Path(__file__).resolve().parents[1]
-work=root/'work/knowledge'
+work=root/'experiments/work/knowledge'
 mode=sys.argv[1] if len(sys.argv)>1 else 'published'
 source=json.loads((work/'k2-browser-next.json').read_text())
 credentials=json.loads((work/'runtime.json').read_text())

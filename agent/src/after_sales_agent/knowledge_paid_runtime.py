@@ -87,7 +87,7 @@ class KnowledgePaidRuntime:
     """C112 claimed-ledger capability; expose only frozen cases and inspectable results, never credentials or free tools."""
     offline=False
     def __init__(self,root,ledger,api_key,mapping,*,inner=None):
-        self.root=Path(root);self.work=(ledger.path.parent/'test-runtime') if ledger.test_only else self.root/'work/knowledge'/('k5-live-'+ledger.authorization.lower())
+        self.root=Path(root);self.work=(ledger.path.parent/'test-runtime') if ledger.test_only else self.root/'experiments/work/knowledge'/('k5-live-'+ledger.authorization.lower())
         self.work.mkdir(parents=True,exist_ok=True,mode=0o700)
         self.ledger=ledger;self.api_key=api_key;self.mapping=mapping;self.inner=inner
         self.freeze=json.loads((self.root/'scripts/fixtures/knowledge-k5/freeze.json').read_text())
@@ -149,7 +149,7 @@ class KnowledgePaidRuntime:
         synchronizer.embedder=self.embeddings;return C112Synchronizer(self,synchronizer)
     def create_knowledge_retriever(self,faq):
         from after_sales_agent.knowledge_retrieval import KnowledgeRetriever
-        return KnowledgeRetriever(self.work/'index','knowledge_k5_live_c112',self.root/'work/knowledge/tokenizers/cl100k_base.tiktoken',faq,
+        return KnowledgeRetriever(self.work/'index','knowledge_k5_live_c112',self.root/'agent/runtime/dev/tokenizers/cl100k_base.tiktoken',faq,
             embedder=PaidWorkerVectors(self.embeddings),target=self.target)
     def business_client(self,**options):
         if options.get('base_url')!='http://127.0.0.1:18096':raise KnowledgeLiveError('C112_JAVA_ENDPOINT')
@@ -194,7 +194,7 @@ class KnowledgePaidRuntime:
         import after_sales_agent.knowledge_index as module
         previous=module._builder
         module._builder=None if self.ledger.inheritance else C112IndexBuilder(self,KnowledgeIndexBuilder(self.work/'index','knowledge_k5_live_c112',authority,
-            self.root/'work/knowledge/tokenizers/cl100k_base.tiktoken',embedder=PaidWorkerVectors(self.embeddings,document=True),target=self.target))
+            self.root/'agent/runtime/dev/tokenizers/cl100k_base.tiktoken',embedder=PaidWorkerVectors(self.embeddings,document=True),target=self.target))
         try:yield self
         finally:
             module._builder=previous

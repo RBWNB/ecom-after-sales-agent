@@ -8,7 +8,7 @@ import subprocess
 import urllib.request
 from after_sales_agent.chroma_client import open_chroma
 
-root=Path(__file__).resolve().parents[1];work=root/'work/knowledge/k3'
+root=Path(__file__).resolve().parents[1];work=root/'experiments/work/knowledge/k3'
 config=root/'.env.mysql.knowledge'
 values=dict(line.split('=',1) for line in config.read_text().splitlines() if line and not line.startswith('#'))
 assert set(values)=={'COMPOSE_PROJECT_NAME','MYSQL_HOST_PORT','MYSQL_DATABASE','MYSQL_USER','MYSQL_PASSWORD','MYSQL_ROOT_PASSWORD','MYSQL_JDBC_URL'}

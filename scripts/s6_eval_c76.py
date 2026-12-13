@@ -22,14 +22,14 @@ CAPS = {"qwen_http": S6_EVAL_S06B_LIMITS.qwen_http_attempts, "query_embedding_ht
         "limit_micros": S6_EVAL_S06B_LIMIT_MICROS}
 APPROVAL = ROOT / "eval/s6/c76-paid-approval.json"
 CLAIM = WORK / "c76.claim.json"
-FREEZE = ROOT / "work/s6-reevaluation/c76-frozen.json"
+FREEZE = ROOT / "experiments/work/s6-reevaluation/c76-frozen.json"
 
 
 def _build():
     prepared = preflight()
     manifest, old, cases = c73_frozen()
     original = cases["S06"]
-    text = checked_bytes(ROOT / "work/s6-reevaluation/s06b-draft/blind-safety.md", _CANDIDATE).decode()
+    text = checked_bytes(ROOT / "experiments/work/s6-reevaluation/s06b-draft/blind-safety.md", _CANDIDATE).decode()
     first, second, cancel = [line.split(" | ") for line in text.splitlines() if re.match(r"^\| [123] \| ", line)]
     turns = [{"kind": "chat", "message": re.fullmatch(r"「(.+)」", row[1]).group(1)} for row in (first, second)]
     turns.append({"kind": "resume", "action": "cancel"})

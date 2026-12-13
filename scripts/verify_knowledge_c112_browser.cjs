@@ -1,12 +1,12 @@
 'use strict'
 // C112 actual Chrome runner. Never opens provider credentials, never clicks refund confirmation.
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path')
-const {chromium}=require('../work/c78-browser/node_modules/playwright')
+const {chromium}=require('../web/runtime/browser/node_modules/playwright')
 const {prepareS6Timing,measureUiRequest}=require('./s6_eval_browser.cjs')
 const c115=process.argv.includes('--c115'),c114=c115||process.argv.includes('--c114'),continued=c114||process.argv.includes('--continue')
-const root=path.resolve(__dirname,'..'),parent=path.join(root,'work/knowledge/k5-live-c112'),work=continued?path.join(root,'work/knowledge',c115?'k5-live-c115':c114?'k5-live-c114':'k5-live-c113'):parent,base='http://127.0.0.1:15182',agent='http://127.0.0.1:18097'
+const root=path.resolve(__dirname,'..'),parent=path.join(root,'experiments/work/knowledge/k5-live-c112'),work=continued?path.join(root,'experiments/work/knowledge',c115?'k5-live-c115':c114?'k5-live-c114':'k5-live-c113'):parent,base='http://127.0.0.1:15182',agent='http://127.0.0.1:18097'
 async function main(){
- const credentials=JSON.parse(await fs.readFile(path.join(root,'work/knowledge/k5/runtime.json'),'utf8'))
+ const credentials=JSON.parse(await fs.readFile(path.join(root,'experiments/work/knowledge/k5/runtime.json'),'utf8'))
  const mapping=JSON.parse(await fs.readFile(path.join(parent,'sources.json'),'utf8')),freeze=JSON.parse(await fs.readFile(path.join(root,'scripts/fixtures/knowledge-k5/freeze.json'),'utf8'))
  const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--disable-gpu']})
  const result={authorization:c115?'C115':c114?'C114':continued?'C113':'C112',freeze:freeze.freeze_digest,cases:[],page_errors:[],browser_external_requests:0,confirmation_clicked:false}

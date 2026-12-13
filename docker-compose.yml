@@ -145,9 +145,9 @@ x-compose-modes:
 
     secrets:
       mysql_root_password:
-        file: ${S7_SECRET_DIR:-./work/s7/demo/secrets}/mysql_root_password
+        file: ${S7_SECRET_DIR:-./infra/dev/demo/secrets}/mysql_root_password
       mysql_password:
-        file: ${S7_SECRET_DIR:-./work/s7/demo/secrets}/mysql_password
+        file: ${S7_SECRET_DIR:-./infra/dev/demo/secrets}/mysql_password
   mysql:
     services:
       mysql:
@@ -312,8 +312,8 @@ x-compose-modes:
 
     secrets:
       internal_token:
-        file: ${S7_SECRET_DIR:-./work/s7/demo/secrets}/internal_token
+        file: ${S7_SECRET_DIR:-./infra/dev/demo/secrets}/internal_token
       mysql_root_password:
-        file: ${S7_SECRET_DIR:-./work/s7/demo/secrets}/mysql_root_password
+        file: ${S7_SECRET_DIR:-./infra/dev/demo/secrets}/mysql_root_password
       mysql_password:
-        file: ${S7_SECRET_DIR:-./work/s7/demo/secrets}/mysql_password
+        file: ${S7_SECRET_DIR:-./infra/dev/demo/secrets}/mysql_password

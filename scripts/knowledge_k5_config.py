@@ -6,7 +6,7 @@ import secrets
 from compose_config import ROOT, MYSQL_FIELDS, run_compose
 
 CONFIG=ROOT/'.env.mysql.knowledge-k5'
-WORK=ROOT/'work/knowledge/k5'
+WORK=ROOT/'experiments/work/knowledge/k5'
 PROJECT='after-sales-knowledge-k5-verify'
 DATABASE='after_sales_knowledge_k5_verify'
 PORT=3349

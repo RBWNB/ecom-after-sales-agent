@@ -146,7 +146,7 @@ class SmokeBudgetTest(unittest.TestCase):
         self.assertEqual(snapshot["money"]["remaining_micros"], 627_136)
 
     def test_rejects_paths_and_copied_ledgers_from_other_profile(self):
-        legacy_path = self.root / "work" / "live-smoke" / self.run_id / "budget.sqlite"
+        legacy_path = self.root / "experiments" / "work" / "live-smoke" / self.run_id / "budget.sqlite"
         legacy = BudgetLedger(legacy_path, self.run_id)
         self.addCleanup(legacy.close)
         self.assertEqual(legacy.snapshot()["schema_version"], 1)

@@ -2,8 +2,8 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs/promises')
 const path = require('node:path')
-const { chromium } = require('../work/c78-browser/node_modules/playwright')
-const root = path.resolve(__dirname, '..'), work = path.join(root, 'work/knowledge/k3')
+const { chromium } = require('../web/runtime/browser/node_modules/playwright')
+const root = path.resolve(__dirname, '..'), work = path.join(root, 'experiments/work/knowledge/k3')
 const base = 'http://127.0.0.1:15179', phase = process.argv[2] || 'query'
 
 async function eventually(predicate) {

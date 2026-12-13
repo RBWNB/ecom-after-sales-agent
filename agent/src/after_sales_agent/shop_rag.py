@@ -24,8 +24,8 @@ class StoreLiveTarget:
         root = Path(__file__).resolve().parents[3]
         joint_run = os.environ.get('STOREFRONT_JOINT_RUN')
         self.joint = joint_run is not None
-        self.path = (root/'work'/'s6-eval'/str(UUID(joint_run))/'joint-usage.sqlite'
-                     if self.joint else root/'work/shop-rag-dec08/usage.sqlite')
+        self.path = (root/'experiments/work'/'s6-eval'/str(UUID(joint_run))/'joint-usage.sqlite'
+                     if self.joint else root/'experiments/work/shop-rag-dec08/usage.sqlite')
         self.limit = 2_000_000 if self.joint else 5_000_000
         self.key = parse_knowledge_key((root/'agent/.env').read_text())
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

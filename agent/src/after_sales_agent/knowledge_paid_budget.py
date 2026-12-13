@@ -62,7 +62,7 @@ class KnowledgePaidLedger:
     """C112-only cumulative durable money/counts/halt; opening a different run never resets a claimed batch."""
     def __init__(self,path,*,test_only=False,predecessor_sha256=None,authorization=None):
         self.path=Path(path).resolve();self.test_only=test_only;self.lock=threading.RLock()
-        base = Path(__file__).resolve().parents[3]/'work/knowledge'
+        base = Path(__file__).resolve().parents[3]/'experiments/work/knowledge'
         continued = predecessor_sha256 is not None
         if continued and test_only:
             raise KnowledgeLiveError('C113_TEST_LINEAGE_FORBIDDEN')

@@ -14,7 +14,7 @@ from knowledge_k5_config import ROOT, sql
 C115='--c115' in sys.argv
 C114=C115 or '--c114' in sys.argv
 AUTH='C115' if C115 else 'C114' if C114 else 'C113'
-SOURCE=ROOT/'work/knowledge/k5-live-c112'
+SOURCE=ROOT/'experiments/work/knowledge/k5-live-c112'
 PARENT=SOURCE.with_name('k5-live-c114') if C115 else SOURCE.with_name('k5-live-c113') if C114 else SOURCE
 WORK=SOURCE.with_name('k5-live-c115' if C115 else 'k5-live-c114' if C114 else 'k5-live-c113')
 

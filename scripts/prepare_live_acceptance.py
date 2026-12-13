@@ -16,7 +16,7 @@ def main(argv: list[str] | None = None) -> int:
     """仅准备配置；真实执行须使用经过审批及门禁验证的其他入口。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-id", help="Canonical UUID; omitted to allocate a new preparation ID")
-    parser.add_argument("--output", type=Path, help="Exact work/live-preparation/<RUN_ID> output directory")
+    parser.add_argument("--output", type=Path, help="Exact experiments/work/live-preparation/<RUN_ID> output directory")
     parser.add_argument("--check", type=Path, metavar="MANIFEST", help="Read-only structural validation")
     args = parser.parse_args(argv)
     if args.check and (args.run_id or args.output):

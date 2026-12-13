@@ -16,7 +16,7 @@
 - 复用 `ObjectStorage`、OSS Java SDK V2 和实际解码、尺寸限制、重编码逻辑。Java 通过同源接口授权读取图片，MySQL 保存资源绑定、对象键、媒体类型和清理状态。头像按较小尺寸输出。
 - 使用私有 Bucket `after-sale-agent` 和地域 `cn-beijing`。商品图使用 `product-images/`，头像使用 `user-avatars/`，独立验收分别使用其中的 `smoke/<运行编号>/`。真实联调需要这两个测试前缀的对象读、写、删除权限。
 - 替换时先保留旧图，写入新对象后重查归属与版本，在同一数据库事务切换绑定。替换成功后异步清理旧对象，失败或超时由持久记录驱动重试。新图使用带版本的图片地址。
-- 新图片有各自独立的配置。日常模式写入 Git 忽略的 `work/storefront-dev/media/`。OSS 验收使用不同端口、数据库和 Agent 状态，只将私有 `agent/.env` 中的 OSS 字段注入联调 Java。聊天附件继续走原有配置。
+- 新图片有各自独立的配置。日常模式写入 Git 忽略的 `java-business-api/runtime/dev/storage/media/`。OSS 验收使用不同端口、数据库和 Agent 状态，只将私有 `agent/.env` 中的 OSS 字段注入联调 Java。聊天附件继续走原有配置。
 
 ## 文件影响
 

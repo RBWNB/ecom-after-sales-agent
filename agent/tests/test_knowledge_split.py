@@ -16,7 +16,7 @@ class KnowledgeSplitTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         with patch('socket.create_connection', side_effect=AssertionError('network forbidden')):
-            cls.encoding = load_local_encoding(Path(__file__).resolve().parents[2] / 'work/knowledge/tokenizers/cl100k_base.tiktoken')
+            cls.encoding = load_local_encoding(Path(__file__).resolve().parents[2] / 'agent/runtime/dev/tokenizers/cl100k_base.tiktoken')
 
     def test_tail_groups_and_exact_contiguous_unicode_spans(self):
         for count, groups in [(1,[1]),(2,[2]),(3,[3]),(4,[2,2]),(5,[3,2]),(7,[3,2,2])]:

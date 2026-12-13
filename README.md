@@ -115,28 +115,38 @@ npm --prefix web ci
 
 **已有登录库请先查看 [V22 升级](#v22-升级)**。新版 Java 启动时会自动合并四张表。
 
-在仓库根目录启动共享 MySQL、Chroma 和 Redis。首次使用或需要重新生成开发配置时，再运行 `prepare`。Java 使用 `after_sales_storefront_dev`，Agent 使用 `work/storefront-dev/checkpoints.sqlite`。
+**日常启动**。Java 用 IDEA 打开 `java-business-api/`，选择 **AfterSalesApplication - Dev**。VS Code 打开仓库根目录，执行 **Storefront Dev · Web + Agent**（Mock）。如果要用真实模型，只运行 Web 任务，另按下节启动 Agent。每个端口只启动一次。
+
+已有开发库沿用 `after_sales_storefront_dev`。三个共享服务均已运行时直接启动应用即可。容器停止后，在仓库根目录运行下列命令，复用现有容器与数据卷。
 
 ```bash
 python3 scripts/s7.py up --infrastructure-only
-python3 scripts/storefront_dev.py prepare
 ```
 
-在 IDEA 运行 **AfterSalesApplication**，在 VS Code 运行 **Storefront Dev · Web + Agent**。也可以分别从仓库根目录开三个终端启动。
+仅首次安装或确实需要重新生成配置时，在仓库根目录执行 `python3 scripts/storefront_dev.py prepare`。已有迁移数据无需重新 prepare 或 seed。旧版工作区请先按[迁移说明](docs/STOREFRONT_DEV_GUIDE.md#本地目录迁移)处理，避免空白配置或新会话文件。
+
+**命令行启动**。以下每条命令分别在仓库根目录的独立终端运行。Java 使用 Maven 默认缓存，`dev` 同时启用 `business-mysql`，从 Java 模块内导入本地配置。
 
 ```bash
-# Agent（Mock）
-AGENT_MODEL_PROVIDER=mock agent/.venv/bin/python scripts/storefront_dev.py agent
+# Java · 8080
+(cd java-business-api && ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev)
 
-# Java
-cd java-business-api
-SPRING_CONFIG_ADDITIONAL_LOCATION=file:../work/storefront-dev/java.properties \
-  MAVEN_USER_HOME=../work/cache/maven-home \
-  ./mvnw -Dmaven.repo.local=../work/cache/m2 spring-boot:run
+# Agent · 8000（Mock）
+(cd agent && AGENT_MODEL_PROVIDER=mock .venv/bin/python ../scripts/storefront_dev.py agent)
 
-# Web（在仓库根目录的另一终端）
-S5_VITE_DISABLE_DOTENV=1 npm --prefix web run dev -- --host 127.0.0.1 --port 5173 --strictPort
+# Vue · 5173（优先使用本机已有的模块内 Node，其他机器按 .nvmrc 准备 Node）
+(cd web && PATH="$PWD/runtime/node/bin:$PATH" S5_VITE_DISABLE_DOTENV=1 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort)
 ```
+
+| 用途 | 本地位置 |
+| --- | --- |
+| Java 配置、聊天图片与本地媒体 | `java-business-api/runtime/dev/config/`、`java-business-api/runtime/dev/storage/` |
+| Agent 会话、分词器和本地索引 | `agent/runtime/dev/` |
+| 体验账号与跨服务凭据 | `infra/local/login.txt`、`infra/local/credentials.json` |
+| 共享实例与挂载密钥 | `infra/dev/demo/`，Compose 项目仍为 `after-sales-s7-demo` |
+| 本地备份与历史实验 | `backups/`、`experiments/work/`，均不提交 |
+
+旧机器上保留的 `work/s7/demo` 是现有容器挂载的兼容入口，保持原样。不要整目录删除 `work/`。发布演示仍使用下文的独立部署流程。
 
 打开 [店铺开发登录页](http://127.0.0.1:5173/)。IDEA 首次设置、体验账号导入和 OSS 联调见[店铺前台开发指南](docs/STOREFRONT_DEV_GUIDE.md)。
 
@@ -145,8 +155,7 @@ S5_VITE_DISABLE_DOTENV=1 npm --prefix web run dev -- --host 127.0.0.1 --port 517
 在 `agent/.env` 设置 `AGENT_MODEL_PROVIDER=failover`、`DASHSCOPE_API_KEY` 和 `DEEPSEEK_API_KEY`。停止当前 Agent 后，在仓库根目录运行：
 
 ```bash
-agent/.venv/bin/dotenv -f agent/.env run -- \
-  agent/.venv/bin/python scripts/storefront_dev.py agent
+(cd agent && .venv/bin/dotenv -f .env run -- .venv/bin/python ../scripts/storefront_dev.py agent)
 ```
 
 这条命令继续使用店铺开发的服务凭据和会话文件。`failover` 以 Qwen 为主、DeepSeek 为备，实际模型或查询 Embedding 调用可能计费。

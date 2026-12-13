@@ -25,7 +25,7 @@ from run_s5_demo import (
     IMAGE, PORTS, SNAPSHOT_FIELDS, SNAPSHOT_HASH_EXPRESSIONS, wait_until,
 )
 ROOT = Path(__file__).resolve().parents[1]
-WORK = ROOT / "work" / "s6-smoke"
+WORK = ROOT / "experiments" / "work" / "s6-smoke"
 CLAIM = WORK / "c49-c50.claim.json"
 RETRY_CLAIM = WORK / "c51.claim.json"
 FLASH_CLAIM = WORK / "c53.claim.json"

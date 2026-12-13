@@ -1,0 +1,4 @@
+# Run from the Java module. Missing developer settings must fail fast.
+spring:
+  config:
+    import: file:./runtime/dev/config/java.properties

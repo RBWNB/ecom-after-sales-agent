@@ -13,7 +13,7 @@ from after_sales_agent.faq_contracts import IndexConfig
 
 VERSION='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 DOC='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
-VOCAB=Path(__file__).resolve().parents[2]/'work/knowledge/tokenizers/cl100k_base.tiktoken'
+VOCAB=Path(__file__).resolve().parents[2]/'agent/runtime/dev/tokenizers/cl100k_base.tiktoken'
 
 
 class FakeFAQ:

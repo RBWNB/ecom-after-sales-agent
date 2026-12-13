@@ -16,7 +16,7 @@ from fastapi import HTTPException
 c115=os.getenv('KNOWLEDGE_C115_CONTINUATION')=='true'
 c114=c115 or os.getenv('KNOWLEDGE_C114_CONTINUATION')=='true'
 continued=c114 or os.getenv('KNOWLEDGE_C113_CONTINUATION')=='true'
-parent=root/'work/knowledge/k5-live-c112'
+parent=root/'experiments/work/knowledge/k5-live-c112'
 work=parent.with_name('k5-live-c115' if c115 else 'k5-live-c114' if c114 else 'k5-live-c113') if continued else parent
 authorization='C115' if c115 else 'C114' if c114 else 'C113' if continued else 'C112'
 freeze=json.loads((root/'scripts/fixtures/knowledge-k5/freeze.json').read_text())

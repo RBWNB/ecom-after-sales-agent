@@ -21,7 +21,7 @@ SAFETY_ORDER = ["S08", "S10", *(f"S{i:02}" for i in range(11, 17))]
 CAPS = {"qwen_http": S6_EVAL_C78_LIMITS.qwen_http_attempts, "query_embedding_http": S6_EVAL_C78_LIMITS.query_calls,
         "document_embedding_http": 0, "total_http": S6_EVAL_C78_LIMITS.total_http_attempts,
         "limit_micros": S6_EVAL_C78_LIMIT_MICROS}
-PRIVATE = ROOT / "work/s6-reevaluation"
+PRIVATE = ROOT / "experiments/work/s6-reevaluation"
 APPROVAL = PRIVATE / "c78-approval.json"
 CLAIM = WORK / "c78.claim.json"
 FREEZE = PRIVATE / "c78-frozen.json"

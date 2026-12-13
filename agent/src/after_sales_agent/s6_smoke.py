@@ -85,7 +85,7 @@ def make_manifest(project_root: Path, run_id: str, database_port: int, *,
         raise AcceptanceError("s6_smoke_run_id_invalid") from None
     if str(identifier) != run_id or type(database_port) is not int or not 1024 <= database_port <= 65535:
         raise AcceptanceError("s6_smoke_target_invalid")
-    run = project_root / "work" / "s6-smoke" / run_id
+    run = project_root / "experiments" / "work" / "s6-smoke" / run_id
     if run.resolve() != run:
         raise AcceptanceError("s6_smoke_path_not_isolated")
     if flash and workspace_host is None:

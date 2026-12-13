@@ -98,8 +98,11 @@ class Infrastructure(Stack):
 
     def up(self, mysql_port=None, chroma_port=None, redis_port=None, *, infrastructure_only=False):
         ports = self.ports()
+        original_ports = ports.copy()
         ports.update({key: value for key, value in (("mysql", mysql_port), ("chroma", chroma_port), ("redis", redis_port)) if value is not None})
         validate_ports(ports)
+        if infrastructure_only and (self.directory / "infrastructure.json").exists() and ports != original_ports:
+            raise ValueError("Cannot change saved ports while preserving shared containers")
         if not self.directory.exists():
             self.prepare_private_files()
         (self.directory / "infrastructure.json").write_text(json.dumps(ports) + "\n")
@@ -107,7 +110,9 @@ class Infrastructure(Stack):
         self.compose("pull", "--policy", "missing", "mysql", "chroma", "redis")
         if not infrastructure_only:
             self.adopt_checkpoint()
-        self.compose("up", "-d", "--wait", "--wait-timeout", "120", "mysql", "chroma", "redis")
+        # Storefront development shares existing volumes and bind mounts with S7.
+        keep = ("--no-recreate",) if infrastructure_only else ()
+        self.compose("up", "-d", *keep, "--wait", "--wait-timeout", "120", "mysql", "chroma", "redis")
         self.wait_for_chroma()
         if not infrastructure_only:
             self.write_environments()

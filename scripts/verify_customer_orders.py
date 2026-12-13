@@ -304,7 +304,7 @@ def main():
         base.update(KNOWLEDGE_ENABLED="true", KNOWLEDGE_SEARCH_ENABLED="true", KNOWLEDGE_QUERY_MODE="fake",
                     KNOWLEDGE_INDEX_ENABLED="true", KNOWLEDGE_INDEX_MODE="fake",
                     KNOWLEDGE_INDEX_COLLECTION="knowledge_k2_verify_stores", KNOWLEDGE_INDEX_PATH=str(run/"index"),
-                    KNOWLEDGE_STORAGE_PATH=str(run/"originals"), KNOWLEDGE_TOKENIZER_PATH=str(ROOT/"work/knowledge/tokenizers/cl100k_base.tiktoken"),
+                    KNOWLEDGE_STORAGE_PATH=str(run/"originals"), KNOWLEDGE_TOKENIZER_PATH=str(ROOT/"agent/runtime/dev/tokenizers/cl100k_base.tiktoken"),
                     FAQ_COLLECTION_NAME="knowledge_k3_verify_faq_stores",FAQ_EMBEDDING_MODEL="fake-knowledge-v1",
                     AFTER_SALES_CUSTOMER_ORDERS_ENABLED="true")
         base["PATH"] += os.pathsep + str(Path(shutil.which("docker")).parent)

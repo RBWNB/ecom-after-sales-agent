@@ -8,7 +8,7 @@ import unittest
 from after_sales_agent.knowledge_index import KnowledgeIndexBuilder, IndexRequest
 from after_sales_agent.knowledge_split import chunk_manifest
 
-VOCAB = Path(__file__).resolve().parents[2]/'work/knowledge/tokenizers/cl100k_base.tiktoken'
+VOCAB = Path(__file__).resolve().parents[2]/'agent/runtime/dev/tokenizers/cl100k_base.tiktoken'
 VERSION='b0993dfc-0dc0-441b-90cd-f4b967b3c5db'
 LEASE='d80daa0c-8a1a-4f0d-92a0-74675252bf74'
 

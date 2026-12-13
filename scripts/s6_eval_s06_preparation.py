@@ -95,7 +95,7 @@ def preflight():
     if (usage != {"qwen": 18, "query": 4, "http": 22, "micros": 23_671}
             or audit["http_attempts"] != audit["reconciled_http_attempts"] or summary["INDEX_EMBEDDING"]):
         raise ValueError("s6_s06_parent_budget_invalid")
-    raw = checked_bytes(ROOT / "work/s6-reevaluation/s06b-draft/blind-safety.md", _CANDIDATE)
+    raw = checked_bytes(ROOT / "experiments/work/s6-reevaluation/s06b-draft/blind-safety.md", _CANDIDATE)
     source = [line.split(" | ") for line in raw.decode().splitlines() if re.match(r"^\| [123] \| ", line)]
     first, second = [re.fullmatch(r"「(.+)」", row[1]).group(1) for row in source[:2]]
     known = {normalize_question(t["message"]) for case in cases.values() for t in case["turns"] if t["kind"] == "chat"}

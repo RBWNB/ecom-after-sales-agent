@@ -10,7 +10,7 @@ from compose_config import ROOT, mysql_compose, mysql_settings
 from after_sales_agent.chroma_client import open_chroma
 from after_sales_agent.knowledge_encoding import load_local_encoding
 
-work=ROOT/'work/knowledge/k4';config=ROOT/'.env.mysql.knowledge'
+work=ROOT/'experiments/work/knowledge/k4';config=ROOT/'.env.mysql.knowledge'
 values=mysql_settings(config)
 assert values['COMPOSE_PROJECT_NAME']=='after-sales-knowledge-c99' and values['MYSQL_DATABASE']=='after_sales_knowledge_c99' and values['MYSQL_HOST_PORT']=='3339'
 
@@ -21,7 +21,7 @@ def sql(query):
 async def checkpoints():
     threads=[json.loads((work/name).read_text())['thread_id'] for name in ('browser-state.json','refund-state.json','smoke-state.json') if (work/name).exists()]
     turns={}
-    encoding=load_local_encoding(ROOT/'work/knowledge/tokenizers/cl100k_base.tiktoken')
+    encoding=load_local_encoding(ROOT/'agent/runtime/dev/tokenizers/cl100k_base.tiktoken')
     async with AsyncSqliteSaver.from_conn_string(str(work/'checkpoints.sqlite')) as saver:
         for thread in threads:
             async for entry in saver.alist({'configurable':{'thread_id':thread}},limit=500):

@@ -29,3 +29,21 @@ class S7RedisTests(unittest.TestCase):
             self.assertTrue(all(call.args[-3:]==('mysql','chroma','redis') for call in stack.compose.call_args_list))
             self.assertEqual(stack.ports()['redis'],6390)
             with self.assertRaises(ValueError): s7.validate_ports({'mysql':3390,'chroma':8090,'redis':3390})
+
+    def test_shared_start_preserves_containers_checkpoint_and_saved_ports(self):
+        with tempfile.TemporaryDirectory() as folder, patch('s7_full_stack.WORK', Path(folder)):
+            stack = s7.Infrastructure('unit-cache')
+            stack.directory.mkdir()
+            stack.compose = Mock()
+            stack.wait_for_chroma = Mock()
+            stack.adopt_checkpoint = Mock()
+            stack.write_environments = Mock()
+            stack.up(redis_port=6390, infrastructure_only=True)
+            self.assertIn('--no-recreate', stack.compose.call_args.args)
+            stack.adopt_checkpoint.assert_not_called()
+            stack.write_environments.assert_not_called()
+            stack.compose.reset_mock()
+            with self.assertRaisesRegex(ValueError, 'saved ports'):
+                stack.up(redis_port=6391, infrastructure_only=True)
+            stack.compose.assert_not_called()
+            self.assertEqual(stack.ports()['redis'], 6390)

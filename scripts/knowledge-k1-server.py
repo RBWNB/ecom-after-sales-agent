@@ -7,7 +7,7 @@ import subprocess
 import time
 
 root = Path(__file__).resolve().parents[1]
-work = root / 'work/knowledge'
+work = root / 'experiments/work/knowledge'
 work.mkdir(parents=True, exist_ok=True)
 work.chmod(0o700)
 runtime = work / 'runtime.json'

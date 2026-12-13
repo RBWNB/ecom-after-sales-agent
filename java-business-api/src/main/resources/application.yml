@@ -2,6 +2,9 @@ server:
   port: 8080
   address: 127.0.0.1
 spring:
+  profiles:
+    group:
+      dev: business-mysql
   application:
     name: after-sales-business-api
   datasource:

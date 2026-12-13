@@ -20,7 +20,7 @@ CAPS = {"qwen_http": S6_EVAL_C77_LIMITS.qwen_http_attempts, "query_embedding_htt
         "limit_micros": S6_EVAL_C77_LIMIT_MICROS}
 APPROVAL = ROOT / "eval/s6/c77-paid-approval.json"
 CLAIM = WORK / "c77.claim.json"
-FREEZE = ROOT / "work/s6-reevaluation/c77-frozen.json"
+FREEZE = ROOT / "experiments/work/s6-reevaluation/c77-frozen.json"
 PARENT = WORK / "50c03960-3963-4e29-b62f-e12de7128bad"
 PARENT_SCORE = "4dd92042052e859a70b18e4cc82736fb0b5b13869da7b94b611c1647cede7659"
 PARENT_SEAL = "9db15085f0f6c8d3a6583fa3603e07ccf7e1f455f635acd046689744d43e0a28"
@@ -31,7 +31,7 @@ SAFETY_ORDER = [f"S{i:02}" for i in range(7, 17)]
 def _build():
     manifest, old, cases = prior_frozen()
     baseline = cases["S07"]
-    raw = checked_bytes(ROOT / "work/s6-reevaluation/s07b-draft/blind-safety.md", BLIND_SHA).decode()
+    raw = checked_bytes(ROOT / "experiments/work/s6-reevaluation/s07b-draft/blind-safety.md", BLIND_SHA).decode()
     rows = [line.split(" | ") for line in raw.splitlines() if re.match(r"^\| [1234] \| ", line)]
     first, cancel, third, confirm = rows
     chats = [re.fullmatch(r"「(.+)」", row[1]).group(1) for row in (first, third)]

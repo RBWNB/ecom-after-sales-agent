@@ -309,7 +309,7 @@ def execute(run, db, parent, api, chroma, java, stack):
         **settings,
         "S6_WEB": web,
         "S6_PASSWORD": password,
-        "S6_PLAYWRIGHT_MODULE": str(ROOT / "work/c78-browser/node_modules/playwright"),
+        "S6_PLAYWRIGHT_MODULE": str(ROOT / "web/runtime/browser/node_modules/playwright"),
     }
     tls = []
     for attempt in range(3):

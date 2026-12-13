@@ -14,7 +14,7 @@ from s6_followup_live_cases import prepare_followup_live
 from after_sales_agent.live_budget import S6_EVAL_C73_LIMITS, S6_EVAL_C73_LIMIT_MICROS
 
 
-PRIVATE = ROOT / "work/s6-reevaluation"
+PRIVATE = ROOT / "experiments/work/s6-reevaluation"
 FROZEN = PRIVATE / "c73-frozen.json"
 CANDIDATE_SHA = "220c77a63caf6f5ce3fd43ca49c53d6d53d9123d4c0f92a915896575d778b9a2"
 PROVENANCE = {

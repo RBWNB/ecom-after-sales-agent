@@ -71,7 +71,7 @@ async def main():
                         assert not refs or await faq.revalidate(refs)
                         state={'events':[]};status=answer['status'];rounds=1;queries=1
                     else:
-                        retriever=KnowledgeRetriever(WORK/'index','knowledge_k2_verify_k5_c110',ROOT/'work/knowledge/tokenizers/cl100k_base.tiktoken',faq,
+                        retriever=KnowledgeRetriever(WORK/'index','knowledge_k2_verify_k5_c110',ROOT/'agent/runtime/dev/tokenizers/cl100k_base.tiktoken',faq,
                             embedder=PreparedSyncVectors(embeddings))
                         graph=build_graph(adapter,MemorySaver(),faq_retriever=faq,knowledge_retriever=retriever,
                             knowledge_answer_enabled=True,knowledge_multihop_enabled=tier=='C',

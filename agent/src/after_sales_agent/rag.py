@@ -263,5 +263,5 @@ class ChromaFAQRetriever:
 
 def create_faq_retriever() -> FAQRetriever:
     project_root = Path(__file__).resolve().parents[3]
-    store_path = Path(os.getenv("FAQ_CHROMA_PATH", project_root / "work" / "faq-index" / "chroma"))
+    store_path = Path(os.getenv("FAQ_CHROMA_PATH", project_root / "agent" / "runtime" / "demo" / "faq-index" / "chroma"))
     return ChromaFAQRetriever(store_path, chroma_url=os.getenv("FAQ_CHROMA_URL"))

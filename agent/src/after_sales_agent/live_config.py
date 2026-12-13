@@ -112,8 +112,8 @@ def make_manifest(project_root: str | Path, *, run_id: str | None = None) -> dic
         _reject("LIVE_PROJECT_ROOT_INVALID")
     run_id = _uuid_text(run_id or str(uuid.uuid4()))
     short = uuid.UUID(run_id).hex[:12]
-    prep = root / "work" / "live-preparation" / run_id
-    runtime = root / "work" / "live-smoke" / run_id
+    prep = root / "experiments" / "work" / "live-preparation" / run_id
+    runtime = root / "experiments" / "work" / "live-smoke" / run_id
     schema = "after_sales_live_smoke_" + short
     collection = "after_sales_faq_live_" + short
     return {
@@ -156,8 +156,8 @@ def validate_config(manifest: dict[str, Any], *, require_paid: bool = False,
     root = _path(value.get("project_root"))
     if not root.is_dir():
         _reject("LIVE_PROJECT_ROOT_INVALID")
-    prep = root / "work" / "live-preparation" / run_id
-    runtime = root / "work" / "live-smoke" / run_id
+    prep = root / "experiments" / "work" / "live-preparation" / run_id
+    runtime = root / "experiments" / "work" / "live-smoke" / run_id
     if (_path(value.get("preparation_root")) != prep or _path(value.get("runtime_root")) != runtime
             or _path(value.get("self_test_root")) != prep / "self-test"):
         _reject("LIVE_RESOURCE_ISOLATION_INVALID")
@@ -178,7 +178,7 @@ def validate_config(manifest: dict[str, Any], *, require_paid: bool = False,
             previous_run = _uuid_text(source.parent.name)
         except LiveConfigError:
             _reject("LIVE_PREVIOUS_BUDGET_INVALID")
-        if (previous_run == run_id or source != root / "work" / "live-smoke" / previous_run / "budget.sqlite"
+        if (previous_run == run_id or source != root / "experiments" / "work" / "live-smoke" / previous_run / "budget.sqlite"
                 or not isinstance(previous.get("sha256"), str)
                 or not re.fullmatch(r"[a-f0-9]{64}", previous["sha256"])):
             _reject("LIVE_PREVIOUS_BUDGET_INVALID")

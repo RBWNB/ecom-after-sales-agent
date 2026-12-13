@@ -80,7 +80,7 @@ class LiveConfigTests(unittest.TestCase):
     def test_paths_cannot_escape_or_reuse_fake_index_through_symlink(self):
         for key, path in (("chroma", self.root / "work/s3/chroma-acceptance"),
                           ("checkpoint_db", self.root / "agent/data/agent-checkpoints.sqlite"),
-                          ("budget_db", self.root / "work/live-preparation/budget.sqlite")):
+                          ("budget_db", self.root / "experiments/work/live-preparation/budget.sqlite")):
             value = deepcopy(self.manifest)
             value["paths"][key] = str(path)
             with self.subTest(key=key), self.assertRaisesRegex(LiveConfigError, "ISOLATION_INVALID"):
@@ -88,7 +88,7 @@ class LiveConfigTests(unittest.TestCase):
         runtime = Path(self.manifest["runtime_root"])
         runtime.parent.mkdir(parents=True)
         old = self.root / "work/s3"
-        old.mkdir()
+        old.mkdir(parents=True)
         runtime.symlink_to(old, target_is_directory=True)
         with self.assertRaisesRegex(LiveConfigError, "ISOLATION_INVALID"):
             validate_config(self.manifest)
@@ -268,7 +268,7 @@ class LiveConfigTests(unittest.TestCase):
 
     def test_predecessor_path_is_isolated_and_digest_bound_before_paid_loading(self):
         previous_run = str(uuid.uuid4())
-        source = self.root / "work/live-smoke" / previous_run / "budget.sqlite"
+        source = self.root / "experiments/work/live-smoke" / previous_run / "budget.sqlite"
         for path in (self.root / "work/s3/budget.sqlite", self.root / "agent/.env",
                      Path(self.manifest["paths"]["budget_db"])):
             value = deepcopy(self.manifest)
@@ -290,7 +290,7 @@ class LiveConfigTests(unittest.TestCase):
     def test_predecessor_read_failure_cannot_be_ignored_as_a_fresh_budget(self):
         from after_sales_agent.live_budget import BudgetError
         value = self.approved()
-        value["previous_budget"] = {"path": str(self.root / "work/live-smoke" / str(uuid.uuid4()) / "budget.sqlite"),
+        value["previous_budget"] = {"path": str(self.root / "experiments/work/live-smoke" / str(uuid.uuid4()) / "budget.sqlite"),
                                     "sha256": "a" * 64}
         with patch("after_sales_agent.live_config.read_previous_budget", side_effect=BudgetError("previous_budget_unsettled")):
             with self.assertRaisesRegex(LiveConfigError, "PREVIOUS_BUDGET_INVALID"):

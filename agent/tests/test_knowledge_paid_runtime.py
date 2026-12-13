@@ -121,9 +121,9 @@ class KnowledgePaidRuntimeTest(unittest.IsolatedAsyncioTestCase):
         from after_sales_agent import knowledge_paid_budget as module
 
         root=Path(self.temp.name)
-        parent=root/'work/knowledge/k5-live-c112/ledger/budget.sqlite'
+        parent=root/'experiments/work/knowledge/k5-live-c112/ledger/budget.sqlite'
         parent.parent.mkdir(parents=True)
-        child=root/'work/knowledge/k5-live-c113/ledger/budget.sqlite'
+        child=root/'experiments/work/knowledge/k5-live-c113/ledger/budget.sqlite'
         reference={'run_id':str(uuid.uuid4()),'sha256':'a'*64,'usage':dict(module.PARENT_USAGE),'halt':'parent_halted'}
         with patch.object(module,'__file__',str(root/'agent/src/pkg/budget.py')), patch.object(module,'predecessor_summary',return_value=reference):
             continuation=module.KnowledgePaidLedger(child,predecessor_sha256=reference['sha256'])
@@ -146,11 +146,11 @@ class KnowledgePaidRuntimeTest(unittest.IsolatedAsyncioTestCase):
         import uuid
         from after_sales_agent import knowledge_paid_budget as module
         root=Path(self.temp.name)
-        parent=root/'work/knowledge/k5-live-c113/ledger/budget.sqlite'
+        parent=root/'experiments/work/knowledge/k5-live-c113/ledger/budget.sqlite'
         parent.parent.mkdir(parents=True)
         reference={'run_id':str(uuid.uuid4()),'sha256':'b'*64,'usage':{'http':43,'qwen':17,'embedding':26,'document':9,'micros':60334},'halt':'semantic_stop'}
         with patch.object(module,'__file__',str(root/'agent/src/pkg/budget.py')), patch.object(module,'predecessor_summary',return_value=reference):
-            child=module.KnowledgePaidLedger(root/'work/knowledge/k5-live-c114/ledger/budget.sqlite',predecessor_sha256=reference['sha256'],authorization='C114')
+            child=module.KnowledgePaidLedger(root/'experiments/work/knowledge/k5-live-c114/ledger/budget.sqlite',predecessor_sha256=reference['sha256'],authorization='C114')
             try:
                 self.assertEqual(child.inherited,reference['usage'])
                 child.claim()

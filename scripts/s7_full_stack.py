@@ -16,7 +16,7 @@ from compose_config import run_compose
 
 
 ROOT = Path(__file__).resolve().parents[1]
-WORK = ROOT / "work/s7"
+WORK = ROOT / "infra/dev"
 SERVICES = ("gateway", "java", "agent", "mysql")
 BACKUP_FILES = ("mysql.sql", "agent.tar.gz")
 IMAGE_TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")

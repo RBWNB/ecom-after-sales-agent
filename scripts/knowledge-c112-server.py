@@ -12,7 +12,7 @@ c114=c115 or sys.argv[1:]==['c114']
 continued=c114 or sys.argv[1:]==['continue']
 live=sys.argv[1:] in (['live'],['continue'],['c114'],['c115'])
 if sys.argv[1:] not in (['stage'],['live'],['continue'],['c114'],['c115']):raise SystemExit('Choose stage, live or continue')
-parent=ROOT/'work/knowledge/k5-live-c112'
+parent=ROOT/'experiments/work/knowledge/k5-live-c112'
 work=parent.with_name('k5-live-c115' if c115 else 'k5-live-c114' if c114 else 'k5-live-c113') if continued else parent
 work.mkdir(parents=True,exist_ok=True,mode=0o700)
 creds=credentials();values=settings()
@@ -21,7 +21,7 @@ env.update(values,AFTER_SALES_AUTH_MODE='sa-token', AFTER_SALES_AUTH_CAPTCHA_ENA
     AGENT_MODEL_PROVIDER='qwen' if live else 'mock',FAQ_INDEX_SYNC_ENABLED='true' if live and not continued else 'false',KNOWLEDGE_ENABLED='true',
     KNOWLEDGE_SEARCH_ENABLED='true' if live else 'false',KNOWLEDGE_ANSWER_ENABLED='true' if live else 'false',KNOWLEDGE_MULTIHOP_ENABLED='true' if live else 'false',
     KNOWLEDGE_LIVE_ENABLED='true' if live else 'false',KNOWLEDGE_QUERY_MODE='c112',KNOWLEDGE_INDEX_MODE='c112',KNOWLEDGE_INDEX_PATH=str(work/'index'),
-    KNOWLEDGE_INDEX_COLLECTION='knowledge_k5_live_c112',KNOWLEDGE_TOKENIZER_PATH=str(ROOT/'work/knowledge/tokenizers/cl100k_base.tiktoken'),
+    KNOWLEDGE_INDEX_COLLECTION='knowledge_k5_live_c112',KNOWLEDGE_TOKENIZER_PATH=str(ROOT/'agent/runtime/dev/tokenizers/cl100k_base.tiktoken'),
     FAQ_COLLECTION_NAME='knowledge_k5_live_faq_c112',FAQ_EMBEDDING_MODEL='text-embedding-v4',FAQ_EMBEDDING_DIMENSION='1024',FAQ_CHROMA_PATH=str(work/'faq-index'),
     KNOWLEDGE_C115_CONTINUATION='true' if c115 else 'false',KNOWLEDGE_C114_CONTINUATION='true' if c114 else 'false',KNOWLEDGE_C113_CONTINUATION='true' if continued else 'false',JAVA_BUSINESS_API='http://127.0.0.1:18096',PYTHON_AGENT_URL='http://127.0.0.1:18097',AGENT_CHECKPOINT_DB=str(work/'checkpoints.sqlite'),
     AI_CALL_LOG_ENABLED='true' if live else 'false',ANONYMIZED_TELEMETRY='False',S5_VITE_DISABLE_DOTENV='1',VITE_JAVA_PROXY='http://127.0.0.1:18096')

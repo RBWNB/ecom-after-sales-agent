@@ -6,7 +6,7 @@ import uuid
 import httpx
 
 root=Path(__file__).resolve().parents[1]
-work=root/'work/knowledge/k4'
+work=root/'experiments/work/knowledge/k4'
 credentials=json.loads((work/'runtime.json').read_text())
 state_path=work/'fixtures.json'
 state=json.loads(state_path.read_text()) if state_path.exists() else {'documents':[]}

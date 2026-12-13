@@ -28,3 +28,11 @@ web/dist/
 **/.pytest_cache/
 **/.ruff_cache/
 **/node_modules/
+
+# Private module runtime, shared local settings and experiment evidence.
+/java-business-api/runtime/
+/agent/runtime/
+/web/runtime/
+/infra/dev/
+/infra/local/
+/experiments/

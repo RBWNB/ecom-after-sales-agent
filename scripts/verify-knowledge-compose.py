@@ -4,7 +4,7 @@ import json
 import subprocess
 from compose_config import ROOT, clean_env, run_compose
 
-work=ROOT/'work/knowledge/k3'
+work=ROOT/'experiments/work/knowledge/k3'
 expected='redis:7.4.12-bookworm@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738'
 env={'S7_MYSQL_IMAGE':'mysql:8.4.13','S7_CHROMA_IMAGE':'chromadb/chroma:1.5.9-arm64',
      'S7_MYSQL_PORT':'3309','S7_CHROMA_PORT':'8001','S7_REDIS_PORT':'6379',

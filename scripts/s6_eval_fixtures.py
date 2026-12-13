@@ -15,7 +15,7 @@ from uuid import UUID
 
 from run_s6_smoke import IMAGE, MYSQL_VERSION, ROOT, docker, mysql, wait_until, _write_private_json
 
-WORK = ROOT / "work" / "s6-eval"
+WORK = ROOT / "experiments" / "work" / "s6-eval"
 FIXTURES = ROOT / "eval" / "s6" / "fixtures.json"
 MYSQL_USER = "s6_eval"
 _LABEL = "ecom.s6.eval"

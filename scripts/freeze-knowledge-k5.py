@@ -53,7 +53,7 @@ pack={'schema':1,'prepared_date':'2026-12-06','authorization':'awaiting_itemized
       'all_suggested_http_limits_usage_envelope_micros':50*micros(65536,1536)+70*4096,
       'http_schedule':[dict(e,usage_kind='synthetic_test_oracle_not_provider_measurement') for e in journal['entries']],
       'ledger_inheritance':{'inherited_batches':[],'old_halts_modified':False,'simulation_only':True},
-      'evidence_directory':'work/knowledge/k5','rehearsal_directory':str(rehearsal_dir.relative_to(ROOT)),
+      'evidence_directory':'experiments/work/knowledge/k5','rehearsal_directory':str(rehearsal_dir.relative_to(ROOT)),
       'limitations':['Fake transport proves protocol, budgets and gates only; not real semantics, injection resistance, latency or billing.',
                     'Supplier-compatible token counting is an injected preflight contract. Synthetic oracle is never accepted as actual provider billing; live tokenizer/proof must be checked before any paid dispatch.',
                     'Ordinary app keeps K4 Mock guard and rejects KNOWLEDGE_LIVE_ENABLED=true without a separately installed paid runtime. No online dispatcher/claimed paid ledger exists in this delivery.',

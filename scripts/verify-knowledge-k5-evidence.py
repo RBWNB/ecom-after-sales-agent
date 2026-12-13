@@ -9,7 +9,7 @@ from after_sales_agent.chroma_client import open_chroma
 from after_sales_agent.knowledge_encoding import load_local_encoding
 
 async def checkpoints():
-    turns={};encoding=load_local_encoding(ROOT/'work/knowledge/tokenizers/cl100k_base.tiktoken')
+    turns={};encoding=load_local_encoding(ROOT/'agent/runtime/dev/tokenizers/cl100k_base.tiktoken')
     async with AsyncSqliteSaver.from_conn_string(str(WORK/'checkpoints.sqlite')) as saver:
         for filename in ('browser-state.json','refund-state.json'):
             thread=json.loads((WORK/filename).read_text())['thread_id']

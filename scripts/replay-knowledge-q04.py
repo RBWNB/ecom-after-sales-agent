@@ -16,7 +16,7 @@ from after_sales_agent.knowledge_graph import build_knowledge_graph
 from after_sales_agent.knowledge_mock import mock_knowledge
 
 ROOT = Path(__file__).resolve().parents[1]
-PARENT = ROOT / 'work/knowledge/k5-live-c112'
+PARENT = ROOT / 'experiments/work/knowledge/k5-live-c112'
 CHILD = PARENT.with_name('k5-live-c113')
 
 
@@ -50,7 +50,7 @@ class ArchivedRetriever:
     def __init__(self, flow):
         self.flow=flow
         self.authority=self
-        self.encoding=load_local_encoding(ROOT/'work/knowledge/tokenizers/cl100k_base.tiktoken')
+        self.encoding=load_local_encoding(ROOT/'agent/runtime/dev/tokenizers/cl100k_base.tiktoken')
 
     async def catalog(self):
         return deepcopy(self.flow['catalog'])

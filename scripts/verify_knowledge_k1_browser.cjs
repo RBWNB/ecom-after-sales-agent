@@ -2,9 +2,9 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs/promises')
 const path = require('node:path')
-const { chromium } = require('../work/c78-browser/node_modules/playwright')
+const { chromium } = require('../web/runtime/browser/node_modules/playwright')
 const root = path.resolve(__dirname, '..')
-const work = path.join(root, 'work/knowledge')
+const work = path.join(root, 'experiments/work/knowledge')
 
 async function main() {
   const credentials = JSON.parse(await fs.readFile(path.join(work, 'runtime.json'), 'utf8'))

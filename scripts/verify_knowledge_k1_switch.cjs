@@ -2,9 +2,9 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs/promises')
 const path = require('node:path')
-const { chromium } = require('../work/c78-browser/node_modules/playwright')
+const { chromium } = require('../web/runtime/browser/node_modules/playwright')
 async function main() {
-  const work = path.resolve(__dirname, '../work/knowledge')
+  const work = path.resolve(__dirname, '../experiments/work/knowledge')
   const credentials = JSON.parse(await fs.readFile(path.join(work, 'runtime.json'), 'utf8'))
   const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--disable-gpu'] })
   try {

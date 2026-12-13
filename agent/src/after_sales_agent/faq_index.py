@@ -160,7 +160,7 @@ async def rebuild_managed_index(path: str | Path, config: IndexConfig, authority
     from chromadb.errors import NotFoundError
     from after_sales_agent.faq_sync import FaqIndexSynchronizer, blocking_write
     target = Path(path).resolve()
-    live = Path(os.getenv("FAQ_CHROMA_PATH", PROJECT_ROOT / "work" / "faq-index" / "chroma")).resolve()
+    live = Path(os.getenv("FAQ_CHROMA_PATH", PROJECT_ROOT / "agent" / "runtime" / "demo" / "faq-index" / "chroma")).resolve()
     if target == live or target.exists() or config.collection in (
             os.getenv("FAQ_COLLECTION_NAME", DEFAULT_COLLECTION), "after_sales_faq_demo_v01"):
         raise FAQContractError("FAQ_REBUILD_TARGET_NOT_ISOLATED")

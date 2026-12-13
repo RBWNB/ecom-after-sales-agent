@@ -13,8 +13,12 @@ from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
-DEV = ROOT / "work/storefront-dev"
-INFRA = ROOT / "work/s7/demo"
+JAVA = ROOT / "java-business-api/runtime/dev"
+CONFIG = JAVA / "config"
+STORAGE = JAVA / "storage"
+AGENT = ROOT / "agent/runtime/dev"
+SHARED = ROOT / "infra/local"
+INFRA = ROOT / "infra/dev/demo"
 DB = "after_sales_storefront_dev"
 API = "http://127.0.0.1:8080"
 ACCOUNTS = (
@@ -27,7 +31,7 @@ ACCOUNTS = (
 
 
 def private_write(path, value):
-    with NamedTemporaryFile(mode="w", dir=DEV, encoding="utf-8", delete=False) as temporary:
+    with NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False) as temporary:
         temporary.write(value)
     Path(temporary.name).replace(path)
 
@@ -46,24 +50,27 @@ def mysql(statement, database=None):
 
 
 def settings():
-    return json.loads((DEV / "credentials.json").read_text(encoding="utf-8"))
+    return json.loads((SHARED / "credentials.json").read_text(encoding="utf-8"))
 
 
 def prepare():
+    if (ROOT / "work/storefront-dev/credentials.json").exists() and not (SHARED / "credentials.json").exists():
+        raise SystemExit("Migrate the existing storefront credentials and checkpoints before preparing.")
     mysql_password = (INFRA / "secrets/mysql_password").read_text(encoding="utf-8").strip()
     mysql(f"CREATE DATABASE IF NOT EXISTS {DB} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;\n"
           f"GRANT ALL PRIVILEGES ON `{DB}`.* TO 's7_app'@'%';")
-    DEV.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if not (DEV / "credentials.json").exists():
+    for directory in (CONFIG, STORAGE, AGENT, SHARED):
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not (SHARED / "credentials.json").exists():
         values = {
             "internal_token": secrets.token_hex(32),
             "passwords": {name: secrets.token_urlsafe(24) for name in ("admin", *(row[0] for row in ACCOUNTS))},
         }
-        private_write(DEV / "credentials.json", json.dumps(values, indent=2) + "\n")
+        private_write(SHARED / "credentials.json", json.dumps(values, indent=2) + "\n")
     values = settings()
     properties = {
-        "spring.config.import": f"optional:file:{DEV / 'media.properties'}",
-        "spring.profiles.active": "business-mysql",
+        "spring.config.import": f"optional:file:{CONFIG / 'media.properties'}",
+        "knowledge.storage-path": str(STORAGE / "knowledge"),
         "spring.datasource.url": f"jdbc:mysql://127.0.0.1:3309/{DB}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
         "spring.datasource.username": "s7_app",
         "spring.datasource.password": mysql_password,
@@ -80,14 +87,14 @@ def prepare():
         "after-sales.customer-orders.enabled": "true",
         "after-sales.chat-attachments.enabled": "true",
         "after-sales.chat-attachments.storage": "local",
-        "after-sales.chat-attachments.local-root": str(DEV / "chat-photos"),
+        "after-sales.chat-attachments.local-root": str(STORAGE / "chat-photos"),
         "after-sales.portal-media.enabled": "true",
         "after-sales.portal-media.storage": "local",
-        "after-sales.portal-media.local-root": str(DEV / "media"),
+        "after-sales.portal-media.local-root": str(STORAGE / "media"),
     }
-    private_write(DEV / "java.properties", "".join(f"{key}={value}\n" for key, value in properties.items()))
-    private_write(DEV / "login.txt", "".join(f"{name}\t{password}\n" for name, password in values["passwords"].items()))
-    print(f"Storefront development settings: {DEV.relative_to(ROOT)}")
+    private_write(CONFIG / "java.properties", "".join(f"{key}={value}\n" for key, value in properties.items()))
+    private_write(SHARED / "login.txt", "".join(f"{name}\t{password}\n" for name, password in values["passwords"].items()))
+    print(f"Java: {CONFIG.relative_to(ROOT)}; Agent: {AGENT.relative_to(ROOT)}; accounts: {SHARED.relative_to(ROOT)}")
 
 
 def run_agent():
@@ -101,8 +108,8 @@ def run_agent():
         AFTER_SALES_INTERNAL_TOKEN=settings()["internal_token"],
         AGENT_MODEL_PROVIDER=model_provider,
         STOREFRONT_CHAT_MODE="true",
-        AGENT_CHECKPOINT_DB=str(DEV / "checkpoints.sqlite"),
-        FAQ_CHROMA_PATH=str(DEV / "chroma"),
+        AGENT_CHECKPOINT_DB=str(AGENT / "checkpoints.sqlite"),
+        FAQ_CHROMA_PATH=str(AGENT / "chroma"),
         FAQ_INDEX_SYNC_ENABLED="false",
         ANONYMIZED_TELEMETRY="False",
     )
@@ -123,7 +130,7 @@ def run_agent():
         )
     print(f"Storefront Agent: provider={model_provider} AI_CALL_LOG_ENABLED={env.get('AI_CALL_LOG_ENABLED', 'false')}",
           flush=True)
-    os.chdir(DEV)
+    os.chdir(AGENT)
     os.execve(sys.executable, [sys.executable, "-m", "uvicorn", "after_sales_agent.api:app",
                               "--host", "127.0.0.1", "--port", "8000", "--workers", "1"], env)
 
@@ -163,7 +170,7 @@ def seed():
                 "username": name, "display_name": label, "role": role,
                 "password": passwords[name], **assignment,
             })
-    print(f"Demo orders and accounts ready. Login file: {(DEV / 'login.txt').relative_to(ROOT)}")
+    print(f"Demo orders and accounts ready. Login file: {(SHARED / 'login.txt').relative_to(ROOT)}")
 
 
 def main():

@@ -215,7 +215,7 @@ Agent 复用当前模型适配器及调用日志，不提供工具，受控评�
 
 原演示库仍为Flyway V1—V4九表。S3独立库追加V5后为十表，S4代码追加V6和V7后为十三表。V1部分表由business-mysql复用，V1—V5脚本保留原样。
 
-S7 登录模式使用独立 MySQL `after_sales_s7`。V8 增加认证账号及审计操作者列，V9 增加接待、关联工单、排队申请与聊天事件。V10 增加客服退款表单、审核与资料版本、关联工单及办结记录。[审核契约与验收](STAFF_REFUND_REVIEW_REPORT.md)MySQL 与 Chroma 使用各自的 Compose 命名卷。SQLite 会话由宿主机 Agent 写入 `work/s7/<实例>/data/checkpoints.sqlite`。
+S7 登录模式使用独立 MySQL `after_sales_s7`。V8 增加认证账号及审计操作者列，V9 增加接待、关联工单、排队申请与聊天事件。V10 增加客服退款表单、审核与资料版本、关联工单及办结记录。[审核契约与验收](STAFF_REFUND_REVIEW_REPORT.md)MySQL 与 Chroma 使用各自的 Compose 命名卷。SQLite 会话由宿主机 Agent 写入 `infra/dev/<实例>/data/checkpoints.sqlite`。
 
 | 表 | 用途与核心关系 |
 |---|---|
@@ -373,3 +373,9 @@ Java 根据登录身份列出 `GET /api/customer/orders`。打开订单时用请
 ### 分店订单的模拟改址（登录库 V16）
 
 顾客从订单物流卡选择预置收货点。Java 以登录顾客和订单核验归属，受理时检查订单、物流阶段与待审申请。坐席经本店改址队列审核，同店共享待审记录。批准事务再次核对物流阶段，更新订单收货点并记录审核人；驳回保留原因与原终点。顾客会话定期读取本单改址记录。四条演示路线以原折线累计里程的 82%、91%、100% 表示三个可选终点，已行的原路线 62% 在运输中保持不变。
+
+## 店铺开发目录（2026-12-13）
+
+Java 在 `java-business-api/` 启动，Spring 的 `dev` 配置组启用 `business-mysql`，必须导入模块内 `runtime/dev/config/java.properties`。本地图片和文档原件目录归 Java 管理。Agent 的会话、分词器和本地索引归 `agent/runtime/dev/`，Web 的可选 Node 与浏览器工具归 `web/runtime/`。
+
+店铺开发沿用 `after_sales_storefront_dev`，跨服务身份文件在 `infra/local/`。共享容器配置在 `infra/dev/demo/`。已迁移机器保留旧挂载入口。MySQL 健康探针只检查认证与查询，业务库可用性需单独验证。普通店铺启动不切换文档、索引同步或模型开关。详见[开发指南](STOREFRONT_DEV_GUIDE.md#本地目录迁移)。
