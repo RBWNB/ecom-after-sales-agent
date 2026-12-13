@@ -297,14 +297,32 @@ def build_graph(
         mixed=bool(business.required_business_tools or business.user_requested_human)
         base={"knowledge_handled":False,"knowledge_entities":{}}
         events=[]
+        live_docs = (library is shop_documents and shop_documents is not None
+                     and getattr(getattr(library, "target", None), "development", False) is True)
         async def retrieve():
             catalog=await library.authority.catalog()
             entities=resolve_entities(query,catalog,state.get("knowledge_entities"))
-            if not entities['intended'] and not (shop_documents is not None and library is shop_documents and business.faq_query_required):
+            intended = entities['intended'] or (shop_documents is not None and library is shop_documents and business.faq_query_required)
+            if not intended and not (live_docs and catalog['items'] and not mixed):
                 return None,entities
             events.append(_event('knowledge_search_started',schema=1,round=1,subquery_count=1,summary='正在检索已发布资料'))
             if entities['question']: return {'status':'clarification','sources':[],'tokens':0},entities
-            result=await library.search(query,catalog,entities)
+            if live_docs:
+                from after_sales_agent.shop_rag import development_answer
+                with call_context(node_name="shop_document_search"):
+                    result = await library.search(query, catalog, entities, include_context=True)
+                if not intended and not result["sources"]:
+                    return None, entities
+                if not mixed and result["sources"] and catalog.get("capabilities", {}).get("answer"):
+                    generated = await development_answer(adapter, library, query, result, entities)
+                    if generated:
+                        result["answer"], result["sources"] = generated
+                    elif not intended:
+                        return None, entities
+                    else:
+                        result["sources"] = []
+            else:
+                result=await library.search(query,catalog,entities)
             result['status']='budget_limited' if result['omitted'] else 'verified_sources' if result['sources'] else 'no_sources'
             return result,entities
         try:
@@ -319,8 +337,10 @@ def build_graph(
         status=result['status'];sources=result['sources'];question=entities.get('question','')
         message=(question if status=='clarification' else '以下是本轮核验到的资料摘录，请查看来源卡。' if sources
                  else '本轮检索暂未完成来源核验。' if status=='unavailable' else '本轮未取得可展示的资料来源，请补充商品编号或问题细节。')
+        if result.get("answer"):
+            message = result["answer"]
         events.extend([_event('knowledge_search_result',schema=1,round=1,status=status,source_refs=sources,summary='单轮检索完成'),
-            _event('knowledge_evidence_result',schema=1,status=status,missing_aspects=['source_context_budget'] if result.get('omitted') else [],summary='仅核验资料来源，尚未生成知识结论'),
+            _event('knowledge_evidence_result',schema=1,status=status,missing_aspects=['source_context_budget'] if result.get('omitted') else [],summary='已生成回答并复核原文引用' if result.get('answer') else '仅核验资料来源，尚未生成知识结论'),
             _event('assistant_message',content=message,citations=sources)])
         updates={**base,'knowledge_handled':not mixed,'knowledge_entities':{'products':entities['products'],'materials':entities['materials']},'events':events}
         # Public citations never enter business model context, including mixed messages.

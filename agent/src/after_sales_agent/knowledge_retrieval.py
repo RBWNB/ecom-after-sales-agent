@@ -227,6 +227,10 @@ class KnowledgeRetriever:
             query=expanded_query(query,catalog)
             async def vector_lane():
                 if shop_order.get():
+                    if self.target is not None and catalog['items']:
+                        vector = await asyncio.to_thread(self.target.vector, query, 'query')
+                        rows = await asyncio.to_thread(self.vectors, query, catalog, vector)
+                        return [{k:v for k,v in row.items() if k != 'score'} for row in rows if row['score'] > 0.50]
                     return await asyncio.to_thread(self.vectors,query,catalog)
                 docs,faqs=await asyncio.gather(asyncio.to_thread(self.vectors,query,catalog),self.faq.search(query,top_k=3))
                 faq_refs=[{'source_type':'faq',**citation_reference(c.model_dump())} for c in faqs]

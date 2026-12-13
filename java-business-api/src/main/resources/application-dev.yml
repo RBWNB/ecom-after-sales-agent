@@ -1,9 +1,11 @@
 # Run from the Java module. Missing developer settings must fail fast.
 spring:
   config:
-    import: file:./runtime/dev/config/java.properties
+    import:
+      - file:./runtime/dev/config/java.properties
+      - optional:file:./runtime/dev/config/knowledge.properties
 
-# Storefront development uses an isolated offline index, never the paid evaluation target.
+# New installations default to offline retrieval until explicitly opted in.
 knowledge:
   enabled: true
   index:

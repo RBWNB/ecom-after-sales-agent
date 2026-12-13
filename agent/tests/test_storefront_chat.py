@@ -57,6 +57,28 @@ class StorefrontChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.java.requests), 2)
         library.search.assert_awaited_once()
 
+    async def test_live_document_generation_rechecks_quote_and_blocks_unverified_output(self):
+        library = AsyncMock()
+        library.target.development = True
+        library.authority.catalog.return_value = {"items": [{"metadata": {"product_refs": [], "material_refs": [], "aliases": []}}],
+                                                  "intent_terms": ["保养"], "capabilities": {"answer": True}}
+        card = {"title": "说明书", "quote": "使用干布擦拭。"}
+        library.search.side_effect = lambda *a, **kw: {"sources": [card], "omitted": False,
+            "contexts": [{"card": card, "context": {"text": card["quote"]}}]}
+        library.revalidate.return_value = True
+        self.graph = build_graph(self.adapter, MemorySaver(), business_client_factory=self.java.client,
+                                 shop_documents=library)
+        good = response('{"answer":"请用干布轻轻擦拭。","evidence":[{"index":0,"quote":"干布擦拭"}]}')
+        answer = await self.chat("耳机怎么保养？", good)
+        self.assertEqual(answer["final_answer"], "请用干布轻轻擦拭。")
+        self.assertEqual(answer["events"][-1]["citations"][0]["quote"], "干布擦拭")
+        library.revalidate.assert_awaited_once()
+        self.assertEqual(self.adapter.invoke.call_args.args[1], [])
+        bad = response('{"answer":"泡水清洗","evidence":[{"index":0,"quote":"泡水"}]}')
+        self.assertNotIn("泡水", (await self.chat("保养方式", bad))["final_answer"])
+        library.revalidate.return_value = False
+        self.assertNotIn("干布", (await self.chat("再问保养", good))["final_answer"])
+
     async def test_greeting_then_read(self):
         greeting = await self.chat("你好", response("你好呀，今天有什么想问的？"))
         self.assertEqual(greeting["final_answer"], "你好呀，今天有什么想问的？")

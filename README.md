@@ -115,7 +115,7 @@ npm --prefix web ci
 
 **已有登录库请先查看 [V22 升级](#v22-升级)**。新版 Java 启动时会自动合并四张表。
 
-**日常启动**。Java 用 IDEA 打开 `java-business-api/`，选择 **AfterSalesApplication - Dev**。VS Code 打开仓库根目录，执行 **Storefront Dev · Web + Agent**（Mock）。如果要用真实模型，只运行 Web 任务，另按下节启动 Agent。每个端口只启动一次。
+**日常启动**。Java 用 IDEA 打开 `java-business-api/`，选择 **AfterSalesApplication - Dev**。VS Code 打开仓库根目录，执行 **Storefront Dev · Web + Agent**。任务沿用本机选择的文档模式，新安装默认离线。每个端口只启动一次。
 
 已有开发库沿用 `after_sales_storefront_dev`。三个共享服务均已运行时直接启动应用即可。容器停止后，在仓库根目录运行下列命令，复用现有容器与数据卷。
 
@@ -138,8 +138,8 @@ bash scripts/build-knowledge-parser.sh
 # Java · 8080
 (cd java-business-api && ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev)
 
-# Agent · 8000（Mock）
-(cd agent && AGENT_MODEL_PROVIDER=mock .venv/bin/python ../scripts/storefront_dev.py agent)
+# Agent · 8000（沿用本机文档模式）
+(cd agent && .venv/bin/python ../scripts/storefront_dev.py agent)
 
 # Vue · 5173（优先使用本机已有的模块内 Node，其他机器按 .nvmrc 准备 Node）
 (cd web && PATH="$PWD/runtime/node/bin:$PATH" S5_VITE_DISABLE_DOTENV=1 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort)
@@ -159,15 +159,17 @@ bash scripts/build-knowledge-parser.sh
 
 #### 店铺开发切换真实模型
 
-在 `agent/.env` 设置 `AGENT_MODEL_PROVIDER=failover`、`DASHSCOPE_API_KEY` 和 `DEEPSEEK_API_KEY`。停止当前 Agent 后，在仓库根目录运行：
+在 `agent/.env` 设置 `AGENT_MODEL_PROVIDER=qwen` 或 `failover`，配置 `DASHSCOPE_API_KEY`、`DASHSCOPE_BASE_URL`、`QWEN_MODEL` 和北京区 `DASHSCOPE_EMBEDDING_URL`。索引使用 `FAQ_EMBEDDING_MODEL=text-embedding-v4` 和 `FAQ_EMBEDDING_DIMENSION=1024`。故障转移另需 `DEEPSEEK_API_KEY` 和 `DEEPSEEK_MODEL`。
+
+首次切换前停止 Java 和 Agent，在仓库根目录运行以下命令，然后按上节启动。切换保存在本机 `java-business-api/runtime/dev/config/knowledge.properties`，无需每次执行。恢复离线文档模式将命令末尾换成 `knowledge-offline`，并清除终端里额外导出的真实聊天配置。
 
 ```bash
-(cd agent && .venv/bin/dotenv -f .env run -- .venv/bin/python ../scripts/storefront_dev.py agent)
+agent/.venv/bin/python scripts/storefront_dev.py knowledge-live
 ```
 
-这条命令继续使用店铺开发的服务凭据和会话文件。`failover` 以 Qwen 为主、DeepSeek 为备，实际模型或查询 Embedding 调用可能计费。
+真实模式从 `agent/.env` 读取模型配置并开启调用日志。确认发布文档时会将文本分块发送至百炼生成向量。顾客问题可能用于查询向量，相关文档摘录和问题会发送给生成模型，故障转移时也可能发给 DeepSeek。上述操作可能计费。普通聊天、文档回答和 Embedding 各自按实际请求记账。开发 Embedding 沿用项目估算费率，使用独立本地账本，累计预留和结算上限 5 元、最多 1000 次请求，用量未知时停止新派发。该上限不覆盖聊天模型费用。
 
-店铺开发脚本在 `qwen` 和 `failover` 下默认启用模型调用日志，不继承终端里的通用 `AI_CALL_LOG_ENABLED`。如需关闭，请设置 `STOREFRONT_AI_CALL_LOG_ENABLED=false`。重启后核对终端输出 `AI_CALL_LOG_ENABLED=true`。健康检查只显示配置的提供方。关闭期间仍会统计运行段的调用次数，未投递的明细不会自动补录。
+打开 [Agent 健康检查](http://127.0.0.1:8000/health)，真实模式应有 `document_retrieval=store-live`、`document_answer=true`。健康检查只反映运行配置。核对供应商实际调用请查看管理员模型调用明细。
 
 点击「查订单」「查物流」直接查 Java，订单按钮卡片只保留在当前页面。输入框发送「查物流」通常会调用模型两次，先选工具，再根据 Java 回执答复。模型漏调或超时时，明确查询可由规则补齐。核对实际调用请查看模型调用日志与本轮工具事件。
 
@@ -253,9 +255,9 @@ docker compose up -d --wait --wait-timeout 120
 
 1. 坐席进入「本店语料 → 文档资料」，上传 TXT、Markdown、DOCX 或文字型 PDF，核对解析预览后确认发布。
 2. 状态变为「已发布」后，顾客在同店订单会话中询问文档中的具体内容，例如「耳机怎么保养？」。展开来源卡查看原文。空库不会自动导入演示政策。
-3. 本地原件保存在 `java-business-api/runtime/dev/storage/knowledge/`，索引位于 `agent/runtime/dev/knowledge-index/`。文档名、分类和商品编号等元数据应与实际资料一致。
+3. 本地原件保存在 `java-business-api/runtime/dev/storage/knowledge/`，离线索引位于 `agent/runtime/dev/knowledge-index/`，真实索引位于 `agent/runtime/dev/knowledge-live/`。文档名、分类和商品编号等元数据应与实际资料一致。
 
-该配置使用本地 BM25 词项检索和隔离测试向量。店铺检索要求词项命中，Java 按订单归属、发布状态和原文复核。返回可核对的摘录，未开启付费语义向量、模型生成知识结论或多跳补查。切换普通聊天为 `failover` 不会切换文档索引。其他模式与验收边界见[知识库实施记录](docs/KNOWLEDGE_RAG_REPORT.md)。
+离线模式使用 BM25 和隔离测试向量，须词项命中才展示摘录。真实模式使用语义向量和 BM25 混合检索，Java 核对店铺、订单归属和发布状态。模型基于核验后的文档作答，引用须逐字匹配并在返回前复核。切换模式不会自动重建旧索引，旧模式已发布的文档须在目标模式上传新版本并核对发布。两种模式都不开启多跳。其他模式与验收边界见[知识库实施记录](docs/KNOWLEDGE_RAG_REPORT.md)。
 
 ## 目录结构
 

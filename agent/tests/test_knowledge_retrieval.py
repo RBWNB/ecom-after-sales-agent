@@ -65,6 +65,46 @@ class KnowledgeRetrievalTest(unittest.IsolatedAsyncioTestCase):
         self.retriever=KnowledgeRetriever(self.temp.name,self.collection,VOCAB,FakeFAQ(),authority=self.authority,encoding=self.encoding)
         self.catalog=await self.authority.catalog();self.entities={'products':['A17'],'materials':[]}
 
+    async def test_storefront_live_target_with_offline_provider_responses(self):
+        """Exercise live wire types, real local Chroma and Java checks with no external API."""
+        import os
+        from unittest.mock import patch
+        import httpx
+        from after_sales_agent.knowledge_retrieval import shop_order
+        from after_sales_agent.shop_rag import StoreLiveTarget, EMBEDDING_URL
+        directory = Path(self.temp.name) / "isolated"
+        kinds = []
+
+        def respond(client, url, *, headers, json):
+            self.assertEqual(url, EMBEDDING_URL)
+            self.assertEqual(json["model"], "text-embedding-v4")
+            kinds.append(json["parameters"]["text_type"])
+            return httpx.Response(200, request=httpx.Request("POST", url), json={
+                "usage":{"total_tokens":10}, "output":{"embeddings":[{"embedding":[1.0] + [0.0]*1023}]}})
+
+        async def authority(version, kind):
+            return self.index_source
+
+        with patch.dict(os.environ, dict(STOREFRONT_DOCUMENT_RAG="true", KNOWLEDGE_INDEX_PATH=str(directory),
+                        DASHSCOPE_API_KEY="test-only", DASHSCOPE_EMBEDDING_URL=EMBEDDING_URL), clear=True), \
+                patch.object(httpx.Client, "post", respond):
+            target = StoreLiveTarget()
+            self.index_source["fingerprint"] = self.source["index_fingerprint"] = target.fingerprint
+            builder = KnowledgeIndexBuilder(directory, target.collection, authority, VOCAB, embedder=target, target=target)
+            await builder.run(IndexRequest(version_id=VERSION, lease_token=VERSION, fingerprint=target.fingerprint, action="BUILD"))
+            retriever = KnowledgeRetriever(directory, target.collection, VOCAB, FakeFAQ(), authority=self.authority,
+                                           encoding=self.encoding, target=target, embedder=target)
+            token = shop_order.set(("buyer", "order"))
+            try:
+                result = await retriever.search("如何打理", self.catalog, self.entities, include_context=True)
+                self.assertTrue(result["sources"])
+                self.assertIn("document", kinds)
+                self.assertEqual(kinds[-1], "query")
+                self.authority.deleted = True
+                self.assertFalse(await retriever.revalidate(result["contexts"], self.entities))
+            finally:
+                shop_order.reset(token)
+
     async def test_chinese_sku_units_rrf_and_one_parent_without_forcing_synthetic(self):
         result=await self.retriever.search('A17 怎么洗，长度72cm，含棉80%',self.catalog,self.entities)
         self.assertEqual(len(result['sources']),1)

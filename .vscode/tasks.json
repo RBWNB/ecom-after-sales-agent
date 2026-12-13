@@ -21,7 +21,7 @@
       "type": "process",
       "command": "${workspaceFolder}/agent/.venv/bin/python",
       "args": ["../scripts/storefront_dev.py", "agent"],
-      "options": { "cwd": "${workspaceFolder}/agent", "env": { "AGENT_MODEL_PROVIDER": "mock" } },
+      "options": { "cwd": "${workspaceFolder}/agent" },
       "problemMatcher": []
     },
     {

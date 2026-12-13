@@ -36,7 +36,7 @@
 
 1. 按 **⌘⇧P** 打开命令面板，输入并选择 **Tasks: Run Task**。也可从顶部菜单 **Terminal → Run Task…** 进入。
 2. 选择 **Storefront Dev · Web + Agent**。VS Code 会打开两个任务终端。只重启其中一个服务时，分别选择 **Storefront Dev · Web (5173)** 或 **Storefront Dev · Agent (8000)**。
-3. 前端终端出现 `http://127.0.0.1:5173/`，Agent 终端出现 `Uvicorn running on http://127.0.0.1:8000` 后，打开 [Agent 健康检查](http://127.0.0.1:8000/health)，确认返回 `status: ok`。`model_provider` 会显示当前 Agent 使用的模式，仓库提供的 VS Code 启动任务默认使用 `mock`。5173 的 API 请求由 Vite 转发到 Java 8080。
+3. 前端终端出现 `http://127.0.0.1:5173/`，Agent 终端出现 `Uvicorn running on http://127.0.0.1:8000` 后，打开 [Agent 健康检查](http://127.0.0.1:8000/health)，确认返回 `status: ok`。`model_provider` 会显示当前 Agent 使用的模式，VS Code 启动任务沿用本机[真实或离线模式](../README.md#店铺开发切换真实模型)。5173 的 API 请求由 Vite 转发到 Java 8080。
 
 ### 3. 在 IDEA 启动 Java
 
@@ -59,7 +59,7 @@
 2. 登录后会进入「我的订单」。在任一订单上点击「联系店铺客服」，再点击「选择照片」，确认预览后点击「发送照片」。刷新聊天窗口可核对图片是否仍能读取。
 3. 如需同时看坐席端，用另一个浏览器配置或无痕窗口登录 `qinghe-one` 或 `muchuan-one`。同一浏览器配置的多个普通标签页共享登录状态。
 
-聊天照片保存在 `java-business-api/runtime/dev/storage/chat-photos/`，Agent 会话保存在 `agent/runtime/dev/checkpoints.sqlite`。日常环境使用 Mock，FAQ 向量同步关闭。配置、口令、图片和会话均由 Git 忽略。
+聊天照片保存在 `java-business-api/runtime/dev/storage/chat-photos/`，Agent 会话保存在 `agent/runtime/dev/checkpoints.sqlite`。新安装默认 Mock，切换真实文档模式后自动加载 Agent 模型配置，FAQ 批量向量同步仍关闭。配置、口令、图片和会话均由 Git 忽略。
 
 商品图和头像默认保存在 `java-business-api/runtime/dev/storage/media/`。已有日常环境从旧版更新后，在仓库根目录执行 `python3 scripts/storefront_dev.py prepare`，再从 IDEA 重启 **AfterSalesApplication - Dev**。Flyway 会追加 V20，原账号仍可登录。坐席在「本店商品」展开商品后更新主图，也可通过顶部账号按钮编辑头像。顾客在「我的」更换头像，并可在本人订单及聊天中看到商品图。
 

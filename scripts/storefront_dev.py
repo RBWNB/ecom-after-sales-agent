@@ -97,9 +97,52 @@ def prepare():
     print(f"Java: {CONFIG.relative_to(ROOT)}; Agent: {AGENT.relative_to(ROOT)}; accounts: {SHARED.relative_to(ROOT)}")
 
 
+LIVE_PROPERTIES = """knowledge.index.mode=store-live
+knowledge.index.collection=shop_rag_live_v1
+knowledge.answer.enabled=true
+"""
+
+
+def live_settings():
+    """Only pass the storefront provider settings to the child process."""
+    from dotenv import dotenv_values
+    values = dotenv_values(ROOT / "agent/.env", interpolate=False)
+    provider = values.get("AGENT_MODEL_PROVIDER")
+    if provider not in ("qwen", "failover"):
+        raise SystemExit("真实文档问答需在 agent/.env 配置 qwen 或 failover")
+    required = ["DASHSCOPE_API_KEY", "QWEN_MODEL", "DASHSCOPE_BASE_URL", "DASHSCOPE_EMBEDDING_URL",
+                "FAQ_EMBEDDING_MODEL", "FAQ_EMBEDDING_DIMENSION"]
+    if provider == "failover":
+        required.extend(["DEEPSEEK_API_KEY", "DEEPSEEK_MODEL"])
+    for key in required:
+        if not values.get(key):
+            raise SystemExit(f"agent/.env 未配置 {key}")
+    if (values["FAQ_EMBEDDING_MODEL"], values["FAQ_EMBEDDING_DIMENSION"]) != ("text-embedding-v4", "1024"):
+        raise SystemExit("店铺真实文档索引要求 text-embedding-v4 / 1024")
+    if values["DASHSCOPE_EMBEDDING_URL"].rstrip("/") != "https://dashscope.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding":
+        raise SystemExit("店铺文档索引需要 DashScope 北京区 Embedding 地址")
+    return {key: values[key] for key in ["AGENT_MODEL_PROVIDER", *required]}
+
+
+def configure_knowledge(live):
+    """Switch the local Java and Agent index together without modifying documents."""
+    path = CONFIG / "knowledge.properties"
+    if path.exists() and path.read_text() not in ("", LIVE_PROPERTIES):
+        raise SystemExit("knowledge.properties 含自定义配置，请先核对")
+    if live:
+        live_settings()
+    private_write(path, LIVE_PROPERTIES if live else "")
+    print("已选择" + ("真实文档问答（可能计费）" if live else "离线文档检索") + "，请重启 Java 与 Agent")
+
+
 def run_agent():
     # Keep the default Mock startup isolated from cloud credentials.
-    model_provider = os.getenv("AGENT_MODEL_PROVIDER", "mock").strip().lower()
+    path = CONFIG / "knowledge.properties"
+    mode = path.read_text() if path.exists() else ""
+    if mode not in ("", LIVE_PROPERTIES):
+        raise SystemExit("请核对 knowledge.properties 与店铺启动器配置")
+    live = live_settings() if mode else {}
+    model_provider = live.get("AGENT_MODEL_PROVIDER", os.getenv("AGENT_MODEL_PROVIDER", "mock")).strip().lower()
     env = {key: os.environ[key] for key in ("HOME", "PATH", "TMPDIR", "LANG") if key in os.environ}
     env.update(
         PYTHONPATH=str(ROOT / "agent/src"),
@@ -138,6 +181,13 @@ def run_agent():
             DEEPSEEK_MODEL=os.getenv("DEEPSEEK_MODEL", "deepseek-flash"),
             DEEPSEEK_API_KEY=os.getenv("DEEPSEEK_API_KEY", ""),
         )
+    if live:
+        env.update(live)
+        env.update(KNOWLEDGE_INDEX_MODE="store-live", KNOWLEDGE_QUERY_MODE="store-live",
+                   KNOWLEDGE_INDEX_COLLECTION="shop_rag_live_v1", KNOWLEDGE_INDEX_PATH=str(AGENT / "knowledge-live"),
+                   STOREFRONT_DOCUMENT_RAG="true", FAQ_COLLECTION_NAME="storefront_dev_faq",
+                   AI_CALL_LOG_ENABLED="true")
+    print(f"Storefront documents: {env['KNOWLEDGE_QUERY_MODE']}", flush=True)
     print(f"Storefront Agent: provider={model_provider} AI_CALL_LOG_ENABLED={env.get('AI_CALL_LOG_ENABLED', 'false')}",
           flush=True)
     os.chdir(AGENT)
@@ -185,10 +235,12 @@ def seed():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "agent", "seed", "welcome"))
+    parser.add_argument("action", choices=("prepare", "agent", "seed", "welcome", "knowledge-live", "knowledge-offline"))
     parser.add_argument("--shop", help="已授权预生成导览的单个店铺编号")
     args = parser.parse_args()
     action = args.action
+    if action in ("knowledge-live", "knowledge-offline"):
+        return configure_knowledge(action == "knowledge-live")
     if action == "welcome":
         if not args.shop:
             parser.error("welcome requires --shop")

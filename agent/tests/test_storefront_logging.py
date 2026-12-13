@@ -2,6 +2,7 @@
 import json
 import os
 import runpy
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -18,6 +19,7 @@ class StorefrontLoggingTests(unittest.IsolatedAsyncioTestCase):
         run_agent = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/storefront_dev.py"))["run_agent"]
         with patch.dict(os.environ, {"AGENT_MODEL_PROVIDER": provider, "AI_CALL_LOG_ENABLED": "false",
                                      **options}, clear=True), patch.dict(run_agent.__globals__, {
+                "CONFIG": Path(self.enterContext(tempfile.TemporaryDirectory())),
                 "settings": lambda: {"internal_token": "x" * 32}
         }), patch("os.chdir"), patch("os.execve") as execute:
             run_agent()
@@ -58,6 +60,29 @@ class StorefrontLoggingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(env["KNOWLEDGE_QUERY_MODE"], "fake")
             self.assertEqual(env["KNOWLEDGE_INDEX_COLLECTION"], "knowledge_k2_verify_storefront_dev")
             self.assertTrue(env["KNOWLEDGE_INDEX_PATH"].endswith("/agent/runtime/dev/knowledge-index"))
+
+    def test_local_opt_in_forwards_only_model_settings(self):
+        script = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/storefront_dev.py"))
+        launch = script["run_agent"]
+        config = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (config / "knowledge.properties").write_text(script["LIVE_PROPERTIES"])
+        from after_sales_agent.knowledge_live import EMBEDDING_URL
+        values = dict(AGENT_MODEL_PROVIDER="failover", DASHSCOPE_API_KEY="test", QWEN_MODEL="test-primary",
+                      DEEPSEEK_API_KEY="test-secondary", DEEPSEEK_MODEL="test-backup", OSS_ACCESS_KEY_SECRET="unused",
+                      DASHSCOPE_BASE_URL="https://example.invalid", DASHSCOPE_EMBEDDING_URL=EMBEDDING_URL,
+                      FAQ_EMBEDDING_MODEL="text-embedding-v4", FAQ_EMBEDDING_DIMENSION="1024")
+        with patch.dict(launch.__globals__, {"CONFIG": config, "settings": lambda: {"internal_token": "x"*32}}), \
+                patch("dotenv.dotenv_values", return_value=values), patch("os.chdir"), patch("os.execve") as execute:
+            launch()
+            env = execute.call_args.args[2]
+            self.assertEqual(env["KNOWLEDGE_QUERY_MODE"], "store-live")
+            self.assertEqual(env["KNOWLEDGE_INDEX_COLLECTION"], "shop_rag_live_v1")
+            self.assertEqual(env["AGENT_MODEL_PROVIDER"], "failover")
+            self.assertEqual(env["QWEN_MODEL"], "test-primary")
+            self.assertNotIn("OSS_ACCESS_KEY_SECRET", env)
+            values["FAQ_EMBEDDING_DIMENSION"] = "768"
+            with self.assertRaises(SystemExit):
+                launch()
 
     def test_mock_and_explicit_opt_out(self):
         self.assertEqual(self.launch("qwen")["AI_CALL_LOG_ENABLED"], "true")

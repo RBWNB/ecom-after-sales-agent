@@ -120,7 +120,10 @@ async def lifespan(app: FastAPI):
                     if knowledge is not None and os.getenv('AFTER_SALES_CUSTOMER_ORDERS_ENABLED') != 'true':
                         options['knowledge_retriever']=knowledge
                     if os.getenv('KNOWLEDGE_QUERY_MODE')=='store-live' and knowledge is not None:
-                        options['shop_retriever']=knowledge
+                        if os.getenv("STOREFRONT_DOCUMENT_RAG") == "true":
+                            options["shop_documents"] = knowledge
+                        else:
+                            options['shop_retriever']=knowledge
                     elif knowledge is not None and os.getenv('KNOWLEDGE_QUERY_MODE') == 'fake' and os.getenv('AFTER_SALES_CUSTOMER_ORDERS_ENABLED') == 'true':
                         options['shop_documents'] = knowledge
                     graph = runtime.build_graph(adapter,saver,retriever,store,knowledge) if live else build_graph(adapter, saver, faq_retriever=retriever, session_store=store, **options)
@@ -171,6 +174,9 @@ async def store_error(request: Request, error: StoreError):
 @app.get("/health")
 async def health():
     result = {"status": "ok", "model_provider": getattr(app.state, "model_provider", "starting")}
+    if os.getenv("STOREFRONT_DOCUMENT_RAG") == "true" and getattr(app.state, "knowledge", None) is not None:
+        result.update(document_retrieval="store-live", document_answer=True,
+                      embedding_model=os.environ["FAQ_EMBEDDING_MODEL"])
     runtime = getattr(app.state, "acceptance_runtime", None)
     if runtime is not None:
         result["acceptance_mode"] = "offline-preparation" if runtime.offline else "live-acceptance"
@@ -387,7 +393,8 @@ async def search_shop_documents(request: ShopDocumentQuery):
 async def chat_stream(request: ChatRequest):
     runtime = getattr(app.state, "acceptance_runtime", None)
     from after_sales_agent.business_routing import resolve_business_plan
-    store_question = (os.getenv('KNOWLEDGE_QUERY_MODE')=='store-live' and app.state.knowledge is not None
+    store_question = (os.getenv('STOREFRONT_DOCUMENT_RAG') != 'true'
+                      and os.getenv('KNOWLEDGE_QUERY_MODE')=='store-live' and app.state.knowledge is not None
                       and not resolve_business_plan(request.message).required_business_tools
                       and not any(action in request.message for action in ('提交退款','帮我退款','发起退款','转人工','帮我投诉')))
     if request.order_lookup_only and (not request.thread_id or not (store_question or is_direct_fact_lookup(request.message))):
