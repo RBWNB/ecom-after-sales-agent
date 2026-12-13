@@ -111,6 +111,16 @@ def run_agent():
         AGENT_CHECKPOINT_DB=str(AGENT / "checkpoints.sqlite"),
         FAQ_CHROMA_PATH=str(AGENT / "chroma"),
         FAQ_INDEX_SYNC_ENABLED="false",
+        AFTER_SALES_CUSTOMER_ORDERS_ENABLED="true",
+        KNOWLEDGE_ENABLED="true",
+        KNOWLEDGE_SEARCH_ENABLED="true",
+        KNOWLEDGE_QUERY_MODE="fake",
+        KNOWLEDGE_INDEX_MODE="fake",
+        KNOWLEDGE_INDEX_COLLECTION="knowledge_k2_verify_storefront_dev",
+        KNOWLEDGE_INDEX_PATH=str(AGENT / "knowledge-index"),
+        KNOWLEDGE_TOKENIZER_PATH=str(AGENT / "tokenizers/cl100k_base.tiktoken"),
+        FAQ_COLLECTION_NAME="knowledge_k3_verify_faq_storefront_dev",
+        FAQ_EMBEDDING_MODEL="fake-knowledge-v1",
         ANONYMIZED_TELEMETRY="False",
     )
     if model_provider in ("qwen", "failover"):

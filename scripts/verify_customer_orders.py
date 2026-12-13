@@ -88,6 +88,15 @@ def verify_shop_documents(staff, lin, zhou, live=False, *, publish_only=False):
     for buyer, order, row, expected in ((lin,"QH12050318",a,"蓝色"),(zhou,"MC12010999",b,"绿色")):
         cards = search(buyer,order).raise_for_status().json()["sources"]
         assert cards and all(c["version_id"]==row["version_id"] and expected in c["quote"] for c in cards), cards
+        headers = {"X-After-Sales-Order": order}
+        thread = buyer.post("/api/agent/sessions", headers=headers).raise_for_status().json()["thread_id"]
+        reply = buyer.post("/api/agent/chat", headers=headers, timeout=30,
+                           json={"thread_id":thread, "message":"本店的维护政策是什么？"}).raise_for_status()
+        events = [json.loads(line[5:]) for line in reply.text.splitlines() if line.startswith("data:")]
+        citations = next(e for e in events if e.get("type") == "assistant_message")["citations"]
+        assert citations and all(expected in c["quote"] for c in citations)
+        unrelated = buyer.post("/api/customer/orders/"+order+"/documents/search", json={"message":"天文望远镜"})
+        assert not unrelated.raise_for_status().json()["sources"]
     assert search(zhou,"QH12050318").status_code == 404
     peer.delete(base+"qinghe/documents/"+a["document_id"]).raise_for_status()
     assert not search(lin,"QH12050318").raise_for_status().json()["sources"]

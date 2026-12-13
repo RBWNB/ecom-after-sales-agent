@@ -238,6 +238,11 @@ class KnowledgeRetriever:
             async def lexical_lane():
                 return await asyncio.to_thread(self.lexical,query,catalog,[] if shop_order.get() else await self.faq_sources())
             lanes=await asyncio.gather(vector_lane(),lexical_lane())
+            # Hash-based test vectors carry no semantic signal. Require a lexical hit
+            # before a storefront document can be shown to a buyer.
+            if shop_order.get() and self.target is None:
+                matched = {(r['version_id'], r['chunk_id']) for r in lanes[1]}
+                lanes[0] = [r for r in lanes[0] if (r['version_id'], r['chunk_id']) in matched]
             admitted=await asyncio.gather(*(self.admit(lane,entities) for lane in lanes))
             fused=rrf(admitted)
             if evidence_allowance is not None: fused=evidence_allowance.admit(fused)

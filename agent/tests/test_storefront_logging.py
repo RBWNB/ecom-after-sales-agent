@@ -48,6 +48,17 @@ class StorefrontLoggingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len({row["call_id"] for row in calls}), 2)
         self.assertTrue(all(row["input_tokens"] is None for row in calls))
 
+    def test_development_documents_use_the_same_offline_index_for_all_chat_providers(self):
+        for provider in ("mock", "failover", "qwen"):
+            env = self.launch(provider, KNOWLEDGE_LIVE_ENABLED="true", KNOWLEDGE_INDEX_MODE="store-live")
+            self.assertNotIn("KNOWLEDGE_LIVE_ENABLED", env)
+            for flag in ("AFTER_SALES_CUSTOMER_ORDERS_ENABLED", "KNOWLEDGE_ENABLED", "KNOWLEDGE_SEARCH_ENABLED"):
+                self.assertEqual(env[flag], "true")
+            self.assertEqual(env["KNOWLEDGE_INDEX_MODE"], "fake")
+            self.assertEqual(env["KNOWLEDGE_QUERY_MODE"], "fake")
+            self.assertEqual(env["KNOWLEDGE_INDEX_COLLECTION"], "knowledge_k2_verify_storefront_dev")
+            self.assertTrue(env["KNOWLEDGE_INDEX_PATH"].endswith("/agent/runtime/dev/knowledge-index"))
+
     def test_mock_and_explicit_opt_out(self):
         self.assertEqual(self.launch("qwen")["AI_CALL_LOG_ENABLED"], "true")
         self.assertEqual(self.launch("mock").get("AI_CALL_LOG_ENABLED", "false"), "false")

@@ -22,7 +22,7 @@
 - 「我的订单」：按订单进入对应店铺客服，物流轨迹卡片、可读订单号一目了然，离开后可从「客服消息」恢复会话
 - 多轮对话与订单 / 物流查询，会话历史刷新和重启后可恢复
 - FAQ 政策问答：RAG 检索 + 证据支持度分级 + 原文引用
-- 文档知识问答：混合召回 + 来源卡原文引用 + 追问，受控多跳跨文档推理逐结论核验（能力默认关闭）
+- 文档知识问答：混合召回 + 来源卡原文引用 + 追问，受控多跳跨文档推理逐结论核验（店铺开发开启单轮检索，默认关闭多跳）
 - 退款预检 → 草稿确认（HITL）→ 幂等提交，金额由服务端计算，客户只能改原因和备注
 - 明确投诉自动建单，支持"退款并投诉"组合诉求，确认后返回双回执
 - 会话内申请转人工，同店坐席共享等待队列；聊天中可发送一张私有照片（JPEG / PNG / WebP，≤5 MiB），接入的坐席可见，图片不进入模型
@@ -124,6 +124,13 @@ python3 scripts/s7.py up --infrastructure-only
 ```
 
 仅首次安装或确实需要重新生成配置时，在仓库根目录执行 `python3 scripts/storefront_dev.py prepare`。已有迁移数据无需重新 prepare 或 seed。旧版工作区请先按[迁移说明](docs/STOREFRONT_DEV_GUIDE.md#本地目录迁移)处理，避免空白配置或新会话文件。
+
+店铺开发默认启用[文档管理与单轮检索](#文档知识能力开关)。新机器首次启动前，在仓库根目录准备本地分词器和禁网解析镜像。已有这两项资源时可跳过。
+
+```bash
+python3 scripts/prepare-knowledge-tokenizer.py
+bash scripts/build-knowledge-parser.sh
+```
 
 **命令行启动**。以下每条命令分别在仓库根目录的独立终端运行。Java 使用 Maven 默认缓存，`dev` 同时启用 `business-mysql`，从 Java 模块内导入本地配置。
 
@@ -242,7 +249,13 @@ docker compose up -d --wait --wait-timeout 120
 
 ## 文档知识能力开关
 
-文档知识能力默认关闭，索引发布、检索回答、多跳补查各有独立开关：Java 侧 `knowledge.enabled` / `knowledge.answer.enabled` / `knowledge.multihop.enabled` 与 Agent 侧 `KNOWLEDGE_ANSWER_ENABLED` / `KNOWLEDGE_MULTIHOP_ENABLED` 须两端一致，且要求登录模式。关闭回答时保留单轮来源卡，关闭多跳时仍可单轮核验；索引"已发布"不等于可回答。当前回答路径只允许 Mock，真实模型调用须另行授权，不能靠打开开关启动付费调用。配置与验收边界见[知识库实施记录](docs/KNOWLEDGE_RAG_REPORT.md)。
+店铺开发使用 Java `dev` 和 `scripts/storefront_dev.py agent`，默认打开文档管理、索引发布和按订单所属店铺检索。首次变更配置后重启两端，坐席重新登录以刷新权限信息。其他部署仍须单独配置。
+
+1. 坐席进入「本店语料 → 文档资料」，上传 TXT、Markdown、DOCX 或文字型 PDF，核对解析预览后确认发布。
+2. 状态变为「已发布」后，顾客在同店订单会话中询问文档中的具体内容，例如「耳机怎么保养？」。展开来源卡查看原文。空库不会自动导入演示政策。
+3. 本地原件保存在 `java-business-api/runtime/dev/storage/knowledge/`，索引位于 `agent/runtime/dev/knowledge-index/`。文档名、分类和商品编号等元数据应与实际资料一致。
+
+该配置使用本地 BM25 词项检索和隔离测试向量。店铺检索要求词项命中，Java 按订单归属、发布状态和原文复核。返回可核对的摘录，未开启付费语义向量、模型生成知识结论或多跳补查。切换普通聊天为 `failover` 不会切换文档索引。其他模式与验收边界见[知识库实施记录](docs/KNOWLEDGE_RAG_REPORT.md)。
 
 ## 目录结构
 

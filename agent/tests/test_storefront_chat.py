@@ -34,6 +34,29 @@ class StorefrontChatTests(unittest.IsolatedAsyncioTestCase):
              "user_id": "buyer", "turn_id": query, "task_id": query, "final_answer": ""},
             {"configurable": {"thread_id": "test"}})
 
+    async def test_shop_document_scope_and_chat_fallback(self):
+        from after_sales_agent.knowledge_retrieval import shop_order
+        library = AsyncMock()
+
+        async def catalog():
+            self.assertEqual(shop_order.get(), ("buyer", ORDER))
+            return {"items": [], "intent_terms": ["保养"]}
+
+        library.authority.catalog.side_effect = catalog
+        library.search.return_value = {"sources": [], "omitted": False}
+        self.graph = build_graph(self.adapter, MemorySaver(), business_client_factory=self.java.client,
+                                 shop_documents=library)
+        await self.chat("你好", response("你好呀！"))
+        library.authority.catalog.assert_not_awaited()
+        result = await self.chat("耳机怎么保养？")
+        self.assertTrue(result["knowledge_handled"])
+        self.assertFalse(result["events"][-1]["citations"])
+        library.search.assert_awaited_once()
+        self.assertIsNone(shop_order.get())
+        await self.chat("帮我瞧瞧这个包裹", response(tool="query_logistics"), response("{结果}"))
+        self.assertEqual(len(self.java.requests), 2)
+        library.search.assert_awaited_once()
+
     async def test_greeting_then_read(self):
         greeting = await self.chat("你好", response("你好呀，今天有什么想问的？"))
         self.assertEqual(greeting["final_answer"], "你好呀，今天有什么想问的？")

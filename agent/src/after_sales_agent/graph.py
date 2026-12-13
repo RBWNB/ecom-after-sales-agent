@@ -266,6 +266,7 @@ def build_graph(
     knowledge_answer_enabled: bool | None = None,
     knowledge_multihop_enabled: bool | None = None,
     shop_retriever: Any = None,
+    shop_documents: Any = None,
 ):
     answers = os.getenv('KNOWLEDGE_ANSWER_ENABLED','false')=='true' if knowledge_answer_enabled is None else knowledge_answer_enabled
     hops = os.getenv('KNOWLEDGE_MULTIHOP_ENABLED','false')=='true' if knowledge_multihop_enabled is None else knowledge_multihop_enabled
@@ -290,19 +291,20 @@ def build_graph(
         messages, summary = compact(history, state.get("memory_summary"))
         return {"messages": Overwrite(messages), "memory_summary": summary, "schema_version": 2}
 
-    async def knowledge_node(state: AgentState) -> dict[str, Any]:
+    async def knowledge_node(state: AgentState, *, library=knowledge_retriever) -> dict[str, Any]:
         query=_planning_query(state)
         business=resolve_business_plan(query)
         mixed=bool(business.required_business_tools or business.user_requested_human)
         base={"knowledge_handled":False,"knowledge_entities":{}}
         events=[]
         async def retrieve():
-            catalog=await knowledge_retriever.authority.catalog()
+            catalog=await library.authority.catalog()
             entities=resolve_entities(query,catalog,state.get("knowledge_entities"))
-            if not entities['intended']: return None,entities
+            if not entities['intended'] and not (shop_documents is not None and library is shop_documents and business.faq_query_required):
+                return None,entities
             events.append(_event('knowledge_search_started',schema=1,round=1,subquery_count=1,summary='正在检索已发布资料'))
             if entities['question']: return {'status':'clarification','sources':[],'tokens':0},entities
-            result=await knowledge_retriever.search(query,catalog,entities)
+            result=await library.search(query,catalog,entities)
             result['status']='budget_limited' if result['omitted'] else 'verified_sources' if result['sources'] else 'no_sources'
             return result,entities
         try:
@@ -1250,13 +1252,15 @@ def build_graph(
                 return "route_plan"
             if adapter.provider != "mock" and (
                 shop_chat.GREETING.fullmatch(query.strip()) or shop_chat.required_reads(query)
-                or not shop_retriever and not resolve_business_plan(query).faq_query_required
+                or not shop_retriever and shop_documents is None and not resolve_business_plan(query).faq_query_required
             ):
                 return "store_chat"
             if is_direct_fact_lookup(query):
                 return "route_plan"
             if shop_retriever:
                 return "shop_knowledge"
+            if shop_documents is not None and not shop_chat.GREETING.fullmatch(query.strip()):
+                return "store_documents"
             return "store_question"
         if shop_retriever and order_lookup_only.get() and not is_direct_fact_lookup(_planning_query(state)):
             return "shop_knowledge"
@@ -1281,6 +1285,22 @@ def build_graph(
     graph.add_edge("store_question",END)
     starts={"approval":"approval","memory":"memory","route_plan":"route_plan","store_question":"store_question"}
     starts["store_chat"] = "store_chat"
+    if shop_documents is not None:
+        from after_sales_agent.knowledge_retrieval import shop_order
+
+        async def store_documents(state):
+            # Bind all catalogue reads and final quote checks to this customer's order.
+            scope = shop_order.set((state["user_id"], state["order_id"]))
+            try:
+                return await knowledge_node(state, library=shop_documents)
+            finally:
+                shop_order.reset(scope)
+
+        fallback = "store_question" if adapter.provider == "mock" else "store_chat"
+        graph.add_node("store_documents", store_documents)
+        starts["store_documents"] = "store_documents"
+        graph.add_conditional_edges("store_documents", lambda state: END if state["knowledge_handled"] else fallback,
+                                    {END: END, fallback: fallback})
     if shop_retriever:
         from after_sales_agent.shop_rag import ShopClarification, answer as shop_answer
         async def shop_node(state):

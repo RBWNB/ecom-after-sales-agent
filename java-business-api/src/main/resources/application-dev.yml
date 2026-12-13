@@ -2,3 +2,14 @@
 spring:
   config:
     import: file:./runtime/dev/config/java.properties
+
+# Storefront development uses an isolated offline index, never the paid evaluation target.
+knowledge:
+  enabled: true
+  index:
+    enabled: true
+    mode: fake
+    collection: knowledge_k2_verify_storefront_dev
+  search:
+    enabled: true
+    intent-terms: 资料,说明,材料,规格,参数,政策,保养,清洁,维护,使用,质保,保修,退换,运费,尺寸,材质,安装,配对,连接,充电

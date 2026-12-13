@@ -153,7 +153,7 @@ onBeforeUnmount(() => { disposed = true; controller.abort(); clearInterval(timer
     <ShopFaqs v-if="staff && tab === 'faq'" :shop="shop"/>
     <FaqMaintenance v-else-if="tab === 'faq'" />
     <section v-else class="knowledge-workspace" aria-label="店铺文档资料">
-      <div class="faq-intro"><div><h1>文档资料</h1><p>上传说明书或售后政策，核对解析内容后发布索引。文档检索和回答需单独启用。</p></div></div>
+      <div class="faq-intro"><div><h1>文档资料</h1><p>上传说明书或售后政策，核对解析内容后确认发布。只有已发布的版本可供检索。</p></div></div>
       <p v-if="error" class="conversation-notice error-notice" role="alert">{{ error }}</p>
       <p v-if="notice" class="conversation-notice" role="status">{{ notice }}</p>
       <section v-if="staff && !enabled" class="panel portal-card docs-state">

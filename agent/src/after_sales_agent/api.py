@@ -121,6 +121,8 @@ async def lifespan(app: FastAPI):
                         options['knowledge_retriever']=knowledge
                     if os.getenv('KNOWLEDGE_QUERY_MODE')=='store-live' and knowledge is not None:
                         options['shop_retriever']=knowledge
+                    elif knowledge is not None and os.getenv('KNOWLEDGE_QUERY_MODE') == 'fake' and os.getenv('AFTER_SALES_CUSTOMER_ORDERS_ENABLED') == 'true':
+                        options['shop_documents'] = knowledge
                     graph = runtime.build_graph(adapter,saver,retriever,store,knowledge) if live else build_graph(adapter, saver, faq_retriever=retriever, session_store=store, **options)
                     java_api = os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/")
                     async def preview_status(payload):

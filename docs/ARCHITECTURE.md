@@ -379,3 +379,7 @@ Java 根据登录身份列出 `GET /api/customer/orders`。打开订单时用请
 Java 在 `java-business-api/` 启动，Spring 的 `dev` 配置组启用 `business-mysql`，必须导入模块内 `runtime/dev/config/java.properties`。本地图片和文档原件目录归 Java 管理。Agent 的会话、分词器和本地索引归 `agent/runtime/dev/`，Web 的可选 Node 与浏览器工具归 `web/runtime/`。
 
 店铺开发沿用 `after_sales_storefront_dev`，跨服务身份文件在 `infra/local/`。共享容器配置在 `infra/dev/demo/`。已迁移机器保留旧挂载入口。MySQL 健康探针只检查认证与查询，业务库可用性需单独验证。普通店铺启动不切换文档、索引同步或模型开关。详见[开发指南](STOREFRONT_DEV_GUIDE.md#本地目录迁移)。
+
+### 店铺开发文档检索（2026-12-13）
+
+Java 的 dev 配置组开启文档、索引与搜索。店铺 Agent 启动器使用独立的 `knowledge_k2_verify_storefront_dev` 集合，解析与分块沿用现有实现。店铺聊天中的资料问题和订单文档查询接口共用单轮检索器。订单上下文覆盖目录读取、候选核验及返回前复核。离线测试向量不能独立产生来源，要求 BM25 词项命中。资料无依据时不生成政策结论。普通聊天的 failover、受控付费检索和多跳回答保持各自边界。开发库不自动导入资料，发布流程见 [README](../README.md#文档知识能力开关)。
