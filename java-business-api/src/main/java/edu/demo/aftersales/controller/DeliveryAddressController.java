@@ -3,6 +3,7 @@ package edu.demo.aftersales.controller;
 import edu.demo.aftersales.config.PortalAccessFilter;
 import edu.demo.aftersales.entity.PortalAccount;
 import edu.demo.aftersales.service.business.DeliveryAddresses;
+import edu.demo.aftersales.service.business.SimulatedShipping;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.util.List;
@@ -26,14 +27,23 @@ import reactor.core.scheduler.Scheduler;
 public class DeliveryAddressController {
     private final DeliveryAddresses addresses;
     private final Scheduler scheduler;
+    private final SimulatedShipping shipping;
     private final WebClient agent;
 
-    public DeliveryAddressController(DeliveryAddresses addresses, Scheduler jdbcBlockingScheduler, WebClient agentWebClient) {
+    public DeliveryAddressController(DeliveryAddresses addresses, Scheduler jdbcBlockingScheduler, WebClient agentWebClient, SimulatedShipping shipping) {
+        this.shipping = shipping;
         this.addresses = addresses;
         this.scheduler = jdbcBlockingScheduler;
         this.agent = agentWebClient;
     }
 
+
+    @PostMapping("/api/customer/orders/{order}/shipping/{action:receive|stall|resume}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public Mono<Void> shipping(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
+                               @PathVariable String order, @PathVariable String action) {
+        return Mono.<Void>fromRunnable(() -> shipping.act(actor.customerId(), order, action)).subscribeOn(scheduler);
+    }
 
     /** 收货点申请绑定到已核验的订单会话。 */
     public record Apply(@NotNull Integer stop, @NotBlank @Size(max=80) String threadId) {}

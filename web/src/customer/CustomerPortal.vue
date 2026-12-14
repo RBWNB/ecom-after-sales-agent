@@ -13,7 +13,7 @@ import keyboard from '../../prototype/customer/photos/keyboard.jpg'
 import lamp from '../../prototype/customer/photos/lamp.jpg'
 
 const photos = { earbuds, keyboard, lamp }
-const labels = { DELIVERED: '已签收', WAITING_FOR_DELIVERY: '待收货', CANCELLED: '已取消' }
+const labels = { WAITING_FOR_SHIPMENT:'待发货', REFUNDED:'已退款', DELIVERED: '已签收', WAITING_FOR_DELIVERY: '待收货', CANCELLED: '已取消' }
 const navigation = [
   { id: 'mall', label: '商城', icon: Shop },
   { id: 'cart', label: '购物车', icon: ShoppingCart },
@@ -103,6 +103,7 @@ function route() {
   hash.value = location.hash.slice(1)
   if (ready.value) {
     refreshHistory()
+    if (tab.value === 'orders') syncOrders()
     if (['cart', 'mall', 'me'].includes(tab.value)) refreshCart()
   }
 }
@@ -114,29 +115,51 @@ async function logout() {
   try { await portalRequest('/api/auth/logout', { method: 'POST' }); signIn() }
   catch (e) { error.value = e.message }
 }
+let orderVersion = 0, timer
+async function refreshOrders() {
+    const version = ++orderVersion
+    const rows = await portalRequest('/api/customer/orders')
+    if (version !== orderVersion) return
+    orders.value = rows.map(o => ({
+      id: o.order_id, shopRegistered: !!o.shop_id, shop: o.shop_id || 'legacy/' + o.order_id, shopName: o.shop_name || '历史订单（店铺未登记）',
+      name: o.item_name, quantity: o.quantity, price: o.amount, status: labels[o.order_status] || o.order_status, variant: o.variant || '',
+      date: o.paid_date, day: o.paid_date,
+      simulated: !!o.simulated, returned: !!o.returned, refundPending: !!o.refund_pending,
+      shipment: o.logistics_status ? {order_id:o.order_id, simulated:!!o.simulated, logistics_status:o.logistics_status,
+        last_event_summary:o.last_event_summary, last_event_at:o.last_event_at} : null,
+      photo: account.value.media_enabled && o.image_id
+        ? '/api/customer/orders/' + encodeURIComponent(o.order_id) + '/image?v=' + encodeURIComponent(o.image_id) : '',
+      photoFallback: photos[o.photo_key],
+    }))
+}
+
+const shippingError = ref('')
+async function syncOrders() {
+  try {
+    await refreshOrders()
+    shippingError.value = ''
+  } catch {
+    shippingError.value = '订单进度暂时无法同步，请刷新重试。'
+  }
+}
 async function load() {
   error.value = ''
   try {
     account.value = await portalRequest('/api/auth/me')
     if (!account.value.customer_orders_enabled) return signIn()
     refreshCart()
-    const rows = await portalRequest('/api/customer/orders')
-    orders.value = rows.map(o => ({
-      id: o.order_id, shopRegistered: !!o.shop_id, shop: o.shop_id || 'legacy/' + o.order_id, shopName: o.shop_name || '历史订单（店铺未登记）',
-      name: o.item_name, quantity: o.quantity, price: o.amount, status: labels[o.order_status] || o.order_status, variant: o.variant || '',
-      date: o.paid_date, day: o.paid_date,
-      shipment: o.logistics_status ? {order_id:o.order_id, logistics_status:o.logistics_status,
-        last_event_summary:o.last_event_summary, last_event_at:o.last_event_at} : null,
-      photo: account.value.media_enabled && o.image_id
-        ? '/api/customer/orders/' + encodeURIComponent(o.order_id) + '/image?v=' + encodeURIComponent(o.image_id) : '',
-      photoFallback: photos[o.photo_key],
-    }))
+    await refreshOrders()
     ready.value = true
     await refreshHistory()
   } catch (e) { error.value = e.message }
 }
-onMounted(() => { window.addEventListener('hashchange', route); window.addEventListener(SESSION_ENDED, signIn); load() })
-onBeforeUnmount(() => { window.removeEventListener('hashchange', route); window.removeEventListener(SESSION_ENDED, signIn) })
+onMounted(() => {
+  timer = setInterval(() => {
+    if (!document.hidden && tab.value === 'orders' && orders.value.some(o =>
+      o.simulated && !o.returned && o.shipment?.logistics_status !== 'DELIVERED')) syncOrders()
+  }, 5000)
+  window.addEventListener('hashchange', route); window.addEventListener(SESSION_ENDED, signIn); load() })
+onBeforeUnmount(() => { clearInterval(timer); window.removeEventListener('hashchange', route); window.removeEventListener(SESSION_ENDED, signIn) })
 </script>
 <template>
   <header class="masthead">
@@ -159,7 +182,7 @@ onBeforeUnmount(() => { window.removeEventListener('hashchange', route); window.
       :failed="cartFailed" :photos="photos" :media="account.media_enabled" :notice="notice" @refresh="refreshCart" @update="updateCart" />
     <CustomerOrderChat v-else-if="active" :key="hash" :shop-mode="account.shop_mode" :order="active" :shop="shops[active.shop]" :shop-orders="orders.filter(o => o.shop === active.shop)" :thread="thread" @choose="choose" @refresh="refreshHistory" />
     <main v-else-if="hash.startsWith('chat/')" class="empty"><h1>未找到本人订单</h1><a class="contact" href="#orders">返回我的订单</a></main>
-    <OrderDirectory v-else-if="tab === 'orders'" :notice="notice" :orders="orders" :shops="shops" @choose="choose" />
+    <OrderDirectory v-else-if="tab === 'orders'" :notice="shippingError || notice" @refresh="syncOrders" :orders="orders" :shops="shops" @choose="choose" />
     <main v-else-if="tab === 'messages'" class="workspace"><div class="page-heading"><h1>客服消息</h1></div>
       <p v-if="historyError" role="alert">{{ historyError }} <button class="secondary" @click="refreshHistory">重新读取</button></p>
       <section class="list-panel"><button v-for="c in contacts" :key="c.order.shop" class="contact-row" @click="choose(c.order,c.thread_id)"><span class="seal large" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span><span class="row-copy"><strong>{{ c.order.shopName }}</strong><small>{{ c.order.name }} · {{ c.title }}</small></span><ArrowRight /></button>

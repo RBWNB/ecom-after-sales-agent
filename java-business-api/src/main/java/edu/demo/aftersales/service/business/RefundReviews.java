@@ -202,10 +202,33 @@ public class RefundReviews {
             jdbc.update("update refund_application set application_status=?,updated_at=utc_timestamp(6) where refund_id=?",
                     status, id);
         }
+        if ("APPROVED".equals(status)) {
+            returnBalance(value(review, "order_id"), customer);
+        }
         record(review, action.toUpperCase(java.util.Locale.ROOT), status, actor.id(), note, checks, key);
         var result = Map.<String, Object>of("refund_id", id, "status", status, "version", version + 1);
         receipts.save(customer, "DECIDE_REFUND_REVIEW", key, hash, result);
         return result;
+    }
+
+    // 已持有订单锁，入账、终止履约、审核记录及幂等回执必须同事务提交。
+    private void returnBalance(String order, String customer) {
+        var debit = jdbc.queryForObject("select wallet_debit from order_main where order_id=? for update",
+                java.math.BigDecimal.class, order);
+        if (debit == null) return;
+        if (jdbc.update("""
+                update order_main set wallet_returned_at=utc_timestamp(6),shipment_due_at=null,
+                    order_status='REFUNDED',updated_at=utc_timestamp(6)
+                where order_id=? and customer_id=? and wallet_returned_at is null and wallet_debit=paid_amount
+                """, order, customer) != 1) throw conflict("模拟扣款与订单不一致或已退回");
+        if (jdbc.update("""
+                update user_customer set simulated_balance=simulated_balance+?
+                where customer_id=? and simulated_balance<=9999999999.99-?
+                """, debit, customer, debit) != 1) throw conflict("余额超出范围，审核未提交");
+        jdbc.update("""
+                update order_logistics set logistics_status='CANCELLED',last_event_at=utc_timestamp(6),
+                    updated_at=utc_timestamp(6),last_event_summary='模拟退款已退回余额，配送已终止' where order_id=?
+                """, order);
     }
 
     Map<String, Object> read(String id, boolean lock) {

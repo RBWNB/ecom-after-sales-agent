@@ -201,7 +201,10 @@ public class PortalAccounts {
                 SELECT o.order_id, o.item_name, CAST(o.paid_amount AS CHAR) AS amount, o.order_status,
                        DATE_FORMAT(o.paid_at, '%Y-%m-%d') AS paid_date,
                        s.shop_id, s.display_name AS shop_name, o.variant, o.photo_key, o.quantity,
-                       p.image_asset_id AS image_id,
+                       p.image_asset_id AS image_id, o.wallet_debit IS NOT NULL AS simulated,
+                       o.wallet_returned_at IS NOT NULL AS returned,
+                       EXISTS(SELECT 1 FROM refund_application r WHERE r.order_id=o.order_id
+                           AND r.application_status='PENDING') AS refund_pending,
                        l.logistics_status, l.last_event_summary,
                        DATE_FORMAT(l.last_event_at, '%Y-%m-%dT%H:%i:%sZ') AS last_event_at
                   FROM order_main o

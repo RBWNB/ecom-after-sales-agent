@@ -29,7 +29,7 @@ public class DeliveryAddresses {
 
     private Map<String,Object> order(String id, String owner, boolean lock) {
         String query = """
-                select o.delivery_stop,o.order_id,o.order_status,l.logistics_status,l.last_event_summary,
+                select o.wallet_debit is not null as simulated,o.delivery_stop,o.order_id,o.order_status,l.logistics_status,l.last_event_summary,
                        date_format(l.last_event_at,'%Y-%m-%dT%H:%i:%sZ') last_event_at
                 from order_main o
                 left join order_logistics l using(order_id) where o.shop_id is not null and o.order_id=?

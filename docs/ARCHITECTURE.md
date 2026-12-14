@@ -81,11 +81,11 @@ flowchart LR
 
 Web 入口 [Portal.vue](../web/src/Portal.vue) 用 Vue 实现「有应」登录页，沿用顾客与坐席端的暖白底、砖红主色。表单按系统偏好切换深浅色，口令可临时显示，提交时恢复遮挡。各角色页使用同一透明方形标志，门户和顾客入口都声明 32px PNG favicon。
 
-`AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8–V23。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。默认演示入口仍使用独立的固定身份与 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
+`AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8–V24。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。默认演示入口仍使用独立的固定身份与 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
 
 登录页默认使用 SLIDER 滑块拼图。Java 提供匿名的 `POST /api/auth/captcha/generate` 和 `/api/auth/captcha/check`，两者仍要求 `X-After-Sales-Request`；校验成功后签发 120 秒一次性 ticket，登录接口在密码校验前消费 ticket。挑战数据和 ticket 由 `after-sales.auth.captcha.store=local|redis` 选择存储；S7 手动模式使用 Redis，C89 全栈回放显式关闭。Redis 异常按 fail-closed 返回 503；Sa-Token 会话仍在 Java 内存，不构成多实例会话共享。[实施记录](CAPTCHA_REPORT.md)
 
-MySQL 迁移集中在一个 [db/migrations.sql](../java-business-api/src/main/resources/db/migrations.sql)。Flyway 按分段标记读取 SQL 正文，以原迁移名分别解析、校验和执行。每版的中文说明放在段外。演示和持久化冒烟模式读取 V1–V7，Sa-Token 业务模式额外读取 V8–V23，已有库可按原历史升级。新增迁移应追加新段，并使用 `base` 或 `portal` 标明模式。
+MySQL 迁移集中在一个 [db/migrations.sql](../java-business-api/src/main/resources/db/migrations.sql)。Flyway 按分段标记读取 SQL 正文，以原迁移名分别解析、校验和执行。每版的中文说明放在段外。演示和持久化冒烟模式读取 V1–V7，Sa-Token 业务模式额外读取 V8–V24，已有库可按原历史升级。新增迁移应追加新段，并使用 `base` 或 `portal` 标明模式。
 
 ### 登录模式的业务表合并（V22）
 
@@ -99,6 +99,12 @@ MySQL 迁移集中在一个 [db/migrations.sql](../java-business-api/src/main/re
 | `refund_review_preview` | `refund_preview` | 普通预检无绑定。绑定预检须保留版本，且只能指向人工表单或补充审核中的一个。 |
 
 物流快照、退款修订、审核历史、工单历史和回执继续独立维护。固定身份模式 V1–V7 不依赖合并字段。V22 表名仅用于追溯迁移，当前登录模式请查下表。
+
+### 模拟配送与退款入账（V24）
+
+登录模式仅在 `order_main` 增加模拟扣款、退回时间和下一次配送时间。Java 在 JDBC 调度器上按到期时间分批锁定订单，跳过已加锁行，按物流节点更新订单与物流。顾客操作按身份和订单加锁校验。暂停运输按真实 UTC 记录停滞起点，不修改 72 小时门槛。
+
+审核通过在原裁决事务中核对扣款、实付和本次确认金额，写入唯一退回时间，原子增加 `user_customer.simulated_balance` 并终止配送。重放沿用审核回执。无扣款快照的旧订单不入账，退回失败会回滚本次审核。固定身份模式保持 V1–V7。
 
 ### 登录模式表名与注释（V23）
 

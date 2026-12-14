@@ -126,7 +126,7 @@ def exercise_workflows(stack, node, browser_env):
     credentials = {"PORTAL_ADMIN_PASSWORD": admin_password, "PORTAL_OPERATOR_PASSWORD": operator,
         "PORTAL_A_PASSWORD": customer_a, "PORTAL_B_PASSWORD": customer_b, "PORTAL_EMPTY_PASSWORD": empty}
     first_migrations = stack.sql(MIGRATIONS)
-    assert [row.split()[0] for row in first_migrations.splitlines()] == [str(n) for n in range(1, 24)]
+    assert [row.split()[0] for row in first_migrations.splitlines()] == [str(n) for n in range(1, 25)]
     seeded = json.loads(stack.seed(capture=True))
     assert seeded == json.loads(stack.seed(capture=True)) and len(seeded["items"]) == 6
     with ExitStack() as clients:
@@ -268,7 +268,7 @@ def verify_upgrade(upgraded, port, tag):
         docker("stop", f"{upgraded.project}-v7")
     upgraded.up()
     final = upgraded.sql(MIGRATIONS).splitlines()
-    assert final[:7] == initial.splitlines() and [row.split()[0] for row in final[7:]] == [str(n) for n in range(8, 24)]
+    assert final[:7] == initial.splitlines() and [row.split()[0] for row in final[7:]] == [str(n) for n in range(8, 25)]
     assert upgraded.sql("SELECT COUNT(*) FROM order_main WHERE order_id='OD20261015001'") == "1"
     assert upgraded.sql("SELECT COUNT(*) FROM user_account WHERE role='ADMIN'") == "1"
 
@@ -301,7 +301,7 @@ def main():
         evidence.update(status="passed", zero_supplier_calls=True, upgrade_v7_v9=True,
                         verified_utc=datetime.now(timezone.utc).isoformat())
         (source.directory / "result.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n")
-        print("S7 isolated V7 to V23 upgrade passed", flush=True)
+        print("S7 isolated V7 to V24 upgrade passed", flush=True)
     finally:
         for stack in (upgraded, restored, source):
             if (stack.directory / "settings.json").exists():

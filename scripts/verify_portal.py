@@ -118,7 +118,7 @@ def main():
                 assert response.status_code == 409
             assert sql("SELECT COUNT(*) FROM user_customer") == "3"
             customer_b = account_b["customer_id"]
-            assert sql("SELECT max(version+0) FROM flyway_schema_history WHERE success") == "23"
+            assert sql("SELECT max(version+0) FROM flyway_schema_history WHERE success") == "24"
             sql(f"""INSERT INTO order_main
                 (order_id, customer_id, item_name, paid_amount, order_status, paid_at, created_at, updated_at)
                 VALUES ('OD20261201002','{customer_b}','验证订单乙',29.90,'WAITING_FOR_DELIVERY',

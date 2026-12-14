@@ -28,7 +28,8 @@ class DatabaseMigrationsTest {
         assertThat(portal.getResources("V", new String[]{".sql"})).extracting(LoadableResource::getFilename)
                 .endsWith(loginScript, "V9__live_handoff.sql", "V10__staff_refund_review.sql", "V11__admin_log_center.sql", "V12__create_knowledge_library.sql", "V13__store_order_catalog.sql", "V14__shop_reception.sql", "V15__shop_faq.sql", "V16__delivery_address_review.sql", "V17__storefront_delivery_history.sql", "V18__shop_products.sql", "V19__chat_attachments.sql", "V20__portal_media.sql", "V21__customer_cart.sql",
                         "V22__merge_order_ticket_and_refund_details.sql",
-                        "V23__standardize_portal_table_names.sql");
+                        "V23__standardize_portal_table_names.sql",
+                        "V24__simulated_fulfillment.sql");
         assertThat(portal.getResource(loginScript).getRelativePath()).isEqualTo(loginScript);
         try (var sql = new java.io.BufferedReader(portal.getResource(loginScript).read())) {
             assertThat(sql.readLine()).isEqualTo("CREATE TABLE portal_account (");

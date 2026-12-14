@@ -995,3 +995,14 @@ ALTER TABLE log_operation COMMENT = '业务操作及结果审计日志';
 ALTER TABLE log_agent_run COMMENT = '智能体工作流运行摘要及耗时';
 ALTER TABLE log_llm_call COMMENT = '模型调用及用量日志';
 -- @end
+
+-- 只标记本版起实际扣过模拟余额的订单。历史订单缺乏可靠扣款记录，不能按编号推断。
+-- @migration portal V24__simulated_fulfillment.sql
+ALTER TABLE order_main
+    ADD wallet_debit DECIMAL(12,2) NULL COMMENT '结算时扣除的模拟余额',
+    ADD wallet_returned_at DATETIME(6) NULL COMMENT '模拟余额退回时间 UTC',
+    ADD shipment_due_at DATETIME(6) NULL COMMENT '下一次模拟物流推进时间 UTC',
+    ADD INDEX idx_shipment_due (shipment_due_at,order_id),
+    ADD CHECK (wallet_debit IS NULL OR wallet_debit > 0),
+    ADD CHECK (wallet_returned_at IS NULL OR wallet_debit IS NOT NULL);
+-- @end

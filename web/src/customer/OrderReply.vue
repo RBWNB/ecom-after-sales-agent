@@ -3,7 +3,7 @@ import {computed} from 'vue'
 import RefundCard from './RefundCard.vue'
 import ManagedImage from '../ManagedImage.vue'
 const props = defineProps({text:String, order:Object, snapshot:Object})
-const labels = {DELIVERED:'已签收',WAITING_FOR_DELIVERY:'待收货',CANCELLED:'已取消'}
+const labels = {WAITING_FOR_SHIPMENT:'待发货',REFUNDED:'已退款',DELIVERED:'已签收',WAITING_FOR_DELIVERY:'待收货',CANCELLED:'已取消'}
 // 使用本轮回执的金额、状态与付款时间，以保留历史快照。
 const receipt = computed(() => {
   if (props.snapshot) {

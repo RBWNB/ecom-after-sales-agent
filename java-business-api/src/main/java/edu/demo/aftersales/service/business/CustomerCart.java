@@ -102,14 +102,14 @@ public class CustomerCart {
         String order = BusinessNumber.next("O");
         jdbc.update("""
                 INSERT INTO order_main(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at,
-                                        shop_id,product_id,variant,photo_key,quantity,delivery_stop)
-                VALUES(?,?,?,?,'WAITING_FOR_DELIVERY',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),?,?,?,?,?,100)
+                                        shop_id,product_id,variant,photo_key,quantity,delivery_stop,wallet_debit,shipment_due_at)
+                VALUES(?,?,?,?,'WAITING_FOR_SHIPMENT',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),?,?,?,?,?,100,?,utc_timestamp(6)+interval 20 second)
                 """, order, customer, line.get("name"), amount,
                 line.get("shop_id"), line.get("product_id"), line.get("variant"),
-                line.get("photo_key"), line.get("quantity"));
+                line.get("photo_key"), line.get("quantity"), amount);
         jdbc.update("""
                 INSERT INTO order_logistics(order_id,logistics_status,last_event_at,last_event_summary,updated_at)
-                VALUES(?,'IN_TRANSIT',UTC_TIMESTAMP(6),'模拟包裹已发出，正在运输中',UTC_TIMESTAMP(6))
+                VALUES(?,'NOT_SHIPPED',UTC_TIMESTAMP(6),'模拟支付完成，等待仓库发货',UTC_TIMESTAMP(6))
                 """, order);
     }
 }

@@ -409,9 +409,27 @@ async function verifyAttachments(browser) {
   assert.equal(ended.status(),200)
   assert.equal((await staff.request.get(staffPath+'/'+first.attachment_id)).status(),403)
 }
+async function verifyShipping(browser, id) {
+  const phone = await browser.newPage({viewport:{width:390,height:844}, hasTouch:true, colorScheme:'dark'})
+  await signIn(phone)
+  const row = phone.locator('.order-card').filter({hasText:id})
+  await row.locator('.track').click()
+  await row.locator('.route[aria-label*="100%"]').waitFor()
+  assert(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await row.locator('.line-info .confirm').click()
+  await row.locator('dialog .secondary').click()
+  await row.locator('.line-info .confirm').click()
+  await row.locator('dialog .confirm').click()
+  await row.locator('.order-status').filter({hasText:'已签收'}).waitFor()
+  await phone.reload()
+  await row.locator('.order-status').filter({hasText:'已签收'}).waitFor()
+  await phone.close()
+}
+
 async function main() {
   const browser = await chromium.launch({executablePath:process.env.S6_CHROMIUM_EXECUTABLE})
   try {
+    if (process.argv[2] === 'shipping') return await verifyShipping(browser, process.argv[3])
     if (process.argv[2] === 'attachments') return await verifyAttachments(browser)
     if (process.argv[2] === 'joint') return await verifyJoint(browser)
     if (process.argv[2] === 'products') return await verifyProducts(browser)

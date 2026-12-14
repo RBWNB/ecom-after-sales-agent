@@ -228,14 +228,14 @@ def verify_product_media(node, run, sql, browser_env, passwords, live):
     print("商品图与头像的上传、读取、权限及对象清理通过。", flush=True)
 
 
-def verify_cart(buyer, other, staff, sql):
+def verify_cart(buyer, other, staff, sql, browser_command, browser_env, run):
     """只在独立验收库检查顾客隔离、事务回滚、重复提交及售后入口。"""
     path = "/api/customer/cart"
     checkout = path + "/checkout"
     assert staff.get(path).status_code == 403
     state = buyer.get(path).raise_for_status().json()
     assert state["balance"] == "5000.00"
-    item = next(row for row in state["products"] if row["listed"])
+    item = next(row for row in state["products"] if row["listed"] and row["shop_id"] == "qinghe")
     product = item["product_id"]
     change = {"revision": state["revision"], "product": product, "quantity": 2}
     cart = buyer.post(path, json=change).raise_for_status().json()
@@ -263,7 +263,60 @@ def verify_cart(buyer, other, staff, sql):
     headers = {"X-After-Sales-Order": new["order_id"]}
     assert buyer.post("/api/agent/sessions", headers=headers).is_success
     assert other.post("/api/agent/sessions", headers=headers).status_code == 404
-    print("购物车隔离、下架和余额不足回滚、重复结算与订单咨询通过。", flush=True)
+    def advance(order, target):
+        # 只在独立库提前触发调度，让 Java 完成实际状态转换。
+        sql(f"UPDATE order_main SET shipment_due_at=UTC_TIMESTAMP() WHERE order_id='{order}'")
+        wait_until(lambda: sql(f"SELECT logistics_status FROM order_logistics WHERE order_id='{order}'") == target,
+                   target, 12)
+
+    order = new["order_id"]
+    shipping = f"/api/customer/orders/{order}/shipping/"
+    assert new["logistics_status"] == "NOT_SHIPPED" and new["simulated"]
+    assert buyer.post(shipping+"receive").status_code == 409
+    for stage in ("IN_TRANSIT", "OUT_FOR_DELIVERY", "ARRIVED"):
+        advance(order, stage)
+    assert other.post(shipping+"receive").status_code == 404
+    subprocess.run([*browser_command, "shipping", order], check=True, cwd=run, env=browser_env)
+    assert buyer.post(shipping+"receive").status_code == 409
+    assert sql(f"SELECT order_status FROM order_main WHERE order_id='{order}'") == "DELIVERED"
+
+    cart = buyer.post(path, json={**change,"revision":result["revision"]}).raise_for_status().json()
+    paid = buyer.post(checkout, json={**payment,"revision":cart["revision"]}).raise_for_status().json()
+    order = next(o["order_id"] for o in buyer.get("/api/customer/orders").json()
+                 if o["logistics_status"] == "NOT_SHIPPED" and o["simulated"])
+    shipping = f"/api/customer/orders/{order}/shipping/"
+    advance(order, "IN_TRANSIT")
+    assert buyer.post(shipping+"stall").status_code == 204
+    assert buyer.post(shipping+"resume").status_code == 204
+    assert buyer.post(shipping+"stall").status_code == 204
+    sql(f"UPDATE order_logistics SET last_event_at=UTC_TIMESTAMP()-INTERVAL 73 HOUR WHERE order_id='{order}'")
+    scope = {"X-After-Sales-Order": order}
+    thread = buyer.post("/api/agent/sessions", headers=scope).raise_for_status().json()["thread_id"]
+    assert "approval_required" in buyer.post("/api/agent/chat", headers=scope,
+            json={"thread_id":thread, "message":"帮我退款"}).raise_for_status().text
+    detail = buyer.get("/api/agent/sessions/"+thread, headers=scope).raise_for_status().json()
+    buyer.post("/api/agent/resume", headers=scope, json={"thread_id":thread, "action":"confirm",
+               "approval_id":detail["approval"]["approval_id"],
+               "state_version":detail["session"]["state_version"]}).raise_for_status()
+    assert buyer.post(shipping+"resume").status_code == 409
+    assert buyer.get(path).json()["balance"] == paid["balance"]
+    review = "/api/staff/refund-reviews/" + sql(f"SELECT refund_id FROM refund_application WHERE order_id='{order}'")
+    version = next(r["version"] for r in staff.get("/api/staff/refund-reviews").raise_for_status().json()
+                   if review.endswith("/"+r["refund_id"]))
+    staff.post(review+"/claim", json={"version":version,"request_id":str(uuid4())}).raise_for_status()
+    row = staff.get(review).raise_for_status().json()
+    decision = {"version":row["version"],"request_id":str(uuid4()),"action":"approve",
+                "opinion":"模拟停滞核验通过","fingerprint":row["checks"]["fingerprint"]}
+    sql("UPDATE user_customer SET simulated_balance=9999999999.99 WHERE customer_id='store-customer-a'")
+    assert staff.post(review+"/decisions", json=decision).status_code == 409
+    assert sql(f"SELECT review_status FROM refund_application WHERE order_id='{order}'") == "PENDING_REVIEW"
+    sql(f"UPDATE user_customer SET simulated_balance={Decimal(paid['balance'])} WHERE customer_id='store-customer-a'")
+    for _ in range(2):
+        staff.post(review+"/decisions", json=decision).raise_for_status()
+        assert buyer.get(path).json()["balance"] == result["balance"]
+    assert buyer.post(shipping+"receive").status_code == 409
+    assert sql(f"SELECT order_status FROM order_main WHERE order_id='{order}'") == "REFUNDED"
+    print("购物车、自动发货、本人签收、停滞、显式确认与审核重复提交只返还一次通过。", flush=True)
 
 
 def main():
@@ -362,7 +415,7 @@ def main():
                 "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             }, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "23"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "24"
             if not resume:
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
@@ -577,8 +630,8 @@ def main():
                         wait_until(lambda: sql("SELECT COUNT(*) FROM media_chat_attachment") == "0","独立前缀 OSS 删除回执",30)
                 print("两端照片、跨店隔离、重试与清理验收通过。",flush=True)
             if not any(live_modes) and not args.attachments:
-                verify_cart(lin, zhou, qinghe, sql)
-            print("V23、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+                verify_cart(lin, zhou, qinghe, sql, browser_command, browser_env, run)
+            print("V24、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve and not args.live_shop_rag:
                 # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
                 sql("""SET @demo_order=concat('O',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16)));

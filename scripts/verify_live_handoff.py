@@ -100,7 +100,7 @@ def main():
         with ExitStack() as stack:
             servers = stack.enter_context(ExitStack())
             start(servers, "java", settings)
-            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "23"
+            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "24"
             assert sql("SELECT concat(review_source,':',review_status) FROM refund_application") == "LEGACY:NEEDS_INFO"
             tables = sql("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()")
             assert set(tables.split()) == {
@@ -257,7 +257,7 @@ def main():
             assert sql("SELECT COUNT(*) FROM handoff_event WHERE content='重试同一条消息'") == "1"
             assert sql("SELECT COUNT(*) FROM handoff_session WHERE status='ACTIVE'") == "0"
             assert sql("SELECT COUNT(*) FROM log_llm_call") == "0"
-            summary = {"migration":"V9->V10->V21->V23","browser":"passed","messages":int(sql("SELECT COUNT(*) FROM handoff_event")),
+            summary = {"migration":"V9->V10->V21->V23->V24","browser":"passed","messages":int(sql("SELECT COUNT(*) FROM handoff_event")),
                        "review_states":sql("SELECT review_source,review_status,count(*) FROM refund_application GROUP BY review_source,review_status"),
                        "handoffs":int(sql("SELECT COUNT(*) FROM handoff_session")),"provider":"mock","run":run.name}
             (run/"handoff-result.json").write_text(json.dumps(summary,ensure_ascii=False)+"\n")
