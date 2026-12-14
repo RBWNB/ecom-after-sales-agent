@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock
 
 from langchain_core.messages import AIMessage, HumanMessage
 
-from after_sales_agent.business_routing import asks_logistics_elapsed_days, user_requested_refund_check
-from after_sales_agent.faq_publication import followup_evidence, followup_policy_response, guard_policy_answer
+from after_sales_agent.tools.business_routing import asks_logistics_elapsed_days, user_requested_refund_check
+from after_sales_agent.rag.faq.publication import followup_evidence, followup_policy_response, guard_policy_answer
 from test_s6_followup_policy import fixture_sources
 
 

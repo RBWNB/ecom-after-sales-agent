@@ -2,11 +2,11 @@
 
 from collections import Counter
 
-from after_sales_agent.live_budget import (
+from after_sales_agent.evaluation.live_budget import (
     S6_EVAL_C86_LIMITS, S6_EVAL_C86_LIMIT_MICROS, S6_EVAL_C86_PROFILE,
     S6_EVAL_C86_SETTLED_MICROS, S6_EVAL_C86_UNSETTLED_MICROS,
 )
-from after_sales_agent.s6_smoke import validate_workspace_host
+from after_sales_agent.evaluation.s6_smoke import validate_workspace_host
 from prepare_s6_evaluation import manifest_sha256
 from s6_eval_c73_authorization import C73Authorization
 from s6_eval_c73_dataset import PRIVATE, read

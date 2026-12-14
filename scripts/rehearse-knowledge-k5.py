@@ -10,13 +10,13 @@ import httpx
 from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import MemorySaver
 from knowledge_k5_config import ROOT,WORK,credentials
-from after_sales_agent.knowledge_live import (SimulationJournal,SimulationScope,simulation_scope,PreparedEmbeddings,
+from after_sales_agent.evaluation.knowledge_live import (SimulationJournal,SimulationScope,simulation_scope,PreparedEmbeddings,
     OfflineKnowledgeWireAdapter,PreparedSyncVectors,POLICY,digest,planned_targets)
-from after_sales_agent.knowledge_live_fake import KnowledgeFakeWire,synthetic_token_count
-from after_sales_agent.knowledge_retrieval import KnowledgeRetriever
+from after_sales_agent.evaluation.knowledge_live_fake import KnowledgeFakeWire,synthetic_token_count
+from after_sales_agent.rag.documents.retrieval import KnowledgeRetriever
 from after_sales_agent.rag import ChromaFAQRetriever
-from after_sales_agent.faq_contracts import IndexConfig,JavaFAQAuthority
-from after_sales_agent.evidence_graph import build_evidence_check_graph
+from after_sales_agent.rag.faq.contracts import IndexConfig,JavaFAQAuthority
+from after_sales_agent.rag.evidence_graph import build_evidence_check_graph
 from after_sales_agent.graph import build_graph
 
 QUERIES=[
@@ -26,7 +26,7 @@ QUERIES=[
 'A17能烘干吗，同时请帮我做一次模拟退款预检。']
 
 async def main():
-    from after_sales_agent.knowledge_live import reservation
+    from after_sales_agent.evaluation.knowledge_live import reservation
     os.environ.update(AFTER_SALES_AUTH_MODE='sa-token',AFTER_SALES_AUTH_CAPTCHA_ENABLED='false',AFTER_SALES_INTERNAL_TOKEN=credentials()['internal_token'],JAVA_BUSINESS_API='http://127.0.0.1:18094')
     replay=sys.argv[1:]==['--c115-replay']
     c115=replay or sys.argv[1:]==['--c115']
@@ -50,7 +50,7 @@ async def main():
             await embeddings.embed_documents([children[0]['text']])
     authority=JavaFAQAuthority('http://127.0.0.1:18094')
     current=await authority.source(fixtures['faq']['faq_id'])
-    from after_sales_agent.faq_contracts import FAQSource
+    from after_sales_agent.rag.faq.contracts import FAQSource
     if not continued:
         with simulation_scope(SimulationScope('F01','INDEX','index-F01','document')):
             await embeddings.embed_documents([FAQSource.checked(current).document()])

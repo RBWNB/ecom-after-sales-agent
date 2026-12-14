@@ -7,7 +7,7 @@ import json
 import os
 import subprocess
 import urllib.request
-from after_sales_agent.chroma_client import open_chroma
+from after_sales_agent.rag.chroma_client import open_chroma
 
 root=Path(__file__).resolve().parents[1];work=root/'experiments/work/knowledge/k3'
 config=root/'.env.mysql.knowledge'

@@ -13,7 +13,7 @@ import threading
 import unittest
 import uuid
 
-from after_sales_agent.live_budget import BudgetError, BudgetLedger, BudgetLimits
+from after_sales_agent.evaluation.live_budget import BudgetError, BudgetLedger, BudgetLimits
 
 
 class BudgetLedgerTest(unittest.TestCase):

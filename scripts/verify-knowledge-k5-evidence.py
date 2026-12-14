@@ -6,8 +6,8 @@ import json
 import subprocess
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from knowledge_k5_config import ROOT,WORK,sql
-from after_sales_agent.chroma_client import open_chroma
-from after_sales_agent.knowledge_encoding import load_local_encoding
+from after_sales_agent.rag.chroma_client import open_chroma
+from after_sales_agent.rag.documents.encoding import load_local_encoding
 
 async def checkpoints():
     turns={};encoding=load_local_encoding(ROOT/'agent/runtime/dev/tokenizers/cl100k_base.tiktoken')

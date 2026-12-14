@@ -3,10 +3,10 @@ import copy
 import json
 import unittest
 from unittest.mock import AsyncMock
-from after_sales_agent.knowledge_graph import build_knowledge_graph
-from after_sales_agent.knowledge_budget import BudgetedModelAdapter, EvidenceAllowance, KnowledgeLimits
+from after_sales_agent.rag.documents.graph import build_knowledge_graph
+from after_sales_agent.rag.documents.budget import BudgetedModelAdapter, EvidenceAllowance, KnowledgeLimits
 import test_knowledge_multihop as fixtures
-from after_sales_agent.knowledge_claims import fact_id
+from after_sales_agent.rag.documents.claims import fact_id
 
 
 class K5PressureTest(unittest.IsolatedAsyncioTestCase):
@@ -68,7 +68,7 @@ class K5PressureTest(unittest.IsolatedAsyncioTestCase):
 class KnowledgeFixtureRelevanceTest(unittest.TestCase):
     """Test-only FAQ grammar must not treat a different synthetic policy as warranty evidence."""
     def test_unrelated_faq_does_not_cover_warranty(self):
-        from after_sales_agent.knowledge_mock import extract_fixture_facts
+        from after_sales_agent.models.knowledge_mock import extract_fixture_facts
         source={'e1':{'card':{'source_type':'faq'},'context':{'text':'店铺政策：寄回前须保留寄回凭据。','metadata':{}}}}
         self.assertEqual(extract_fixture_facts(source,'A17有什么保修政策'),[])
         self.assertEqual(len(extract_fixture_facts(source,'寄回政策保留什么')),1)

@@ -13,7 +13,7 @@ from tempfile import mkstemp
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent" / "src"))
 
-from after_sales_agent.s6_metrics import summarize_evaluation
+from after_sales_agent.evaluation.s6_metrics import summarize_evaluation
 
 
 def _unique_keys(pairs):

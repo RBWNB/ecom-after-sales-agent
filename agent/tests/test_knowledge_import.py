@@ -6,7 +6,7 @@ import unittest
 import zipfile
 from unittest.mock import AsyncMock, patch
 
-from after_sales_agent.knowledge_import import DocumentParser
+from after_sales_agent.rag.documents.ingestion import DocumentParser
 from after_sales_agent.knowledge_parser_worker import parse_document, ParseRejected
 
 
@@ -96,11 +96,11 @@ class KnowledgeParsingTest(unittest.IsolatedAsyncioTestCase):
 
     def test_non_secret_configuration_can_only_lower_safety_limits(self):
         values = {"KNOWLEDGE_PARSE_FILE_BYTES": "100", "KNOWLEDGE_PARSE_CONCURRENCY": "1"}
-        with patch("after_sales_agent.knowledge_import.os.getenv", side_effect=lambda name, default=None: values.get(name, default)):
+        with patch("after_sales_agent.rag.documents.ingestion.os.getenv", side_effect=lambda name, default=None: values.get(name, default)):
             parser = DocumentParser.from_environment()
             self.assertEqual(parser.limits["file_bytes"], 100)
         values["KNOWLEDGE_PARSE_FILE_BYTES"] = "999999999"
-        with patch("after_sales_agent.knowledge_import.os.getenv", side_effect=lambda name, default=None: values.get(name, default)):
+        with patch("after_sales_agent.rag.documents.ingestion.os.getenv", side_effect=lambda name, default=None: values.get(name, default)):
             with self.assertRaises(ValueError): DocumentParser.from_environment()
 
     def test_pdf_page_limit(self):

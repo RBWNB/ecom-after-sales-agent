@@ -10,7 +10,7 @@ from run_s6_smoke import ROOT
 from s6_eval_c73_dataset import checked_bytes, load_frozen, read
 from s6_eval_c73_score import score_run
 from s6_eval_fixtures import WORK
-from after_sales_agent.live_budget import S6_EVAL_S06B_LIMIT_MICROS, S6_EVAL_S06B_LIMITS
+from after_sales_agent.evaluation.live_budget import S6_EVAL_S06B_LIMIT_MICROS, S6_EVAL_S06B_LIMITS
 
 
 C73_RUN = "d57f2a91-5d81-4fe7-9dbb-2d9d8a7c29c0"

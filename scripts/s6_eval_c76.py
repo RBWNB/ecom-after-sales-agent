@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 import re
 
-from after_sales_agent.live_budget import S6_EVAL_S06B_LIMIT_MICROS, S6_EVAL_S06B_LIMITS, S6_EVAL_S06B_PROFILE
+from after_sales_agent.evaluation.live_budget import S6_EVAL_S06B_LIMIT_MICROS, S6_EVAL_S06B_LIMITS, S6_EVAL_S06B_PROFILE
 from prepare_s6_evaluation import manifest_sha256
 from run_s6_smoke import ROOT
 from s6_eval_c73_authorization import C73Authorization

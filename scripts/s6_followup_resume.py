@@ -15,8 +15,8 @@ from s6_eval_fixtures import WORK, case_database, check_target, target
 from s6_eval_parent import _COLUMNS, _tree
 from s6_followup_live_cases import C66_IDS
 
-from after_sales_agent.faq_contracts import IndexConfig
-from after_sales_agent.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA, validate_workspace_host
+from after_sales_agent.rag.faq.contracts import IndexConfig
+from after_sales_agent.evaluation.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA, validate_workspace_host
 
 
 C66_PARENT = WORK / "6aba0edb-af7b-4ff4-a9eb-07bac78fab67"

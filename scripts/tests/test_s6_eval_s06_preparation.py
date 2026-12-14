@@ -9,11 +9,11 @@ from uuid import uuid4
 
 import httpx
 
-from after_sales_agent.call_logging import call_context
-from after_sales_agent.live_budget import BudgetError, BudgetLedger, S6_EVAL_SCENE, S6_EVAL_S06B_PROFILE
-from after_sales_agent.live_runtime import AcceptanceError
-from after_sales_agent.s6_eval_runtime import EvalBusinessTransport, _RequestScope, _scope
-from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA, ORDER, OWNER
+from after_sales_agent.telemetry.call_logging import call_context
+from after_sales_agent.evaluation.live_budget import BudgetError, BudgetLedger, S6_EVAL_SCENE, S6_EVAL_S06B_PROFILE
+from after_sales_agent.evaluation.live_runtime import AcceptanceError
+from after_sales_agent.evaluation.s6_eval_runtime import EvalBusinessTransport, _RequestScope, _scope
+from after_sales_agent.evaluation.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA, ORDER, OWNER
 
 
 class S06BBudgetTests(unittest.TestCase):

@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
 
-from after_sales_agent.execution import storefront_chat
+from after_sales_agent.tools.execution import storefront_chat
 from after_sales_agent.graph import build_graph
 from after_sales_agent.models import ModelResult, MockModelAdapter
 from test_conversations import FakeJava, ORDER
@@ -35,7 +35,7 @@ class StorefrontChatTests(unittest.IsolatedAsyncioTestCase):
             {"configurable": {"thread_id": "test"}})
 
     async def test_shop_document_scope_and_chat_fallback(self):
-        from after_sales_agent.knowledge_retrieval import shop_order
+        from after_sales_agent.rag.documents.retrieval import shop_order
         library = AsyncMock()
 
         async def catalog():
@@ -141,7 +141,7 @@ class StorefrontChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("付款时间", answer["content"])
 
     async def test_receipt_progress_uses_verified_status(self):
-        from after_sales_agent.execution import model_progress, reply_preview
+        from after_sales_agent.tools.execution import model_progress, reply_preview
         output = []
         token = reply_preview.set(output.append)
         self.addCleanup(reply_preview.reset, token)
@@ -164,9 +164,9 @@ class StorefrontChatTests(unittest.IsolatedAsyncioTestCase):
     async def test_adapter_streams_text_before_completion(self):
         from unittest.mock import MagicMock
         from langchain_core.messages import AIMessageChunk
-        from after_sales_agent.models import _ChatCompletionsAdapter
-        from after_sales_agent.execution import reply_preview
-        from after_sales_agent import storefront_chat
+        from after_sales_agent.models.providers import _ChatCompletionsAdapter
+        from after_sales_agent.tools.execution import reply_preview
+        from after_sales_agent.graph import storefront_chat
         parts = []
         token = reply_preview.set(parts.append)
         self.addCleanup(reply_preview.reset, token)
@@ -188,7 +188,7 @@ class StorefrontChatTests(unittest.IsolatedAsyncioTestCase):
     async def test_primary_timeout_is_not_external_cancellation(self):
         import asyncio
         from unittest.mock import MagicMock, patch
-        from after_sales_agent.models import _ChatCompletionsAdapter, FailoverModelAdapter
+        from after_sales_agent.models.providers import _ChatCompletionsAdapter, FailoverModelAdapter
 
         async def delayed(messages):
             await asyncio.sleep(5)
@@ -200,7 +200,7 @@ class StorefrontChatTests(unittest.IsolatedAsyncioTestCase):
         self.adapter.model = "backup"
         self.adapter.invoke.return_value = response("你好")
         adapter = FailoverModelAdapter(primary, self.adapter, primary_timeout=0.01)
-        with patch("after_sales_agent.models.CallTimer") as timer:
+        with patch("after_sales_agent.models.providers.CallTimer") as timer:
             result = await adapter.invoke([], [])
             self.assertIsInstance(timer.return_value.finish.call_args.kwargs["error"], TimeoutError)
         self.assertEqual(result.message.content, "你好")

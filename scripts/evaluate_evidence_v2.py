@@ -136,7 +136,7 @@ def parse_holdout_cases() -> list[dict[str, Any]]:
 
 
 async def embed(texts: list[str], api_key: str) -> list[list[float]]:
-    from after_sales_agent.call_logging import CallTimer
+    from after_sales_agent.telemetry.call_logging import CallTimer
 
     vectors: list[list[float]] = []
     async with httpx.AsyncClient(timeout=60, verify=certifi.where()) as client:
@@ -258,9 +258,9 @@ def classification_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
 async def run_cases(
     cases: list[dict[str, Any]], adapter: Any, mode: str, evaluation_thread_id: str
 ) -> tuple[dict[str, Any], dict[str, str]]:
-    from after_sales_agent.call_logging import call_context
-    from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, validate_evidence_decision
-    from after_sales_agent.evidence_graph import build_evidence_check_graph
+    from after_sales_agent.telemetry.call_logging import call_context
+    from after_sales_agent.rag.evidence import EvidenceCandidate, EvidenceDecision, validate_evidence_decision
+    from after_sales_agent.rag.evidence_graph import build_evidence_check_graph
 
     graph = build_evidence_check_graph(adapter)
     semaphore = asyncio.Semaphore(3)
@@ -305,7 +305,7 @@ async def run_cases(
         "model": adapter.model,
         "cases": len(rows),
         "prompt_sha256": hashlib.sha256(
-            __import__("after_sales_agent.evidence", fromlist=["EVIDENCE_SYSTEM_PROMPT"]).EVIDENCE_SYSTEM_PROMPT.encode("utf-8")
+            __import__("after_sales_agent.rag.evidence", fromlist=["EVIDENCE_SYSTEM_PROMPT"]).EVIDENCE_SYSTEM_PROMPT.encode("utf-8")
         ).hexdigest(),
         "embedding_model": EMBEDDING_MODEL if mode == "holdout" else None,
         "embedding_dimension": DIMENSION if mode == "holdout" else None,
@@ -320,7 +320,7 @@ async def run_cases(
 async def reconcile_call_logs(
     sink: Any, case_turn_ids: dict[str, str], embedding_turn_id: str | None
 ) -> dict[str, Any]:
-    from after_sales_agent.call_logging import reconcile_turn_logs
+    from after_sales_agent.telemetry.call_logging import reconcile_turn_logs
 
     snapshot = await sink.flush(timeout_seconds=30.0)
     semaphore = asyncio.Semaphore(10)
@@ -361,7 +361,7 @@ async def main() -> None:
         parser.error("正式评测须设置 AI_CALL_LOG_ENABLED=true；探索性试运行可显式传入 --allow-unlogged")
     api_key = load_api_key()
     os.environ["DASHSCOPE_API_KEY"] = api_key
-    from after_sales_agent.call_logging import active_call_logging_from_env, call_context, reconcile_turn_logs
+    from after_sales_agent.telemetry.call_logging import active_call_logging_from_env, call_context, reconcile_turn_logs
     from after_sales_agent.models import QwenPlusAdapter
 
     async with active_call_logging_from_env() as sink:

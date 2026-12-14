@@ -4,8 +4,8 @@ import json
 import math
 import sys
 import urllib.request
-from after_sales_agent.chroma_client import open_chroma
-from after_sales_agent.knowledge_split import chunk_manifest
+from after_sales_agent.rag.chroma_client import open_chroma
+from after_sales_agent.rag.documents.split import chunk_manifest
 
 root=Path(__file__).resolve().parents[1]
 work=root/'experiments/work/knowledge'

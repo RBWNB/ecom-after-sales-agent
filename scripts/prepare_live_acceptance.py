@@ -9,7 +9,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent" / "src"))
 
-from after_sales_agent.live_config import LiveConfigError, create_preparation, load_manifest
+from after_sales_agent.evaluation.live_config import LiveConfigError, create_preparation, load_manifest
 
 
 def main(argv: list[str] | None = None) -> int:

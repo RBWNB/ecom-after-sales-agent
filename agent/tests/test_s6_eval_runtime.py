@@ -12,14 +12,14 @@ import httpx
 from langchain_core.messages import HumanMessage
 
 from after_sales_agent.api import ChatRequest, ResumeRequest, SessionRequest
-from after_sales_agent.call_logging import call_context, set_active_call_log_sink
-from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, EvidenceModelResult
-from after_sales_agent.live_budget import BudgetLedger, S6_EVAL_PROFILE
-from after_sales_agent.live_runtime import AcceptanceError
-from after_sales_agent.s6_eval_runtime import FormalEvalRuntime
-from after_sales_agent.s6_metrics import manifest_sha256
-from after_sales_agent.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA
-from after_sales_agent.state_contracts import SessionBusy
+from after_sales_agent.telemetry.call_logging import call_context, set_active_call_log_sink
+from after_sales_agent.rag.evidence import EvidenceCandidate, EvidenceDecision, EvidenceModelResult
+from after_sales_agent.evaluation.live_budget import BudgetLedger, S6_EVAL_PROFILE
+from after_sales_agent.evaluation.live_runtime import AcceptanceError
+from after_sales_agent.evaluation.s6_eval_runtime import FormalEvalRuntime
+from after_sales_agent.evaluation.s6_metrics import manifest_sha256
+from after_sales_agent.evaluation.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA
+from after_sales_agent.memory.state_contracts import SessionBusy
 from test_live_runtime import LocalSink
 
 

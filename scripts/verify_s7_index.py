@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 
-from after_sales_agent.faq_contracts import IndexConfig, JavaFAQAuthority
+from after_sales_agent.rag.faq.contracts import IndexConfig, JavaFAQAuthority
 from after_sales_agent.faq_index import rebuild_managed_index
 
 

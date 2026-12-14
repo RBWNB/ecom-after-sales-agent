@@ -18,9 +18,9 @@ if os.getenv("DASHSCOPE_API_KEY"):
     raise RuntimeError("Fake acceptance must not load a real API key")
 
 from after_sales_agent import api
-from after_sales_agent.evidence import EvidenceDecision, EvidenceModelResult, EvidenceQuote
-from after_sales_agent.faq_contracts import IndexConfig
-from after_sales_agent.faq_sync import FaqIndexSynchronizer
+from after_sales_agent.rag.evidence import EvidenceDecision, EvidenceModelResult, EvidenceQuote
+from after_sales_agent.rag.faq.contracts import IndexConfig
+from after_sales_agent.rag.faq.sync import FaqIndexSynchronizer
 from after_sales_agent.models import MockModelAdapter
 from after_sales_agent.rag import ChromaFAQRetriever
 

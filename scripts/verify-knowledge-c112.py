@@ -8,7 +8,7 @@ import time
 import uuid
 import httpx
 from knowledge_k5_config import ROOT,credentials,sql
-from after_sales_agent.chroma_client import open_chroma
+from after_sales_agent.rag.chroma_client import open_chroma
 
 parent=ROOT/'experiments/work/knowledge/k5-live-c112'
 work=parent.with_name('k5-live-c115') if '--c115' in sys.argv else parent.with_name('k5-live-c114') if '--c114' in sys.argv else parent.with_name('k5-live-c113') if '--continue' in sys.argv else parent

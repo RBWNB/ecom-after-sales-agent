@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import unittest
 
-from after_sales_agent.s6_metrics import manifest_sha256, summarize_evaluation
+from after_sales_agent.evaluation.s6_metrics import manifest_sha256, summarize_evaluation
 
 
 def _digest(value: str) -> str:

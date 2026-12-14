@@ -3,11 +3,11 @@
 from collections import Counter
 import subprocess
 
-from after_sales_agent.live_budget import (
+from after_sales_agent.evaluation.live_budget import (
     S6_EVAL_C80_UNSETTLED_MICROS, S6_EVAL_C81_LIMITS, S6_EVAL_C81_LIMIT_MICROS,
     S6_EVAL_C81_PROFILE, S6_EVAL_C81_SETTLED_MICROS,
 )
-from after_sales_agent.s6_smoke import validate_workspace_host
+from after_sales_agent.evaluation.s6_smoke import validate_workspace_host
 from check_s6_reevaluation import prepare_reevaluation
 from prepare_s6_evaluation import load_cases, manifest_sha256, normalize_question
 from run_s6_smoke import LOCAL_ENV, ROOT
@@ -110,7 +110,7 @@ def load_frozen():
 
 def verify_inheritance(manifest):
     """只继承历史额度，正式题目与主时延全部用本批独立证据。"""
-    from after_sales_agent.s6_eval_runtime import CALL_LOG_FIELDS
+    from after_sales_agent.evaluation.s6_eval_runtime import CALL_LOG_FIELDS
     from s6_eval_c73_score import score_run
 
     if manifest != load_frozen()[0]:

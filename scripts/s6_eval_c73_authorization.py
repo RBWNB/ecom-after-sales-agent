@@ -13,9 +13,9 @@ from s6_eval_c73_dataset import CAPS, read
 from s6_eval_c73_inheritance import verify_inheritance
 from s6_eval_fixtures import WORK, check_target
 from s6_eval_safety_review import _publish
-from after_sales_agent.live_budget import S6_EVAL_C73_PROFILE
+from after_sales_agent.evaluation.live_budget import S6_EVAL_C73_PROFILE
 from after_sales_agent.live_launcher import _read_project_key
-from after_sales_agent.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA, validate_workspace_host
+from after_sales_agent.evaluation.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA, validate_workspace_host
 
 
 APPROVAL = ROOT / "eval/s6/c73-paid-approval.json"

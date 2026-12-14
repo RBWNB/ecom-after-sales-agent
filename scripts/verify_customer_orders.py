@@ -19,7 +19,7 @@ import httpx
 from run_s6_eval_rehearsal import launch
 from run_s6_smoke import ROOT, child_environment, docker, mysql, wait_until
 from s6_eval_fixtures import WORK, check_target, provision_mysql, target as run_target
-from after_sales_agent.session_store import SessionStore
+from after_sales_agent.memory.session_store import SessionStore
 
 
 async def seed_historical_card(path):

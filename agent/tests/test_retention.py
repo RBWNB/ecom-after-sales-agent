@@ -8,9 +8,9 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from after_sales_agent.retention import RetentionWorker
-from after_sales_agent.session_store import SessionStore
-from after_sales_agent.state_contracts import SessionNotFound
+from after_sales_agent.memory.retention import RetentionWorker
+from after_sales_agent.memory.session_store import SessionStore
+from after_sales_agent.memory.state_contracts import SessionNotFound
 
 
 class FakeSaver:

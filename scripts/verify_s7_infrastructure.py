@@ -10,9 +10,9 @@ import sqlite3
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from after_sales_agent.faq_contracts import FAQContractError, IndexConfig
+from after_sales_agent.rag.faq.contracts import FAQContractError, IndexConfig
 from after_sales_agent.faq_index import check_managed_index, rebuild_managed_index
-from after_sales_agent.faq_sync import FaqIndexSynchronizer
+from after_sales_agent.rag.faq.sync import FaqIndexSynchronizer
 from after_sales_agent.rag import ChromaFAQRetriever
 from s7 import Infrastructure, require_local_docker
 from test_faq_index_sync import FakeAuthority, FakeEmbedder, make_source, request_for

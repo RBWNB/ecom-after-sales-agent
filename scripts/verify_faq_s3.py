@@ -14,7 +14,7 @@ import uuid
 
 import httpx
 
-from after_sales_agent.faq_contracts import content_hash
+from after_sales_agent.rag.faq.contracts import content_hash
 
 
 async def verify(java_url: str, agent_url: str) -> dict:

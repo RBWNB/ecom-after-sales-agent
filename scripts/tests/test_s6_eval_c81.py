@@ -7,11 +7,11 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 from uuid import uuid4
 
-from after_sales_agent.live_budget import (
+from after_sales_agent.evaluation.live_budget import (
     BudgetError, BudgetLedger, S6_EVAL_C81_PROFILE, S6_EVAL_C82_PROFILE, S6_EVAL_C83_PROFILE,
     S6_EVAL_C84_PROFILE, S6_EVAL_C85_PROFILE, S6_EVAL_C86_PROFILE, S6_EVAL_PROFILE,
 )
-from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
+from after_sales_agent.evaluation.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
 from prepare_s6_evaluation import manifest_sha256
 from s6_eval_c81 import CAPS, STARTER
 from s6_eval_c81_gate import check_starter_review, permit_after_starter

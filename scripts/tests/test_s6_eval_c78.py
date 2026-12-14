@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from after_sales_agent.live_budget import BudgetError, BudgetLedger, S6_EVAL_C78_PROFILE, S6_EVAL_PROFILE
+from after_sales_agent.evaluation.live_budget import BudgetError, BudgetLedger, S6_EVAL_C78_PROFILE, S6_EVAL_PROFILE
 from prepare_s6_evaluation import manifest_sha256
 from s6_eval_c78 import CAPS, SAFETY_ORDER
 from s6_eval_c78_gates import permit_case

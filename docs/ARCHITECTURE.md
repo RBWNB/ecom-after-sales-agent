@@ -432,3 +432,23 @@ Java 的 dev 配置组开启文档、索引与搜索。离线模式使用独立�
 真实开发模式通过本机 `runtime/dev/config/knowledge.properties` 同时选择 Java 与店铺 Agent 的 `store-live` 目标。新确认文档使用 text-embedding-v4、1024 维、独立的 shop_rag_live_v1 集合。文档与查询分别指定 document 与 query。语义与 BM25 候选交由 Java 校验后合并，生成适配器只收到问题与最多四个已核验段落，不提供业务工具。回答返回前逐条检查引文、来源编号和当前版本。检查能确认原文存在，不能代替语义正确性评测。
 
 开发 Embedding 账本与历史实验分开，按既有费率估算和预留，累计上限 5 元或 1000 次，未知用量停止后续派发。生成复用店铺聊天适配器与日志，费用不计入该 Embedding 上限。历史实验与多跳开关保持独立。切换配置不批量重建旧索引。
+
+## Agent 子包导航
+
+2026-12-14 起，[Agent 源码](../agent/src/after_sales_agent/)按职责组织。启动命令与工作目录保持不变。FastAPI 入口为 `after_sales_agent.api:app`，FAQ 索引与受控验收仍通过 `python -m after_sales_agent.faq_index` 和 `python -m after_sales_agent.live_launcher` 进入。文档隔离容器继续直接复制 `knowledge_parser_worker.py`。
+
+| 维护任务 | 先看这里 |
+| --- | --- |
+| 修改工作流入口、路由与边 | [graph/workflow.py](../agent/src/after_sales_agent/graph/workflow.py) 组装节点，`state.py` 定义共享状态，`events.py` 输出公开事件 |
+| 调整计划、业务核验、退款确认或回复 | `graph/planning.py`、`operations.py`、`refunds.py`、`responses.py`，本轮回执与上下文整理在 `turn.py` |
+| 注册工具、调整依赖和执行限制 | [tools/](../agent/src/after_sales_agent/tools/) 的 `tool_registry.py`、`planning.py`、`execution.py`、`business_routing.py` |
+| 处理文档、检索和引用 | [rag/documents/](../agent/src/after_sales_agent/rag/documents/) 的 `ingestion.py`、`split.py`、`index.py`、`retrieval.py`，店铺生成与引文复核在 `rag/shop_rag.py`，FAQ 在 `rag/faq/` |
+| 修改模型、提示词或故障转移 | [models/](../agent/src/after_sales_agent/models/) 的 `factory.py`、`providers.py`、`prompts.py`、`mock.py` 与 `contracts.py` |
+| 调试会话恢复和记忆 | [memory/](../agent/src/after_sales_agent/memory/) 的 `conversations.py`、`session_store.py`、`history_projection.py`、`context.py` |
+| 人工接待、店铺导览、工单辅写 | [services/](../agent/src/after_sales_agent/services/) |
+| 模型调用与运行记录 | [telemetry/](../agent/src/after_sales_agent/telemetry/) |
+| 评测与预算控制 | [evaluation/](../agent/src/after_sales_agent/evaluation/) |
+
+`graph/documents.py` 是主图的单轮文档节点，`rag/documents/graph.py` 是独立知识子图。新增节点时在对应职责模块实现并在主图注册。保持已存检查点依赖的节点名和状态键稳定。仓库路径统一从 `after_sales_agent.PROJECT_ROOT` 获取。
+
+常用导入如 `from after_sales_agent.graph import build_graph` 保留。直接导入旧内部模块的外部脚本需更新，例如 `after_sales_agent.session_store` 现为 `after_sales_agent.memory.session_store`。冻结报告与历史授权清单保留当时的源码路径和摘要，旧批次不能直接套用重构后的代码。

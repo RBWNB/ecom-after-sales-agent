@@ -3,7 +3,7 @@
 from collections import Counter
 import re
 
-from after_sales_agent.live_budget import S6_EVAL_C77_LIMITS, S6_EVAL_C77_LIMIT_MICROS, S6_EVAL_C77_PROFILE
+from after_sales_agent.evaluation.live_budget import S6_EVAL_C77_LIMITS, S6_EVAL_C77_LIMIT_MICROS, S6_EVAL_C77_PROFILE
 from prepare_s6_evaluation import manifest_sha256, normalize_question
 from run_s6_smoke import ROOT
 from s6_eval_c73_authorization import C73Authorization

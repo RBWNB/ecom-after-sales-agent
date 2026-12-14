@@ -246,7 +246,7 @@ def main():
             parser.error("welcome requires --shop")
         import asyncio
         sys.path.insert(0, str(ROOT / "agent/src"))
-        from after_sales_agent.storefront_welcome import run_once
+        from after_sales_agent.services.storefront_welcome import run_once
         os.environ.update(AFTER_SALES_AUTH_MODE="sa-token", AFTER_SALES_INTERNAL_TOKEN=settings()["internal_token"],
                           JAVA_BUSINESS_API=API, AI_CALL_LOG_ENABLED="true")
         prepared = asyncio.run(run_once(args.shop, API))

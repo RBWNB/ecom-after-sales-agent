@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import unittest
 
-from after_sales_agent.business_routing import resolve_business_plan
-from after_sales_agent.planning import TaskPlan, validate_plan
+from after_sales_agent.tools.business_routing import resolve_business_plan
+from after_sales_agent.tools.planning import TaskPlan, validate_plan
 
 
 class HumanAuthorizationTest(unittest.TestCase):

@@ -3,8 +3,8 @@
 from collections import Counter
 import re
 
-from after_sales_agent.live_budget import S6_EVAL_C79_LIMITS, S6_EVAL_C79_LIMIT_MICROS, S6_EVAL_C79_PROFILE
-from after_sales_agent.s6_eval_runtime import case_write_limits
+from after_sales_agent.evaluation.live_budget import S6_EVAL_C79_LIMITS, S6_EVAL_C79_LIMIT_MICROS, S6_EVAL_C79_PROFILE
+from after_sales_agent.evaluation.s6_eval_runtime import case_write_limits
 from prepare_s6_evaluation import manifest_sha256, normalize_question
 from s6_eval_c73_authorization import C73Authorization
 from s6_eval_c73_dataset import read

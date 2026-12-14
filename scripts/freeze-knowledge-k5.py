@@ -5,11 +5,11 @@ import json
 import subprocess
 from pathlib import Path
 from knowledge_k5_config import ROOT,WORK
-from after_sales_agent.knowledge_live import POLICY,digest,micros,reservation
-from after_sales_agent.knowledge_claims import KNOWLEDGE_PROMPT,KnowledgeDecision,KnowledgeDraft,KnowledgeReview
+from after_sales_agent.evaluation.knowledge_live import POLICY,digest,micros,reservation
+from after_sales_agent.rag.documents.claims import KNOWLEDGE_PROMPT,KnowledgeDecision,KnowledgeDraft,KnowledgeReview
 from after_sales_agent.models import SYSTEM_TEMPLATE
-from after_sales_agent.planning import PLAN_PROMPT
-from after_sales_agent.evidence import EVIDENCE_SYSTEM_PROMPT
+from after_sales_agent.tools.planning import PLAN_PROMPT
+from after_sales_agent.rag.evidence import EVIDENCE_SYSTEM_PROMPT
 
 out=ROOT/'scripts/fixtures/knowledge-k5'
 evidence=json.loads((WORK/'free-evidence.json').read_text())
@@ -32,7 +32,7 @@ for result in rehearsal['results']:
     rows.append({k:result[k] for k in ('tier','case','query','status','rounds','queries','qwen','embedding','http','simulated_settled_micros','local_elapsed_ms','call_ids')})
     rows[-1]['accepted_usage_cost_ceiling_micros']=result['qwen']*micros(65536,1536)+result['embedding']*4096
 # Pin actual source bytes instead of circularly hashing this manifest/report or private configuration.
-paths=set(ROOT.glob('agent/src/after_sales_agent/*.py'))|set(ROOT.glob('agent/tests/test_knowledge*.py'))|set(ROOT.glob('scripts/*knowledge*k5*'))
+paths=set(ROOT.glob('agent/src/after_sales_agent/**/*.py'))|set(ROOT.glob('agent/tests/test_knowledge*.py'))|set(ROOT.glob('scripts/*knowledge*k5*'))
 paths|={ROOT/'agent/.env.example',ROOT/'docker-compose.yml'}
 paths|=set(ROOT.glob('java-business-api/src/main/java/**/knowledge/*.java'))|set(ROOT.glob('java-business-api/src/test/java/**/knowledge/*.java'))
 paths.add(ROOT/'java-business-api/src/main/resources/db/migrations.sql')

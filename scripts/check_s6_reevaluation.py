@@ -15,7 +15,7 @@ from prepare_s6_evaluation import (
 )
 from s6_followup_live_cases import prepare_followup_live
 
-from after_sales_agent.live_budget import (
+from after_sales_agent.evaluation.live_budget import (
     S6_EVAL_LATENCY_LIMITS, S6_EVAL_LATENCY_LIMIT_MICROS, S6_EVAL_V4_LIMITS, S6_EVAL_V4_LIMIT_MICROS,
 )
 

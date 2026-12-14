@@ -11,12 +11,12 @@ from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import MemorySaver
 from after_sales_agent.graph import build_graph
 from after_sales_agent.models import MockModelAdapter
-from after_sales_agent.knowledge_index import KnowledgeIndexBuilder, IndexRequest
-from after_sales_agent.knowledge_split import split_snapshot, chunk_manifest
-from after_sales_agent.knowledge_retrieval import KnowledgeRetriever
-from after_sales_agent.knowledge_encoding import load_local_encoding
-from after_sales_agent.knowledge_budget import KnowledgeLimits, BudgetedModelAdapter, budgeted, KnowledgeLimit
-from after_sales_agent.knowledge_graph import build_knowledge_graph
+from after_sales_agent.rag.documents.index import KnowledgeIndexBuilder, IndexRequest
+from after_sales_agent.rag.documents.split import split_snapshot, chunk_manifest
+from after_sales_agent.rag.documents.retrieval import KnowledgeRetriever
+from after_sales_agent.rag.documents.encoding import load_local_encoding
+from after_sales_agent.rag.documents.budget import KnowledgeLimits, BudgetedModelAdapter, budgeted, KnowledgeLimit
+from after_sales_agent.rag.documents.graph import build_knowledge_graph
 from test_knowledge_retrieval import FakeFAQ, VOCAB
 
 
@@ -88,7 +88,7 @@ class KnowledgeMultihopTest(unittest.IsolatedAsyncioTestCase):
         return version
     async def ask(self,query,**options):
         java=options.pop('java',None)
-        with patch('after_sales_agent.knowledge_graph.KnowledgeLimits.configured',return_value=options.pop('limits',KnowledgeLimits())):
+        with patch('after_sales_agent.rag.documents.graph.KnowledgeLimits.configured',return_value=options.pop('limits',KnowledgeLimits())):
             graph=build_graph(self.adapter,MemorySaver(),faq_retriever=self.retriever.faq,knowledge_retriever=self.retriever,
                 knowledge_answer_enabled=True,knowledge_multihop_enabled=options.pop('hops',True),
                 **({'business_client_factory':java.client} if java else {}))
@@ -259,7 +259,7 @@ class KnowledgeMultihopTest(unittest.IsolatedAsyncioTestCase):
         for key,value in [('rounds',4),('queries',7),('blocks',61),('tokens',6001),('plans',4),('drafts',2),('verifications',2),('seconds',61)]:
             with self.subTest(key=key),self.assertRaises(ValueError):KnowledgeLimits(**{key:value})
     def test_answer_public_projection_whitelists_cards_and_excludes_private_state(self):
-        from after_sales_agent.history_projection import project_public_event
+        from after_sales_agent.memory.history_projection import project_public_event
         visible=project_public_event({'type':'knowledge_answer','schema':1,'content':'受控答复','status':'partial',
             'citations':[{'source_type':'document','document_id':'d','version_id':'v','chunk_id':'c','hash':'a'*64,
                 'quote':'连续摘录','locator':{'page':1,'file_key':'private'},'text':'original body','lease_token':'private'}],
@@ -272,8 +272,8 @@ class KnowledgeMultihopTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(e['type']=='knowledge_answer' for e in result['events']))
         self.assertTrue(any(e['type']=='search_faq_started' for e in result['events']))
     def test_only_isolated_k3_or_k4_fake_faq_targets_are_permitted(self):
-        from after_sales_agent.knowledge_retrieval import configure_offline_faq
-        from after_sales_agent.faq_contracts import IndexConfig
+        from after_sales_agent.rag.documents.retrieval import configure_offline_faq
+        from after_sales_agent.rag.faq.contracts import IndexConfig
         faq=FakeFAQ();faq.chroma_url=None
         faq.config=IndexConfig('fake-knowledge-v1',1024,'knowledge_k4_verify_faq_unit')
         self.assertIs(configure_offline_faq(faq),faq)
@@ -298,8 +298,8 @@ class KnowledgeMultihopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['knowledge_state']['evidence'],{})
 
     async def test_unified_faq_policy_and_document_claims_can_be_reviewed_together(self):
-        from after_sales_agent.faq_contracts import FAQSource, content_hash
-        from after_sales_agent.evidence import EvidenceCandidate
+        from after_sales_agent.rag.faq.contracts import FAQSource, content_hash
+        from after_sales_agent.rag.evidence import EvidenceCandidate
         faq=self.retriever.faq
         value={'faq_id':'FAQ-K4-POLICY','title':'店铺运费政策','category':'政策','questions':'运费政策',
             'answer':'店铺政策：寄回前须保留寄回凭据。','tags':'运费 政策','source_name':'合成FAQ','source_location':'政策第1段',

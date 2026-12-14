@@ -28,7 +28,7 @@ class PlannerLoggingTest(unittest.IsolatedAsyncioTestCase):
                 sink = SimpleNamespace(enabled=True, publish=Mock())
                 async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as client:
                     adapter = QwenPlusAdapter(http_async_client=client, api_key="offline-placeholder", max_retries=0)
-                    with patch("after_sales_agent.call_logging._active_sink", sink):
+                    with patch("after_sales_agent.telemetry.call_logging._active_sink", sink):
                         with self.assertRaisesRegex(ValueError, "^invalid_plan_schema$") as caught:
                             await adapter.plan([HumanMessage(content="查询订单")])
                 self.assertIs(type(caught.exception), ValueError)
@@ -49,7 +49,7 @@ class PlannerLoggingTest(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as client:
             adapter = QwenPlusAdapter(http_async_client=client, api_key="offline-placeholder", max_retries=0)
             with patch.object(type(adapter._client), "with_structured_output", return_value=sdk), \
-                    patch("after_sales_agent.call_logging._active_sink", sink):
+                    patch("after_sales_agent.telemetry.call_logging._active_sink", sink):
                 with self.assertRaisesRegex(ValueError, "^invalid_plan_schema$") as caught:
                     await adapter.plan([HumanMessage(content="查询订单")])
         self.assertIs(type(caught.exception), ValueError)

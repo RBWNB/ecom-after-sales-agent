@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 from langchain_core.messages import AIMessage
 from pydantic import ValidationError
 
-from after_sales_agent.ticket_draft import TicketContext, suggest
+from after_sales_agent.services.ticket_draft import TicketContext, suggest
 
 
 class TicketDraftTest(unittest.IsolatedAsyncioTestCase):

@@ -2,8 +2,8 @@
 from pathlib import Path
 import unittest
 from unittest.mock import patch
-from after_sales_agent.knowledge_encoding import load_local_encoding
-from after_sales_agent.knowledge_split import split_snapshot, chunk_manifest, sentence_spans
+from after_sales_agent.rag.documents.encoding import load_local_encoding
+from after_sales_agent.rag.documents.split import split_snapshot, chunk_manifest, sentence_spans
 
 
 def snapshot(text, kind='paragraph'):

@@ -4,7 +4,7 @@ from copy import deepcopy
 
 from prepare_s6_evaluation import manifest_sha256, normalize_question
 from s6_followup_rehearsal import prepare_followup
-from after_sales_agent.live_budget import (
+from after_sales_agent.evaluation.live_budget import (
     S6_EVAL_C52_LIMITS, S6_EVAL_C52_LIMIT_MICROS, S6_EVAL_FOLLOWUP_RESUME_LIMITS, S6_EVAL_FOLLOWUP_RESUME_LIMIT_MICROS,
 )
 

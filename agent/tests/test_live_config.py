@@ -12,10 +12,10 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from after_sales_agent.live_config import (
+from after_sales_agent.evaluation.live_config import (
     LiveConfigError, _freeze, create_preparation, load_manifest, make_manifest, validate_config,
 )
-from after_sales_agent.live_cost import COST_POLICY
+from after_sales_agent.evaluation.live_cost import COST_POLICY
 
 
 class LiveConfigTests(unittest.TestCase):
@@ -27,7 +27,7 @@ class LiveConfigTests(unittest.TestCase):
         self.run_id = str(uuid.uuid4())
         self.freeze = {"head": "a" * 40, "lock_sha256": {"agent/uv.lock": "b" * 64},
                        "worktree_clean": True}
-        self.freezer = patch("after_sales_agent.live_config._freeze", return_value=self.freeze)
+        self.freezer = patch("after_sales_agent.evaluation.live_config._freeze", return_value=self.freeze)
         self.freezer.start()
         self.manifest = make_manifest(self.root, run_id=self.run_id)
 
@@ -168,7 +168,7 @@ class LiveConfigTests(unittest.TestCase):
             value["approvals"].update(change)
             with self.subTest(code=code), self.assertRaisesRegex(LiveConfigError, code):
                 validate_config(value, require_paid=True)
-        with patch("after_sales_agent.live_config._freeze", return_value={"head": "e" * 40,
+        with patch("after_sales_agent.evaluation.live_config._freeze", return_value={"head": "e" * 40,
                     "lock_sha256": {}, "worktree_clean": True}):
             with self.assertRaisesRegex(LiveConfigError, "BASELINE_CHANGED"):
                 validate_config(approved, require_paid=True)
@@ -215,13 +215,13 @@ class LiveConfigTests(unittest.TestCase):
     def test_dirty_source_cannot_run_paid_with_the_same_head_and_lock_digests(self):
         approved = self.approved()
         dirty = {**self.freeze, "worktree_clean": False}
-        with patch("after_sales_agent.live_config._freeze", return_value=dirty):
+        with patch("after_sales_agent.evaluation.live_config._freeze", return_value=dirty):
             with self.assertRaisesRegex(LiveConfigError, "WORKTREE_DIRTY"):
                 validate_config(approved, require_paid=True)
 
     def test_offline_draft_may_record_dirty_source_but_cannot_approve_itself(self):
         dirty = {**self.freeze, "worktree_clean": False}
-        with patch("after_sales_agent.live_config._freeze", return_value=dirty):
+        with patch("after_sales_agent.evaluation.live_config._freeze", return_value=dirty):
             path = create_preparation(self.root, run_id=self.run_id)
             result = load_manifest(path)
             self.assertFalse(result["freeze"]["worktree_clean"])
@@ -235,7 +235,7 @@ class LiveConfigTests(unittest.TestCase):
         # Local subprocess substitution only; no repository mutation is needed.
         outputs = [SimpleNamespace(returncode=0, stdout="a" * 40 + "\n"),
                    SimpleNamespace(returncode=0, stdout="?? synthetic-private-filename.py\0")]
-        with patch("after_sales_agent.live_config.subprocess.run", side_effect=outputs) as execute:
+        with patch("after_sales_agent.evaluation.live_config.subprocess.run", side_effect=outputs) as execute:
             result = _freeze(self.root)
         self.assertFalse(result["worktree_clean"])
         self.assertNotIn("synthetic-private-filename", json.dumps(result))
@@ -277,10 +277,10 @@ class LiveConfigTests(unittest.TestCase):
                 validate_config(value)
         value = self.approved()
         value["previous_budget"] = {"path": str(source), "sha256": "a" * 64}
-        with patch("after_sales_agent.live_config.read_previous_budget", return_value={"run_id": previous_run}) as read:
+        with patch("after_sales_agent.evaluation.live_config.read_previous_budget", return_value={"run_id": previous_run}) as read:
             validate_config(value, require_paid=True)
         read.assert_called_once_with(source, "a" * 64)
-        with patch("after_sales_agent.live_config.read_previous_budget", return_value={"run_id": str(uuid.uuid4())}):
+        with patch("after_sales_agent.evaluation.live_config.read_previous_budget", return_value={"run_id": str(uuid.uuid4())}):
             with self.assertRaisesRegex(LiveConfigError, "PREVIOUS_BUDGET_INVALID"):
                 validate_config(value, require_paid=True)
         value["previous_budget"]["sha256"] = "not-a-digest"
@@ -288,11 +288,11 @@ class LiveConfigTests(unittest.TestCase):
             validate_config(value)
 
     def test_predecessor_read_failure_cannot_be_ignored_as_a_fresh_budget(self):
-        from after_sales_agent.live_budget import BudgetError
+        from after_sales_agent.evaluation.live_budget import BudgetError
         value = self.approved()
         value["previous_budget"] = {"path": str(self.root / "experiments/work/live-smoke" / str(uuid.uuid4()) / "budget.sqlite"),
                                     "sha256": "a" * 64}
-        with patch("after_sales_agent.live_config.read_previous_budget", side_effect=BudgetError("previous_budget_unsettled")):
+        with patch("after_sales_agent.evaluation.live_config.read_previous_budget", side_effect=BudgetError("previous_budget_unsettled")):
             with self.assertRaisesRegex(LiveConfigError, "PREVIOUS_BUDGET_INVALID"):
                 validate_config(value, require_paid=True)
 

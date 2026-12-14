@@ -4,8 +4,8 @@ import unittest
 
 from pydantic import Field, ValidationError
 
-from after_sales_agent.execution import _validate_result, execute
-from after_sales_agent.tool_registry import (
+from after_sales_agent.tools.execution import _validate_result, execute
+from after_sales_agent.tools.tool_registry import (
     EmptyInput,
     GenericResult,
     REGISTRY,

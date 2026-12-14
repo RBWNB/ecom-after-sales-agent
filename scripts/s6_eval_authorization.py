@@ -19,7 +19,7 @@ from s6_eval_resume import read_stopped_formal, require_formal_resume_source
 from s6_eval_v3_resume import read_stopped_v3, require_v3_resume_source
 from s6_followup_live_cases import prepare_followup_c52, prepare_followup_live, prepare_followup_resume
 
-from after_sales_agent.live_budget import (
+from after_sales_agent.evaluation.live_budget import (
     S6_EVAL_C52_LIMIT_MICROS, S6_EVAL_C52_LIMITS, S6_EVAL_C52_PROFILE,
     S6_EVAL_CONTINUATION_PROFILE, S6_EVAL_LIMIT_MICROS, S6_EVAL_LIMITS, S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA,
     S6_EVAL_PROFILE, S6_EVAL_V2_LIMIT_MICROS, S6_EVAL_V2_LIMITS, S6_EVAL_V2_PROFILE,
@@ -36,10 +36,10 @@ from after_sales_agent.live_budget import (
     S6_T24_LIVE_LIMIT_MICROS, S6_T24_LIVE_LIMITS, S6_T24_LIVE_PROFILE,
     read_completed_faq_budget, read_completed_t24_budget,
 )
-from after_sales_agent.live_config import _freeze
+from after_sales_agent.evaluation.live_config import _freeze
 from after_sales_agent.live_launcher import _read_project_key
-from after_sales_agent.s6_metrics import manifest_sha256
-from after_sales_agent.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA, validate_workspace_host
+from after_sales_agent.evaluation.s6_metrics import manifest_sha256
+from after_sales_agent.evaluation.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA, validate_workspace_host
 
 
 _CLAIM = WORK / "c54.claim.json"
@@ -621,7 +621,7 @@ class FormalAuthorization:
             elif combined_http != 51 or combined_micros != 5_000_000:
                 raise ValueError("s6_eval_c67_claim_mismatch")
         elif self.reference in _REEVALUATION:
-            from after_sales_agent.faq_contracts import IndexConfig
+            from after_sales_agent.rag.faq.contracts import IndexConfig
             from s6_followup_resume import C66_COLLECTION, read_c66_parent
 
             manifest, _ = _read_artifact(run / "manifest.json")

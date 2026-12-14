@@ -14,10 +14,10 @@ from unittest.mock import AsyncMock, patch
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import MemorySaver
 
-from after_sales_agent.evidence import EvidenceDecision, EvidenceModelResult, EvidenceQuote
+from after_sales_agent.rag.evidence import EvidenceDecision, EvidenceModelResult, EvidenceQuote
 from after_sales_agent.graph import build_graph
 from after_sales_agent.models import MockModelAdapter, ModelResult
-from after_sales_agent.planning import TaskPlan
+from after_sales_agent.tools.planning import TaskPlan
 from test_conversations import FakeJava, Response
 from test_s6_followup_policy import fixture_sources
 

@@ -4,8 +4,8 @@ import json
 
 import httpx
 
-from after_sales_agent.planning import deterministic_plan
-from after_sales_agent.s6_smoke import MODEL, QUESTION
+from after_sales_agent.tools.planning import deterministic_plan
+from after_sales_agent.evaluation.s6_smoke import MODEL, QUESTION
 
 
 def offline_supplier(model=MODEL) -> httpx.MockTransport:

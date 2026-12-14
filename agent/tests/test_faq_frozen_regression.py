@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import unittest
 
-from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, EvidenceQuote, validate_evidence_decision
+from after_sales_agent.rag.evidence import EvidenceCandidate, EvidenceDecision, EvidenceQuote, validate_evidence_decision
 from after_sales_agent.faq_index import read_approved_demo_faqs
 
 

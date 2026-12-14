@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import httpx
 
-from after_sales_agent.faq_contracts import IndexConfig, JavaFAQAuthority
+from after_sales_agent.rag.faq.contracts import IndexConfig, JavaFAQAuthority
 from after_sales_agent.faq_index import check_managed_index
 from prepare_s6_evaluation import manifest_sha256
 from run_s6_eval_rehearsal import launch
@@ -204,7 +204,7 @@ def main(execute=None):
                 row["faq_id"]: row["content_hash"] for row in parent["policies"]
             }:
                 raise ValueError("authority_source_mismatch")
-            from after_sales_agent.chroma_client import http_chroma
+            from after_sales_agent.rag.chroma_client import http_chroma
 
             vectors = (
                 http_chroma(chroma)

@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import AsyncMock
 import httpx
-from after_sales_agent.storefront_welcome import prepare_welcome
+from after_sales_agent.services.storefront_welcome import prepare_welcome
 
 
 class WelcomeTests(unittest.IsolatedAsyncioTestCase):

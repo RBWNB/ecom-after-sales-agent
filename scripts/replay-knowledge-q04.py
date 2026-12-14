@@ -11,9 +11,9 @@ import uuid
 
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
-from after_sales_agent.knowledge_encoding import load_local_encoding
-from after_sales_agent.knowledge_graph import build_knowledge_graph
-from after_sales_agent.knowledge_mock import mock_knowledge
+from after_sales_agent.rag.documents.encoding import load_local_encoding
+from after_sales_agent.rag.documents.graph import build_knowledge_graph
+from after_sales_agent.models.knowledge_mock import mock_knowledge
 
 ROOT = Path(__file__).resolve().parents[1]
 PARENT = ROOT / 'experiments/work/knowledge/k5-live-c112'

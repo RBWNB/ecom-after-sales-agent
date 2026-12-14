@@ -8,10 +8,10 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 
-from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, EvidenceModelResult, EvidenceQuote
-from after_sales_agent.faq_publication import guard_policy_answer
+from after_sales_agent.rag.evidence import EvidenceCandidate, EvidenceDecision, EvidenceModelResult, EvidenceQuote
+from after_sales_agent.rag.faq.publication import guard_policy_answer
 from after_sales_agent.graph import build_graph
-from after_sales_agent.history_projection import project_public_event
+from after_sales_agent.memory.history_projection import project_public_event
 from after_sales_agent.memory import build_model_context
 from after_sales_agent.models import MockModelAdapter
 
@@ -344,7 +344,7 @@ class GraphPublicationTests(unittest.IsolatedAsyncioTestCase):
         self.setup_graph()
         invented = "当前操作仅为生成退款预览草稿。"
         self.adapter.answer_content = QUOTE + invented
-        with patch("after_sales_agent.graph.java_client", new=java.client):
+        with patch("after_sales_agent.graph.workflow.java_client", new=java.client):
             first = await self.ask()
             expected = f"【演示政策】依据本轮已核验来源：\n《{CITATION['title']}》：“{QUOTE}”"
             self.assertEqual(first["final_answer"], expected)
@@ -372,7 +372,7 @@ class GraphPublicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(QUOTE, "".join(str(message.content) for message in self.adapter.contexts[-1]))
 
     async def test_duplicate_candidate_id_is_not_silently_overwritten(self):
-        from after_sales_agent.evidence import validate_evidence_decision
+        from after_sales_agent.rag.evidence import validate_evidence_decision
         self.setup_graph()
         candidate = (await self.retriever.search("运费"))[0]
         errors = validate_evidence_decision(EvidenceDecision(status="unsupported"), [candidate, candidate])
@@ -382,7 +382,7 @@ class GraphPublicationTests(unittest.IsolatedAsyncioTestCase):
         from test_conversations import FakeJava
         java = FakeJava()
         self.setup_graph()
-        with patch("after_sales_agent.graph.java_client", new=java.client):
+        with patch("after_sales_agent.graph.workflow.java_client", new=java.client):
             first = await self.graph.ainvoke({"messages": [HumanMessage(content="我要申请退款")],
                 "user_id": "demo-user", "order_id": "OD20261015001", "thread_id": "faq-publication",
                 "turn_id": "refund-turn", "task_id": "refund-task", "final_answer": "", "turn_count": 0}, self.config)

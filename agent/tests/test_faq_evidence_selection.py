@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 import httpx
 from pydantic import ValidationError
 
-from after_sales_agent.evidence import (
+from after_sales_agent.rag.evidence import (
     EvidenceCandidate,
     EvidenceSelectionDecision,
     EvidenceSelectionError,
@@ -14,7 +14,7 @@ from after_sales_agent.evidence import (
     numbered_evidence_candidates,
     resolve_evidence_selection,
 )
-from after_sales_agent.evidence_graph import build_evidence_check_graph
+from after_sales_agent.rag.evidence_graph import build_evidence_check_graph
 from after_sales_agent.models import QwenPlusAdapter
 
 
@@ -92,7 +92,7 @@ class QwenEvidenceSelectionTest(unittest.IsolatedAsyncioTestCase):
         candidates = _candidates()
         async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as client:
             adapter = QwenPlusAdapter(http_async_client=client, api_key="offline-placeholder", max_retries=0)
-            with patch("after_sales_agent.call_logging._active_sink", sink):
+            with patch("after_sales_agent.telemetry.call_logging._active_sink", sink):
                 if graph:
                     result = await build_evidence_check_graph(adapter).ainvoke(
                         {"query": "物流停滞和质量问题如何处理？",

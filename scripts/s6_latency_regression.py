@@ -15,8 +15,8 @@ from s6_followup_live_cases import C66_COMBINATION, C66_IDS, verify_followup_pol
 from s6_followup_resume import read_c66_parent
 from verify_s6_case import verify_case
 
-from after_sales_agent.s6_metrics import manifest_sha256
-from after_sales_agent.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA, validate_workspace_host
+from after_sales_agent.evaluation.s6_metrics import manifest_sha256
+from after_sales_agent.evaluation.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA, validate_workspace_host
 
 
 _ATTEMPT_FIELDS = ("attempt_id", "call_id", "kind", "segment", "turn_id", "node",

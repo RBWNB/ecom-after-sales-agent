@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 import httpx
 from fastapi import FastAPI
-from after_sales_agent.knowledge_index import router
+from after_sales_agent.rag.documents.index import router
 from after_sales_agent.service_auth import ServiceAuthMiddleware
 
 

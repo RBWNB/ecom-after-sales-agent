@@ -5,8 +5,8 @@ import uuid
 import hashlib
 import httpx
 from knowledge_k5_config import ROOT,credentials
-from after_sales_agent.knowledge_encoding import load_local_encoding
-from after_sales_agent.knowledge_split import split_snapshot,chunk_manifest
+from after_sales_agent.rag.documents.encoding import load_local_encoding
+from after_sales_agent.rag.documents.split import split_snapshot,chunk_manifest
 
 work=ROOT/'experiments/work/knowledge/k5-live-c112';path=work/'sources.json';corpus=json.loads((ROOT/'scripts/fixtures/knowledge-k5/corpus.json').read_text());freeze=json.loads((ROOT/'scripts/fixtures/knowledge-k5/freeze.json').read_text())
 assert hashlib.sha256((ROOT/'scripts/fixtures/knowledge-k5/corpus.json').read_bytes()).hexdigest()==freeze['corpus_sha256']

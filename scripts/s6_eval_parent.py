@@ -13,9 +13,9 @@ from run_s6_smoke import mysql, snapshot_database
 from s6_eval_fixtures import FIXTURES, WORK, case_database, check_target, target
 from verify_s6_case import verify_case
 
-from after_sales_agent.faq_contracts import IndexConfig, content_hash
-from after_sales_agent.live_budget import S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA, read_s6_eval_parent
-from after_sales_agent.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA, validate_workspace_host
+from after_sales_agent.rag.faq.contracts import IndexConfig, content_hash
+from after_sales_agent.evaluation.live_budget import S6_EVAL_PARENT_ID, S6_EVAL_PARENT_SHA, read_s6_eval_parent
+from after_sales_agent.evaluation.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA, validate_workspace_host
 
 
 PARENT = WORK / S6_EVAL_PARENT_ID

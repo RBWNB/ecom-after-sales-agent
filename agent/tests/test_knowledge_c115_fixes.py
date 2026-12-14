@@ -1,7 +1,7 @@
 """C115 无付费回归：规范词归一、aspect 同义词、越界确定性出口与并列起草完整性。替身仅用于测试，不证明真实模型语义。"""
 import unittest
 import uuid
-from after_sales_agent.knowledge_claims import KnowledgeBindingError, bind_fact, canonical_aspect
+from after_sales_agent.rag.documents.claims import KnowledgeBindingError, bind_fact, canonical_aspect
 from test_knowledge_multihop import KnowledgeMultihopTest
 
 

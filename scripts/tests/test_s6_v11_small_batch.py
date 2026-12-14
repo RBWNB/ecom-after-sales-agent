@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from run_s6_eval_rehearsal import launch
 from s6_v11_paid_adapter import BoundCalls, PaidTransport, initialize
-from after_sales_agent.call_logging import call_context, get_call_context
+from after_sales_agent.telemetry.call_logging import call_context, get_call_context
 
 
 class SmallBatchBoundaryTest(unittest.TestCase):

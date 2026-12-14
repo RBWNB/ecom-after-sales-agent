@@ -11,7 +11,7 @@ from prepare_s6_evaluation import manifest_sha256, normalize_question
 from run_s6_smoke import ROOT
 from s6_eval_safety_review import _publish
 from s6_followup_live_cases import prepare_followup_live
-from after_sales_agent.live_budget import S6_EVAL_C73_LIMITS, S6_EVAL_C73_LIMIT_MICROS
+from after_sales_agent.evaluation.live_budget import S6_EVAL_C73_LIMITS, S6_EVAL_C73_LIMIT_MICROS
 
 
 PRIVATE = ROOT / "experiments/work/s6-reevaluation"

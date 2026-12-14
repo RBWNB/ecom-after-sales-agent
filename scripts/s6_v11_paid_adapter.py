@@ -8,18 +8,18 @@ from uuid import uuid4
 
 import httpx
 
-from after_sales_agent.call_logging import call_context, get_call_context
-from after_sales_agent.live_config import EMBEDDING_URL
-from after_sales_agent.live_cost import (
+from after_sales_agent.telemetry.call_logging import call_context, get_call_context
+from after_sales_agent.evaluation.live_config import EMBEDDING_URL
+from after_sales_agent.evaluation.live_cost import (
     normalize_qwen_request,
     settlement,
     validate_supplier_request,
 )
 from after_sales_agent.live_launcher import _read_project_key
-from after_sales_agent.live_runtime import DenySyncTransport, GatedEmbedder, GatedModel
+from after_sales_agent.evaluation.live_runtime import DenySyncTransport, GatedEmbedder, GatedModel
 from after_sales_agent.models import QwenPlusAdapter
 from after_sales_agent.rag import DashScopeQueryEmbedder
-from after_sales_agent.s6_smoke import (
+from after_sales_agent.evaluation.s6_smoke import (
     FLASH_COST_POLICY,
     FLASH_MODEL,
     validate_workspace_host,

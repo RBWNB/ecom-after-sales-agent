@@ -1,8 +1,8 @@
 """Regression coverage for current descriptions and prior matter references."""
 import unittest
 
-from after_sales_agent.business_routing import requested_ticket_kind
-from after_sales_agent.ticket_matters import needs_context, select_matter
+from after_sales_agent.tools.business_routing import requested_ticket_kind
+from after_sales_agent.graph.ticket_matters import needs_context, select_matter
 
 
 class TicketMatterTests(unittest.TestCase):

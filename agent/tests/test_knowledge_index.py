@@ -5,8 +5,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from after_sales_agent.knowledge_index import KnowledgeIndexBuilder, IndexRequest
-from after_sales_agent.knowledge_split import chunk_manifest
+from after_sales_agent.rag.documents.index import KnowledgeIndexBuilder, IndexRequest
+from after_sales_agent.rag.documents.split import chunk_manifest
 
 VOCAB = Path(__file__).resolve().parents[2]/'agent/runtime/dev/tokenizers/cl100k_base.tiktoken'
 VERSION='b0993dfc-0dc0-441b-90cd-f4b967b3c5db'

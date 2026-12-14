@@ -51,6 +51,8 @@
 
 ## 系统架构
 
+修改 Python 智能体时，可按任务查看 [Agent 子包导航](docs/ARCHITECTURE.md#agent-子包导航)。
+
 ```mermaid
 flowchart LR
     U["Vue 3 前端<br/>客户 / 坐席 / 管理员"] -->|"HTTP / SSE / WebSocket"| J["Java 业务服务<br/>Spring Boot WebFlux"]

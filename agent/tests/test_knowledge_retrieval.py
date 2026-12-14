@@ -5,11 +5,11 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from after_sales_agent.knowledge_retrieval import KnowledgeRetriever, resolve_entities, rrf, expanded_query
-from after_sales_agent.knowledge_index import KnowledgeIndexBuilder, IndexRequest
-from after_sales_agent.knowledge_encoding import load_local_encoding
-from after_sales_agent.knowledge_split import split_snapshot, chunk_manifest
-from after_sales_agent.faq_contracts import IndexConfig
+from after_sales_agent.rag.documents.retrieval import KnowledgeRetriever, resolve_entities, rrf, expanded_query
+from after_sales_agent.rag.documents.index import KnowledgeIndexBuilder, IndexRequest
+from after_sales_agent.rag.documents.encoding import load_local_encoding
+from after_sales_agent.rag.documents.split import split_snapshot, chunk_manifest
+from after_sales_agent.rag.faq.contracts import IndexConfig
 
 VERSION='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 DOC='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
@@ -70,8 +70,8 @@ class KnowledgeRetrievalTest(unittest.IsolatedAsyncioTestCase):
         import os
         from unittest.mock import patch
         import httpx
-        from after_sales_agent.knowledge_retrieval import shop_order
-        from after_sales_agent.shop_rag import StoreLiveTarget, EMBEDDING_URL
+        from after_sales_agent.rag.documents.retrieval import shop_order
+        from after_sales_agent.rag.shop_rag import StoreLiveTarget, EMBEDDING_URL
         directory = Path(self.temp.name) / "isolated"
         kinds = []
 
@@ -208,7 +208,7 @@ class KnowledgeRetrievalTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('A17 采用 F03',str(result['messages']))
 
     def test_public_projection_keeps_bound_cards_and_drops_raw_or_private_fields(self):
-        from after_sales_agent.history_projection import project_public_event
+        from after_sales_agent.memory.history_projection import project_public_event
         event={'type':'knowledge_search_result','schema':1,'round':1,'status':'verified_sources','source_refs':[
             {'source_type':'document','document_id':DOC,'version_id':VERSION,'chunk_id':'p1','hash':'a'*64,
              'title':'资料','quote':'连续摘录','locator':{'page':1,'path':'private'},'synthetic':False,'text':'raw full body','lease_token':'private','file_key':'private'}]}
@@ -217,8 +217,8 @@ class KnowledgeRetrievalTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('raw',str(visible));self.assertNotIn('private',str(visible))
 
     async def test_faq_adapter_coexists_with_document_without_requiring_document_synthetic(self):
-        from after_sales_agent.faq_contracts import FAQSource, content_hash
-        from after_sales_agent.evidence import EvidenceCandidate
+        from after_sales_agent.rag.faq.contracts import FAQSource, content_hash
+        from after_sales_agent.rag.evidence import EvidenceCandidate
         value={'faq_id':'FAQ-K3-TEST','title':'通用洗护资料','category':'政策','questions':'如何清洗',
             'answer':'请按商品的明确洗护说明清洗。','tags':'清洗 洗护','source_name':'测试政策','source_location':'测试第1段','version':'k3-v1',
             'content_version':1,'synthetic':True,'review_status':'approved','active':True,'deleted':False,'desired_revision':1,

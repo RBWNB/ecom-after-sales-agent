@@ -15,26 +15,26 @@ import httpx
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import BaseModel, Field
 
-from after_sales_agent.call_logging import active_call_logging_from_env
-from after_sales_agent.conversations import Conversations
+from after_sales_agent.telemetry.call_logging import active_call_logging_from_env
+from after_sales_agent.memory.conversations import Conversations
 from after_sales_agent.graph import build_graph
 from after_sales_agent.models import create_model_adapter
-from after_sales_agent.ticket_draft import TicketContext, suggest
+from after_sales_agent.services.ticket_draft import TicketContext, suggest
 from after_sales_agent.rag import create_faq_retriever
-from after_sales_agent.faq_contracts import FAQContractError, FaqSyncRequest
-from after_sales_agent.faq_sync import FaqIndexSynchronizer
-from after_sales_agent.retention import RetentionWorker
-from after_sales_agent.run_logging import report_run
-from after_sales_agent.handoffs import HandoffClient
+from after_sales_agent.rag.faq.contracts import FAQContractError, FaqSyncRequest
+from after_sales_agent.rag.faq.sync import FaqIndexSynchronizer
+from after_sales_agent.memory.retention import RetentionWorker
+from after_sales_agent.telemetry.run_logging import report_run
+from after_sales_agent.services.handoffs import HandoffClient
 from after_sales_agent.service_auth import ServiceAuthMiddleware, internal_token, java_client
-from after_sales_agent.business_routing import is_direct_fact_lookup
-from after_sales_agent.execution import order_lookup_only, storefront_chat, storefront_resume
-from after_sales_agent.session_store import SessionStore
-from after_sales_agent.knowledge_import import router as knowledge_router
-from after_sales_agent.knowledge_index import router as knowledge_index_router
-from after_sales_agent.knowledge_retrieval import shop_order, resolve_entities, configure_offline_faq, create_knowledge_retriever, OfflineFAQEmbedder
-from after_sales_agent.chroma_client import open_chroma
-from after_sales_agent.state_contracts import InvalidCursor, OwnershipDenied, SessionNotFound, StoreError
+from after_sales_agent.tools.business_routing import is_direct_fact_lookup
+from after_sales_agent.tools.execution import order_lookup_only, storefront_chat, storefront_resume
+from after_sales_agent.memory.session_store import SessionStore
+from after_sales_agent.rag.documents.ingestion import router as knowledge_router
+from after_sales_agent.rag.documents.index import router as knowledge_index_router
+from after_sales_agent.rag.documents.retrieval import shop_order, resolve_entities, configure_offline_faq, create_knowledge_retriever, OfflineFAQEmbedder
+from after_sales_agent.rag.chroma_client import open_chroma
+from after_sales_agent.memory.state_contracts import InvalidCursor, OwnershipDenied, SessionNotFound, StoreError
 
 THREAD_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.:/-]*$"
 
@@ -72,7 +72,7 @@ class ResumeRequest(SessionRequest):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    from after_sales_agent.knowledge_paid_runtime import KnowledgePaidRuntime
+    from after_sales_agent.evaluation.knowledge_paid_runtime import KnowledgePaidRuntime
     runtime=getattr(getattr(app,'state',None),'acceptance_runtime',None)
     live=isinstance(runtime,KnowledgePaidRuntime) and runtime.ledger.active()
     if os.getenv('KNOWLEDGE_LIVE_ENABLED','false')=='true' and not live:
@@ -294,7 +294,7 @@ async def request_handoff(request: HandoffRequest):
 
 @app.post("/internal/storefront/open")
 async def open_order_session(request: SessionRequest):
-    from after_sales_agent.conversations import public_session
+    from after_sales_agent.memory.conversations import public_session
     row = await app.state.session_store.create_session(owner_id=request.user_id, order_id=request.order_id, reopen=True)
     return public_session(row)
 
@@ -392,7 +392,7 @@ async def search_shop_documents(request: ShopDocumentQuery):
 @app.post("/agent/chat/stream")
 async def chat_stream(request: ChatRequest):
     runtime = getattr(app.state, "acceptance_runtime", None)
-    from after_sales_agent.business_routing import resolve_business_plan
+    from after_sales_agent.tools.business_routing import resolve_business_plan
     store_question = (os.getenv('STOREFRONT_DOCUMENT_RAG') != 'true'
                       and os.getenv('KNOWLEDGE_QUERY_MODE')=='store-live' and app.state.knowledge is not None
                       and not resolve_business_plan(request.message).required_business_tools

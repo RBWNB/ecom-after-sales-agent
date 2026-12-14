@@ -1,7 +1,7 @@
 """Offline lexical construction checks; synthetic text, no embedding or model capability claims."""
 import hashlib
 import unittest
-from after_sales_agent.knowledge_lexical import lexical_tokens, build_lexical_index
+from after_sales_agent.rag.documents.lexical import lexical_tokens, build_lexical_index
 
 
 def chunk(identifier, text):

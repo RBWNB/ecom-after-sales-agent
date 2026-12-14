@@ -2,9 +2,9 @@
 import copy
 import unittest
 import test_knowledge_multihop as fixtures
-from after_sales_agent.business_routing import resolve_business_plan
-from after_sales_agent.planning import TaskPlan
-from after_sales_agent.knowledge_routing import knowledge_precheck_without_extra_policy
+from after_sales_agent.tools.business_routing import resolve_business_plan
+from after_sales_agent.tools.planning import TaskPlan
+from after_sales_agent.rag.documents.routing import knowledge_precheck_without_extra_policy
 
 
 class KnowledgeRoutingTest(unittest.IsolatedAsyncioTestCase):
@@ -40,7 +40,7 @@ class KnowledgeRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('禁止滚筒烘干',answer['content']);self.assertIn('建议低温清洗',answer['content'])
 
     async def test_planner_receives_stable_ids_but_candidates_do_not_authorize_a_relation(self):
-        from after_sales_agent.knowledge_claims import fact_id
+        from after_sales_agent.rag.documents.claims import fact_id
         seen=[]
         def hook(stage,payload,result):
             if stage=='plan':
@@ -61,7 +61,7 @@ class KnowledgeRoutingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.fixture.answer(missing)['status'],'missing_evidence');self.assertEqual(missing['knowledge_state']['rounds'],1)
 
     async def test_code_spans_are_contiguous_and_bounded(self):
-        from after_sales_agent.knowledge_claims import source_spans
+        from after_sales_agent.rag.documents.claims import source_spans
         source={'e1':{'context':{'text':'A17使用F03材料。材料说明。'}}}
         spans=source_spans(source);self.assertEqual(len(spans),2)
         for item in spans:self.assertEqual(item['text'],source[item['source_id']]['context']['text'][item['start']:item['end']])

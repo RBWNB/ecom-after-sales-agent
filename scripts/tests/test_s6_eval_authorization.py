@@ -13,9 +13,9 @@ from prepare_s6_evaluation import (DATA_V2, DATA_V3, FAQ_CORRECTIVE_IDS, FAQ_LIV
                                    prepare_faq_live, prepare_t24_live, t24_live_case)
 import s6_eval_authorization as auth
 
-from after_sales_agent.live_budget import (BudgetLedger, S6_EVAL_SCENE, S6_FAQ_CORRECTIVE_PROFILE,
+from after_sales_agent.evaluation.live_budget import (BudgetLedger, S6_EVAL_SCENE, S6_FAQ_CORRECTIVE_PROFILE,
                                           S6_T24_CORRECTIVE_PROFILE, S6_T24_LIVE_PROFILE)
-from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_MODEL, FLASH_POLICY_SHA
+from after_sales_agent.evaluation.s6_smoke import FLASH_COST_POLICY, FLASH_MODEL, FLASH_POLICY_SHA
 
 
 class FreshFormalAuthorizationTest(TestCase):
@@ -53,7 +53,7 @@ class FreshFormalAuthorizationTest(TestCase):
         return run
 
     def new_reevaluation_run(self, manifest, frozen):
-        from after_sales_agent.faq_contracts import IndexConfig
+        from after_sales_agent.rag.faq.contracts import IndexConfig
         from s6_followup_resume import C66_COLLECTION, C66_PARENT
 
         run = self.new_run(manifest)

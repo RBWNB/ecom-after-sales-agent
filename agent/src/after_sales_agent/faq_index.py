@@ -10,8 +10,9 @@ from typing import Any
 
 import httpx
 
-from after_sales_agent.call_logging import CallTimer, active_call_logging_from_env
-from after_sales_agent.faq_contracts import FAQContractError, FAQSource, IndexConfig, JavaFAQAuthority
+from after_sales_agent import PROJECT_ROOT
+from after_sales_agent.telemetry.call_logging import CallTimer, active_call_logging_from_env
+from after_sales_agent.rag.faq.contracts import FAQContractError, FAQSource, IndexConfig, JavaFAQAuthority
 from after_sales_agent.rag import (
     DEFAULT_COLLECTION,
     EMBEDDING_API_URL,
@@ -20,7 +21,6 @@ from after_sales_agent.rag import (
 )
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
 CORPUS_PATH = PROJECT_ROOT / "outputs" / "模拟电商售后政策语料-草案.md"
 
 
@@ -133,7 +133,7 @@ async def read_managed_sources(authority) -> list[FAQSource]:
 
 async def check_managed_index(path: str | Path, config: IndexConfig, authority, *, chroma_url=None) -> dict[str, Any]:
     """Read-only reconciliation; never turns missing vectors into source records."""
-    from after_sales_agent.faq_sync import FaqIndexSynchronizer, blocking_write
+    from after_sales_agent.rag.faq.sync import FaqIndexSynchronizer, blocking_write
     worker = FaqIndexSynchronizer(path, authority=authority, config=config, enabled=False, chroma_url=chroma_url)
     sources = await read_managed_sources(authority)
     expected = {source.faq_id: source for source in sources if not source.deleted and source.active}
@@ -158,7 +158,7 @@ async def rebuild_managed_index(path: str | Path, config: IndexConfig, authority
                                 *, chroma_url=None) -> dict[str, Any]:
     """Build an isolated collection and save its manifest in a new directory."""
     from chromadb.errors import NotFoundError
-    from after_sales_agent.faq_sync import FaqIndexSynchronizer, blocking_write
+    from after_sales_agent.rag.faq.sync import FaqIndexSynchronizer, blocking_write
     target = Path(path).resolve()
     live = Path(os.getenv("FAQ_CHROMA_PATH", PROJECT_ROOT / "agent" / "runtime" / "demo" / "faq-index" / "chroma")).resolve()
     if target == live or target.exists() or config.collection in (
@@ -229,7 +229,7 @@ async def main() -> None:
         else:
             if not args.confirm_paid_embedding:
                 parser.error("rebuild需要显式--confirm-paid-embedding；未发起付费调用")
-            from after_sales_agent.faq_sync import DashScopeDocumentEmbedder
+            from after_sales_agent.rag.faq.sync import DashScopeDocumentEmbedder
             result = await rebuild_managed_index(args.path, config, authority, DashScopeDocumentEmbedder(),
                                                  chroma_url=args.chroma_url)
         print(json.dumps(result, ensure_ascii=False))

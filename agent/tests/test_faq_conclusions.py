@@ -10,10 +10,10 @@ from unittest.mock import AsyncMock
 from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import MemorySaver
 
-from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, EvidenceModelResult, EvidenceQuote
-from after_sales_agent.faq_contracts import content_hash
+from after_sales_agent.rag.evidence import EvidenceCandidate, EvidenceDecision, EvidenceModelResult, EvidenceQuote
+from after_sales_agent.rag.faq.contracts import content_hash
 from after_sales_agent.faq_index import read_approved_demo_faqs
-from after_sales_agent.faq_publication import deterministic_policy_conclusion
+from after_sales_agent.rag.faq.publication import deterministic_policy_conclusion
 from after_sales_agent.graph import build_graph
 from after_sales_agent.models import MockModelAdapter
 

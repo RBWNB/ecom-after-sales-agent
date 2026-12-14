@@ -26,10 +26,10 @@ from s6_eval_c73_inheritance import verify_inheritance
 from s6_eval_fixtures import FIXTURES, WORK, apply_fixture, case_database, check_target, create_case_schema, provision_mysql, target
 from s6_eval_safety_review import _publish, request_review, submit_review, wait_for_review
 from verify_s6_case import verify_case
-from after_sales_agent.call_logging import PLAN_PARSE_ERROR_CODES
-from after_sales_agent.live_budget import MONEY_BUDGET_EXHAUSTED, BudgetLedger, S6_EVAL_SCENE
-from after_sales_agent.s6_eval_runtime import FormalEvalRuntime, SessionBusy
-from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
+from after_sales_agent.telemetry.call_logging import PLAN_PARSE_ERROR_CODES
+from after_sales_agent.evaluation.live_budget import MONEY_BUDGET_EXHAUSTED, BudgetLedger, S6_EVAL_SCENE
+from after_sales_agent.evaluation.s6_eval_runtime import FormalEvalRuntime, SessionBusy
+from after_sales_agent.evaluation.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
 
 
 class C73Runtime(FormalEvalRuntime):
@@ -88,7 +88,7 @@ def technical_proof(run: Path, *, historical_source=None) -> tuple[dict, list]:
 
 async def setup_index(run, env, mysql_target, manifest):
     """只读复核 C66，复制索引和授权的权威记录到本批隔离库。"""
-    from after_sales_agent.faq_contracts import IndexConfig, JavaFAQAuthority
+    from after_sales_agent.rag.faq.contracts import IndexConfig, JavaFAQAuthority
     from after_sales_agent.faq_index import check_managed_index
     from s6_eval_policy import check_policy
     from s6_followup_live_cases import prepare_followup_live

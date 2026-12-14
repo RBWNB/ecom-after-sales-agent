@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import httpx
-from after_sales_agent.knowledge_live import (SimulationJournal,SimulationScope,simulation_scope,PreparedTransport,
+from after_sales_agent.evaluation.knowledge_live import (SimulationJournal,SimulationScope,simulation_scope,PreparedTransport,
     PreparedEmbeddings,OfflineKnowledgeWireAdapter,KnowledgeLiveError,QWEN_URL,EMBEDDING_URL,POLICY,digest,reservation,checked_key_path)
-from after_sales_agent.knowledge_live_fake import KnowledgeFakeWire,synthetic_token_count
+from after_sales_agent.evaluation.knowledge_live_fake import KnowledgeFakeWire,synthetic_token_count
 
 
 class KnowledgeLivePreparationTest(unittest.IsolatedAsyncioTestCase):
@@ -30,7 +30,7 @@ class KnowledgeLivePreparationTest(unittest.IsolatedAsyncioTestCase):
     async def test_independent_policy_reserves_and_known_usage_settles(self):
         self.assertEqual(reservation('embedding'),4096);self.assertEqual(reservation('qwen'),1147341)
         await self.request();entry=self.journal.state['entries'][0];self.assertEqual(entry['status'],'settled');self.assertLess(entry['settled_micros'],4096)
-        self.assertNotEqual(digest(POLICY),__import__('after_sales_agent.live_cost',fromlist=['policy_digest']).policy_digest())
+        self.assertNotEqual(digest(POLICY),__import__('after_sales_agent.evaluation.live_cost',fromlist=['policy_digest']).policy_digest())
     async def test_embedding_boundary_guards_before_dispatch(self):
         for mutation in (lambda b:b['input'].update(texts=['x']*11),lambda b:b['input'].update(texts=['x'*8193]),
                          lambda b:b['parameters'].update(dimension=2),lambda b:b['parameters'].update(text_type='document')):
@@ -107,7 +107,7 @@ class KnowledgeLivePreparationTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(KnowledgeLiveError):SimulationJournal(self.path,limits={})
 
     async def test_key_parser_uses_only_literal_single_field(self):
-        from after_sales_agent.knowledge_live import parse_knowledge_key
+        from after_sales_agent.evaluation.knowledge_live import parse_knowledge_key
         self.assertEqual(parse_knowledge_key('OTHER_FIELD=unused\nDASHSCOPE_API_KEY="synthetic-test-only"'),'synthetic-test-only')
         for text in ('DASHSCOPE_API_KEY=$OTHER','DASHSCOPE_API_KEY=x\nDASHSCOPE_API_KEY=y','OTHER_KEY=synthetic-test-only'):
             with self.assertRaises(KnowledgeLiveError):parse_knowledge_key(text)

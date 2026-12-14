@@ -11,11 +11,11 @@ import uuid
 
 import httpx
 
-from after_sales_agent.call_logging import (
+from after_sales_agent.telemetry.call_logging import (
     AICallLogSink, CallTimer, call_context, get_call_context, set_active_call_log_sink,
 )
-from after_sales_agent.live_evidence import EvidenceCollector, EvidenceError
-from after_sales_agent.live_budget import BudgetLedger
+from after_sales_agent.evaluation.live_evidence import EvidenceCollector, EvidenceError
+from after_sales_agent.evaluation.live_budget import BudgetLedger
 
 
 class TestLedger:
@@ -74,7 +74,7 @@ class LiveEvidenceTest(unittest.IsolatedAsyncioTestCase):
             kwargs["transport"] = transport
             return original_client(*args, **kwargs)
 
-        self.patch = patch("after_sales_agent.call_logging.httpx.AsyncClient", new=client)
+        self.patch = patch("after_sales_agent.telemetry.call_logging.httpx.AsyncClient", new=client)
         self.patch.start()
         self.ledger = TestLedger()
         self.segment = str(uuid.uuid4())

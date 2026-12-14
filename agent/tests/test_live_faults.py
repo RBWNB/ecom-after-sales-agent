@@ -11,8 +11,8 @@ import uuid
 
 import httpx
 
-from after_sales_agent.live_budget import BudgetLedger
-from after_sales_agent.live_faults import LogisticsFaultTransport
+from after_sales_agent.evaluation.live_budget import BudgetLedger
+from after_sales_agent.evaluation.live_faults import LogisticsFaultTransport
 
 
 class LogisticsFaultTransportTest(unittest.IsolatedAsyncioTestCase):

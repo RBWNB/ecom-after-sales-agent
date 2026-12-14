@@ -8,11 +8,11 @@ from unittest import TestCase
 from unittest.mock import patch
 from uuid import uuid4
 
-from after_sales_agent.live_budget import (
+from after_sales_agent.evaluation.live_budget import (
     BudgetLedger, S6_EVAL_SCENE, S6_EVAL_V4_LIMIT_MICROS, S6_EVAL_V4_PROFILE,
     S6_EVAL_V4_RESUME_LIMIT_MICROS, S6_EVAL_V4_RESUME_PROFILE,
 )
-from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
+from after_sales_agent.evaluation.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
 from prepare_s6_evaluation import manifest_sha256
 from s6_eval_safety_review import _request, submit_review
 from score_s6_formal_run import _c70_latency_path, _c70_ledger, _c71_semantic_stop, _check_c70_capture_log

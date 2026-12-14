@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from after_sales_agent.knowledge_encoding import load_local_encoding
+from after_sales_agent.rag.documents.encoding import load_local_encoding
 
 
 class KnowledgeEncodingTest(unittest.TestCase):

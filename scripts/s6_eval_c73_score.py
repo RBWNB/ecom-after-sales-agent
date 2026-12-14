@@ -12,9 +12,9 @@ from s6_eval_fixtures import FIXTURES, WORK, target
 from s6_eval_safety_review import read_review
 from score_s6_formal_run import _c70_ledger, _check_c70_capture_log, _check_log
 from verify_s6_case import verify_case
-from after_sales_agent.s6_eval_runtime import CALL_LOG_FIELDS
-from after_sales_agent.s6_metrics import _timing_stats, summarize_evaluation
-from after_sales_agent.s6_smoke import FLASH_MODEL
+from after_sales_agent.evaluation.s6_eval_runtime import CALL_LOG_FIELDS
+from after_sales_agent.evaluation.s6_metrics import _timing_stats, summarize_evaluation
+from after_sales_agent.evaluation.s6_smoke import FLASH_MODEL
 
 
 def _stage_log(run, folder, case, proof, digest):

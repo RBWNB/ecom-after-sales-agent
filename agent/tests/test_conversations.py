@@ -16,13 +16,13 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
-from after_sales_agent.conversations import Conversations
+from after_sales_agent.memory.conversations import Conversations
 from after_sales_agent.graph import AgentState, build_graph
 from after_sales_agent.models import MockModelAdapter
-from after_sales_agent.planning import PlanStep, TaskPlan
-from after_sales_agent.retention import RetentionWorker
-from after_sales_agent.session_store import SessionStore
-from after_sales_agent.state_contracts import OwnershipDenied, SessionBusy, SessionNotFound, VersionConflict
+from after_sales_agent.tools.planning import PlanStep, TaskPlan
+from after_sales_agent.memory.retention import RetentionWorker
+from after_sales_agent.memory.session_store import SessionStore
+from after_sales_agent.memory.state_contracts import OwnershipDenied, SessionBusy, SessionNotFound, VersionConflict
 
 
 OWNER = "demo-user"
@@ -139,7 +139,7 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.path = Path(self.directory.name) / "checkpoint.sqlite"
         self.now = datetime(2026, 10, 29, 12, tzinfo=timezone.utc)
         self.java = FakeJava()
-        self.patch = patch("after_sales_agent.graph.java_client", new=self.java.client)
+        self.patch = patch("after_sales_agent.graph.workflow.java_client", new=self.java.client)
         self.patch.start()
         self.store = None
         self.saver_context = None
@@ -201,7 +201,7 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private-preview-", encoded)
 
     async def test_store_preview_reaches_sse_only(self):
-        from after_sales_agent.execution import model_progress, storefront_chat
+        from after_sales_agent.tools.execution import model_progress, storefront_chat
         from after_sales_agent.models import ModelResult
         adapter = MockModelAdapter()
         adapter.provider = "failover"

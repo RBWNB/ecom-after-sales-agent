@@ -10,12 +10,12 @@ from uuid import uuid4
 
 import httpx
 
-from after_sales_agent.call_logging import call_context
-from after_sales_agent.live_budget import BudgetLedger, S6_SMOKE_PROFILE
-from after_sales_agent.live_config import EMBEDDING_URL, QWEN_BASE_URL
-from after_sales_agent.live_cost import CostError, settlement
-from after_sales_agent.live_runtime import AcceptanceError
-from after_sales_agent.s6_smoke import (FLASH_COST_POLICY, FLASH_MODEL, FLASH_POLICY_SHA, MODEL, POLICY_FILE, SMOKE_COST_POLICY,
+from after_sales_agent.telemetry.call_logging import call_context
+from after_sales_agent.evaluation.live_budget import BudgetLedger, S6_SMOKE_PROFILE
+from after_sales_agent.evaluation.live_config import EMBEDDING_URL, QWEN_BASE_URL
+from after_sales_agent.evaluation.live_cost import CostError, settlement
+from after_sales_agent.evaluation.live_runtime import AcceptanceError
+from after_sales_agent.evaluation.s6_smoke import (FLASH_COST_POLICY, FLASH_MODEL, FLASH_POLICY_SHA, MODEL, POLICY_FILE, SMOKE_COST_POLICY,
     SmokeRuntime, make_manifest, validate_workspace_host)
 
 
@@ -34,7 +34,7 @@ class SmokeWorkspaceTest(IsolatedAsyncioTestCase):
         shutil.copyfile(Path(__file__).resolve().parents[2] / POLICY_FILE, policy)
 
     def approve_fixture(self):
-        return patch("after_sales_agent.s6_smoke._WORKSPACE_HOST_SHA256",
+        return patch("after_sales_agent.evaluation.s6_smoke._WORKSPACE_HOST_SHA256",
                      sha256(_WORKSPACE.encode("ascii")).hexdigest())
 
     def test_old_manifest_retains_public_endpoints(self):

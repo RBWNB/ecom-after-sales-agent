@@ -8,8 +8,8 @@ import subprocess
 import sys
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from compose_config import ROOT, mysql_compose, mysql_settings
-from after_sales_agent.chroma_client import open_chroma
-from after_sales_agent.knowledge_encoding import load_local_encoding
+from after_sales_agent.rag.chroma_client import open_chroma
+from after_sales_agent.rag.documents.encoding import load_local_encoding
 
 work=ROOT/'experiments/work/knowledge/k4';config=ROOT/'.env.mysql.knowledge'
 values=mysql_settings(config)

@@ -17,7 +17,7 @@ from s6_eval_c73_dataset import read
 from s6_eval_c73_score import score_run
 from s6_eval_c76 import C76Authorization
 from s6_eval_safety_review import _publish, submit_review
-from after_sales_agent.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA
+from after_sales_agent.evaluation.s6_smoke import FLASH_MODEL, FLASH_POLICY_SHA
 
 
 def authorization_payload(manifest, technical, *, version=c76_version):

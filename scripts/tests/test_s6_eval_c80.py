@@ -7,8 +7,8 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from after_sales_agent.live_budget import BudgetError, BudgetLedger, S6_EVAL_C80_PROFILE, S6_EVAL_PROFILE
-from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
+from after_sales_agent.evaluation.live_budget import BudgetError, BudgetLedger, S6_EVAL_C80_PROFILE, S6_EVAL_PROFILE
+from after_sales_agent.evaluation.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
 from s6_eval_c73_dataset import ZERO
 from s6_eval_c73_score import _coverage_phase
 from s6_eval_c79_gates import permit_coverage_first

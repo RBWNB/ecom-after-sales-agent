@@ -16,12 +16,12 @@ import uuid
 import httpx
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from after_sales_agent.call_logging import AICallLogSink, call_context, set_active_call_log_sink
-from after_sales_agent.live_budget import BudgetError, BudgetLedger
-from after_sales_agent.live_config import make_manifest
-from after_sales_agent.live_cost import COST_POLICY, policy_digest
-from after_sales_agent.live_evidence import EvidenceError
-from after_sales_agent.live_runtime import AcceptanceError, AcceptanceRuntime, SupplierTransport, validate_scene_evidence
+from after_sales_agent.telemetry.call_logging import AICallLogSink, call_context, set_active_call_log_sink
+from after_sales_agent.evaluation.live_budget import BudgetError, BudgetLedger
+from after_sales_agent.evaluation.live_config import make_manifest
+from after_sales_agent.evaluation.live_cost import COST_POLICY, policy_digest
+from after_sales_agent.evaluation.live_evidence import EvidenceError
+from after_sales_agent.evaluation.live_runtime import AcceptanceError, AcceptanceRuntime, SupplierTransport, validate_scene_evidence
 
 
 def ticket_snapshot(thread_id, turn_id):
@@ -534,7 +534,7 @@ class LiveRuntimeTest(unittest.IsolatedAsyncioTestCase):
             await self.runtime.complete_scene("L1")
         self.runtime.app.state.conversations.jobs.clear()
         self.runtime.quiescing = True
-        from after_sales_agent.state_contracts import SessionBusy
+        from after_sales_agent.memory.state_contracts import SessionBusy
         with self.assertRaises(SessionBusy):
             with self.runtime.admit():
                 self.fail("a new command must not enter a checkpoint")
@@ -545,7 +545,7 @@ class LiveRuntimeTest(unittest.IsolatedAsyncioTestCase):
             await self.runtime.complete_scene("L1", allow_zero=True)
 
     async def test_budget_stop_still_admits_original_hitl_cancel_but_not_new_chat(self):
-        from after_sales_agent.state_contracts import SessionBusy
+        from after_sales_agent.memory.state_contracts import SessionBusy
         self.ledger.begin_scene("L1", self.runtime.segment)
         self.ledger.halt("supplier_failure")
         with self.runtime.admit(allow_cancel=True):

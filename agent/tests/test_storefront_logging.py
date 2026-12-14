@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import httpx
 
-from after_sales_agent.call_logging import CallTimer, active_call_logging_from_env, call_context
+from after_sales_agent.telemetry.call_logging import CallTimer, active_call_logging_from_env, call_context
 
 
 class StorefrontLoggingTests(unittest.IsolatedAsyncioTestCase):
@@ -36,7 +36,7 @@ class StorefrontLoggingTests(unittest.IsolatedAsyncioTestCase):
             return httpx.AsyncClient(transport=httpx.MockTransport(receive), **kwargs)
 
         with patch.dict(os.environ, self.launch("failover"), clear=True), patch(
-                "after_sales_agent.call_logging.java_client", client):
+                "after_sales_agent.telemetry.call_logging.java_client", client):
             async with active_call_logging_from_env() as sink:
                 with call_context(agent_thread_id="test-thread", turn_id="01234567-1234-1234-1234-123456789abc"):
                     for node in ("store_chat", "agent"):
@@ -66,7 +66,7 @@ class StorefrontLoggingTests(unittest.IsolatedAsyncioTestCase):
         launch = script["run_agent"]
         config = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (config / "knowledge.properties").write_text(script["LIVE_PROPERTIES"])
-        from after_sales_agent.knowledge_live import EMBEDDING_URL
+        from after_sales_agent.evaluation.knowledge_live import EMBEDDING_URL
         values = dict(AGENT_MODEL_PROVIDER="failover", DASHSCOPE_API_KEY="test", QWEN_MODEL="test-primary",
                       DEEPSEEK_API_KEY="test-secondary", DEEPSEEK_MODEL="test-backup", OSS_ACCESS_KEY_SECRET="unused",
                       DASHSCOPE_BASE_URL="https://example.invalid", DASHSCOPE_EMBEDDING_URL=EMBEDDING_URL,

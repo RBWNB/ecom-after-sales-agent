@@ -7,9 +7,9 @@ from pathlib import Path
 import shutil
 import sys
 
-from after_sales_agent.knowledge_claims import PLAN_SOURCE_CONTRACT
-from after_sales_agent.knowledge_live import POLICY, digest, micros
-from after_sales_agent.knowledge_paid_budget import FREEZE, LIMITS, predecessor_digest, predecessor_summary,batch_questions
+from after_sales_agent.rag.documents.claims import PLAN_SOURCE_CONTRACT
+from after_sales_agent.evaluation.knowledge_live import POLICY, digest, micros
+from after_sales_agent.evaluation.knowledge_paid_budget import FREEZE, LIMITS, predecessor_digest, predecessor_summary,batch_questions
 from knowledge_k5_config import ROOT, sql
 
 C115='--c115' in sys.argv
@@ -83,7 +83,7 @@ def main():
                 relative=item.relative_to(PARENT)
                 assert sha(item)==sha(WORK/relative)
                 index_files[str(relative)]=sha(item)
-    paths=list((ROOT/'agent/src/after_sales_agent').glob('*.py'))
+    paths=list((ROOT/'agent/src/after_sales_agent').rglob('*.py'))
     paths.extend(ROOT/'scripts'/name for name in ('knowledge-c112-agent.py','knowledge-c112-server.py',
         'verify-knowledge-c112.py','verify_knowledge_c112_browser.cjs','s6_eval_browser.cjs','freeze-knowledge-c113.py'))
     paths.extend([ROOT/'scripts/fixtures/knowledge-k5/freeze.json',ROOT/'scripts/fixtures/knowledge-k5/corpus.json',

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from after_sales_agent.live_budget import (
+from after_sales_agent.evaluation.live_budget import (
     BudgetError,
     BudgetLedger,
     S6_EVAL_C52_LIMIT_MICROS,
@@ -165,8 +165,8 @@ class FormalEvaluationBudgetTest(unittest.TestCase):
 
         missing = new_child()
         self.assert_code("eval_money_policy_required", self.reserve, missing, self.begin(missing), "AGENT_CHAT")
-        with patch("after_sales_agent.live_budget.S6_EVAL_PARENT_ID", self.run_id), patch(
-                "after_sales_agent.live_budget.S6_EVAL_PARENT_SHA", digest):
+        with patch("after_sales_agent.evaluation.live_budget.S6_EVAL_PARENT_ID", self.run_id), patch(
+                "after_sales_agent.evaluation.live_budget.S6_EVAL_PARENT_SHA", digest):
             child = new_child()
             child.carry_forward(self.path, digest)
             child.carry_forward(self.path, digest)

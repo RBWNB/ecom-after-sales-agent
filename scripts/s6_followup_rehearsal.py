@@ -4,8 +4,8 @@ from copy import deepcopy
 import json
 from math import cos, sin
 
-from after_sales_agent.faq_contracts import content_hash
-from after_sales_agent.live_budget import S6_EVAL_FOLLOWUP_OFFLINE_LIMITS
+from after_sales_agent.rag.faq.contracts import content_hash
+from after_sales_agent.evaluation.live_budget import S6_EVAL_FOLLOWUP_OFFLINE_LIMITS
 from prepare_s6_evaluation import DATA_V3, ROOT, load_cases, manifest_sha256, policy_payloads, prepare
 
 

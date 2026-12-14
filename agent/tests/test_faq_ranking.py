@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
-from after_sales_agent.faq_contracts import FAQSource, IndexConfig, content_hash
+from after_sales_agent.rag.faq.contracts import FAQSource, IndexConfig, content_hash
 from after_sales_agent.rag import ChromaFAQRetriever
 from test_faq_index_sync import FakeAuthority, make_source
 

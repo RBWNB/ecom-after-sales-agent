@@ -31,9 +31,9 @@ from s6_followup_live_cases import (
 from s6_followup_rehearsal import followup_fakes, prepare_followup
 from verify_s6_case import verify_case
 
-from after_sales_agent.live_budget import (BudgetLedger, S6_EVAL_C52_PROFILE, S6_EVAL_FOLLOWUP_OFFLINE_PROFILE, S6_EVAL_LIMIT_MICROS, S6_EVAL_PARENT_SHA,
+from after_sales_agent.evaluation.live_budget import (BudgetLedger, S6_EVAL_C52_PROFILE, S6_EVAL_FOLLOWUP_OFFLINE_PROFILE, S6_EVAL_LIMIT_MICROS, S6_EVAL_PARENT_SHA,
                                           S6_EVAL_PROFILE, S6_EVAL_SCENE)
-from after_sales_agent.planning import deterministic_plan
+from after_sales_agent.tools.planning import deterministic_plan
 from after_sales_agent.rag import DEFAULT_COLLECTION, EMBEDDING_DIMENSION, EMBEDDING_MODEL
 
 JAVA = "http://127.0.0.1:8080"
@@ -294,7 +294,7 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                    c66_rehearsal: bool = False, c67_rehearsal: bool = False, c68_rehearsal: bool = False,
                    latency_rehearsal: bool = False, reevaluation_fixtures: Path | None = None,
                    cancel_then_ticket_rehearsal: bool = False, s07_projection_rehearsal: bool = False) -> None:
-    from after_sales_agent.s6_eval_runtime import FormalEvalRuntime, case_write_limits
+    from after_sales_agent.evaluation.s6_eval_runtime import FormalEvalRuntime, case_write_limits
 
     offline = authorization is None
     reevaluation_rehearsal = reevaluation_fixtures is not None
@@ -418,7 +418,7 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
         policies = []
         index_sha = None
         if inherit:
-            from after_sales_agent.faq_contracts import IndexConfig, JavaFAQAuthority
+            from after_sales_agent.rag.faq.contracts import IndexConfig, JavaFAQAuthority
             from after_sales_agent.faq_index import check_managed_index
             index_sha = inherit_index(run)
             index_env = {**_FAULT_INDEX_ENV, "FAQ_COLLECTION_NAME": COLLECTION, "FAQ_EMBEDDING_DIMENSION": "1024"}
@@ -441,7 +441,7 @@ async def rehearse(ids: list[str], *, authorization=None, inherit: bool = False,
                 _write_private_json(run / "policy.json", {"sources": policies})
 
         if continuation:
-            from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
+            from after_sales_agent.evaluation.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
             ledger.configure_money(limit_micros=S6_EVAL_LIMIT_MICROS,
                 qwen_attempt_micros=FLASH_COST_POLICY["qwen_attempt_micros"],
                 embedding_attempt_micros=FLASH_COST_POLICY["embedding_attempt_micros"], policy_sha256=FLASH_POLICY_SHA)

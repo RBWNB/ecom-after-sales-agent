@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from uuid import uuid4
 
-from after_sales_agent.live_budget import (
+from after_sales_agent.evaluation.live_budget import (
     BudgetError,
     BudgetLedger,
     BudgetLimits,

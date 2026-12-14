@@ -10,9 +10,9 @@ import sqlite3
 import subprocess
 from tempfile import TemporaryDirectory
 
-from after_sales_agent.live_budget import (S6_EVAL_SCENE, S6_EVAL_V2_LIMIT_MICROS, S6_EVAL_V2_LIMITS, S6_EVAL_V2_PROFILE,
+from after_sales_agent.evaluation.live_budget import (S6_EVAL_SCENE, S6_EVAL_V2_LIMIT_MICROS, S6_EVAL_V2_LIMITS, S6_EVAL_V2_PROFILE,
                                           S6_EVAL_V3_RESUME_LIMIT_MICROS, S6_EVAL_V3_RESUME_LIMITS)
-from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_MODEL, FLASH_POLICY_SHA
+from after_sales_agent.evaluation.s6_smoke import FLASH_COST_POLICY, FLASH_MODEL, FLASH_POLICY_SHA
 from prepare_s6_evaluation import DATA_V3, manifest_sha256, prepare
 from run_s6_smoke import LOCAL_ENV, ROOT
 from s6_eval_fixtures import FIXTURES, WORK, target

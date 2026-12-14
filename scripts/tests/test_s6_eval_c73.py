@@ -9,8 +9,8 @@ from unittest import TestCase
 from unittest.mock import patch
 from uuid import uuid4
 
-from after_sales_agent.live_budget import BudgetError, BudgetLedger, S6_EVAL_C73_PROFILE, S6_EVAL_SCENE
-from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
+from after_sales_agent.evaluation.live_budget import BudgetError, BudgetLedger, S6_EVAL_C73_PROFILE, S6_EVAL_SCENE
+from after_sales_agent.evaluation.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
 from check_s6_reevaluation import prepare_formal_reevaluation
 from prepare_s6_evaluation import manifest_sha256
 from run_s6_eval_c73 import C73Runtime, main

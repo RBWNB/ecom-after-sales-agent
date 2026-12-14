@@ -7,9 +7,9 @@ import sys
 import uvicorn
 
 root=Path(__file__).resolve().parents[1];sys.path.insert(0,str(root/'agent/src'))
-from after_sales_agent.knowledge_paid_budget import KnowledgePaidLedger,FREEZE,batch_questions
-from after_sales_agent.knowledge_live import parse_knowledge_key,digest,POLICY
-from after_sales_agent.knowledge_paid_runtime import KnowledgePaidRuntime
+from after_sales_agent.evaluation.knowledge_paid_budget import KnowledgePaidLedger,FREEZE,batch_questions
+from after_sales_agent.evaluation.knowledge_live import parse_knowledge_key,digest,POLICY
+from after_sales_agent.evaluation.knowledge_paid_runtime import KnowledgePaidRuntime
 from after_sales_agent.api import app
 from fastapi import HTTPException
 
@@ -27,13 +27,13 @@ assert mapping['preflight']['file_snapshot_chunk_hashes_match'] is True and mapp
 assert len(mapping['documents'])==8 and mapping['faq']['content_hash']==freeze['sources']['F01']['content_hash']
 assert '| '+authorization+' |' in (root/'docs/DECISIONS.md').read_text()
 for key,item in mapping['documents'].items():assert item['file_hash']==freeze['sources'][key]['file_hash'] and item['snapshot_hash']==freeze['sources'][key]['snapshot_hash'] and len(item['children'])==1
-from after_sales_agent.knowledge_claims import KNOWLEDGE_PROMPT,KnowledgeDecision,KnowledgeDraft,KnowledgeReview
+from after_sales_agent.rag.documents.claims import KNOWLEDGE_PROMPT,KnowledgeDecision,KnowledgeDraft,KnowledgeReview
 from after_sales_agent.models import SYSTEM_TEMPLATE
-from after_sales_agent.planning import PLAN_PROMPT
-from after_sales_agent.evidence import EVIDENCE_SYSTEM_PROMPT
+from after_sales_agent.tools.planning import PLAN_PROMPT
+from after_sales_agent.rag.evidence import EVIDENCE_SYSTEM_PROMPT
 for label,value in {'knowledge':KNOWLEDGE_PROMPT,'business_plan':PLAN_PROMPT,'business_answer':SYSTEM_TEMPLATE,'faq_verify':EVIDENCE_SYSTEM_PROMPT,'knowledge_schemas':[KnowledgeDecision.model_json_schema(),KnowledgeDraft.model_json_schema(),KnowledgeReview.model_json_schema()]}.items():assert digest(value)==freeze['prompt_hashes'][label]
 # Pin C112 implementation separately: the original 065e6bd preparation/freeze is kept intact as lineage.
-implementation={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/'agent/src/after_sales_agent').glob('*.py')}
+implementation={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/'agent/src/after_sales_agent').rglob('*.py')}
 (work/'implementation.json').write_text(json.dumps({'authorization':authorization,'freeze':FREEZE,'policy_hash':digest(POLICY),'files':implementation},indent=2))
 expected_env={'KNOWLEDGE_LIVE_ENABLED':'true','KNOWLEDGE_QUERY_MODE':'c112','KNOWLEDGE_INDEX_MODE':'c112','KNOWLEDGE_INDEX_COLLECTION':'knowledge_k5_live_c112','FAQ_COLLECTION_NAME':'knowledge_k5_live_faq_c112','FAQ_EMBEDDING_MODEL':'text-embedding-v4','AI_CALL_LOG_ENABLED':'true','JAVA_BUSINESS_API':'http://127.0.0.1:18096','AGENT_MODEL_PROVIDER':'qwen','KNOWLEDGE_SEARCH_ENABLED':'true','KNOWLEDGE_ANSWER_ENABLED':'true','AFTER_SALES_AUTH_MODE':'sa-token'}
 assert all(os.getenv(k)==v for k,v in expected_env.items()),'C112_ENVIRONMENT_MISMATCH'
@@ -43,7 +43,7 @@ assert all(hashlib.sha256((root/name).read_bytes()).hexdigest()==value for name,
 if c115:
     assert launch['repair_digest']==digest({'authorization':authorization,'plan_contract':launch['plan_contract'],'code_hashes':launch['code_hashes']}), 'C115_REPAIR_DRIFT'
 if continued:
-    from after_sales_agent.knowledge_claims import PLAN_SOURCE_CONTRACT
+    from after_sales_agent.rag.documents.claims import PLAN_SOURCE_CONTRACT
     assert launch['plan_contract']==digest(PLAN_SOURCE_CONTRACT), 'C113_PLAN_DRIFT'
     assert launch['policy']==digest(POLICY), 'C113_POLICY_DRIFT'
     assert launch['schedule']==[[row['tier'],row['case']] for row in batch_questions(freeze,authorization)], 'C113_SCHEDULE_DRIFT'

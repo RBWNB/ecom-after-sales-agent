@@ -9,11 +9,11 @@ import threading
 import unittest
 import httpx
 
-from after_sales_agent.faq_contracts import (
+from after_sales_agent.rag.faq.contracts import (
     FAQContractError, FAQSource, FaqSyncRequest, IndexConfig, JavaFAQAuthority, content_hash,
 )
 from after_sales_agent.faq_index import check_managed_index, read_approved_demo_faqs, rebuild_managed_index
-from after_sales_agent.faq_sync import FaqIndexSynchronizer, FAQSyncError
+from after_sales_agent.rag.faq.sync import FaqIndexSynchronizer, FAQSyncError
 from after_sales_agent.rag import ChromaFAQRetriever
 
 

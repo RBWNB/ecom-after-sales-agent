@@ -1,13 +1,13 @@
 """冻结 C82 独立题单并只读核验 C81 的封存额度。"""
 
-from after_sales_agent.live_budget import (
+from after_sales_agent.evaluation.live_budget import (
     S6_EVAL_C80_UNSETTLED_MICROS,
     S6_EVAL_C82_LIMITS,
     S6_EVAL_C82_LIMIT_MICROS,
     S6_EVAL_C82_PROFILE,
     S6_EVAL_C82_SETTLED_MICROS,
 )
-from after_sales_agent.s6_smoke import validate_workspace_host
+from after_sales_agent.evaluation.s6_smoke import validate_workspace_host
 from prepare_s6_evaluation import manifest_sha256
 from s6_eval_c73_authorization import C73Authorization
 from s6_eval_c73_dataset import read

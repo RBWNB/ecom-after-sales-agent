@@ -13,7 +13,7 @@ import re
 import sys
 
 from prepare_s6_evaluation import DATA, manifest_sha256, policy_manifest, prepare
-from after_sales_agent.faq_contracts import content_hash
+from after_sales_agent.rag.faq.contracts import content_hash
 
 _TABLES = {
     "preview": ("refund_preview", "preview_id"), "refund": ("refund_application", "refund_id"),

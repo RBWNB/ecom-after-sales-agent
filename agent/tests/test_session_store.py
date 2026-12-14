@@ -12,9 +12,9 @@ from unittest.mock import patch
 
 from langchain_core.messages import AIMessage, HumanMessage
 
-from after_sales_agent.history_projection import project_operation, project_public_event
-from after_sales_agent.session_store import SessionStore
-from after_sales_agent.state_contracts import (
+from after_sales_agent.memory.history_projection import project_operation, project_public_event
+from after_sales_agent.memory.session_store import SessionStore
+from after_sales_agent.memory.state_contracts import (
     OperationBlocked,
     OperationConflict,
     OwnershipDenied,

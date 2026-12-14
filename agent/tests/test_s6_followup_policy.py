@@ -10,13 +10,13 @@ from unittest.mock import AsyncMock
 from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import MemorySaver
 
-from after_sales_agent.business_routing import followup_policy_scope
-from after_sales_agent.evidence import EvidenceCandidate, EvidenceDecision, EvidenceModelResult, EvidenceQuote
-from after_sales_agent.faq_contracts import content_hash
+from after_sales_agent.tools.business_routing import followup_policy_scope
+from after_sales_agent.rag.evidence import EvidenceCandidate, EvidenceDecision, EvidenceModelResult, EvidenceQuote
+from after_sales_agent.rag.faq.contracts import content_hash
 from after_sales_agent.faq_index import read_approved_demo_faqs
 from after_sales_agent.graph import build_graph
 from after_sales_agent.models import MockModelAdapter
-from after_sales_agent.planning import PlanStep, TaskPlan, validate_plan
+from after_sales_agent.tools.planning import PlanStep, TaskPlan, validate_plan
 from test_conversations import FakeJava
 
 
@@ -92,7 +92,7 @@ class FollowupPolicyTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((answer["faq_status"], evidence["status"], answer["citations"]), ("unsupported", "unsupported", []))
 
     def test_local_mixed_read_requires_trusted_order_and_explicit_policy_scope(self):
-        from after_sales_agent.business_routing import is_demo_policy_with_current_logistics_lookup
+        from after_sales_agent.tools.business_routing import is_demo_policy_with_current_logistics_lookup
 
         lookup = "能查一下OD20261015001的物流记录有没有签收吗？"
         policy = "另外我只问演示店的通用政策，回寄有什么规定？"

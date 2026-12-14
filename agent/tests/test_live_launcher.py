@@ -9,10 +9,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from after_sales_agent.live_config import make_manifest
+from after_sales_agent.evaluation.live_config import make_manifest
 from after_sales_agent.live_launcher import configure_environment, main
-from after_sales_agent.live_runtime import AcceptanceError
-from after_sales_agent.live_cost import COST_POLICY, policy_digest
+from after_sales_agent.evaluation.live_runtime import AcceptanceError
+from after_sales_agent.evaluation.live_cost import COST_POLICY, policy_digest
 
 
 class LiveLauncherTest(unittest.TestCase):

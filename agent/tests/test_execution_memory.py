@@ -9,10 +9,10 @@ from unittest.mock import patch
 import httpx
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from after_sales_agent.execution import execute, execution_window, order_lookup_only
+from after_sales_agent.tools.execution import execute, execution_window, order_lookup_only
 from after_sales_agent.memory import build_model_context, compact
-from after_sales_agent.session_store import SessionStore
-from after_sales_agent.tool_registry import REGISTRY
+from after_sales_agent.memory.session_store import SessionStore
+from after_sales_agent.tools.tool_registry import REGISTRY
 
 
 class ExecutionContractTest(unittest.IsolatedAsyncioTestCase):
@@ -179,7 +179,7 @@ class ExecutionContractTest(unittest.IsolatedAsyncioTestCase):
             calls.append(path)
             return {"ok": True, "refund_id": "must-not-exist", "amount": 199}
 
-        with patch("after_sales_agent.execution.remaining_seconds", side_effect=[1, 0]):
+        with patch("after_sales_agent.tools.execution.remaining_seconds", side_effect=[1, 0]):
             result, _, _ = await execute(REGISTRY.get("submit_refund"), {"idempotency_key": "never-dispatched"},
                                           state=self.state, call=call, store=self.store)
         self.assertEqual(result["error"], "execution_budget")

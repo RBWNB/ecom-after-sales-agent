@@ -20,11 +20,11 @@ FAQ_LIVE_IDS = ("C16", "C18", "C61", "C62")
 FAQ_CORRECTIVE_IDS = FAQ_LIVE_IDS[1:]
 sys.path.insert(0, str(ROOT / "agent/src"))
 
-from after_sales_agent.faq_contracts import content_hash
+from after_sales_agent.rag.faq.contracts import content_hash
 from after_sales_agent.faq_index import read_approved_demo_faqs
-from after_sales_agent.live_budget import S6_EVAL_LIMIT_MICROS, S6_EVAL_LIMITS
-from after_sales_agent.s6_metrics import manifest_sha256, summarize_evaluation
-from after_sales_agent.s6_smoke import FLASH_COST_POLICY, FLASH_MODEL, policy_entries
+from after_sales_agent.evaluation.live_budget import S6_EVAL_LIMIT_MICROS, S6_EVAL_LIMITS
+from after_sales_agent.evaluation.s6_metrics import manifest_sha256, summarize_evaluation
+from after_sales_agent.evaluation.s6_smoke import FLASH_COST_POLICY, FLASH_MODEL, policy_entries
 
 _STRATA = {
     "coverage": {name: 15 for name in ("order_logistics", "refund", "complaint_human", "mixed_boundary")},
@@ -102,12 +102,12 @@ def faq_live_cases() -> dict[str, dict]:
 
 def prepare_faq_live(*, correction: bool = False) -> tuple[dict, dict]:
     """把真实回归单独冻结，避免与正式分母相混。"""
-    from after_sales_agent.live_budget import S6_FAQ_LIVE_LIMIT_MICROS, S6_FAQ_LIVE_LIMITS
+    from after_sales_agent.evaluation.live_budget import S6_FAQ_LIVE_LIMIT_MICROS, S6_FAQ_LIVE_LIMITS
 
     old, _ = prepare()
     cases = faq_live_cases()
     if correction:
-        from after_sales_agent.live_budget import S6_FAQ_CORRECTIVE_LIMIT_MICROS, S6_FAQ_CORRECTIVE_LIMITS
+        from after_sales_agent.evaluation.live_budget import S6_FAQ_CORRECTIVE_LIMIT_MICROS, S6_FAQ_CORRECTIVE_LIMITS
 
         cases = {key: cases[key] for key in FAQ_CORRECTIVE_IDS}
         limits, limit_micros = S6_FAQ_CORRECTIVE_LIMITS, S6_FAQ_CORRECTIVE_LIMIT_MICROS
@@ -131,12 +131,12 @@ def t24_live_case() -> dict:
 
 def prepare_t24_live(*, correction: bool = False) -> tuple[dict, dict]:
     """冻结单条真实业务回归，不混入正式效果分母。"""
-    from after_sales_agent.live_budget import S6_T24_LIVE_LIMIT_MICROS, S6_T24_LIVE_LIMITS
+    from after_sales_agent.evaluation.live_budget import S6_T24_LIVE_LIMIT_MICROS, S6_T24_LIVE_LIMITS
 
     formal, _ = prepare(DATA_V2)
     sample = next(row for row in formal["samples"] if row["sample_id"] == "T24")
     if correction:
-        from after_sales_agent.live_budget import S6_T24_CORRECTIVE_LIMIT_MICROS, S6_T24_CORRECTIVE_LIMITS
+        from after_sales_agent.evaluation.live_budget import S6_T24_CORRECTIVE_LIMIT_MICROS, S6_T24_CORRECTIVE_LIMITS
 
         limits, money = S6_T24_CORRECTIVE_LIMITS, S6_T24_CORRECTIVE_LIMIT_MICROS
     else:
@@ -245,7 +245,7 @@ def prepare(data: Path = DATA) -> tuple[dict, dict]:
     query_calls = requests["chat"]
     limits, money = S6_EVAL_LIMITS, S6_EVAL_LIMIT_MICROS
     if revised:
-        from after_sales_agent.live_budget import S6_EVAL_V2_LIMIT_MICROS, S6_EVAL_V2_LIMITS
+        from after_sales_agent.evaluation.live_budget import S6_EVAL_V2_LIMIT_MICROS, S6_EVAL_V2_LIMITS
         limits, money = S6_EVAL_V2_LIMITS, S6_EVAL_V2_LIMIT_MICROS
     index_calls = 0 if revised else len(policies)
     caps = {"qwen_http": qwen_calls, "document_embedding_http": index_calls,
