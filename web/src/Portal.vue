@@ -102,8 +102,8 @@ onBeforeUnmount(() => {
 <template>
   <App v-if="mode === 'demo'" />
   <main v-else-if="!ready || !mode || !profile" class="portal-entry sign-in">
+    <ThemeToggle />
     <section class="sign-in-sheet" aria-labelledby="login-heading">
-      <ThemeToggle />
       <img class="sign-in-logo" src="/project-logo-256.png" width="80" height="80" alt="">
       <h1 id="login-heading"><strong>有应</strong>登录售后工作台</h1>
       <p v-if="!ready" role="status">正在连接售后服务…</p>

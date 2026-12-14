@@ -92,23 +92,32 @@ svg { flex: none; }
   font-size: 1rem;
   line-height: 1.5;
 }
-.sign-in::before {
+.sign-in::before, .sign-in::after {
   content: "";
   position: absolute;
   z-index: -1;
-  inset: -16%;
+  /* 预留移动距离，避免色斑平移时露出图层边界。 */
+  inset: -60%;
   pointer-events: none;
-  background:
-    radial-gradient(ellipse at 16% 62%, var(--brick-glow), transparent 54%),
-    radial-gradient(ellipse at 84% 31%, var(--apricot-glow), transparent 52%);
   opacity: .47;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .sign-in::before { animation: sign-in-glow-arrival 4.8s cubic-bezier(.19, 1, .22, 1) 1; }
+.sign-in::before {
+  background: radial-gradient(38.5% 28.4% at 29.6% 57.2%, var(--brick-glow), transparent);
 }
-@keyframes sign-in-glow-arrival {
-  from { transform: translate(7%, -5%) scale(1.06); }
-  to { transform: none; }
+.sign-in::after {
+  background: radial-gradient(37% 30.5% at 70.4% 38.6%, var(--apricot-glow), transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sign-in::before { animation: brick-arrival 4.8s cubic-bezier(.35, .05, .25, 1); }
+  .sign-in::after { animation: apricot-arrival 4.8s cubic-bezier(.42, 0, .24, 1); }
+}
+@keyframes brick-arrival {
+  from { transform: translate(8%, -20%) scale(1.12); }
+  48% { transform: translate(14%, -7%) scale(1.06); }
+}
+@keyframes apricot-arrival {
+  from { transform: translate(-10%, 20%) scale(1.1); }
+  52% { transform: translate(-15%, 2%) scale(1.08); }
 }
 .sign-in-sheet {
   width: min(100%, 444px);
@@ -189,11 +198,14 @@ html.dark .sign-in {
   .sign-in-logo { width: 68px; height: 68px; }
 }
 @media (max-width: 500px) {
-  .sign-in::before {
-    background:
-      radial-gradient(ellipse at 26% 26%, var(--brick-glow), transparent 37%),
-      radial-gradient(ellipse at 80% 20%, var(--apricot-glow), transparent 36%);
+  .sign-in::before, .sign-in::after {
     opacity: .24;
+  }
+  .sign-in::before {
+    background: radial-gradient(23% 23% at 35.6% 35.6%, var(--brick-glow), transparent);
+  }
+  .sign-in::after {
+    background: radial-gradient(24% 24% at 68% 32%, var(--apricot-glow), transparent);
   }
   .sign-in-sheet { background: transparent; }
 }
