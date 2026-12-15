@@ -13,5 +13,17 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class AfterSalesApplication {
     public static void main(String[] args) {
         SpringApplication.run(AfterSalesApplication.class, args);
+        printStartupSuccess();
+    }
+
+    /**
+     * Spring Boot 启动流程正常返回后输出成功提示；启动失败时 run 会抛出异常，不会执行到这里。
+     */
+    private static void printStartupSuccess() {
+        System.out.println("""
+                ==========================================
+                  售后模拟系统启动成功
+                ==========================================
+                """);
     }
 }
