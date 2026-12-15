@@ -1,8 +1,8 @@
 <script setup>
-defineProps({ small:Boolean })
+defineProps({ small:Boolean, entering:Boolean })
 </script>
 <template>
-  <span class="portrait" :class="{ mini:small }" aria-hidden="true">
+  <span class="portrait" :class="{ mini:small, entering }" aria-hidden="true">
     <span class="mascot"><i></i><b></b></span>
   </span>
 </template>
@@ -24,6 +24,13 @@ defineProps({ small:Boolean })
 .portrait.mini .mascot { font-size:24px; box-shadow:none; }
 @media(max-width:600px) { .mascot { font-size:46px; } }
 @media(prefers-reduced-motion:no-preference) {
+  .portrait.entering { animation:xiaoying-pop 560ms cubic-bezier(.2,.75,.25,1); transform-origin:50% 85%; }
+  @keyframes xiaoying-pop {
+    from { scale:.58; translate:0 12px; opacity:.35; }
+    58% { scale:1.12; translate:0 -4px; opacity:1; }
+    80% { scale:.96; translate:0 1px; }
+    to { scale:1; translate:0 0; }
+  }
   .portrait:not(.mini) { view-transition-name:xiaoying; }
   .portrait:not(.mini) .mascot { animation:breathe 2.2s ease-in-out 2; }
   @keyframes breathe { 50% { scale:1.065; translate:0 -3px; } }

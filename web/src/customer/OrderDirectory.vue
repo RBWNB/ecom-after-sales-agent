@@ -29,8 +29,8 @@ const visibleOrders = computed(() => props.orders.filter(order => (filter.value 
           <ShippingProgress v-if="order.simulated && order.shipment" :order="order" @refresh="$emit('refresh')" />
           <footer><span class="order-meta"><time :datetime="order.date">{{ order.day }}</time><i></i><span>{{ order.id }}</span></span>
             <div class="contact-actions">
-              <button class="contact" @click="rememberProduct($event.currentTarget, order.id); $emit('choose', order)"><ChatDotRound />{{ order.shopRegistered === false ? '查看本单咨询' : '联系店铺客服' }}</button>
-              <button v-if="order.shopRegistered" class="contact ask" @click="rememberProduct($event.currentTarget, order.id); $emit('ask', order)">
+              <button v-if="!order.shopRegistered" class="contact" @click="rememberProduct($event.currentTarget, order.id); $emit('choose', order)"><ChatDotRound />{{ order.shopRegistered === false ? '查看本单咨询' : '联系店铺客服' }}</button>
+              <button v-else class="contact ask" @click="rememberProduct($event.currentTarget, order.id); $emit('ask', order)">
                 <span aria-hidden="true">✦</span>问问有应
               </button>
             </div>

@@ -224,11 +224,19 @@ async function showShipment() {
     readingShipment.value = false
   }
 }
+// 仅在首个会话快照就绪时决定入场位置，后续消息、重读和轮询不再触发。
+const arrival = ref('')
+watch(human, active => {
+  if (active) arrival.value = 'staff'
+})
 async function open() {
   error.value = ''
   if (threadId.value) await flow.refreshCurrent({replace:true})
   else if (props.thread) await flow.selectSession(props.thread)
   else await flow.createSession()
+  if (!arrival.value && threadId.value && !syncError.value) {
+    arrival.value = lines.value.length ? 'header' : 'welcome'
+  }
   await flow.refreshSessions()
   await refreshAddress()
   emit('refresh')
@@ -266,8 +274,8 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <ShopChatLayout :progress="progress" :preview="preview" :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '小应 · 智能客服'" @choose="emit('choose', $event)">
-    <template #welcome><ShopWelcome :order="order" :available="canChat && !question && !human"
+  <ShopChatLayout :returning="arrival === 'header' && !human" :progress="progress" :preview="preview" :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '小应 · 智能客服'" @choose="emit('choose', $event)">
+    <template #welcome><ShopWelcome :entering="arrival === 'welcome'" :order="order" :available="canChat && !question && !human"
       :connected="!!threadId && !syncError && !flow.readOnly.value" :human="human" :transfer="canTransfer" :transfer-disabled="transferDisabled"
       @suggest="suggest" @transfer="reception" /></template>
     <template #reply="{line}"><OrderReply :text="line.text" :snapshot="line.snapshot" :order="order" /></template>

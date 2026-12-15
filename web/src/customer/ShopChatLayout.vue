@@ -9,7 +9,7 @@ import ChatAttachment from '../ChatAttachment.vue'
 import ManagedImage from '../ManagedImage.vue'
 
 const props = defineProps({ order: Object, shop: Object, shopOrders: Array, messages: Array, status: String,
-  progress: String, preview: String,
+  progress: String, preview: String, returning:Boolean,
   greeting: { type: String, default: '你好，想咨询这笔订单的什么问题？' } })
 const emit = defineEmits(['choose'])
 const dialog = ref(null)
@@ -32,7 +32,9 @@ onMounted(() => { title.value?.focus({ preventScroll: true }); if (props.message
 <template>
   <main class="conversation">
     <div class="chat-column">
-      <header class="chat-header"><a href="#messages" class="icon-action back" aria-label="返回客服消息"><ArrowLeft /></a><span class="seal large" :class="shop.color">{{ shop.monogram }}</span>
+      <header class="chat-header"><a href="#messages" class="icon-action back" aria-label="返回客服消息"><ArrowLeft /></a>
+        <Xiaoying v-if="returning" small entering class="returning" />
+        <span v-else class="seal large" :class="shop.color">{{ shop.monogram }}</span>
         <div class="chat-title"><h1 ref="title" tabindex="-1">{{ shop.name }}</h1><small>{{ status }}</small></div>
         <button class="order-toggle secondary" @click="dialog.showModal()"><Box />本店订单</button>
         <ThemeToggle />
@@ -67,6 +69,9 @@ onMounted(() => { title.value?.focus({ preventScroll: true }); if (props.message
 
 <style scoped>
 @media(min-width:701px) { .chat-header .theme-toggle { display:none; } }
+.chat-header .returning { margin:0 5px; }
+.chat-header .returning :deep(.mascot) { font-size:34px; }
+@media(max-width:420px) { .chat-header .returning :deep(.mascot) { font-size:24px; } }
 .stream { padding-block:16px; }
 .stream:has(.shop-guide):not(:has(.line)) { background:var(--paper); }
 .waiting { display:flex; align-items:center; gap:10px; font-size:.9rem }

@@ -1,4 +1,5 @@
 <script setup>
+import ServiceSteps from '../../src/customer/ServiceSteps.vue'
 import Xiaoying from '../../src/customer/Xiaoying.vue'
 import { computed, nextTick, onUnmounted, reactive, ref } from 'vue'
 import { ArrowLeft, ArrowRight, Check, Connection, Guide, Promotion, Service, Tools, Van } from '@element-plus/icons-vue'
@@ -101,8 +102,8 @@ document.title = '小应 · 有应交互原型'
       <article class="order-card" v-for="o in samples" :key="o.id">
         <header><strong>{{ shops[o.shop].name }}</strong><small>{{ o.id }}</small></header>
         <div class="product order-body"><img :src="o.photo" :alt="o.name"><div><h2>{{ o.name }}</h2><small>{{ o.variant }}</small></div><b>¥{{ o.price }}</b></div>
-        <ol class="steps"><li v-for="step in ['已下单','已发货',o.status]" :key="step">{{ step }}</li></ol>
-        <footer><button @click="choose($event,o)">联系店铺客服</button>
+        <ServiceSteps :order="o" />
+        <footer>
           <button class="ask" @click="choose($event,o,true)"><Connection />问问有应</button></footer>
       </article>
     </main>
@@ -124,13 +125,13 @@ document.title = '小应 · 有应交互原型'
           </div>
           <div v-if="!thread.lines.length" class="welcome-stage enter">
             <div class="hero">
-              <Xiaoying />
+              <Xiaoying entering />
               <div><small class="linked">小应已接入 · 已关联订单 {{ current.id }}</small>
                 <h1><span class="day-greeting">你好，我是小应。</span><span class="night-greeting">晚上好，小应在这里。</span></h1>
                 <p>关于这款{{ current.short }}，有什么我能帮你的？</p>
               </div>
             </div>
-            <ol class="steps"><li>已下单</li><li>已发货</li><li>{{ current.status }}</li></ol>
+            <ServiceSteps :order="current" />
             <div class="intents">
               <button v-for="item in intents" :key="item.title" @click="item.question ? suggest(item.question) : handoff()">
                 <component :is="item.icon" /><span>{{ item.title }}<small>{{ item.sub }}</small></span><ArrowRight />
