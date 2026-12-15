@@ -38,7 +38,7 @@ async function read(index = -1) {
 onMounted(() => read())
 </script>
 <template>
-  <section class="shop-guide" aria-label="本店服务指南">
+  <section class="shop-guide" :class="{ entering }" aria-label="本店服务指南">
     <div class="hero">
       <Xiaoying :entering="entering" />
       <div>
@@ -81,6 +81,8 @@ onMounted(() => read())
   container-type:inline-size;
   overflow-wrap:anywhere;
 }
+.line + .shop-guide { margin-top:18px; }
+.line + .shop-guide.entering:last-child { min-height:100%; }
 .hero { display:flex; align-items:center; padding:18px 28px; gap:28px; border-radius:18px;
   background:linear-gradient(110deg,var(--glow),color-mix(in srgb,var(--glow) 28%,var(--paper))); }
 .linked { display:inline-flex; align-items:center; gap:6px; border-radius:18px; padding:3px 9px; color:var(--ai); background:color-mix(in srgb,var(--paper) 68%,transparent); }
@@ -112,6 +114,12 @@ button:disabled { cursor:default; opacity:.65; }
   .prompts button { background:transparent; width:100%; justify-content:space-between; padding:0; text-align:left; }
 }
 @media(prefers-reduced-motion:no-preference) {
+  .shop-guide.entering { animation:welcome-in .44s cubic-bezier(.2,.8,.26,1); transform-origin:50% 16%; }
+  @keyframes welcome-in {
+    from { opacity:0; translate:0 20px; scale:.96; }
+    72% { opacity:1; translate:0 -2px; scale:1.005; }
+    to { translate:0 0; scale:1; }
+  }
   .intents { animation:arrive .32s .07s backwards; }
   .prompts { animation:arrive .32s .14s backwards; }
   @keyframes arrive { from { opacity:0; translate:0 7px; } }

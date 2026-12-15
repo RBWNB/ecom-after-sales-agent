@@ -2,7 +2,7 @@
 import { suggestedDraft } from './serviceGuide.js'
 import { play } from '../motion.js'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { Box, Close, Picture, Position, Van, Wallet } from '@element-plus/icons-vue'
+import { Box, Picture, Position, Van, Wallet } from '@element-plus/icons-vue'
 import { useHandoff } from '../useHandoff.js'
 import { stopLabel } from './demo-routes.js'
 import CustomerRefundForms from '../CustomerRefundForms.vue'
@@ -23,7 +23,6 @@ const composerInput = ref(null)
 const error = ref('')
 async function suggest(text) {
   if (human.value || !canChat.value || question.value) return
-  closeWelcome()
   const value = suggestedDraft(props.order, draft.value, text)
   if (value.length > 2000) {
     error.value = '添加建议后将超出 2000 字，请先精简草稿。'
@@ -64,7 +63,6 @@ const requesting = ref(false)
 const canTransfer = computed(() => props.shopMode && props.order.shopRegistered && room.value?.status !== 'ACTIVE')
 const transferDisabled = computed(() => requesting.value || busy.value || !!approval.value || !!question.value || !threadId.value)
 async function reception() {
-  closeWelcome()
   requesting.value = true
   try {
     if (human.value) await handoff.action(room.value.id,'cancel')
@@ -226,31 +224,27 @@ async function showShipment() {
     readingShipment.value = false
   }
 }
-// 每次进入咨询只展示一次。面板收起后将同一份指南移回记录顶部，保留已展开的 FAQ。
-const welcomeDialog = ref(null)
-const welcomeTarget = ref(null)
-const welcomeOpen = ref(false)
-const returning = ref(false)
-let welcomed = false
-function closeWelcome() {
-  welcomeDialog.value?.close()
-}
-watch([human, approval, question], ([staff, pendingApproval, clarification]) => {
-  if (staff || pendingApproval || clarification) closeWelcome()
+// 只记录首次快照中的消息边界。欢迎卡属于本次页面展示，不写入会话历史。
+const welcome = ref(null)
+const enteredAt = Date.now()
+// 物流、改址和照片独立载入。补到末尾的旧记录仍放在欢迎卡之前，不移动新消息。
+watch(lines, (rows, previous) => {
+  if (!welcome.value?.entering || previous.at(-1)?.id !== welcome.value.after) return
+  const last = rows.at(-1)
+  if (!last || last.id === welcome.value.after) return
+  const time = attachmentTime(last.timestamp)
+  if ((last.shipment || last.photoUrl || String(last.id).startsWith('address-')) && time && time < enteredAt) {
+    welcome.value.after = last.id
+  }
 })
 async function open() {
   error.value = ''
   if (threadId.value) await flow.refreshCurrent({replace:true})
   else if (props.thread) await flow.selectSession(props.thread)
   else await flow.createSession()
-  if (!welcomed && !disposed && threadId.value && !syncError.value) {
-    welcomed = true
-    returning.value = lines.value.length > 0
-    if (!human.value && !approval.value && !question.value && !flow.readOnly.value) {
-      welcomeOpen.value = true
-      await nextTick()
-      if (!disposed && welcomeOpen.value) welcomeDialog.value.showModal()
-    }
+  if (!welcome.value && !disposed && threadId.value && !syncError.value) {
+    const entering = !human.value && !approval.value && !question.value && !flow.readOnly.value
+    welcome.value = { entering, after: entering ? lines.value.at(-1)?.id : undefined }
   }
   await flow.refreshSessions()
   await refreshAddress()
@@ -289,21 +283,11 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <ShopChatLayout :returning="returning && !human" :progress="progress" :preview="preview" :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '小应 · 智能客服'" @choose="emit('choose', $event)">
-    <template #welcome="{ scrollToLatest }">
-      <dialog ref="welcomeDialog" class="welcome-dialog" aria-labelledby="welcome-title"
-        @click.self="closeWelcome" @close="welcomeOpen = false; if (lines.length) scrollToLatest()">
-        <header>
-          <strong id="welcome-title">小应 · {{ shop.name }}</strong>
-          <button type="button" aria-label="关闭欢迎面板" autofocus @click="closeWelcome"><Close /></button>
-        </header>
-        <div ref="welcomeTarget" class="welcome-content"></div>
-      </dialog>
-      <Teleport v-if="welcomeTarget" :to="welcomeTarget" :disabled="!welcomeOpen">
-        <ShopWelcome :entering="welcomeOpen" :order="order" :available="canChat && !question && !human"
-          :connected="!!threadId && !syncError && !flow.readOnly.value" :human="human" :transfer="canTransfer" :transfer-disabled="transferDisabled"
-          @suggest="suggest" @transfer="reception" />
-      </Teleport>
+  <ShopChatLayout :welcome="welcome" :returning="!!welcome?.after && !human" :progress="progress" :preview="preview" :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '小应 · 智能客服'" @choose="emit('choose', $event)">
+    <template #welcome>
+      <ShopWelcome v-if="welcome" :entering="welcome.entering" :order="order" :available="canChat && !question && !human"
+        :connected="!!threadId && !syncError && !flow.readOnly.value" :human="human" :transfer="canTransfer" :transfer-disabled="transferDisabled"
+        @suggest="suggest" @transfer="reception" />
     </template>
     <template #reply="{line}"><OrderReply :text="line.text" :snapshot="line.snapshot" :order="order" /></template>
     <template #shipment="{ snapshot }"><LogisticsCard :snapshot="snapshot" :address="address" @apply="applyAddress" /></template>
@@ -351,51 +335,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.welcome-dialog {
-  width:min(710px, 94vw);
-  max-width:none;
-  max-height:90dvh;
-  padding:0;
-  border:0;
-  border-radius:22px;
-  color:var(--ink);
-  background:var(--paper);
-  box-shadow:0 24px 80px #13171138;
-  overscroll-behavior:contain;
-}
-.welcome-dialog::backdrop { background:rgb(21 25 23 / 38%); }
-.welcome-dialog header {
-  position:sticky;
-  top:0;
-  z-index:1;
-  background:var(--paper);
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:8px;
-  padding:6px 12px 6px 22px;
-  overflow-wrap:anywhere;
-}
-.welcome-dialog header button {
-  display:grid;
-  place-items:center;
-  width:44px;
-  height:44px;
-  flex:none;
-  border-radius:50%;
-  color:var(--muted);
-}
-.welcome-dialog header button:hover { background:var(--canvas); }
-.welcome-content { padding:0 clamp(12px,3vw,22px) 20px; }
-@media(prefers-reduced-motion:no-preference) {
-  #app dialog.welcome-dialog[open] { animation:welcome-pop .4s cubic-bezier(.2,.82,.24,1); }
-  @keyframes welcome-pop {
-    from { opacity:0; translate:0 26px; scale:.94; }
-    70% { opacity:1; translate:0 -2px; scale:1.008; }
-    to { translate:0 0; scale:1; }
-  }
-}
-
 .quick-actions button { border-radius:22px; color:var(--muted); background:var(--canvas); }
 .write input { color:var(--ink); background:transparent; }
 .write { border-radius:16px; }
