@@ -23,6 +23,7 @@ import edu.demo.aftersales.mapper.SysOperationLogMapper;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -33,6 +34,7 @@ import org.springframework.web.server.ResponseStatusException;
  * @Description 实现独立持久化验证的预检、幂等重放及回滚检查，验证规则与正式演示业务分开。
  */
 @Service
+@Profile("persistence-smoke")
 public class PersistenceSmokeService {
     private static final String DEMO_CUSTOMER_ID = "demo-user";
     private static final String SMOKE_RULE_VERSION = "PERSISTENCE-SMOKE-1";

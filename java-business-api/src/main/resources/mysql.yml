@@ -1,0 +1,23 @@
+spring:
+  datasource:
+    hikari:
+      initialization-fail-timeout: -1
+      minimum-idle: 0
+  flyway:
+    enabled: true
+    locations: classpath:db
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+
+---
+# Only standalone demo / verification runs use MYSQL_*.
+# dev imports its own datasource from runtime/dev/config/java.properties.
+spring:
+  config:
+    activate:
+      on-profile: "!dev"
+  datasource:
+    url: ${MYSQL_JDBC_URL:jdbc:mysql://127.0.0.1:3307/after_sales_demo?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC}
+    username: ${MYSQL_USER:after_sales_app}
+    password: ${MYSQL_PASSWORD}

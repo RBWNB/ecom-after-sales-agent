@@ -1,10 +1,6 @@
 spring:
-  flyway:
-    enabled: true
-    locations: classpath:db
-mybatis-plus:
-  configuration:
-    map-underscore-to-camel-case: true
+  config:
+    import: classpath:mysql.yml
 faq:
   index:
     sync-enabled: ${FAQ_INDEX_SYNC_ENABLED:false}

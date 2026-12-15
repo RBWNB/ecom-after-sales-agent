@@ -13,6 +13,7 @@ import edu.demo.aftersales.mapper.RefundPreviewMapper;
 import edu.demo.aftersales.mapper.SalesOrderMapper;
 import edu.demo.aftersales.mapper.SysOperationLogMapper;
 import org.springframework.http.HttpStatus;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -24,6 +25,7 @@ import org.springframework.web.server.ResponseStatusException;
  * @Description 执行持久化验证的退款事务，原子写入申请、消费预检并记录审计，支持强制回滚探针。
  */
 @Service
+@Profile("persistence-smoke")
 public class RefundSubmissionTransaction {
     /** 验证退款事务的申请记录及是否命中幂等重放。 */
     public record SubmissionResult(RefundApplication application, boolean replayed) {}

@@ -1,7 +1,3 @@
 spring:
-  flyway:
-    enabled: true
-    locations: classpath:db
-mybatis-plus:
-  configuration:
-    map-underscore-to-camel-case: true
+  config:
+    import: classpath:mysql.yml

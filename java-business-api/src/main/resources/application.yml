@@ -7,13 +7,6 @@ spring:
       dev: business-mysql
   application:
     name: after-sales-business-api
-  datasource:
-    url: ${MYSQL_JDBC_URL:jdbc:mysql://127.0.0.1:3307/after_sales_demo?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC}
-    username: ${MYSQL_USER:after_sales_app}
-    password: ${MYSQL_PASSWORD:local-smoke-password}
-    hikari:
-      initialization-fail-timeout: -1
-      minimum-idle: 0
   flyway:
     enabled: false
 agent:
@@ -54,3 +47,12 @@ sa-token:
   timeout: 28800
   token-style: random-64
   is-share: false
+
+---
+# Memory demo has no JDBC dependencies.
+spring:
+  config:
+    activate:
+      on-profile: "!business-mysql & !persistence-smoke"
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
