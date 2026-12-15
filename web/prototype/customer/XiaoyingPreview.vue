@@ -1,4 +1,5 @@
 <script setup>
+import Xiaoying from '../../src/customer/Xiaoying.vue'
 import { computed, nextTick, onUnmounted, reactive, ref } from 'vue'
 import { ArrowLeft, ArrowRight, Check, Connection, Guide, Promotion, Service, Tools, Van } from '@element-plus/icons-vue'
 import ThemeToggle from '../../src/ThemeToggle.vue'
@@ -123,7 +124,7 @@ document.title = '小应 · 有应交互原型'
           </div>
           <div v-if="!thread.lines.length" class="welcome-stage enter">
             <div class="hero">
-              <div class="portrait" aria-hidden="true"><div class="mascot"><i></i><b></b></div></div>
+              <Xiaoying />
               <div><small class="linked">小应已接入 · 已关联订单 {{ current.id }}</small>
                 <h1><span class="day-greeting">你好，我是小应。</span><span class="night-greeting">晚上好，小应在这里。</span></h1>
                 <p>关于这款{{ current.short }}，有什么我能帮你的？</p>
@@ -141,7 +142,7 @@ document.title = '小应 · 有应交互原型'
           </div>
           <section v-else class="history" role="log" aria-label="模拟咨询">
             <p v-for="(line,i) in thread.lines" :key="i" class="enter" :class="{ mine: line.who === '我' }">
-              <small><span v-if="line.who === '小应'" class="mascot" aria-hidden="true"><i></i><b></b></span>{{ line.who }}</small>{{ line.text }}
+              <small><Xiaoying v-if="line.who === '小应'" small />{{ line.who }}</small>{{ line.text }}
             </p>
             <p v-if="thread.pending" role="status">{{ thread.human ? '坐席正在回复' : '小应正在查看这笔订单' }}<span class="dots">•••</span></p>
             <div v-else-if="!thread.human" class="follow">
@@ -167,39 +168,8 @@ document.title = '小应 · 有应交互原型'
 .preview .night-greeting, html.dark .preview .day-greeting { display:none; }
 html.dark .preview .night-greeting { display:inline; }
 html.dark .preview { --ai: var(--jade); --glow: var(--mint); }
-html.dark .preview .mascot { transform:none; background:radial-gradient(ellipse at 50% 65%,#fff7bd,#95dfbf 55%,#3f9881); border-radius:40%; box-shadow:inset 0 3px 4px #fffa,0 0 0 8px #56b9971c; }
-html.dark .preview .mascot::before,html.dark .preview .mascot::after { content:''; width:52%; left:24%; height:12%; top:-8%; border-radius:6px; background:#226451; }
-html.dark .preview .mascot::after { top:96%; box-shadow:0 .5em 0 -.15em #ddb15b; }
 html.dark .preview .hero {
   background:radial-gradient(ellipse at 12% 50%, #59d5b02b, transparent 46%),
     linear-gradient(110deg, #1e4038, #202e2b);
-}
-html.dark .preview .hero .mascot {
-  box-shadow:inset 0 3px 4px #fffa, 0 0 0 8px #56b9971c, 0 0 28px #85f7c466;
-}
-@media (prefers-reduced-motion:no-preference) {
-  /* 单独合成头像，让它在主题扩散到欢迎卡时眨眼变身。 */
-  ::view-transition-old(xiaoying) { animation:fade-away 600ms ease-in-out both; }
-  ::view-transition-new(xiaoying) { animation:light-up 600ms ease-in-out both; }
-  html.theme-switching .preview .hero .mascot i { animation:xiaoying-blink 600ms ease both; }
-  html.dark .preview .hero .mascot { animation:xiaoying-sway 2.4s ease-in-out 2; transform-origin:50% 0; }
-  @keyframes fade-away {
-    0%, 24% { opacity:1; scale:1; }
-    55%, 100% { opacity:0; scale:.8; }
-  }
-  @keyframes light-up {
-    0%, 26% { opacity:0; scale:.8; }
-    56% { opacity:1; scale:.92; }
-    78% { scale:1.055; }
-    100% { opacity:1; scale:1; }
-  }
-  @keyframes xiaoying-blink {
-    0%, 38%, 66%, 100% { scale:1 1; }
-    51% { scale:1 .1; }
-  }
-  @keyframes xiaoying-sway {
-    25% { rotate:4deg; }
-    75% { rotate:-4deg; }
-  }
 }
 </style>

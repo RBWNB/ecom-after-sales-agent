@@ -30,18 +30,6 @@ aside h2 { margin:26px 12px 12px; font-size:14px; color:var(--muted); }
 .linked::before { content:''; width:7px; height:7px; border-radius:50%; background:#399879; }
 .hero h1 { margin:9px 0 4px; }
 .hero p { color:var(--muted); font-size:15px; }
-.portrait { flex:none; }
-.mascot {
-  position:relative; flex:none; font-size:78px; width:1em; height:.88em;
-  background:radial-gradient(circle at 40% 24%,#fff6ba,#ffcd69 55%,#e79632);
-  border-radius:52% 52% 52% 16%; transform:rotate(-6deg);
-  box-shadow:inset 0 2px 3px #fff9,0 8px 14px #a060181f,0 0 0 7px #ffbf4329,0 0 0 14px #ffbf4317;
-}
-.mascot::before,.mascot::after,.mascot i,.mascot b { content:''; position:absolute; }
-.mascot i { top:36%; left:31%; width:.075em; height:.135em; border-radius:50%; background:#592f20; box-shadow:.32em 0 #592f20; }
-.mascot b { width:.19em; height:.11em; left:41%; top:55%; border: .04em solid #592f20; border-top:0; border-radius:0 0 1em 1em; }
-.mascot::before,.mascot::after { content:'✦'; font-size:.35em; color:#d8801b; right:-23%; top:-37%; }
-.mascot::after { font-size:.2em; right:108%; top:63%; }
 .intents { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
 .intents button { text-align:left; padding:14px 16px; border:1px solid var(--line); font-size:16px; font-weight:600; }
 .intents svg:first-child { width:38px; height:38px; padding:8px; border-radius:12px; background:var(--glow); color:var(--ai); }
@@ -85,7 +73,6 @@ footer button { padding:0 16px; border:1px solid var(--line); }
   .desk { width:100%; padding:0; }
   .studio { border:0; border-radius:0; padding:0 4% 20px; }
   .hero { padding:18px 12px 18px 18px; gap:16px; margin:14px 0; }
-  .mascot { font-size:46px; }
   .linked { font-size:12px; padding:3px 6px; }
   .hero p { font-size:13px; }
   .hero h1 { font-size:clamp(16px,5vw,19px); }
@@ -104,8 +91,6 @@ footer button { padding:0 16px; border:1px solid var(--line); }
 }
 @media(prefers-reduced-motion:no-preference) {
   .enter { animation:appear .32s ease-out; }
-  .portrait { view-transition-name:xiaoying; }
-  .hero .mascot { animation:breathe 2.2s ease-in-out 2; }
   .intents button { animation:appear .32s .07s backwards; }
   .prompts { animation:appear .32s .14s backwards; }
   .dots { animation:breathe .65s ease-in-out infinite; display:inline-block; }
@@ -114,6 +99,5 @@ footer button { padding:0 16px; border:1px solid var(--line); }
   @keyframes appear { from { opacity:0; translate:0 7px; } }
   @keyframes breathe { 50% { scale:1.065; translate:0 -3px; } }
 }
-.history .mascot { display:inline-block; vertical-align:middle; margin:4px 12px 8px 3px; font-size:25px; box-shadow:none; }
 .follow { display:flex; gap:8px; }
 .follow button { color:var(--ai); padding-inline:12px; background:var(--canvas); }

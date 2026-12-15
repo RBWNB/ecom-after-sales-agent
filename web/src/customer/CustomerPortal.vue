@@ -1,4 +1,5 @@
 <script setup>
+import { serviceGuide } from './serviceGuide.js'
 import { vGlide, vAmount } from '../motion.js'
 import ThemeToggle from '../ThemeToggle.vue'
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
@@ -107,6 +108,17 @@ function route() {
     if (['cart', 'mall', 'me'].includes(tab.value)) refreshCart()
   }
 }
+// 仅在本页保留文字草稿。显式选择的历史会话与订单入口分开，不写入浏览器存储。
+const drafts = ref(new Map())
+const draft = computed({
+  get: () => drafts.value.get(hash.value) || '',
+  set: value => value ? drafts.value.set(hash.value, value) : drafts.value.delete(hash.value),
+})
+function ask(order) {
+  const key = 'chat/' + encodeURIComponent(order.id)
+  if (!drafts.value.has(key)) drafts.value.set(key, serviceGuide(order).prompts[0])
+  choose(order)
+}
 function choose(order, threadId = '') {
   location.hash = 'chat/' + encodeURIComponent(order.id) + (threadId ? '/' + encodeURIComponent(threadId) : '')
 }
@@ -175,14 +187,15 @@ onBeforeUnmount(() => { clearInterval(timer); window.removeEventListener('hashch
   <p v-if="error" class="empty" role="alert">{{ error }} <button class="secondary" @click="load">重试</button></p>
   <p v-if="!ready && !error" class="empty" role="status">正在读取本人订单…</p>
   <div v-if="ready" class="shell" :data-returning="returning || undefined" :class="{ 'chat-shell': active }">
-    <aside class="rail"><nav v-glide="tab" aria-label="顾客服务导航"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :class="{ active: tab === n.id }" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" v-amount="cartCount" class="count">{{ cartCount }}</b></a></nav>
+    <aside class="rail"><nav v-glide="tab" aria-label="顾客服务导航"
+      @animationend="event => { if (event.animationName === 'yy-glide') event.target.removeAttribute('data-glide') }"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :class="{ active: tab === n.id }" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" v-amount="cartCount" class="count">{{ cartCount }}</b></a></nav>
       <div v-if="contacts.length" class="rail-recents"><h2>最近联系</h2><button v-for="c in contacts" :key="c.order.shop" class="rail-shop" @click="choose(c.order,c.thread_id)"><span class="seal" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span>{{ c.order.shopName }}</button></div>
     </aside>
     <ShoppingDesk v-if="tab === 'mall' || tab === 'cart'" :tab="tab" :cart="cart" :busy="busy"
       :failed="cartFailed" :photos="photos" :media="account.media_enabled" :notice="notice" @refresh="refreshCart" @update="updateCart" />
-    <CustomerOrderChat v-else-if="active" :key="hash" :shop-mode="account.shop_mode" :order="active" :shop="shops[active.shop]" :shop-orders="orders.filter(o => o.shop === active.shop)" :thread="thread" @choose="choose" @refresh="refreshHistory" />
+    <CustomerOrderChat v-else-if="active" v-model:draft="draft" :key="hash" :shop-mode="account.shop_mode" :order="active" :shop="shops[active.shop]" :shop-orders="orders.filter(o => o.shop === active.shop)" :thread="thread" @choose="choose" @refresh="refreshHistory" />
     <main v-else-if="hash.startsWith('chat/')" class="empty"><h1>未找到本人订单</h1><a class="contact" href="#orders">返回我的订单</a></main>
-    <OrderDirectory v-else-if="tab === 'orders'" :notice="shippingError || notice" @refresh="syncOrders" :orders="orders" :shops="shops" @choose="choose" />
+    <OrderDirectory @ask="ask" v-else-if="tab === 'orders'" :notice="shippingError || notice" @refresh="syncOrders" :orders="orders" :shops="shops" @choose="choose" />
     <main v-else-if="tab === 'messages'" class="workspace"><div class="page-heading"><h1>客服消息</h1></div>
       <p v-if="historyError" role="alert">{{ historyError }} <button class="secondary" @click="refreshHistory">重新读取</button></p>
       <section class="list-panel"><button v-for="c in contacts" :key="c.order.shop" class="contact-row" @click="choose(c.order,c.thread_id)"><span class="seal large" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span><span class="row-copy"><strong>{{ c.order.shopName }}</strong><small>{{ c.order.name }} · {{ c.title }}</small></span><ArrowRight /></button>

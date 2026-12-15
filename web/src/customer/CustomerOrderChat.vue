@@ -1,5 +1,7 @@
 <script setup>
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { suggestedDraft } from './serviceGuide.js'
+import { play } from '../motion.js'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { Box, Picture, Position, Van, Wallet } from '@element-plus/icons-vue'
 import { useHandoff } from '../useHandoff.js'
 import { stopLabel } from './demo-routes.js'
@@ -16,7 +18,21 @@ import { attachmentTime, uploadChatAttachment, useChatAttachments } from '../cha
 
 const props = defineProps({ order: Object, shopMode:Boolean, shop: Object, shopOrders: Array, thread: String })
 const emit = defineEmits(['choose','refresh'])
-const draft = ref(''), error = ref('')
+const draft = defineModel('draft', { type:String, required:true })
+const composerInput = ref(null)
+const error = ref('')
+async function suggest(text) {
+  if (human.value || !canChat.value || question.value) return
+  const value = suggestedDraft(props.order, draft.value, text)
+  if (value.length > 2000) {
+    error.value = '添加建议后将超出 2000 字，请先精简草稿。'
+    return
+  }
+  draft.value = value
+  await nextTick()
+  composerInput.value?.focus({ preventScroll:true })
+  play(composerInput.value, [{ opacity:.5, translate:'0 4px' }, { opacity:1, translate:'0 0' }], 220)
+}
 const flow = useConversations({ storage: null, onLiveEvent(event) {
   // 历史回放不再次调用记录卡片的接口。仅使用本会话成功的物流回执。
   if (event.type === 'tool_result' && event.tool === 'query_logistics' && event.ok === true) {
@@ -44,6 +60,8 @@ watch(() => approval.value?.approval_id, () => {
   }
 })
 const requesting = ref(false)
+const canTransfer = computed(() => props.shopMode && props.order.shopRegistered && room.value?.status !== 'ACTIVE')
+const transferDisabled = computed(() => requesting.value || busy.value || !!approval.value || !!question.value || !threadId.value)
 async function reception() {
   requesting.value = true
   try {
@@ -248,8 +266,10 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <ShopChatLayout :progress="progress" :preview="preview" :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '智能客服 · 订单查询'" @choose="emit('choose', $event)">
-    <template #welcome><ShopWelcome :order="order" :shop="shop" /></template>
+  <ShopChatLayout :progress="progress" :preview="preview" :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '小应 · 智能客服'" @choose="emit('choose', $event)">
+    <template #welcome><ShopWelcome :order="order" :available="canChat && !question && !human"
+      :connected="!!threadId && !syncError && !flow.readOnly.value" :human="human" :transfer="canTransfer" :transfer-disabled="transferDisabled"
+      @suggest="suggest" @transfer="reception" /></template>
     <template #reply="{line}"><OrderReply :text="line.text" :snapshot="line.snapshot" :order="order" /></template>
     <template #shipment="{ snapshot }"><LogisticsCard :snapshot="snapshot" :address="address" @apply="applyAddress" /></template>
     <template #history><div v-if="sessions.length > 1 || sessionCursor" class="history-choice"><label>本单历史 <select :value="threadId" @change="emit('choose', order, $event.target.value)"><option v-for="s in sessions" :key="s.thread_id" :value="s.thread_id">{{ s.title }} · {{ s.created_at?.slice(0,10) }}</option></select></label><button v-if="sessionCursor" @click="flow.refreshSessions({append:true})">更多会话</button></div></template>
@@ -275,7 +295,7 @@ onBeforeUnmount(() => {
       <dialog ref="faqDialog" class="shop-faq-dialog" aria-label="本店常见问题" @close="faqOpen=false">
         <header><strong>本店常见问题</strong><button class="secondary" @click="faqDialog.close()">关闭</button></header>
         <ShopFaqs v-if="faqOpen" :order="order.id" /></dialog>
-      <div class="quick-actions"><button v-if="shopMode && order.shopRegistered" @click="faqOpen=true; faqDialog.showModal()">本店常见问题</button><button v-if="shopMode && shopOrders[0]?.shopRegistered && room?.status !== 'ACTIVE'" :disabled="requesting || busy || !!approval || !!question || !threadId" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="readingOrder || !threadId" @click="showOrder"><Box />{{ readingOrder ? '正在查询…' : '查订单' }}</button><button :disabled="readingShipment || !threadId" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
+      <div class="quick-actions"><button v-if="shopMode && order.shopRegistered" @click="faqOpen=true; faqDialog.showModal()">本店常见问题</button><button v-if="canTransfer && (human || lines.length)" :disabled="transferDisabled" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="readingOrder || !threadId" @click="showOrder"><Box />{{ readingOrder ? '正在查询…' : '查订单' }}</button><button :disabled="readingShipment || !threadId" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
       <div v-if="photoDraft" class="photo-draft">
         <img :src="photoDraft.url" alt="待发送照片预览">
         <div><strong>发送给客服</strong><small>转人工后，本店接待坐席可查看。</small></div>
@@ -289,13 +309,19 @@ onBeforeUnmount(() => {
         <input v-if="photosEnabled" ref="photoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="choosePhoto">
         <button v-if="photosEnabled" class="pick-photo" type="button" aria-label="选择照片"
           :disabled="sendingPhoto || busy" @click="photoInput.click()"><Picture /></button>
-        <input v-model="draft" aria-label="咨询内容" maxlength="2000" :placeholder="question ? '补充所需信息' : '输入想咨询的问题'"><button class="send" :disabled="(human ? !connected || !!pending : !canChat) || sendingPhoto || !draft.trim()" aria-label="发送消息"><Position /></button></form>
+        <input ref="composerInput" v-model="draft" aria-label="咨询内容" maxlength="2000" :placeholder="question ? '补充所需信息' : human ? '给店铺坐席留言' : '问问小应…'"><button class="send" :disabled="(human ? !connected || !!pending : !canChat) || sendingPhoto || !draft.trim()" aria-label="发送消息"><Position /></button></form>
       <small v-if="busy && !progress && !preview" role="status">正在同步会话…</small>
     </div></template>
   </ShopChatLayout>
 </template>
 
 <style scoped>
+.quick-actions button { border-radius:22px; color:var(--muted); background:var(--canvas); }
+.write input { color:var(--ink); background:transparent; }
+.write { border-radius:16px; }
+.write:focus-within { box-shadow:0 0 0 3px var(--rose); }
+@media(max-width:480px) { .quick-actions button { font-size:12px; padding-inline:7px; } }
+
 .photo-draft{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:9px;background:var(--night-raised, #f7f8f5);border:1px solid var(--night-edge, #dde3da);border-radius:12px;margin-bottom:7px}
 .photo-draft img{width:49px;height:49px;object-fit:cover;border-radius:8px}
 .photo-draft>div{flex:1 1 115px;font-size:.86rem}.photo-draft small{display:block;color:var(--night-muted, #45564a)}
