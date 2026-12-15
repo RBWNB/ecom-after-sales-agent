@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { serviceGuide, serviceSteps, suggestedDraft } from '../src/customer/serviceGuide.js'
+import { serviceGuide, serviceSteps, suggestedDraft, withWelcome } from '../src/customer/serviceGuide.js'
 
 const lamp = { name:'阅读台灯', status:'已签收' }
 
@@ -28,4 +28,23 @@ test('choosing another prompt replaces a suggestion and retains edited text', ()
   const combined = suggestedDraft(lamp,draft,next)
   assert.equal(combined,draft + ' ' + next)
   assert.equal(suggestedDraft(lamp,combined,next),combined)
+})
+
+test('restored shipment stays in history even if it arrives after a new message', () => {
+  const old = { id:'old' }, next = { id:'next' }, guide = { id:'guide' }
+  const card = { shipment:{}, restored:true }
+  const messages = [old, next, card]
+  assert.deepEqual(withWelcome(messages, { entering:true, after:old.id }, guide), [old,card,guide,next])
+  assert.deepEqual(messages, [old,next,card])
+  assert.deepEqual(withWelcome([card], { entering:true }, guide), [card,guide])
+  assert.deepEqual(withWelcome([card,old], { entering:true, after:old.id }, guide), [card,old,guide])
+})
+
+test('an explicit lookup can replace a restored card without moving the welcome boundary', () => {
+  const old = { id:'old' }, guide = { id:'guide' }
+  const card = { shipment:{}, restored:false }
+  const welcome = { entering:true, after:old.id }
+  assert.deepEqual(withWelcome([card,old], welcome, guide), [old,guide,card])
+  assert.deepEqual(withWelcome([old,card], welcome, guide), [old,guide,card])
+  assert.deepEqual(withWelcome([old], welcome, guide), [old,guide])
 })

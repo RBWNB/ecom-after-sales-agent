@@ -1,4 +1,5 @@
 <script setup>
+import { withWelcome } from './serviceGuide.js'
 import { vArrival, vProduct } from '../motion.js'
 import ThemeToggle from '../ThemeToggle.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -21,13 +22,7 @@ function choose(item) {
 }
 // 用稳定消息 ID 定位欢迎卡，载入更多历史时不会把它推到新回复后面。
 const guideRow = { id: Symbol('welcome') }
-const rows = computed(() => {
-  const items = props.messages.slice()
-  const after = props.welcome?.after
-  const position = after == null ? 0 : items.findIndex(item => item.id === after) + 1
-  items.splice(position, 0, guideRow)
-  return items
-})
+const rows = computed(() => withWelcome(props.messages, props.welcome, guideRow))
 function scrollToLatest() {
   nextTick(() => {
     const el = stream.value
@@ -41,7 +36,8 @@ function scrollToLatest() {
     }
   })
 }
-watch([() => props.messages.length, () => props.welcome], scrollToLatest)
+// 主动查询会替换历史卡，消息总数可能不变。
+watch([() => props.messages.length, () => props.welcome, () => props.messages.find(row => row.shipment)?.id], scrollToLatest)
 watch(() => [props.progress, props.preview], () => {
   const el = stream.value
   if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 96) scrollToLatest()

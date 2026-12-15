@@ -75,6 +75,8 @@ const orderSnapshot = ref(null)
 const readingOrder = ref(false)
 const legacyShipment = ref(null)
 const readingShipment = ref(false)
+// 仅由本次点击查物流或实时工具回执推进，地址轮询和历史回放都不推进。
+const shipmentRevision = ref(0)
 const address = ref(null)
 const addressWarning = ref('')
 let addressFailures = 0
@@ -162,11 +164,12 @@ const lines = computed(() => {
     photoUrl:attachmentPath.value + '/' + encodeURIComponent(photo.attachment_id),
   }))
   if (orderSnapshot.value) events.push(orderSnapshot.value)
-  if (delivery?.shipment) events.push({id:'shipment',who:'assistant',shipment:delivery.shipment,timestamp:delivery.shipment_at})
+  const shipment = { id:'shipment-' + shipmentRevision.value, who:'assistant', restored:shipmentRevision.value === 0 }
+  if (delivery?.shipment) events.push({...shipment, shipment:delivery.shipment, timestamp:delivery.shipment_at})
   // 旧会话可能已有物流工具回执而没有地图展示记录。使用本人订单列表的当前快照，回放不写库。
   if (!delivery?.shipment && !legacyShipment.value && props.order.shipment && !readingShipment.value) {
     const lookup = flow.events.value.findLast(e => e.type === 'tool_result' && e.ok && e.tool === 'query_logistics')
-    if (lookup) events.push({id:'shipment',who:'assistant',shipment:props.order.shipment,timestamp:lookup.timestamp})
+    if (lookup) events.push({...shipment, shipment:props.order.shipment, timestamp:lookup.timestamp})
   }
   for (const entry of delivery?.requests ?? []) {
     const place = stopLabel(props.order.id,entry.requested_stop)
@@ -180,7 +183,7 @@ const lines = computed(() => {
     const index = rows.findIndex(row => attachmentTime(row.timestamp) > attachmentTime(event.timestamp))
     rows.splice(index === -1 ? rows.length : index,0,event)
   }
-  if (legacyShipment.value) rows.push({id:'legacy-shipment',who:'assistant',shipment:legacyShipment.value})
+  if (legacyShipment.value) rows.push({...shipment, shipment:legacyShipment.value})
   return rows
 })
 let addressTimer
@@ -210,6 +213,7 @@ async function showShipment() {
     if (props.shopMode && props.order.shopRegistered) {
       ++addressSequence
       address.value = await portalRequest(orderPath + '/shipment-card' + orderThread(),{method:'POST'})
+      if (address.value?.shipment) shipmentRevision.value++
       ++addressSequence
       addressWarning.value = ''
       addressFailures = 0
@@ -217,6 +221,7 @@ async function showShipment() {
       // 未绑定店铺的历史订单沿用只读物流展示。
       const orders = await portalRequest('/api/customer/orders')
       legacyShipment.value = orders.find(item => item.order_id === props.order.id) || null
+      if (legacyShipment.value) shipmentRevision.value++
     }
   } catch (e) {
     error.value = '物流地图加载失败，请点击「查物流」重试。'
@@ -227,13 +232,14 @@ async function showShipment() {
 // 只记录首次快照中的消息边界。欢迎卡属于本次页面展示，不写入会话历史。
 const welcome = ref(null)
 const enteredAt = Date.now()
-// 物流、改址和照片独立载入。补到末尾的旧记录仍放在欢迎卡之前，不移动新消息。
+// 物流卡会被后续查询替换，不能用它定位欢迎卡。改址和照片仍按发布时刻回放。
+const lastRecord = rows => rows.findLast(row => !row.shipment)
 watch(lines, (rows, previous) => {
-  if (!welcome.value?.entering || previous.at(-1)?.id !== welcome.value.after) return
-  const last = rows.at(-1)
+  if (!welcome.value?.entering || lastRecord(previous)?.id !== welcome.value.after) return
+  const last = lastRecord(rows)
   if (!last || last.id === welcome.value.after) return
   const time = attachmentTime(last.timestamp)
-  if ((last.shipment || last.photoUrl || String(last.id).startsWith('address-')) && time && time < enteredAt) {
+  if ((last.photoUrl || String(last.id).startsWith('address-')) && time && time < enteredAt) {
     welcome.value.after = last.id
   }
 })
@@ -244,7 +250,7 @@ async function open() {
   else await flow.createSession()
   if (!welcome.value && !disposed && threadId.value && !syncError.value) {
     const entering = !human.value && !approval.value && !question.value && !flow.readOnly.value
-    welcome.value = { entering, after: entering ? lines.value.at(-1)?.id : undefined }
+    welcome.value = { entering, after: entering ? lastRecord(lines.value)?.id : undefined }
   }
   await flow.refreshSessions()
   await refreshAddress()

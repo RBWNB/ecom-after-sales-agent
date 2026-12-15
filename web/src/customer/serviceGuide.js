@@ -37,3 +37,24 @@ export function suggestedDraft(order, draft, text) {
   if (!existing || [...guide.prompts, guide.shipping].includes(existing)) return text
   return existing.endsWith(text) ? draft : draft.trimEnd() + ' ' + text
 }
+
+// 同一会话只有一张物流卡。异步恢复的旧卡留在欢迎卡之前，主动查询的结果排在之后。
+// 不用服务器时间与浏览器时间比较，避免时钟偏差或展示时间缺失导致历史卡看似新回复。
+export function withWelcome(messages, welcome, guide) {
+  const rows = messages.slice()
+  const after = welcome?.after
+  const position = after == null ? 0 : rows.findIndex(row => row.id === after) + 1
+  rows.splice(position, 0, guide)
+  if (!welcome?.entering) return rows
+  const index = rows.findIndex(row => row.shipment)
+  if (index < 0) return rows
+  const card = rows[index]
+  if (card.restored && index > position) {
+    rows.splice(index, 1)
+    rows.splice(position, 0, card)
+  } else if (!card.restored && index < position) {
+    rows.splice(index, 1)
+    rows.splice(position, 0, card)
+  }
+  return rows
+}
