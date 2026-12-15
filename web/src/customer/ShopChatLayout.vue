@@ -33,7 +33,7 @@ onMounted(() => { title.value?.focus({ preventScroll: true }); if (props.message
   <main class="conversation">
     <div class="chat-column">
       <header class="chat-header"><a href="#messages" class="icon-action back" aria-label="返回客服消息"><ArrowLeft /></a>
-        <Xiaoying v-if="returning" small entering class="returning" />
+        <Xiaoying v-if="returning" small class="returning" />
         <span v-else class="seal large" :class="shop.color">{{ shop.monogram }}</span>
         <div class="chat-title"><h1 ref="title" tabindex="-1">{{ shop.name }}</h1><small>{{ status }}</small></div>
         <button class="order-toggle secondary" @click="dialog.showModal()"><Box />本店订单</button>
@@ -43,7 +43,7 @@ onMounted(() => { title.value?.focus({ preventScroll: true }); if (props.message
       <slot name="history" />
       <div ref="stream" v-arrival:chat="messages.length" class="stream" role="log" aria-label="咨询记录" aria-live="polite">
         <slot name="earlier" />
-        <slot name="welcome"><div class="welcome"><Xiaoying small /><p>{{ greeting }}</p></div></slot>
+        <slot name="welcome" :scrollToLatest="scrollToLatest"><div class="welcome"><Xiaoying small /><p>{{ greeting }}</p></div></slot>
         <div v-for="(line, index) in messages" :key="line.id || index" class="line" :class="line.who">
           <template v-if="line.who === 'system'"><span>{{ line.text }}</span></template>
           <template v-else><small><Xiaoying v-if="line.who === 'assistant'" small />{{ { user: '我', assistant: '小应', staff: '本店坐席' }[line.who] }}</small><ChatAttachment v-if="line.photoUrl" :src="line.photoUrl" /><slot v-else-if="line.shipment" name="shipment" :snapshot="line.shipment" /><slot v-else-if="line.who === 'assistant'" name="reply" :line="line"><p>{{ line.text }}</p></slot><p v-else>{{ line.text }}</p><details v-for="(source, sourceIndex) in line.citations || []" :key="sourceIndex" class="chat-source"><summary>{{ source.title || '查看引用来源' }}</summary><p>{{ source.quote }}</p></details></template>
