@@ -8,7 +8,7 @@ import ServiceSteps from './ServiceSteps.vue'
 import { serviceGuide } from './serviceGuide.js'
 
 const props = defineProps({
-  order:Object, entering:Boolean, available:Boolean, connected:Boolean, human:Boolean, transfer:Boolean, transferDisabled:Boolean,
+  order:Object, loading:Boolean, entering:Boolean, available:Boolean, connected:Boolean, human:Boolean, transfer:Boolean, transferDisabled:Boolean,
 })
 defineEmits(['suggest','transfer'])
 const hints = computed(() => serviceGuide(props.order))
@@ -43,7 +43,7 @@ onMounted(() => read())
       <Xiaoying :entering="entering" />
       <div>
         <small class="linked" :class="{ online:connected && !human }">
-          {{ connected && !human ? '小应已接入 · ' : '' }}已关联订单 {{ order.id }}
+          {{ loading && !human ? '正在连接中 · ' : connected && !human ? '小应已接入 · ' : '' }}已关联订单 {{ order.id }}
         </small>
         <h2><span class="day-greeting">你好，我是小应。</span><span class="night-greeting">晚上好，小应在这里。</span></h2>
         <p>{{ guide?.greeting || '关于这款' + order.name + '，有什么我能帮你的？' }}</p>

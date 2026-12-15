@@ -23,6 +23,8 @@ function choose(item) {
 // 用稳定消息 ID 定位欢迎卡，载入更多历史时不会把它推到新回复后面。
 const guideRow = { id: Symbol('welcome') }
 const rows = computed(() => withWelcome(props.messages, props.welcome, guideRow))
+// 欢迎卡之前的历史消息不播放新消息上浮动画，避免从视口上沿露出。
+const arrivals = computed(() => rows.value.length - rows.value.indexOf(guideRow) - 1)
 function scrollToLatest() {
   nextTick(() => {
     const el = stream.value
@@ -56,7 +58,7 @@ onMounted(() => { title.value?.focus({ preventScroll: true }); if (props.message
       </header>
       <div class="context-strip" v-product="order.id"><ManagedImage :src="order.photo" :fallback="order.photoFallback" /><div><small>正在咨询</small><strong>{{ order.name }}</strong></div><span>¥{{ order.price }}</span></div>
       <slot name="history" />
-      <div ref="stream" v-arrival:chat="messages.length" class="stream" role="log" aria-label="咨询记录" aria-live="polite">
+      <div ref="stream" v-arrival:chat="arrivals" class="stream" role="log" aria-label="咨询记录" aria-live="polite">
         <slot name="earlier" />
         <template v-for="(line, index) in rows" :key="line.id ?? index">
           <slot v-if="line === guideRow" name="welcome"><div class="welcome"><Xiaoying small /><p>{{ greeting }}</p></div></slot>

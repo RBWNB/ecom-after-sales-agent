@@ -230,12 +230,13 @@ async function showShipment() {
   }
 }
 // 只记录首次快照中的消息边界。欢迎卡属于本次页面展示，不写入会话历史。
-const welcome = ref(null)
+// 首帧使用本单信息挂载欢迎卡。历史记录与定位边界同时提交，避免先绘制旧消息。
+const welcome = ref({ loading:true, entering:true })
 const enteredAt = Date.now()
 // 物流卡会被后续查询替换，不能用它定位欢迎卡。改址和照片仍按发布时刻回放。
 const lastRecord = rows => rows.findLast(row => !row.shipment)
 watch(lines, (rows, previous) => {
-  if (!welcome.value?.entering || lastRecord(previous)?.id !== welcome.value.after) return
+  if (welcome.value.loading || !welcome.value.entering || lastRecord(previous)?.id !== welcome.value.after) return
   const last = lastRecord(rows)
   if (!last || last.id === welcome.value.after) return
   const time = attachmentTime(last.timestamp)
@@ -248,9 +249,9 @@ async function open() {
   if (threadId.value) await flow.refreshCurrent({replace:true})
   else if (props.thread) await flow.selectSession(props.thread)
   else await flow.createSession()
-  if (!welcome.value && !disposed && threadId.value && !syncError.value) {
+  if (welcome.value.loading && !disposed && threadId.value && !syncError.value) {
     const entering = !human.value && !approval.value && !question.value && !flow.readOnly.value
-    welcome.value = { entering, after: entering ? lastRecord(lines.value)?.id : undefined }
+    welcome.value = { loading:false, entering, after: entering ? lastRecord(lines.value)?.id : undefined }
   }
   await flow.refreshSessions()
   await refreshAddress()
@@ -289,10 +290,10 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <ShopChatLayout :welcome="welcome" :returning="!!welcome?.after && !human" :progress="progress" :preview="preview" :order="order" :shop="shop" :shop-orders="shopOrders" :messages="lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '小应 · 智能客服'" @choose="emit('choose', $event)">
+  <ShopChatLayout :welcome="welcome" :returning="!!welcome?.after && !human" :progress="progress" :preview="preview" :order="order" :shop="shop" :shop-orders="shopOrders" :messages="welcome.loading ? [] : lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '小应 · 智能客服'" @choose="emit('choose', $event)">
     <template #welcome>
-      <ShopWelcome v-if="welcome" :entering="welcome.entering" :order="order" :available="canChat && !question && !human"
-        :connected="!!threadId && !syncError && !flow.readOnly.value" :human="human" :transfer="canTransfer" :transfer-disabled="transferDisabled"
+      <ShopWelcome :loading="welcome.loading && busy" :entering="welcome.entering" :order="order" :available="!welcome.loading && canChat && !question && !human"
+        :connected="!welcome.loading && !!threadId && !syncError && !flow.readOnly.value" :human="human" :transfer="canTransfer" :transfer-disabled="welcome.loading || transferDisabled"
         @suggest="suggest" @transfer="reception" />
     </template>
     <template #reply="{line}"><OrderReply :text="line.text" :snapshot="line.snapshot" :order="order" /></template>
@@ -320,7 +321,7 @@ onBeforeUnmount(() => {
       <dialog ref="faqDialog" class="shop-faq-dialog" aria-label="本店常见问题" @close="faqOpen=false">
         <header><strong>本店常见问题</strong><button class="secondary" @click="faqDialog.close()">关闭</button></header>
         <ShopFaqs v-if="faqOpen" :order="order.id" /></dialog>
-      <div class="quick-actions"><button v-if="shopMode && order.shopRegistered" @click="faqOpen=true; faqDialog.showModal()">本店常见问题</button><button v-if="canTransfer && (human || lines.length)" :disabled="transferDisabled" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="readingOrder || !threadId" @click="showOrder"><Box />{{ readingOrder ? '正在查询…' : '查订单' }}</button><button :disabled="readingShipment || !threadId" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
+      <div class="quick-actions"><button v-if="shopMode && order.shopRegistered" @click="faqOpen=true; faqDialog.showModal()">本店常见问题</button><button v-if="canTransfer && (human || lines.length)" :disabled="transferDisabled" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="welcome.loading || readingOrder || !threadId" @click="showOrder"><Box />{{ readingOrder ? '正在查询…' : '查订单' }}</button><button :disabled="welcome.loading || readingShipment || !threadId" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
       <div v-if="photoDraft" class="photo-draft">
         <img :src="photoDraft.url" alt="待发送照片预览">
         <div><strong>发送给客服</strong><small>转人工后，本店接待坐席可查看。</small></div>
@@ -335,7 +336,7 @@ onBeforeUnmount(() => {
         <button v-if="photosEnabled" class="pick-photo" type="button" aria-label="选择照片"
           :disabled="sendingPhoto || busy" @click="photoInput.click()"><Picture /></button>
         <input ref="composerInput" v-model="draft" aria-label="咨询内容" maxlength="2000" :placeholder="question ? '补充所需信息' : human ? '给店铺坐席留言' : '问问小应…'"><button class="send" :disabled="(human ? !connected || !!pending : !canChat) || sendingPhoto || !draft.trim()" aria-label="发送消息"><Position /></button></form>
-      <small v-if="busy && !progress && !preview" role="status">正在同步会话…</small>
+      <small v-if="busy && !welcome.loading && !progress && !preview" role="status">正在同步会话…</small>
     </div></template>
   </ShopChatLayout>
 </template>
