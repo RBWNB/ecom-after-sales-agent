@@ -5,7 +5,7 @@ import ThemeToggle from '../../src/ThemeToggle.vue'
 import { play, rememberProduct, vProduct } from '../../src/motion.js'
 import { orders, shops } from './orders.js'
 
-// 原型用固定示例比较两种引导方式。回复、转接和订单状态仅在当前页面模拟。
+// 原型用固定示例展示昼夜主题。回复、转接和订单状态仅在当前页面模拟。
 const samples = [
   { ...orders[2], id: 'MC12010999', status: '已签收', tracking: '包裹已签收', short: '台灯',
     issue: '台灯不亮或调光失灵', usage: '色温与阅读模式',
@@ -18,7 +18,6 @@ const samples = [
     questions: ['我的包裹到哪了？', '收货时要检查什么？', '台灯需要自己组装吗？'],
     tip: '签收时可以先检查外箱和灯罩是否完整。如有破损，可以拍照留存，再联系店铺。' },
 ]
-const lantern = ref(new URLSearchParams(location.search).get('xiaoying') === 'lantern')
 const current = ref(samples[0])
 const directory = ref(location.hash === '#orders')
 function syncDirectory() {
@@ -36,12 +35,6 @@ const intents = computed(() => [
   { title: '商品使用', sub: current.value.usage, icon: Guide, question: current.value.questions[2] },
   { title: '人工客服', sub: '转接本店坐席', icon: Service },
 ])
-function variant(value) {
-  lantern.value = value
-  const url = new URL(location.href)
-  url.searchParams.set('xiaoying', value ? 'lantern' : 'echo')
-  history.replaceState(null, '', url)
-}
 function showOrders(value) {
   directory.value = value
   history.replaceState(null, '', value ? '#orders' : '#chat')
@@ -96,14 +89,10 @@ document.title = '小应 · 有应交互原型'
 </script>
 
 <template>
-  <div class="preview" :class="{ lantern }">
+  <div class="preview">
     <header class="toolbar">
       <a class="brand" href="#orders" @click.prevent="showOrders(true)"><img src="/project-logo-256.png" alt="" width="36"><b>有应</b></a>
       <small>交互原型 · 模拟数据</small>
-      <div class="versions" aria-label="原型方案" role="group">
-        <button :aria-pressed="!lantern" @click="variant(false)">回声气泡</button>
-        <button :aria-pressed="lantern" @click="variant(true)">青瓷灯笼</button>
-      </div>
       <ThemeToggle />
     </header>
     <main v-if="directory" class="catalog enter">
@@ -132,15 +121,15 @@ document.title = '小应 · 有应交互原型'
             <div><small>{{ shops[current.shop].name }}</small><h2>{{ current.name }}</h2></div>
             <span class="state">{{ current.status }}</span>
           </div>
-          <div v-if="!thread.lines.length" :key="lantern" class="welcome-stage enter">
+          <div v-if="!thread.lines.length" class="welcome-stage enter">
             <div class="hero">
-              <div class="mascot" aria-hidden="true"><i></i><b></b></div>
+              <div class="portrait" aria-hidden="true"><div class="mascot"><i></i><b></b></div></div>
               <div><small class="linked">小应已接入 · 已关联订单 {{ current.id }}</small>
-                <h1>{{ lantern ? current.tracking : '你好，我是小应。' }}</h1>
-                <p>{{ lantern ? '我会结合这笔' + current.short + '订单，陪你一步步确认。' : '关于这款' + current.short + '，有什么我能帮你的？' }}</p>
+                <h1><span class="day-greeting">你好，我是小应。</span><span class="night-greeting">晚上好，小应在这里。</span></h1>
+                <p>关于这款{{ current.short }}，有什么我能帮你的？</p>
               </div>
             </div>
-            <ol v-if="lantern" class="steps"><li>已下单</li><li>已发货</li><li>{{ current.status }}</li></ol>
+            <ol class="steps"><li>已下单</li><li>已发货</li><li>{{ current.status }}</li></ol>
             <div class="intents">
               <button v-for="item in intents" :key="item.title" @click="item.question ? suggest(item.question) : handoff()">
                 <component :is="item.icon" /><span>{{ item.title }}<small>{{ item.sub }}</small></span><ArrowRight />
@@ -172,3 +161,45 @@ document.title = '小应 · 有应交互原型'
   </div>
 </template>
 <style scoped src="./xiaoying.css"></style>
+
+<style>
+/* 使用共享主题的根状态，避免维护第二份主题偏好。 */
+.preview .night-greeting, html.dark .preview .day-greeting { display:none; }
+html.dark .preview .night-greeting { display:inline; }
+html.dark .preview { --ai: var(--jade); --glow: var(--mint); }
+html.dark .preview .mascot { transform:none; background:radial-gradient(ellipse at 50% 65%,#fff7bd,#95dfbf 55%,#3f9881); border-radius:40%; box-shadow:inset 0 3px 4px #fffa,0 0 0 8px #56b9971c; }
+html.dark .preview .mascot::before,html.dark .preview .mascot::after { content:''; width:52%; left:24%; height:12%; top:-8%; border-radius:6px; background:#226451; }
+html.dark .preview .mascot::after { top:96%; box-shadow:0 .5em 0 -.15em #ddb15b; }
+html.dark .preview .hero {
+  background:radial-gradient(ellipse at 12% 50%, #59d5b02b, transparent 46%),
+    linear-gradient(110deg, #1e4038, #202e2b);
+}
+html.dark .preview .hero .mascot {
+  box-shadow:inset 0 3px 4px #fffa, 0 0 0 8px #56b9971c, 0 0 28px #85f7c466;
+}
+@media (prefers-reduced-motion:no-preference) {
+  /* 单独合成头像，让它在主题扩散到欢迎卡时眨眼变身。 */
+  ::view-transition-old(xiaoying) { animation:fade-away 600ms ease-in-out both; }
+  ::view-transition-new(xiaoying) { animation:light-up 600ms ease-in-out both; }
+  html.theme-switching .preview .hero .mascot i { animation:xiaoying-blink 600ms ease both; }
+  html.dark .preview .hero .mascot { animation:xiaoying-sway 2.4s ease-in-out 2; transform-origin:50% 0; }
+  @keyframes fade-away {
+    0%, 24% { opacity:1; scale:1; }
+    55%, 100% { opacity:0; scale:.8; }
+  }
+  @keyframes light-up {
+    0%, 26% { opacity:0; scale:.8; }
+    56% { opacity:1; scale:.92; }
+    78% { scale:1.055; }
+    100% { opacity:1; scale:1; }
+  }
+  @keyframes xiaoying-blink {
+    0%, 38%, 66%, 100% { scale:1 1; }
+    51% { scale:1 .1; }
+  }
+  @keyframes xiaoying-sway {
+    25% { rotate:4deg; }
+    75% { rotate:-4deg; }
+  }
+}
+</style>

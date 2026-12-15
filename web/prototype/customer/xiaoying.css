@@ -1,24 +1,21 @@
 .preview {
   --ai: var(--night-amber, #885013);
   --glow: var(--night-sand, #fff1d5);
-  --jade: var(--night-text, #216653);
-  --mint: var(--night-raised, #def3ec);
+  --jade: var(--night-green, #216653);
+  --mint: var(--night-sage, #def3ec);
   min-height: 100vh;
   background: linear-gradient(135deg, color-mix(in srgb,var(--rose) 34%,var(--canvas)),var(--canvas) 65%);
 }
-.lantern { --ai: var(--jade); --glow: var(--mint); }
-button,.toolbar,.versions,.product,form { display:flex; align-items:center; gap:10px; }
+button,.toolbar,.product,form { display:flex; align-items:center; gap:10px; }
 button { min-height:44px; border-radius:12px; justify-content:center; font-size:14px; }
 .toolbar { background:var(--paper); padding:12px max(4%,(100% - 1120px)/2); border-bottom:1px solid var(--line); gap:16px; }
-.versions { margin-left:auto; padding:3px; border-radius:14px; background:var(--canvas); gap:2px; }
-.versions button { padding:0 16px; color:var(--muted); }
-.versions [aria-pressed=true] { background:var(--paper); box-shadow:0 2px 5px #38241014; color:var(--ink); font-weight:600; }
 .desk,.catalog { width:92%; max-width:1120px; margin:auto; padding:32px 0; }
 .desk { display:grid; grid-template-columns:270px minmax(0,1fr); gap:30px; }
 h2 { font-size:16px; }
 h1 { font-size:clamp(22px,2.1vw,28px); line-height:1.3; }
 .return { color:var(--accent); padding:0; }
 .compact { display:none; }
+.toolbar small { margin-right:auto; }
 aside h2 { margin:26px 12px 12px; font-size:14px; color:var(--muted); }
 .pick { width:100%; justify-content:start; text-align:left; padding:13px 10px; margin-bottom:6px; }
 .pick[aria-pressed=true] { background:var(--paper); box-shadow:0 3px 16px #4b23140a; }
@@ -33,6 +30,7 @@ aside h2 { margin:26px 12px 12px; font-size:14px; color:var(--muted); }
 .linked::before { content:''; width:7px; height:7px; border-radius:50%; background:#399879; }
 .hero h1 { margin:9px 0 4px; }
 .hero p { color:var(--muted); font-size:15px; }
+.portrait { flex:none; }
 .mascot {
   position:relative; flex:none; font-size:78px; width:1em; height:.88em;
   background:radial-gradient(circle at 40% 24%,#fff6ba,#ffcd69 55%,#e79632);
@@ -44,9 +42,6 @@ aside h2 { margin:26px 12px 12px; font-size:14px; color:var(--muted); }
 .mascot b { width:.19em; height:.11em; left:41%; top:55%; border: .04em solid #592f20; border-top:0; border-radius:0 0 1em 1em; }
 .mascot::before,.mascot::after { content:'✦'; font-size:.35em; color:#d8801b; right:-23%; top:-37%; }
 .mascot::after { font-size:.2em; right:108%; top:63%; }
-.lantern .mascot { transform:none; background:radial-gradient(ellipse at 50% 65%,#fff7bd,#95dfbf 55%,#3f9881); border-radius:40%; box-shadow:inset 0 3px 4px #fffa,0 0 0 8px #56b9971c; }
-.lantern .mascot::before,.lantern .mascot::after { content:''; width:52%; left:24%; height:12%; top:-8%; border-radius:6px; background:#226451; }
-.lantern .mascot::after { top:96%; box-shadow:0 .5em 0 -.15em #ddb15b; }
 .intents { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
 .intents button { text-align:left; padding:14px 16px; border:1px solid var(--line); font-size:16px; font-weight:600; }
 .intents svg:first-child { width:38px; height:38px; padding:8px; border-radius:12px; background:var(--glow); color:var(--ai); }
@@ -87,16 +82,13 @@ footer button { padding:0 16px; border:1px solid var(--line); }
 }
 @media(max-width:600px) {
   .toolbar { flex-wrap:wrap; gap:4px 12px; padding:4px 4%; }
-  .versions { order:3; width:100%; }
-  .versions button { flex:1; }
-  .toolbar small { margin-right:auto; }
   .desk { width:100%; padding:0; }
   .studio { border:0; border-radius:0; padding:0 4% 20px; }
   .hero { padding:18px 12px 18px 18px; gap:16px; margin:14px 0; }
   .mascot { font-size:46px; }
   .linked { font-size:12px; padding:3px 6px; }
   .hero p { font-size:13px; }
-  .hero h1 { font-size:19px; }
+  .hero h1 { font-size:clamp(16px,5vw,19px); }
   .intents { gap:8px; }
   .intents button { display:block; padding:10px; font-size:15px; }
   .intents svg:first-child { width:26px; height:26px; padding:4px; margin-right:6px; vertical-align:middle; }
@@ -112,7 +104,8 @@ footer button { padding:0 16px; border:1px solid var(--line); }
 }
 @media(prefers-reduced-motion:no-preference) {
   .enter { animation:appear .32s ease-out; }
-  .mascot { animation:breathe 2.2s ease-in-out 2; }
+  .portrait { view-transition-name:xiaoying; }
+  .hero .mascot { animation:breathe 2.2s ease-in-out 2; }
   .intents button { animation:appear .32s .07s backwards; }
   .prompts { animation:appear .32s .14s backwards; }
   .dots { animation:breathe .65s ease-in-out infinite; display:inline-block; }
