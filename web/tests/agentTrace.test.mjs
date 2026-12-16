@@ -1,0 +1,75 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { publicEvent, mergeEvents } from '../src/conversationTransport.js'
+import { attachTraces } from '../src/customer/agentTrace.js'
+
+const frames = (turn_id, ...events) => [{type:'agent_started'}, ...events].map((e,i) =>
+  publicEvent({turn_id, sequence:i+1, event_id:turn_id+'-'+i, ...e}))
+const call = {tool:'query_order', call_id:'a'.repeat(32)}
+const start = {type:'tool_start', ...call}
+const result = {type:'tool_result', ...call, ok:true, duration_ms:0}
+const done = {type:'done', status:'IDLE'}
+
+test('stream preview becomes one trace below the last reply, replay preserves zero duration', () => {
+  const live = frames('a', start)
+  const pending = []
+  attachTraces(pending, live, 'a', '预览')
+  assert.equal(pending[0].text, '预览')
+  assert.equal(pending[0].trace.steps.at(-1).state, 'running')
+  const history = frames('a',start,{type:'tool_retry', ...call},result,{type:'assistant_message'},done)
+  const rows = [{who:'assistant',turnId:'a'},{who:'assistant',turnId:'a'}]
+  attachTraces(rows, mergeEvents(live,history))
+  assert.equal(rows.length,2)
+  assert.equal(rows[0].trace,undefined)
+  const steps = rows[1].trace.steps.filter(s=>s.tool)
+  assert.equal(steps.length,1)
+  assert.equal(steps[0].duration,0)
+  assert.match(steps[0].detail,/重试/)
+  assert.equal(rows[1].trace.summary,'已核对订单')
+})
+
+test('no invented calls from plans, blocked actions, unknown tools or unrelated messages', () => {
+  const rows = [{who:'staff'},{who:'assistant',turnId:'manual'}]
+  attachTraces(rows, frames('a',{type:'plan_validated',goal:'private',proposed_tools:['query_order']},
+    {...result,dispatched:false,summary:'private'}, {...start,tool:'private'},done))
+  assert.equal(rows.length,3)
+  assert.equal(rows[2].trace.steps.some(s=>s.tool),false)
+  assert(!JSON.stringify(rows).includes('private'))
+  assert.equal(publicEvent({...result,duration_ms:-2,call_id:'private'}).call_id,undefined)
+  assert.equal(publicEvent({...result,duration_ms:-2}).duration_ms,undefined)
+})
+
+test('approval and uncertain writes stay distinct, missing results never imply success', () => {
+  const rows = []
+  attachTraces(rows, [
+    ...frames('a',{type:'approval_required'},{type:'done',status:'WAITING_APPROVAL'}),
+    ...frames('b',{...start,tool:'submit_refund'},{type:'done',status:'UNKNOWN'}),
+    ...frames('c',start,{type:'error'},{type:'done',status:'INTERRUPTED'}),
+  ])
+  assert.deepEqual(rows.map(r=>r.trace.summary),['已生成模拟草稿','操作结果待核实','处理已中断'])
+  assert.equal(rows[1].trace.steps.at(-1).state,'unknown')
+  assert.equal(rows[2].trace.steps.at(-1).state,'unknown')
+})
+
+test('legacy events pair within a turn only, and evidence errors stay visible', () => {
+  const rows = []
+  attachTraces(rows,[
+    ...frames('a',{...start,call_id:null},{...result,call_id:null,duration_ms:null},done),
+    ...frames('b',{type:'search_faq_started'},{type:'search_faq_result',status:'empty'},
+      {type:'evidence_check_result',status:'verification_error'},done),
+  ])
+  assert.equal(rows[0].trace.steps.filter(s=>s.tool).length,1)
+  assert.equal(rows[0].trace.steps.at(-1).duration,undefined)
+  assert.equal(rows[1].trace.summary,'部分步骤未完成')
+})
+
+test('only the current approval prompts for action, cancellation has its own receipt', () => {
+  const preview = frames('a',{type:'search_faq_result',status:'error'},{type:'approval_required'},{type:'done',status:'WAITING_APPROVAL'})
+  const pending = []
+  attachTraces(pending,preview)
+  assert.equal(pending[0].trace.summary,'模拟退款待确认')
+  const history = []
+  attachTraces(history,[...preview,...frames('b',{type:'approval_decision',action:'cancel'},
+    {type:'refund_cancelled'},done)])
+  assert.deepEqual(history.map(r=>r.trace.summary),['已生成模拟草稿','模拟草稿已取消'])
+})

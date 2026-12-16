@@ -27,6 +27,7 @@ export function useConversations({
   const currentLoading = ref(false)
   const creating = ref(false)
   const streaming = ref(false)
+  const liveTurnId = ref('')
   const preview = ref('')
   const progress = ref('')
   const syncError = ref('')
@@ -65,6 +66,7 @@ export function useConversations({
     clearTimeout(pollTimer)
     pollTimer = null
     streaming.value = false
+    liveTurnId.value = ''
     progress.value = preview.value = ''
   }
 
@@ -248,6 +250,7 @@ export function useConversations({
     }
     onLiveEvent(event)
     if (event.turn_id) {
+      liveTurnId.value = event.turn_id
       for (const message of messages.value) if (message.transient && !message.turn_id) message.turn_id = event.turn_id
     }
     if (['assistant_message', 'user_message'].includes(event.type) && event.content) {
@@ -270,6 +273,7 @@ export function useConversations({
     clearTimeout(pollTimer)
     const controller = new AbortController()
     streamController = controller
+    liveTurnId.value = ''
     streaming.value = true
     progress.value = optimisticText ? "正在理解您的问题" : "正在处理"
     syncError.value = ''
@@ -332,7 +336,7 @@ export function useConversations({
 
   return {
     threadId, session, sessions, sessionCursor, sessionsLoading, sessionsError, currentLoading,
-    creating, streaming, progress, preview, busy, readOnly, remoteRunning, canChat, syncError, notice, messages, events,
+    creating, streaming, liveTurnId, progress, preview, busy, readOnly, remoteRunning, canChat, syncError, notice, messages, events,
     approval, question, unresolvedOperation, taskStatus, hasMoreHistory,
     initialize, dispose, refreshSessions, refreshCurrent, createSession, selectSession, sendMessage, resume,
   }

@@ -2,7 +2,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from time import monotonic_ns
 from typing import Any
+from uuid import uuid4
+
+from langgraph.config import get_stream_writer
+
+from after_sales_agent.tools.execution import execute
 
 
 def _event(event_type: str, **payload: Any) -> dict[str, Any]:
@@ -13,15 +19,60 @@ def _event(event_type: str, **payload: Any) -> dict[str, Any]:
     }
 
 
+def publish_progress(event):
+    """立即发送节点内的进度，保留原节点事件以兼容非流式调用。"""
+    try:
+        write = get_stream_writer()
+    except RuntimeError:  # 独立调用节点时没有 LangGraph 运行上下文
+        return
+    write(event)
+
+
+async def traced_execute(spec, payload, *, state, call, store):
+    """仅在守卫放行并实际派发时发出进度。只读重试共用一次逻辑调用的编号。"""
+    started = None
+    attempt = 0
+    call_id = uuid4().hex
+
+    async def dispatch(path, body):
+        nonlocal started, attempt
+        attempt += 1
+        if started is None:
+            started = monotonic_ns()
+        publish_progress(_event("tool_start" if attempt == 1 else "tool_retry",
+                                tool=spec.name, call_id=call_id, attempt=attempt))
+        return await call(path, body)
+
+    result, updates, _ = await execute(spec, payload, state=state, call=dispatch, store=store)
+    timing = {"dispatched": False} if started is None else {
+        "call_id": call_id, "attempt": attempt, "duration_ms": (monotonic_ns() - started) // 1_000_000,
+    }
+    return result, updates, timing
+
+
 async def stream_graph(graph: Any, graph_input: Any, config: dict[str, Any]):
     yield _event("agent_started", thread_id=config["configurable"]["thread_id"])
+    # 部分事件还会随节点状态返回，按本次运行内原事件的类型与生成时间去重。
+    published = set()
     try:
-        async for update in graph.astream(graph_input, config=config, stream_mode="updates"):
+        async for mode, update in graph.astream(graph_input, config=config, stream_mode=["updates", "custom"]):
+            if mode == "custom":
+                if not isinstance(update, dict):
+                    continue
+                kind = update.get("type")
+                if kind in ("tool_start", "tool_retry"):
+                    yield update
+                elif kind in ("search_faq_started", "knowledge_search_started") or (
+                        kind == "tool_result" and update.get("tool") == "ticket_context"):
+                    published.add((kind, update["timestamp"]))
+                    yield update
+                continue
             for node_name, state_delta in update.items():
                 if not isinstance(state_delta, dict):
                     continue
                 for item in state_delta.get("events", []):
-                    yield item
+                    if (item.get("type"), item.get("timestamp")) not in published:
+                        yield item
                 for interrupt_item in state_delta.get("__interrupt__", []):
                     value = getattr(interrupt_item, "value", None)
                     if value:

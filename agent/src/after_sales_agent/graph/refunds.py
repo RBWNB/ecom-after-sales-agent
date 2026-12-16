@@ -11,12 +11,11 @@ from after_sales_agent.memory import (
     safe_value,
 )
 from after_sales_agent.tools.execution import (
-    execute,
     operation_id_for,
 )
 from after_sales_agent.tools.tool_registry import REGISTRY
 
-from .events import _event
+from .events import _event, traced_execute
 from .state import AgentState
 from .turn import (
     _operation_key,
@@ -75,7 +74,7 @@ def build_refunds_nodes(call_java, session_store):
             "preview_token": draft.get("preview_token", ""),
             "idempotency_key": _operation_key(state, "refund"),
         }
-        result, execution_updates, _ = await execute(
+        result, execution_updates, timing = await traced_execute(
             REGISTRY.get("submit_refund"), payload, state=state, call=call_java, store=session_store)
         call_id = f"approval-{state['thread_id']}"
         messages = [
@@ -97,7 +96,7 @@ def build_refunds_nodes(call_java, session_store):
                     "tool_result",
                     tool="submit_refund",
                     ok=result.get("ok", False),
-                    summary=_result_summary("submit_refund", result),
+                    **timing, summary=_result_summary("submit_refund", result),
                     result=_public_result(result),
                     **({"event_id": f"operation:{operation_id_for(state, 'submit_refund')}:confirmed"}
                        if result.get("ok") else {}),
@@ -109,12 +108,12 @@ def build_refunds_nodes(call_java, session_store):
         payload = {"user_id": state["user_id"], "order_id": state["order_id"], "agent_thread_id": state["thread_id"],
                    "preview_token": state.get("refund_draft", {}).get("preview_token", ""),
                    "idempotency_key": _operation_key(state, "cancel-refund")}
-        result, updates, _ = await execute(REGISTRY.get("cancel_refund"), payload,
+        result, updates, timing = await traced_execute(REGISTRY.get("cancel_refund"), payload,
                                              state=state, call=call_java, store=session_store)
         call_id = f"cancel-{state['thread_id']}"
         public = _public_result(result)
         events = [_event("tool_result", tool="cancel_refund", ok=result.get("ok", False),
-                         summary=_result_summary("cancel_refund", result), result=public,
+                         **timing, summary=_result_summary("cancel_refund", result), result=public,
                          **({"event_id": f"operation:{operation_id_for(state, 'cancel_refund')}:confirmed"}
                             if result.get("ok") else {}))]
         if result.get("ok") and result.get("cancelled"):

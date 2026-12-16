@@ -17,7 +17,7 @@ from after_sales_agent.tools.execution import (
     bounded,
 )
 
-from .events import _event
+from .events import _event, publish_progress
 from .state import AgentState
 
 
@@ -25,6 +25,7 @@ def build_faq_nodes(retriever, evidence_graph):
     async def search_faq_node(state: AgentState) -> dict[str, Any]:
         query = state.get("faq_query", "")
         started = _event("search_faq_started", query=query, top_k=3)
+        publish_progress(started)
         try:
             candidates = await bounded(retriever.search(query, top_k=3))
             candidate_payloads = [item.model_dump(mode="json") for item in candidates]

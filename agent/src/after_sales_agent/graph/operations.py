@@ -17,13 +17,12 @@ from after_sales_agent.tools.business_routing import (
     requested_ticket_kind,
 )
 from after_sales_agent.tools.execution import (
-    execute,
     failure,
     operation_id_for,
 )
 from after_sales_agent.tools.tool_registry import REGISTRY
 
-from .events import _event
+from .events import _event, publish_progress, traced_execute
 from .state import AgentState
 from .turn import (
     _current_turn_tool_results,
@@ -191,7 +190,8 @@ def build_operations_nodes(call_java, session_store):
         args["user_id"] = state["user_id"]
         args["order_id"] = state["order_id"]
         args["agent_thread_id"] = state["thread_id"]
-        event_list = [_event("tool_start", tool=name, summary=f"正在执行 {name}")]
+        event_list = []
+        timing = {"dispatched": False}
 
         execution_updates: dict[str, Any] = {}
         registered_names = {item["function"]["name"] for item in REGISTRY.model_tools()}
@@ -212,10 +212,12 @@ def build_operations_nodes(call_java, session_store):
                                      if isinstance(item, HumanMessage)), "")
                 context = {"ok": True, "matters": []}
                 if ticket_kind and needs_context(current_text, has_previous):
-                    context, execution_updates, retry_events = await execute(
+                    context, execution_updates, context_timing = await traced_execute(
                         REGISTRY.get("ticket_context"), {"user_id": state["user_id"],
                         "agent_thread_id": state["thread_id"]}, state=state, call=call_java, store=session_store)
-                    event_list.extend(_event(item.pop("type"), **item) for item in retry_events)
+                    event_list.append(_event("tool_result", tool="ticket_context",
+                                             ok=context.get("ok", False), **context_timing))
+                    publish_progress(event_list[-1])
                 if not ticket_kind:
                     result = failure("human_request_not_authorized")
                 elif not context.get("ok"):
@@ -243,17 +245,15 @@ def build_operations_nodes(call_java, session_store):
                     args["issue_type"] = ticket_kind
                     args["turn_id"] = state.get("turn_id")
                     args["idempotency_key"] = _operation_key(state, "ticket")
-                    result, write_updates, retry_events = await execute(
+                    result, write_updates, timing = await traced_execute(
                         REGISTRY.get(name), args, state={**state, **execution_updates}, call=call_java, store=session_store)
                     execution_updates.update(write_updates)
-                    event_list.extend(_event(item.pop("type"), **item) for item in retry_events)
             else:
                 if name == "refund_preview":
                     args["reason"] = str((call.get("args") or {}).get("reason", "物流长时间未更新"))[:60]
                     args["notes"] = str((call.get("args") or {}).get("notes", ""))[:200]
-                result, execution_updates, retry_events = await execute(
+                result, execution_updates, timing = await traced_execute(
                     REGISTRY.get(name), args, state=state, call=call_java, store=session_store)
-                event_list.extend(_event(item.pop("type"), **item) for item in retry_events)
 
         tool_message = ToolMessage(
             content=json.dumps(_public_result(result), ensure_ascii=False),
@@ -265,7 +265,7 @@ def build_operations_nodes(call_java, session_store):
                 "tool_result",
                 tool=name,
                 ok=result.get("ok", True),
-                summary=_result_summary(name, result),
+                **timing, summary=_result_summary(name, result),
                 result=_public_result(result),
                 **({"event_id": f"operation:{operation_id_for(state, name)}:confirmed"}
                    if name == "create_ticket" and result.get("ok") else {}),

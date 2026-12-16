@@ -1,4 +1,5 @@
 <script setup>
+import { attachTraces } from './agentTrace.js'
 import { suggestedDraft } from './serviceGuide.js'
 import { play } from '../motion.js'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
@@ -143,12 +144,15 @@ async function applyAddress(stop) {
     await refreshAddress()
   }
 }
+const activeTurn = computed(() => flow.streaming.value ? flow.liveTurnId.value
+  : flow.remoteRunning.value ? flow.events.value.at(-1)?.turn_id : '')
 const lines = computed(() => {
   const receipts = new Map(flow.events.value.filter(e => e.type === 'assistant_message' && e.turn_id && e.order_receipt?.order_id === props.order.id)
     .map(e => [e.turn_id, e.order_receipt]))
-  const rows = messages.value.map(m => ({ id:m.id, who:m.role === 'operator' ? 'staff' : m.role,
+  const rows = messages.value.map(m => ({ id:m.id, turnId:m.turn_id, sequence:m.sequence, who:m.role === 'operator' ? 'staff' : m.role,
     snapshot:m.role === "assistant" ? receipts.get(m.turn_id) : undefined,
     text:m.text, citations:m.citations, timestamp:m.timestamp }))
+  attachTraces(rows, flow.events.value, activeTurn.value, preview.value)
   const saved = new Set(rows.map(row => row.id))
   for (const event of humanEvents.value) {
     const id = 'handoff:' + event.event_id

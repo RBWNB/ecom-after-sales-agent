@@ -227,8 +227,14 @@ export function publicEvent(event) {
   if (event.type === 'assistant_message' && event.order_receipt) {
     visible.order_receipt = fields(event.order_receipt, ['order_id', 'item_name', 'order_status', 'paid_at', 'amount'])
   }
+  if (['tool_start','tool_retry','tool_result'].includes(event.type) && typeof event.call_id === 'string'
+      && /^[a-f0-9]{32}$/.test(event.call_id)) visible.call_id = event.call_id
+  if (event.type === 'rule_result' && typeof event.eligible === 'boolean') visible.eligible = event.eligible
   if (event.type === 'tool_result') {
+    if (event.dispatched === false) visible.dispatched = false
+    if (Number.isSafeInteger(event.duration_ms) && event.duration_ms >= 0) visible.duration_ms = event.duration_ms
     const result = publicBusinessResult(event)
+    if (event.result?.outcome_unknown === true) result.outcome_unknown = true
     if (Object.keys(result).length) visible.result = result
   }
   const plan = event.plan || (event.steps ? event : null)

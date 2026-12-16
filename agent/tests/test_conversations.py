@@ -200,6 +200,50 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("idempotency_key", encoded)
         self.assertNotIn("private-preview-", encoded)
 
+    async def test_tool_start_precedes_response_and_matches_history(self):
+        gate = asyncio.Event()
+        post = self.java.post
+
+        async def blocked(path, payload):
+            await asyncio.wait_for(gate.wait(), timeout=2)
+            return await post(path, payload)
+
+        self.java.post = blocked
+        thread = await self.create()
+        stream = await self.service.chat(message="请查订单状态", thread_id=thread, owner=OWNER, order=ORDER)
+        frames = []
+        async for event in stream:
+            frames.append(event)
+            if event["type"] == "tool_start":
+                gate.set()
+        start, result = [e for e in frames if e["type"] in ("tool_start", "tool_result")]
+        self.assertTrue(result["ok"])
+        self.assertEqual(start["call_id"], result["call_id"])
+        self.assertGreaterEqual(result["duration_ms"], 0)
+        history = (await self.detail(thread))["events"]
+        self.assertEqual([e["type"] for e in history if e.get("call_id") == start["call_id"]],
+                         ["tool_start", "tool_result"])
+        self.assert_public(history)
+
+    async def test_retry_has_one_public_call_and_two_attempts(self):
+        post = self.java.post
+        attempts = 0
+
+        async def transient(path, payload):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise httpx.ReadTimeout("test timeout")
+            return await post(path, payload)
+
+        self.java.post = transient
+        frames = await self.chat(await self.create(), "请查订单状态")
+        calls = [e for e in frames if e["type"].startswith("tool_")]
+        self.assertEqual([e["type"] for e in calls], ["tool_start", "tool_retry", "tool_result"])
+        self.assertEqual([e["attempt"] for e in calls], [1, 2, 2])
+        self.assertEqual(len({e["call_id"] for e in calls}), 1)
+        self.assertTrue(calls[-1]["ok"])
+
     async def test_store_preview_reaches_sse_only(self):
         from after_sales_agent.tools.execution import model_progress, storefront_chat
         from after_sales_agent.models import ModelResult
@@ -290,6 +334,10 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
             action="confirm", reason="用户编辑后的原因", notes="用户补充说明",
             version=before["session"]["state_version"], approval_id=before["approval"]["approval_id"]))
         after = await self.detail(thread)
+        submission = [e for e in result if e.get("tool") == "submit_refund" and e["type"].startswith("tool_")]
+        self.assertEqual([e["type"] for e in submission], ["tool_start", "tool_result"])
+        self.assertEqual(submission[0]["call_id"], submission[1]["call_id"])
+        self.assertNotEqual(submission[0]["turn_id"], approval_events[-1]["turn_id"])
         self.assertEqual(self.java.count("/submit"), 1)
         self.assertEqual(self.java.refunds[0]["reason"], "用户编辑后的原因")
         self.assertEqual(self.java.refunds[0]["notes"], "用户补充说明")
@@ -676,6 +724,8 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 events = await self.chat(thread, "确认模拟退款后会真实转账吗？")
                 detail = await self.detail(thread)
                 self.assertEqual(self.java.requests, [])
+                self.assertFalse(any(e["type"] == "tool_start" for e in events))
+                self.assertEqual(sum(e["type"] == "search_faq_started" for e in events), 1)
                 self.assertIsNone(detail["approval"])
                 self.assertEqual(detail["task_status"], "IDLE")
                 answer = next(e for e in events if e["type"] == "assistant_message")

@@ -4,7 +4,7 @@ import { Van, Reading, Wallet, Refresh, VideoPause, VideoPlay, Right } from '@el
 import ThemeToggle from '../../src/ThemeToggle.vue'
 import Xiaoying from '../../src/customer/Xiaoying.vue'
 import { orders } from './orders.js'
-import AgentTrace from './AgentTrace.vue'
+import AgentTrace from '../../src/customer/AgentTrace.vue'
 import { scenarios, demoEvents, applyDemoEvent, decisionDemo } from './traceDemo.js'
 
 const icons = { delivery:Van, guide:Reading, refund:Wallet, retry:Refresh }

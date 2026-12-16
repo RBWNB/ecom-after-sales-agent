@@ -17,7 +17,7 @@ from after_sales_agent.tools.execution import (
     remaining_seconds,
 )
 
-from .events import _event
+from .events import _event, publish_progress
 from .state import AgentState
 from .turn import (
     _planning_query,
@@ -41,6 +41,9 @@ def build_document_node(adapter, knowledge_retriever, shop_documents):
                 return None,entities
             events.append(_event('knowledge_search_started',schema=1,round=1,subquery_count=1,summary='正在检索已发布资料'))
             if entities['question']: return {'status':'clarification','sources':[],'tokens':0},entities
+            # 探测性检索可能回退到普通对话，只有确定走资料路径才提前显示。
+            if intended:
+                publish_progress(events[-1])
             if live_docs:
                 from after_sales_agent.rag.shop_rag import development_answer
                 with call_context(node_name="shop_document_search"):

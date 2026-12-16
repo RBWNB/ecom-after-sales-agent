@@ -5,6 +5,7 @@ import ThemeToggle from '../ThemeToggle.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, Box, Check, Close } from '@element-plus/icons-vue'
 
+import AgentTrace from './AgentTrace.vue'
 import Xiaoying from './Xiaoying.vue'
 import ChatAttachment from '../ChatAttachment.vue'
 import ManagedImage from '../ManagedImage.vue'
@@ -24,6 +25,7 @@ function choose(item) {
 const guideRow = { id: Symbol('welcome') }
 const rows = computed(() => withWelcome(props.messages, props.welcome, guideRow))
 // 欢迎卡之前的历史消息不播放新消息上浮动画，避免从视口上沿露出。
+const liveTrace = computed(() => props.messages.findLast(row => row.trace?.status === 'running'))
 const arrivals = computed(() => rows.value.length - rows.value.indexOf(guideRow) - 1)
 function scrollToLatest() {
   nextTick(() => {
@@ -40,7 +42,7 @@ function scrollToLatest() {
 }
 // 主动查询会替换历史卡，消息总数可能不变。
 watch([() => props.messages.length, () => props.welcome, () => props.messages.find(row => row.shipment)?.id], scrollToLatest)
-watch(() => [props.progress, props.preview], () => {
+watch([() => props.progress, () => props.preview, () => liveTrace.value?.trace.steps.length, () => props.messages.at(-1)?.text], () => {
   const el = stream.value
   if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 96) scrollToLatest()
 })
@@ -60,14 +62,25 @@ onMounted(() => { title.value?.focus({ preventScroll: true }); if (props.message
       <slot name="history" />
       <div ref="stream" v-arrival:chat="arrivals" class="stream" role="log" aria-label="咨询记录" aria-live="polite">
         <slot name="earlier" />
-        <template v-for="(line, index) in rows" :key="line.id ?? index">
+        <template v-for="(line, index) in rows" :key="line.trace ? 'trace-' + line.turnId : line.id ?? index">
           <slot v-if="line === guideRow" name="welcome"><div class="welcome"><Xiaoying small /><p>{{ greeting }}</p></div></slot>
           <div v-else class="line" :class="line.who">
             <template v-if="line.who === 'system'"><span>{{ line.text }}</span></template>
-            <template v-else><small><Xiaoying v-if="line.who === 'assistant'" small />{{ { user: '我', assistant: '小应', staff: '本店坐席' }[line.who] }}</small><ChatAttachment v-if="line.photoUrl" :src="line.photoUrl" /><slot v-else-if="line.shipment" name="shipment" :snapshot="line.shipment" /><slot v-else-if="line.who === 'assistant'" name="reply" :line="line"><p>{{ line.text }}</p></slot><p v-else>{{ line.text }}</p><details v-for="(source, sourceIndex) in line.citations || []" :key="sourceIndex" class="chat-source"><summary>{{ source.title || '查看引用来源' }}</summary><p>{{ source.quote }}</p></details></template>
+            <template v-else>
+              <small><Xiaoying v-if="line.who === 'assistant'" small />{{ { user: '我', assistant: '小应', staff: '本店坐席' }[line.who] }}</small>
+              <ChatAttachment v-if="line.photoUrl" :src="line.photoUrl" />
+              <slot v-else-if="line.shipment" name="shipment" :snapshot="line.shipment" />
+              <template v-else-if="line.traceOnly"><p v-if="line.text">{{ line.text }}</p></template>
+              <slot v-else-if="line.who === 'assistant'" name="reply" :line="line"><p>{{ line.text }}</p></slot>
+              <p v-else>{{ line.text }}</p>
+              <details v-for="(source, sourceIndex) in line.citations || []" :key="sourceIndex" class="chat-source"><summary>{{ source.title || '查看引用来源' }}</summary>
+                <p>{{ source.quote }}</p>
+              </details>
+              <AgentTrace v-if="line.trace" :turn="line.trace" />
+            </template>
           </div>
         </template>
-        <div v-if="progress || preview" class="line live-reply" aria-live="polite">
+        <div v-if="!liveTrace && (progress || preview)" class="line live-reply" aria-live="polite">
           <small><Xiaoying small />小应</small>
           <p v-if="preview">{{ preview }}</p>
           <p v-else class="waiting" role="status"><span aria-hidden="true"><i/><i/><i/></span>{{ progress }}</p>
