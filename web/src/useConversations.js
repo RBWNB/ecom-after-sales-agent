@@ -28,6 +28,7 @@ export function useConversations({
   const creating = ref(false)
   const streaming = ref(false)
   const liveTurnId = ref('')
+  const recovering = ref(false)
   const preview = ref('')
   const progress = ref('')
   const syncError = ref('')
@@ -61,6 +62,7 @@ export function useConversations({
   }
 
   function stopView() {
+    recovering.value = false
     streamController?.abort()
     streamController = null
     clearTimeout(pollTimer)
@@ -277,26 +279,44 @@ export function useConversations({
     streaming.value = true
     progress.value = optimisticText ? "正在理解您的问题" : "正在处理"
     syncError.value = ''
+    const cursor = hasMoreHistory.value ? null : nextSequence.value
+    let finished = false
+    let failure
     if (optimisticText) messages.value.push({ id: `pending-${crypto.randomUUID()}`, role: 'user', text: optimisticText, citations: [], transient: true })
     try {
       const response = await fetchImpl(path, {
         method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...payload, thread_id: token.threadId }),
       })
-      await consumeSse(response, event => receiveEvent(event, token), event => selection.accepts(token, event) && !disposed)
-      return true
+      await consumeSse(response, event => {
+        if (event.type === 'done') finished = true
+        receiveEvent(event, token)
+      }, event => selection.accepts(token, event) && !disposed)
     } catch (error) {
-      if (selection.accepts(token) && !disposed && error.name !== 'AbortError') onError(error.message || '连接中断，正在核对会话状态')
-      return false
-    } finally {
-      if (selection.accepts(token) && !disposed) {
-        streaming.value = false
-        progress.value = preview.value = ""
-        streamController = null
-        await refreshCurrent({ quiet: true })
-        await refreshSessions({ quiet: true })
-      }
+      failure = error
     }
+    if (!selection.accepts(token) || disposed) return false
+
+    // SSE 也可能以正常 EOF 提前结束。收到本轮编号后服务端已接收请求，
+    // 仅通过 GET 对账，避免把原消息填回草稿引导用户重复发送。
+    let accepted = finished || Boolean(liveTurnId.value)
+    recovering.value = !finished && accepted
+    streaming.value = false
+    progress.value = preview.value = ''
+    streamController = null
+    await refreshCurrent({ quiet: true })
+    if (!selection.accepts(token) || disposed) return false
+    recovering.value = false
+    // 首帧前断开时，历史已追平且新增的用户消息与本次一致才可判定接收。
+    if (!accepted && optimisticText && cursor !== null && !syncError.value && !(failure instanceof ApiError)) {
+      accepted = events.value.some(e => e.type === 'user_message' && e.sequence > cursor
+        && e.turn_id && e.content === optimisticText)
+    }
+    if (!accepted && failure?.name !== 'AbortError') {
+      onError(failure?.message || '未收到完整的会话事件，请核对会话记录')
+    }
+    await refreshSessions({ quiet: true })
+    return accepted
   }
 
   async function sendMessage(text) {
@@ -336,7 +356,7 @@ export function useConversations({
 
   return {
     threadId, session, sessions, sessionCursor, sessionsLoading, sessionsError, currentLoading,
-    creating, streaming, liveTurnId, progress, preview, busy, readOnly, remoteRunning, canChat, syncError, notice, messages, events,
+    creating, streaming, liveTurnId, recovering, progress, preview, busy, readOnly, remoteRunning, canChat, syncError, notice, messages, events,
     approval, question, unresolvedOperation, taskStatus, hasMoreHistory,
     initialize, dispose, refreshSessions, refreshCurrent, createSession, selectSession, sendMessage, resume,
   }

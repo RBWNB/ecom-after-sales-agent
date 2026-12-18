@@ -426,3 +426,65 @@ test('order receipts expose only display fields', () => {
   const event = publicEvent({type:'assistant_message',order_receipt:{order_id:'1',amount:'10.00',token:'private'}})
   assert.deepEqual(event.order_receipt, {order_id:'1',amount:'10.00'})
 })
+
+for (const interrupted of ['eof', 'network']) {
+  test('trace reconciles ' + interrupted + ' with GET only and no duplicate tool side effects', async t => {
+    const { useAgentTrace } = await import('../src/customer/useAgentTrace.js')
+    const call = {thread_id:'a', turn_id:'turn', tool:'query_logistics',call_id:'a'.repeat(32)}
+    const frames = [
+      {type:'agent_started'}, {...call,type:'tool_start'}, {...call,type:'tool_result',ok:true,duration_ms:8},
+      {type:'assistant_message',content:'已签收'}, {type:'done',status:'IDLE'},
+    ].map((e,i)=>({...e,thread_id:'a',turn_id:'turn',sequence:i+1,event_id:'frame-'+i}))
+    let stream, resolveRead
+    const posts = [], live = []
+    const client = useConversations({storage:null, onLiveEvent:e=>live.push(e),
+      fetchImpl:async (url, options={}) => {
+        if (options.method === 'POST') {
+          posts.push(url)
+          return new Response(new ReadableStream({start(c) { stream = c }}))
+        }
+        if (url.startsWith('/api/agent/sessions?')) return json({items:[]})
+        if (!stream) return json(snapshot('a',{messages:[]}))
+        return new Promise(resolve=>{ resolveRead = resolve })
+      }})
+    t.after(()=>client.dispose())
+    const rows = useAgentTrace(client,()=> 'order')
+    await client.selectSession('a')
+    const sending = client.sendMessage('查物流')
+    await tick()
+    for (const e of [...frames.slice(0,3), {...frames[2], event_id:'duplicate'}]) {
+      stream.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(e) + '\n\n'))
+    }
+    await tick()
+    assert.equal(rows.value.at(-1).trace.status,'running')
+    if (interrupted === 'network') stream.error(new TypeError('offline'))
+    else stream.close()
+    await tick()
+    assert.equal(rows.value.at(-1).trace.syncing,true)
+    assert.equal(client.canChat.value,false)
+    resolveRead(json(snapshot('a',{events:frames,messages:[{id:'frame-3',turn_id:'turn',role:'assistant',text:'已签收'}]})))
+    assert.equal(await sending,true)
+    assert.equal(rows.value.length,1)
+    assert.equal(rows.value[0].trace.summary,'已查询物流')
+    assert.equal(rows.value[0].trace.status,'done')
+    assert.equal(live.filter(e=>e.type==='tool_result').length,1)
+    assert.deepEqual(posts,['/api/agent/chat'])
+  })
+}
+
+test('loss before first frame only accepts a new matching user record after the known cursor', async t => {
+  for (const isNew of [true,false]) {
+    let reads = 0
+    const client = useConversations({storage:null,fetchImpl:async url=>{
+      if (url === '/api/agent/chat') throw new TypeError('offline')
+      if (url.startsWith('/api/agent/sessions?')) return json({items:[]})
+      const sequence = reads++ && isNew ? 4 : 3
+      return json(snapshot('a',{next_sequence:sequence,events:[
+        {sequence,type:'user_message',content:'查物流',turn_id:'t'+sequence},
+      ]}))
+    }})
+    t.after(()=>client.dispose())
+    await client.selectSession('a')
+    assert.equal(await client.sendMessage('查物流'),isNew)
+  }
+})

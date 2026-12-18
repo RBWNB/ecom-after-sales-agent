@@ -1,3 +1,5 @@
+import { businessReceipt } from '../conversationTransport.js'
+
 // 轨迹只使用已发生的公开事件。模型计划中的工具、自由文本和参数不进入卡片。
 const labels = new Map(Object.entries({
   query_order:'核对订单', query_logistics:'查询物流', refund_preview:'预检模拟退款',
@@ -14,6 +16,7 @@ const evidenceLabels = new Map([
 function projectTurn(events, active, historical) {
   const steps = []
   const calls = new Map()
+  const sources = new Set()
   const add = (label, state = 'done', detail = '') => {
     const step = { label, state, detail }
     steps.push(step)
@@ -44,23 +47,33 @@ function projectTurn(events, active, historical) {
       case 'tool_retry':
       case 'tool_result': {
         if (!labels.has(e.tool)) break
+        if (e.type === 'tool_result' && e.result?.outcome_unknown) unknown = true
         if (e.dispatched === false) {
           add('检查操作条件', e.ok ? 'done' : 'failed', '本次未发起新调用')
           break
         }
         const key = e.call_id || e.tool
         let step = calls.get(key)
+        if (e.call_id && step && step.state !== 'running') break
         if (!step || step.state !== 'running') {
           step = add(labels.get(e.tool), 'running')
           step.tool = e.tool
           calls.set(key, step)
         }
-        if (e.type === 'tool_retry') step.detail = '首次查询未成功，已发起只读重试'
+        if (e.type === 'tool_retry') {
+          step.detail = '首次查询未成功，已发起只读重试'
+          step.retried = true
+        }
         if (e.type === 'tool_result') {
           step.state = e.ok === true ? 'done' : e.ok === false ? 'failed' : 'unknown'
           step.duration = e.duration_ms
-          if (e.result?.outcome_unknown) unknown = true
-          if (e.tool === 'submit_refund' && e.ok && e.result?.refund_id) receipt = '已收到模拟申请回执'
+          if (e.result?.outcome_unknown) step.state = 'unknown'
+          if (step.retried) step.detail = step.state === 'done' ? '首次查询未成功，重试后已获取结果' : '已重试，仍未获取结果'
+          const outcome = e.ok === true && businessReceipt(e)
+          if (outcome && e.tool !== 'cancel_refund') {
+            receipt = outcome.title
+            step.detail = receipt
+          } else if (e.tool === 'submit_refund' && e.ok && e.result?.refund_id) receipt = '已收到模拟申请回执'
         }
         break
       }
@@ -76,7 +89,14 @@ function projectTurn(events, active, historical) {
       case 'refund_cancelled': receipt = '模拟草稿已取消'; break
       case 'approval_required': waiting = '模拟退款待确认'; break
       case 'clarification_required': waiting = '等待补充信息'; break
-      case 'assistant_message': replied = true; break
+      case 'assistant_message':
+        replied = true
+        // 只统计最终答复引用的文档。重复片段和检索候选不增加来源数量。
+        for (const citation of e.citations || []) {
+          const id = citation.document_id || citation.doc_id
+          if (typeof id === 'string' && id) sources.add(JSON.stringify([citation.source_type, id]))
+        }
+        break
       case 'write_outcome_unknown': unknown = true; break
       case 'error': failed = true; break
       case 'done': end = e.status || 'IDLE'; break
@@ -90,7 +110,7 @@ function projectTurn(events, active, historical) {
     for (const s of tools) if (s.state !== 'done') s.state = 'unknown'
   }
   if (!running) for (const s of steps) if (s.state === 'running') s.state = 'unknown'
-  if (replied) add('生成回复')
+  if (replied) add('生成回复', 'done', sources.size ? '引用 ' + sources.size + ' 条来源' : '')
   if (waiting && historical) {
     receipt = waiting === '模拟退款待确认' ? '已生成模拟草稿' : '已请求补充信息'
     add(receipt)
@@ -102,15 +122,18 @@ function projectTurn(events, active, historical) {
   else if (failed || end === 'INTERRUPTED') summary = '处理已中断'
   else if (waiting) summary = waiting
   else if (receipt) summary = receipt
-  else if (issue) summary = '部分步骤未完成'
   else if (!end) summary = '记录待同步'
+  else if (issue) summary = '部分步骤未完成'
   else if (tools.length && tools.every(s => ['query_order','query_logistics'].includes(s.tool))) {
     const order = tools.some(s => s.tool === 'query_order')
     const logistics = tools.some(s => s.tool === 'query_logistics')
     summary = order && logistics ? '已核对订单和物流' : logistics ? '已查询物流' : '已核对订单'
-  } else if (steps.some(s => s.label === '检索店铺资料')) summary = '已检索店铺资料'
+  } else if (sources.size) summary = '已引用 ' + sources.size + ' 条来源'
+  else if (steps.some(s => s.label === '检索店铺资料')) summary = '已检索店铺资料'
   else if (!replied) summary = '处理已结束'
-  return { steps, summary, status:running ? 'running' : waiting ? 'waiting' : 'done' }
+  const warning = Boolean(failed || unknown || end === 'UNKNOWN' || end === 'INTERRUPTED' || (end && issue && !receipt))
+  const status = running ? 'running' : waiting ? 'waiting' : warning ? 'failed' : end ? 'done' : 'incomplete'
+  return { steps, summary, status }
 }
 
 // 同一轮只挂在最后一条回复下。等待审批、断流或尚未输出正文时使用同一个渲染键。

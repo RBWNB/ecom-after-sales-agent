@@ -11,7 +11,7 @@ import ChatAttachment from '../ChatAttachment.vue'
 import ManagedImage from '../ManagedImage.vue'
 
 const props = defineProps({ order: Object, shop: Object, shopOrders: Array, messages: Array, status: String,
-  progress: String, preview: String, returning:Boolean, welcome:Object,
+  followRequest: Number, progress: String, preview: String, returning:Boolean, welcome:Object,
   greeting: { type: String, default: '你好，想咨询这笔订单的什么问题？' } })
 const emit = defineEmits(['choose'])
 const dialog = ref(null)
@@ -40,11 +40,14 @@ function scrollToLatest() {
     }
   })
 }
-// 主动查询会替换历史卡，消息总数可能不变。
-watch([() => props.messages.length, () => props.welcome, () => props.messages.find(row => row.shipment)?.id], scrollToLatest)
-watch([() => props.progress, () => props.preview, () => liveTrace.value?.trace.steps.length, () => props.messages.at(-1)?.text], () => {
+// 新发言和主动查询定位到最新消息。收到后台更新时尊重用户上滑阅读的位置。
+watch([() => props.welcome, () => props.followRequest], scrollToLatest)
+watch([() => props.messages.length, () => props.messages.find(row => row.shipment)?.id,
+  () => props.progress, () => props.preview, () => liveTrace.value?.trace.steps.length,
+  () => props.messages.at(-1)?.text], () => {
   const el = stream.value
-  if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 96) scrollToLatest()
+  if (!el) return
+  if (el.scrollHeight - el.scrollTop - el.clientHeight < 96) scrollToLatest()
 })
 onMounted(() => { title.value?.focus({ preventScroll: true }); if (props.messages.length) scrollToLatest() })
 </script>

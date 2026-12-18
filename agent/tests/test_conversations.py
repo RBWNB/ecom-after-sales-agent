@@ -18,6 +18,7 @@ from langgraph.types import interrupt
 
 from after_sales_agent.memory.conversations import Conversations
 from after_sales_agent.graph import AgentState, build_graph
+from after_sales_agent.graph.events import stream_graph
 from after_sales_agent.models import MockModelAdapter
 from after_sales_agent.tools.planning import PlanStep, TaskPlan
 from after_sales_agent.memory.retention import RetentionWorker
@@ -200,6 +201,29 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("idempotency_key", encoded)
         self.assertNotIn("private-preview-", encoded)
 
+    async def test_progress_dedup_preserves_distinct_attempts_and_legacy_calls(self):
+        from types import SimpleNamespace
+
+        async def updates(*args, **kwargs):
+            """仅测试重复投递及快照回放，模拟同一进度经两个通道到达。"""
+            start = {"type": "tool_start", "tool": "query_order", "call_id": "one"}
+            retry = {**start, "type": "tool_retry", "attempt": 2}
+            result = {**start, "type": "tool_result", "ok": True}
+            legacy = {"type": "tool_result", "tool": "query_order", "ok": True}
+            yield "custom", start
+            yield "custom", retry
+            yield "updates", {"tools": {"events": [start, retry, result, result, legacy, legacy]}}
+            yield "updates", {"approval": {"__interrupt__": [approval]}}
+
+        approval = SimpleNamespace(value={"approval_id": "pending"})
+        snapshot = SimpleNamespace(tasks=[SimpleNamespace(interrupts=[approval])])
+        graph = SimpleNamespace(astream=updates, aget_state=AsyncMock(return_value=snapshot))
+        frames = [e async for e in stream_graph(graph, {}, self.service.config("test"))]
+        self.assertEqual([e["type"] for e in frames], [
+            "agent_started", "tool_start", "tool_retry", "tool_result", "tool_result", "tool_result",
+            "approval_required", "done",
+        ])
+
     async def test_tool_start_precedes_response_and_matches_history(self):
         gate = asyncio.Event()
         post = self.java.post
@@ -326,7 +350,7 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(before["messages"][0]["text"], "我要申请退款")
         self.assertEqual(before["approval"]["approval_id"], again["approval"]["approval_id"])
         approval_events = [event for event in stream if event["type"] == "approval_required"]
-        self.assertTrue(approval_events)
+        self.assertEqual(len(approval_events), 1)
         self.assertEqual(approval_events[-1]["approval_id"], before["approval"]["approval_id"])
         self.assertEqual(before["approval"]["validity"], "valid")
         self.assert_public({"stream": stream, "detail": before})

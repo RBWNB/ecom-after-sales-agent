@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowDown, Check, Warning } from '@element-plus/icons-vue'
 
 const props = defineProps({ turn:{ type:Object, required:true } })
+const startedLive = props.turn.status === 'running' && !props.turn.syncing
 const expanded = ref(props.turn.status === 'running')
 const interacting = ref(false)
 const tools = computed(() => props.turn.steps.filter(s => s.tool).length)
@@ -10,9 +11,11 @@ const last = computed(() => props.turn.steps.at(-1))
 const running = computed(() => props.turn.status === 'running')
 const caption = computed(() => {
   if (!running.value) return props.turn.summary
+  if (props.turn.syncing) return '正在同步处理进度'
   if (props.turn.text) return '正在生成回复'
   if (last.value?.label === '接收请求') return '正在处理你的问题'
   if (last.value?.state !== 'running') return '正在整理信息'
+  if (last.value?.retried) return '正在重试查询'
   return '正在' + (last.value?.label || '处理')
 })
 let timer
@@ -31,9 +34,10 @@ function toggle() {
 </script>
 
 <template>
-  <section class="trace" :class="{ expanded }" aria-label="小应的处理轨迹">
+  <section class="trace" :class="{ expanded, live:startedLive }" aria-label="小应的处理轨迹">
     <button type="button" class="summary" :aria-label="'小应的处理轨迹，' + caption" :aria-expanded="expanded" @click="toggle">
-      <span class="spark" :class="{ running }" aria-hidden="true">✦</span>
+      <Warning v-if="turn.status === 'failed'" class="warning-icon" aria-hidden="true" />
+      <span v-else class="spark" :class="{ running }" aria-hidden="true">✦</span>
       <span class="caption" aria-live="polite">{{ expanded ? '小应的处理轨迹' : caption }}</span>
       <span class="count" v-if="!running && tools">{{ tools }} 次工具调用</span>
       <ArrowDown aria-hidden="true" />
@@ -77,10 +81,11 @@ function toggle() {
 .expanded .summary { color:inherit; background:transparent; border:0; padding:0 15px; font-weight:650; }
 .summary:hover { background:var(--glow); }
 .spark { font-size:20px; }
+.summary .warning-icon { color:var(--accent); width:17px; }
 .caption { flex:1; }
 .count,small { color:var(--muted); font-weight:400; font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .summary svg,summary svg { width:14px; }
-.expanded .summary svg,details[open] summary svg { rotate:180deg; }
+.expanded .summary svg:last-child,details[open] summary svg { rotate:180deg; }
 .trace:not(.expanded) .fold { contain:inline-size; }
 .fold { display:grid; grid-template-rows:0fr; opacity:0; }
 .expanded .fold { grid-template-rows:1fr; opacity:1; }
@@ -105,10 +110,12 @@ small { margin-left:auto; }
 @media(max-width:490px) { .trace:not(.expanded) .count { display:none; } .summary { font-size:13px; } }
 @media(prefers-reduced-motion:no-preference) {
   .fold { transition:grid-template-rows .3s ease,opacity .22s; }
-  .summary svg, summary svg { transition:rotate .22s; }
+  .summary svg:last-child, summary svg { transition:rotate .22s; }
   .spark.running,.running .node i { animation:glint 1.5s ease-in-out infinite; }
-  li { animation:appear .22s ease-out; }
-  li:not(:last-child)::after { animation:connect .22s ease; }
+  .live .node svg { animation:check-in .2s ease-out; }
+  @keyframes check-in { from { opacity:0; scale:.65; } }
+  .live li { animation:appear .22s ease-out; }
+  .live li:not(:last-child)::after { animation:connect .22s ease; }
   @keyframes glint { 50% { opacity:.52; scale:1.25; } }
   @keyframes appear { from { opacity:0; translate:0 4px; } }
   @keyframes connect { from { scale:1 0; } }

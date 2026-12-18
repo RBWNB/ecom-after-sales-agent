@@ -50,10 +50,34 @@ async def traced_execute(spec, payload, *, state, call, store):
     return result, updates, timing
 
 
+def _progress_key(event):
+    """历史事件可能没有调用编号，不能把同名工具的多次执行合并。"""
+    kind = event.get("type")
+    if kind in ("tool_start", "tool_retry", "tool_result") and event.get("call_id"):
+        return kind, event["call_id"], event.get("attempt") if kind == "tool_retry" else None
+    if kind == "approval_required" and event.get("approval_id"):
+        return kind, event["approval_id"]
+    if kind in ("search_faq_started", "knowledge_search_started") or (
+            kind == "tool_result" and event.get("tool") == "ticket_context"):
+        if event.get("timestamp"):
+            return kind, event["timestamp"]
+    return None
+
+
 async def stream_graph(graph: Any, graph_input: Any, config: dict[str, Any]):
-    yield _event("agent_started", thread_id=config["configurable"]["thread_id"])
-    # 部分事件还会随节点状态返回，按本次运行内原事件的类型与生成时间去重。
+    # custom、节点更新与最终快照可能携带同一进度。在生成持久化事件编号之前去重。
     published = set()
+    async for event in _graph_events(graph, graph_input, config):
+        key = _progress_key(event)
+        if key is not None:
+            if key in published:
+                continue
+            published.add(key)
+        yield event
+
+
+async def _graph_events(graph, graph_input, config):
+    yield _event("agent_started", thread_id=config["configurable"]["thread_id"])
     try:
         async for mode, update in graph.astream(graph_input, config=config, stream_mode=["updates", "custom"]):
             if mode == "custom":
@@ -64,15 +88,13 @@ async def stream_graph(graph: Any, graph_input: Any, config: dict[str, Any]):
                     yield update
                 elif kind in ("search_faq_started", "knowledge_search_started") or (
                         kind == "tool_result" and update.get("tool") == "ticket_context"):
-                    published.add((kind, update["timestamp"]))
                     yield update
                 continue
-            for node_name, state_delta in update.items():
+            for state_delta in update.values():
                 if not isinstance(state_delta, dict):
                     continue
                 for item in state_delta.get("events", []):
-                    if (item.get("type"), item.get("timestamp")) not in published:
-                        yield item
+                    yield item
                 for interrupt_item in state_delta.get("__interrupt__", []):
                     value = getattr(interrupt_item, "value", None)
                     if value:
@@ -83,7 +105,6 @@ async def stream_graph(graph: Any, graph_input: Any, config: dict[str, Any]):
                 value = getattr(interrupt_item, "value", None)
                 if value:
                     yield _event("approval_required", **value)
-        values = getattr(snapshot, "values", {}) or {}
         yield _event("done", interrupted=bool(getattr(snapshot, "tasks", ())))
     except Exception as exc:  # surfaced as an observable event, not a hidden failure
         yield _event("error", error_code=type(exc).__name__, message="执行中断，请读取会话状态核对结果；不会自动重提写操作。")

@@ -1,5 +1,5 @@
 <script setup>
-import { attachTraces } from './agentTrace.js'
+import { useAgentTrace } from './useAgentTrace.js'
 import { suggestedDraft } from './serviceGuide.js'
 import { play } from '../motion.js'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
@@ -37,14 +37,14 @@ async function suggest(text) {
 const flow = useConversations({ storage: null, onLiveEvent(event) {
   // 历史回放不再次调用记录卡片的接口。仅使用本会话成功的物流回执。
   if (event.type === 'tool_result' && event.tool === 'query_logistics' && event.ok === true) {
-    void showShipment()
+    void showShipment(false)
   }
 }, onError: msg => { error.value = msg }, fetchImpl(path, options = {}) {
   const headers = new Headers(options.headers)
   headers.set('X-After-Sales-Order', props.order.id)
   return portalFetch(path, { ...options, headers })
 } })
-const { messages, progress, preview, threadId, sessions, sessionCursor, hasMoreHistory, canChat, approval, question, busy, notice, syncError } = flow
+const { progress, preview, threadId, sessions, sessionCursor, hasMoreHistory, canChat, approval, question, busy, notice, syncError } = flow
 const handoff = useHandoff(props.shopMode ? {role:'CUSTOMER'} : null, threadId, msg => {error.value = msg},
   () => flow.refreshCurrent({quiet:true}), props.order.id)
 const { active: room, live: human, connected, events: humanEvents, pending } = handoff
@@ -78,6 +78,7 @@ const legacyShipment = ref(null)
 const readingShipment = ref(false)
 // 仅由本次点击查物流或实时工具回执推进，地址轮询和历史回放都不推进。
 const shipmentRevision = ref(0)
+const followRequest = ref(0)
 const address = ref(null)
 const addressWarning = ref('')
 let addressFailures = 0
@@ -144,15 +145,9 @@ async function applyAddress(stop) {
     await refreshAddress()
   }
 }
-const activeTurn = computed(() => flow.streaming.value ? flow.liveTurnId.value
-  : flow.remoteRunning.value ? flow.events.value.at(-1)?.turn_id : '')
+const tracedMessages = useAgentTrace(flow, () => props.order.id)
 const lines = computed(() => {
-  const receipts = new Map(flow.events.value.filter(e => e.type === 'assistant_message' && e.turn_id && e.order_receipt?.order_id === props.order.id)
-    .map(e => [e.turn_id, e.order_receipt]))
-  const rows = messages.value.map(m => ({ id:m.id, turnId:m.turn_id, sequence:m.sequence, who:m.role === 'operator' ? 'staff' : m.role,
-    snapshot:m.role === "assistant" ? receipts.get(m.turn_id) : undefined,
-    text:m.text, citations:m.citations, timestamp:m.timestamp }))
-  attachTraces(rows, flow.events.value, activeTurn.value, preview.value)
+  const rows = tracedMessages.value.slice()
   const saved = new Set(rows.map(row => row.id))
   for (const event of humanEvents.value) {
     const id = 'handoff:' + event.event_id
@@ -201,6 +196,7 @@ async function showOrder() {
     if (thread !== threadId.value) return
     const snapshot = orders.find(item => item.order_id === props.order.id)
     if (!snapshot) throw new Error('未找到这笔订单，请刷新订单列表。')
+    followRequest.value++
     orderSnapshot.value = { id: 'order-detail', who: 'assistant', snapshot, timestamp: new Date().toISOString() }
   } catch (e) {
     error.value = e.message
@@ -209,7 +205,7 @@ async function showOrder() {
   }
 }
 
-async function showShipment() {
+async function showShipment(manual = true) {
   if (readingShipment.value || !threadId.value) return
   readingShipment.value = true
   error.value = ''
@@ -227,6 +223,7 @@ async function showShipment() {
       legacyShipment.value = orders.find(item => item.order_id === props.order.id) || null
       if (legacyShipment.value) shipmentRevision.value++
     }
+    if (manual) followRequest.value++
   } catch (e) {
     error.value = '物流地图加载失败，请点击「查物流」重试。'
   } finally {
@@ -271,6 +268,7 @@ async function send(text) {
   if (!canChat.value || !text.trim()) return
   const thread = threadId.value
   draft.value = ''
+  followRequest.value++
   const sent = await flow.sendMessage(text)
   if (!sent && !disposed && thread === threadId.value && !draft.value) {
     draft.value = text
@@ -294,7 +292,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <ShopChatLayout :welcome="welcome" :returning="!!welcome?.after && !human" :progress="progress" :preview="preview" :order="order" :shop="shop" :shop-orders="shopOrders" :messages="welcome.loading ? [] : lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '小应 · 智能客服'" @choose="emit('choose', $event)">
+  <ShopChatLayout :follow-request="followRequest" :welcome="welcome" :returning="!!welcome?.after && !human" :progress="progress" :preview="preview" :order="order" :shop="shop" :shop-orders="shopOrders" :messages="welcome.loading ? [] : lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '小应 · 智能客服'" @choose="emit('choose', $event)">
     <template #welcome>
       <ShopWelcome :loading="welcome.loading && busy" :entering="welcome.entering" :order="order" :available="!welcome.loading && canChat && !question && !human"
         :connected="!welcome.loading && !!threadId && !syncError && !flow.readOnly.value" :human="human" :transfer="canTransfer" :transfer-disabled="welcome.loading || transferDisabled"

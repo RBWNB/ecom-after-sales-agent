@@ -32,6 +32,11 @@ export function createSelectionGuard() {
 }
 
 export function eventIdentity(event) {
+  // 重连后同一调用的外层事件编号可能不同，避免再次触发物流卡等实时副作用。
+  if (event.turn_id && event.call_id && ['tool_start','tool_retry','tool_result'].includes(event.type)) {
+    const attempt = event.type === 'tool_retry' ? event.attempt : null
+    return JSON.stringify([event.thread_id, event.turn_id, event.call_id, event.type, attempt])
+  }
   if (event.id || event.event_id) return `id:${event.id || event.event_id}`
   if (Number.isInteger(event.sequence)) return `seq:${event.thread_id || ''}:${event.sequence}`
   return null

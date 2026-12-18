@@ -73,3 +73,35 @@ test('only the current approval prompts for action, cancellation has its own rec
     {type:'refund_cancelled'},done)])
   assert.deepEqual(history.map(r=>r.trace.summary),['已生成模拟草稿','模拟草稿已取消'])
 })
+
+test('counts cited documents once and never summarizes retrieval candidates as sources', () => {
+  const rows = []
+  attachTraces(rows, frames('a',{type:'search_faq_started'},
+    {type:'search_faq_result',status:'retrieved',candidates:[{doc_id:'not-used'}]},
+    {type:'assistant_message', citations:[{doc_id:'a'},{doc_id:'a'},{document_id:'b'},{}]}, done))
+  assert.equal(rows[0].trace.summary,'已引用 2 条来源')
+  assert(!JSON.stringify(rows).includes('not-used'))
+})
+
+test('ticket summaries distinguish reuse and follow-up from a new ticket and an uncertain write', () => {
+  for (const [kind, expected] of [['created','人工工单已创建'],['reused','已复用原工单'],['follow_up','后续工单已创建']]) {
+    const ticket = {...result, tool:'create_ticket', result:{ticket_id:'TK-2',result_kind:kind}}
+    const rows = []
+    attachTraces(rows, frames('a',ticket,done))
+    assert.equal(rows[0].trace.summary,expected)
+    assert(!JSON.stringify(rows).includes('TK-2'))
+    const uncertain = []
+    attachTraces(uncertain,frames('b',{...ticket,ok:false,result:{outcome_unknown:true}},done))
+    assert.equal(uncertain[0].trace.status,'failed')
+    assert.equal(uncertain[0].trace.summary,'操作结果待核实')
+  }
+})
+
+test('same call with different delivery IDs counts once without combining different turns', () => {
+  const first = frames('a',start,result)
+  const merged = mergeEvents(first,[{...first[2],event_id:'redelivered'},...frames('b',start,result)])
+  assert.equal(merged.filter(e=>e.type==='tool_result').length,2)
+  const rows = []
+  attachTraces(rows,merged)
+  assert.deepEqual(rows.map(r=>r.trace.steps.filter(s=>s.tool).length),[1,1])
+})
