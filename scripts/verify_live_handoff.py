@@ -37,7 +37,7 @@ def main():
     print("验证目录", run, flush=True)
     base = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "LANG": "en_US.UTF-8", "TZ": "UTC"}
     guard = {"AFTER_SALES_AUTH_MODE": "sa-token", "AFTER_SALES_INTERNAL_TOKEN": secrets.token_hex(24),
-             "AFTER_SALES_AUTH_CAPTCHA_ENABLED": "false"}
+             "AFTER_SALES_AUTH_CAPTCHA_ENABLED": "false", "LIVE_ASSIST_ENABLED": "true"}
     password = secrets.token_hex(18)
     def ready(url, proc):
         def available():

@@ -19,6 +19,7 @@ from after_sales_agent.telemetry.call_logging import active_call_logging_from_en
 from after_sales_agent.memory.conversations import Conversations
 from after_sales_agent.graph import build_graph
 from after_sales_agent.models import create_model_adapter
+from after_sales_agent.services.live_intent import LiveText, classify
 from after_sales_agent.services.ticket_draft import TicketContext, suggest
 from after_sales_agent.rag import create_faq_retriever
 from after_sales_agent.rag.faq.contracts import FAQContractError, FaqSyncRequest
@@ -239,6 +240,19 @@ async def prepare_staff_refund(request: StaffRefundPrepare):
             version=request.version, reason=request.reason, notes=request.notes, run_id=request.run_id)
     except httpx.HTTPStatusError as error:
         raise HTTPException(error.response.status_code, "退款预检未完成") from None
+
+
+@app.post("/internal/handoffs/intent")
+async def live_intent(request: LiveText):
+    adapter = getattr(app.state, "ticket_adapter", None)
+    if not internal_token() or adapter is None or os.getenv("LIVE_ASSIST_ENABLED") != "true":
+        raise HTTPException(404)
+    if adapter.provider != "mock" and os.getenv("LIVE_ASSIST_ALLOW_REAL") != "true":
+        raise HTTPException(404)
+    try:
+        return await classify(adapter, request)
+    except Exception:
+        raise HTTPException(503, "坐席辅助暂不可用") from None
 
 
 @app.post("/internal/tickets/draft")

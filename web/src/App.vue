@@ -15,6 +15,7 @@ import AccountAvatar from './AccountAvatar.vue'
 import AddressReview from './AddressReview.vue'
 import RefundReviewDesk from './RefundReviewDesk.vue'
 import { refundRequest } from './refundReviewTransport.js'
+import { useLiveAssist } from './liveAssist.js'
 import { useHandoff } from './useHandoff.js'
 import ChatAttachment from './ChatAttachment.vue'
 import { attachmentTime, useChatAttachments } from './chatAttachmentTransport.js'
@@ -95,6 +96,7 @@ const handoff = useHandoff(props.profile, threadId, message => ElMessage.error(m
   () => conversations.refreshCurrent({ quiet: true }))
 const { active: reception, live: inReception, connected: roomConnected, queue: queueRows,
   events: humanEvents, pending: sendingHuman, context: handoffContext } = handoff
+const { card: assistCard, dismiss: dismissAssist } = useLiveAssist(handoff.assistSource, staffTab)
 const staffPhotoPath = computed(() => isStaff && props.profile?.shop_mode && staffTab.value === 'inbox'
   && reception.value?.status === 'ACTIVE'
   ? '/api/handoffs/' + encodeURIComponent(reception.value.id) + '/attachments' : '')
@@ -156,13 +158,20 @@ async function receptionAction(id, action) {
   finally { changingRoom.value = false }
 }
 
-async function sendRefundForm() {
+async function sendRefundForm(source = null) {
   if (sendingRefundForm.value || reception.value?.status !== 'ACTIVE') return
   const id = reception.value.id
-  if (formOperation?.id !== id) formOperation = { id, key: crypto.randomUUID() }
+  if (source && (source !== assistCard.value || source.id !== id || !roomConnected.value)) return
+  if (formOperation?.id !== id || formOperation.seq !== source?.seq)
+    formOperation = { id, key: crypto.randomUUID(), seq:source?.seq }
+  dismissAssist()
   sendingRefundForm.value = true
   try {
-    await refundRequest('/api/staff/refund-forms/handoffs/' + id, { request_id: formOperation.key })
+    await refundRequest('/api/staff/refund-forms/handoffs/' + id, {
+      request_id: formOperation.key,
+      source_seq: source?.seq,
+      source_order: source?.order_id,
+    })
     formOperation = null
     await refreshOpenRefundForms()
     ElMessage.success('已发送退款表单')
@@ -186,6 +195,7 @@ async function refreshOpenRefundForms() {
 
 async function withdrawRefundForm(form) {
   if (sendingRefundForm.value || reception.value?.status !== 'ACTIVE') return
+  dismissAssist()
   if (withdrawal?.id !== form.form_id) withdrawal = { id: form.form_id, key: crypto.randomUUID() }
   sendingRefundForm.value = true
   try {
@@ -696,7 +706,7 @@ watch(selectedTicketId, (id, previous) => {
           <header><h2>会话详情</h2><button class="quiet-button" @click="roomTools.close()">关闭</button></header>
         <section class="tools-group"><h3>订单与售后</h3><div class="tools-actions">
           <button class="quiet-button" type="button" @click="loadReceptionFacts">核对订单与物流</button>
-          <button class="quiet-button" :disabled="sendingRefundForm || reception.status !== 'ACTIVE'" @click="sendRefundForm">发送退款表单</button></div>
+          <button class="quiet-button" :disabled="sendingRefundForm || reception.status !== 'ACTIVE'" @click="sendRefundForm()">发送退款表单</button></div>
         <p v-if="receptionFacts">{{ receptionFacts.order_id }} · {{ receptionFacts.item }} ·
           ¥{{ receptionFacts.paid_amount }} · {{ receptionFacts.decision_message }}</p>
         <button v-for="form in openRefundForms" :key="form.form_id" class="quiet-button" type="button"
@@ -710,6 +720,20 @@ watch(selectedTicketId, (id, previous) => {
         <ul ref="roomMessages" v-arrival:room="receptionMessages.length" aria-label="人工接待消息" aria-live="polite"><li v-for="event in receptionMessages" :key="event.key" :class="event.sender_role">
           <strong>{{ event.sender_name }}</strong><ChatAttachment v-if="event.photoUrl" :src="event.photoUrl" /><template v-else> {{ event.content }}</template>
         </li></ul>
+        <aside v-if="assistCard" class="live-assist" aria-label="坐席辅助" aria-live="polite">
+          <div class="assist-label">
+            <strong>{{ assistCard.mock ? '模拟 AI 建议' : 'AI 建议' }} · 仅你可见</strong>
+            <button type="button" class="quiet-button" @click="dismissAssist">忽略</button>
+          </div>
+          <p>{{ assistCard.message }}</p>
+          <div class="assist-actions">
+            <small v-if="assistCard.order_id">订单 {{ assistCard.order_id }}</small>
+            <button v-if="assistCard.action === 'SEND_REFUND_FORM'" class="primary-button" type="button"
+              :disabled="sendingRefundForm || !roomConnected" @click="sendRefundForm(assistCard)">发送退款表单</button>
+            <button v-if="['CHECK_ORDER','SEND_REFUND_FORM'].includes(assistCard.action)" class="quiet-button"
+              type="button" @click="roomTools.showModal(); loadReceptionFacts()">核对订单与物流</button>
+          </div>
+        </aside>
         <form @submit.prevent="handoff.send(operatorDraft) && (operatorDraft = '')">
           <input ref="replyField" v-model="operatorDraft" aria-label="回复客户" maxlength="2000" placeholder="回复客户…" />
           <button class="primary-button" :disabled="!roomConnected || sendingHuman || !operatorDraft.trim()">发送回复</button>
@@ -840,6 +864,12 @@ watch(selectedTicketId, (id, previous) => {
 .room-bar>div{margin-right:auto}.room-bar small{color:var(--night-muted, #52665a)}
 .staff-inbox .end-room{align-self:center}
 .staff-inbox .operator-chat ul{min-height:0;max-height:none;margin:0;padding:16px;overflow-y:auto;background:var(--night-page, #f8f8f6)}
+.live-assist{flex:none;padding:10px 16px;background:var(--night-tint,#f8eae5);border-top:1px solid var(--border);font-size:var(--fs-sm)}
+.assist-label,.assist-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.assist-label{justify-content:space-between}
+.live-assist p{margin:4px 0;line-height:1.6}
+.live-assist small{margin-right:auto;color:var(--text-2);overflow-wrap:anywhere}
+.live-assist button{min-height:32px;padding:4px 10px}
 .staff-inbox .operator-chat form{flex:0 0 auto;margin:0;padding:12px 16px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--border);background:var(--night-panel, white)}
 .room-tools{width:min(450px,94vw);max-height:80dvh;overflow:auto;border:1px solid var(--border);border-radius:16px;padding:20px;color:inherit}
 .room-tools::backdrop{background:#19201955}.room-tools header{justify-content:space-between}

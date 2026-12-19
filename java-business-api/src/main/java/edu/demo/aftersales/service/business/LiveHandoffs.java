@@ -40,6 +40,9 @@ public class LiveHandoffs {
     @org.springframework.beans.factory.annotation.Value("${after-sales.customer-orders.enabled:false}")
     private boolean scoped;
 
+    @org.springframework.beans.factory.annotation.Value("${LIVE_ASSIST_ENABLED:false}")
+    private boolean assist;
+
     public Flux<String> changes() {
         return changes.asFlux();
     }
@@ -293,8 +296,31 @@ public class LiveHandoffs {
         var h = row(id, false);
         participant(actor, h);
         require(!"AGENT".equals(actor.role()) || "ACTIVE".equals(h.get("status")));
-        return Map.of("handoff", h, "events",
+        return Map.of("handoff", h, "assist_enabled", assist && "AGENT".equals(actor.role()), "events",
                 jdbc.queryForList(EVENTS + "where e.handoff_id=? and e.seq>? order by e.seq limit 100", id, after));
+    }
+
+    /** 只读取最新连续顾客文字。系统接入事件隔开排队历史，避免把上一轮意图继承到新接待。 */
+    @Transactional(readOnly = true)
+    public Map<String, String> assistText(PortalAccount actor, String id, long seq) {
+        var room = requireOperator(actor, id);
+        if (!assist || seq <= 0 || ((Number) room.get("last_seq")).longValue() != seq) return null;
+        var events = jdbc.queryForList("""
+                select e.sender_role,e.event_type,e.content from handoff_event e
+                join handoff_event recent on recent.handoff_id=e.handoff_id and recent.seq=?
+                where e.handoff_id=? and e.seq<=? and e.created_at>=recent.created_at-interval 15 second
+                order by e.seq desc limit 3
+                """, seq, id, seq);
+        var texts = events.stream().takeWhile(e -> "CUSTOMER".equals(e.get("sender_role"))
+                && "MESSAGE".equals(e.get("event_type"))).map(e -> mask((String) e.get("content"))).toList();
+        if (texts.isEmpty() || texts.getFirst().isBlank()) return null;
+        return Map.of("latest", texts.getFirst(), "previous",
+                mask(String.join("\n", texts.subList(1, texts.size()).reversed())));
+    }
+
+    static String mask(String text) {
+        String safe = text.replaceAll("\\d{7,}|[\\w.+-]+@[\\w.-]+", "[已隐藏]");
+        return safe.substring(safe.offsetByCodePoints(safe.length(), -Math.min(600, safe.codePointCount(0, safe.length()))));
     }
 
     public Map<String, Object> requireOperator(PortalAccount actor, String id) {

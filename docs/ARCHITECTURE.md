@@ -240,6 +240,12 @@ Vue 使用 fetch 读取 **POST 响应中的 SSE 数据**，不是浏览器原生
 
 普通聊天遇到已有未处理 interrupt 时返回 409；无待确认状态的恢复也返回 409。Java 代理丢弃客户端传入的身份/订单/金额字段；Python已核对thread的owner/order及approval/version；仍为固定演示身份，不构成真实登录鉴权。服务间接口也尚无鉴权，不能直接按生产安全能力描述。
 
+### 人工接待实时辅助
+
+C119 在登录模式下使用[独立的私有建议请求](LIVE_ASSIST_PLAN.md)。工作台仅对当前接待的新顾客文字发起 POST /api/handoffs/{id}/suggestions，提交 seq 和 refresh。Java 从本次接待读取内容，校验 ACTIVE、领取人和店铺，向 Python 的 POST /internal/handoffs/intent 发送脱敏文字。模型没有业务工具。分类前后的 JDBC 工作分别调度，网络调用不持有业务事务。建议不写入聊天事件、公开历史或工作流。
+
+[业务建议接口](../java-business-api/src/main/java/edu/demo/aftersales/service/business/HandoffAdvisor.java)按意图注册，重复注册启动失败。退款实现复核接待与最新序号，根据当前订单、物流、申请和表单状态生成受限动作。新增领域需扩展 Python 分类契约和 Java 枚举，注册只读处理器并显式接入坐席动作。不会根据模型返回的路径或指令直接调用接口。
+
 ### 坐席工单辅助
 
 登录模式的 MySQL 坐席可对处理中的工单按需调用 `POST /api/tickets/{id}/draft?updated=...`。Java 在 JDBC 线程复用工单列表的店铺范围读取单张快照，检查更新时间，将建单诉求、业务事实、动作、待核实项、下一步和最近一次补充诉求传入受服务凭据保护的 `POST /internal/tickets/draft`。不传入坐席正在编辑的表单、照片和完整对话。自由文本截断并遮盖长数字和常规邮箱，无法保证消除所有个人信息。

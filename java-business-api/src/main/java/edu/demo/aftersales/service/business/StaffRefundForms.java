@@ -9,6 +9,9 @@ import static edu.demo.aftersales.service.business.RefundReviews.requireVersion;
 import static edu.demo.aftersales.service.business.RefundReviews.value;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
+import edu.demo.aftersales.dto.HandoffSuggestion;
+import edu.demo.aftersales.dto.HandoffSuggestion.Action;
+import edu.demo.aftersales.dto.HandoffSuggestion.Intent;
 import edu.demo.aftersales.entity.PortalAccount;
 import edu.demo.aftersales.mapper.OrderLogisticsMapper;
 import edu.demo.aftersales.mapper.SalesOrderMapper;
@@ -33,7 +36,7 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 @ConditionalOnProperty(name = "after-sales.auth.mode", havingValue = "sa-token")
-public class StaffRefundForms {
+public class StaffRefundForms implements HandoffAdvisor {
     private final JdbcTemplate jdbc;
     private final LiveHandoffs handoffs;
     private final RefundReviews reviews;
@@ -55,7 +58,8 @@ public class StaffRefundForms {
     }
 
     @Transactional
-    public Map<String, Object> send(PortalAccount actor, String handoff, UUID request) {
+    public Map<String, Object> send(PortalAccount actor, String handoff, UUID request,
+                                    Long sourceSeq, String sourceOrder) {
         reviews.lockEnabledAgent(actor);
         var room = handoffs.requireOperator(actor, handoff);
         String owner = value(room, "customer_id");
@@ -63,10 +67,15 @@ public class StaffRefundForms {
         String order = orderFor(room, owner);
         var owned = orders.selectOwnedOrderForUpdate(order, owner);
         String key = operationKey(actor, request);
-        String hash = reviews.hash(List.of(handoff, order));
-        handoffs.lockOperator(actor, handoff);
+        if ((sourceSeq == null) != (sourceOrder == null)) throw conflict("请重新核对订单。");
+        String hash = reviews.hash(sourceSeq == null ? List.of(handoff, order)
+                : List.of(handoff, order, sourceSeq, sourceOrder));
+        var locked = handoffs.lockOperator(actor, handoff);
         var prior = receipts.find(owner, "SEND_REFUND_FORM", key, hash);
         if (prior != null) return prior;
+        // 成功回执优先。顾客改口或坐席已回复后，原建议不能再触发新写入。
+        if (sourceSeq != null && (sourceSeq != ((Number) locked.get("last_seq")).longValue()
+                || !order.equals(sourceOrder))) throw conflict("接待内容已变化，请重新核对。");
         var decision = RefundPolicy.assess(owned, logistics.selectById(order), LocalDateTime.now(ZoneOffset.UTC));
         if (decision != RefundPolicy.Decision.ELIGIBLE) throw conflict(decision.message());
         if (!jdbc.queryForList("select refund_id from refund_application where pending_order_id=? for update", order).isEmpty()) {
@@ -156,6 +165,48 @@ public class StaffRefundForms {
         result.put("item", order.itemName);
         result.put("decision_message", decision.message());
         return result;
+    }
+
+    @Override
+    public java.util.Set<Intent> intents() {
+        return java.util.Set.of(Intent.REFUND_QUERY, Intent.REFUND_REQUEST, Intent.REFUND_PROGRESS);
+    }
+
+    /** 建议只读取事实，不发预检凭据，不占用退款名额。 */
+    @Override
+    @Transactional(readOnly = true)
+    public HandoffSuggestion suggestion(PortalAccount actor, String id, long seq, Intent intent, boolean unclear) {
+        var room = handoffs.requireOperator(actor, id);
+        if (((Number) room.get("last_seq")).longValue() != seq) return null;
+        if (intent == Intent.REFUND_QUERY)
+            return new HandoffSuggestion(Action.CONFIRM_INTENT, "顾客在咨询退款流程，请先确认是否要申请。", null);
+        if (intent != Intent.REFUND_REQUEST && intent != Intent.REFUND_PROGRESS) return null;
+        var check = new HandoffSuggestion(Action.CHECK_ORDER, "请先与顾客核对要处理的订单。", null);
+        if (unclear) return check;
+        String owner = value(room, "customer_id");
+        String order;
+        try {
+            order = orderFor(room, owner);
+        } catch (ResponseStatusException unavailable) {
+            return check;
+        }
+        var owned = orders.selectOwnedOrder(order, owner);
+        if (owned == null) return check;
+        var reviews = jdbc.queryForList("select review_status from refund_application where pending_order_id=?",
+                String.class, order);
+        if (!reviews.isEmpty())
+            return new HandoffSuggestion(Action.CHECK_PROGRESS, "APPROVED".equals(reviews.getFirst())
+                    ? "此订单的模拟退款申请已通过，请核对处理结果。" : "已有在办退款申请，请核对审核进度。", order);
+        var forms = jdbc.queryForList("select thread_id from refund_staff_form where active_order_id=?", String.class, order);
+        if (!forms.isEmpty())
+            return new HandoffSuggestion(Action.CONTINUE_FORM, forms.getFirst().equals(room.get("thread_id"))
+                    ? "已发送表单，请提醒顾客继续填写。" : "已有表单，请提醒顾客回原会话填写。", order);
+        if (intent == Intent.REFUND_PROGRESS)
+            return new HandoffSuggestion(Action.CHECK_PROGRESS, "顾客在查询退款进度，请核对申请记录。", order);
+        var decision = RefundPolicy.assess(owned, logistics.selectById(order), LocalDateTime.now(ZoneOffset.UTC));
+        return decision == RefundPolicy.Decision.ELIGIBLE
+                ? new HandoffSuggestion(Action.SEND_REFUND_FORM, "顾客希望退款，本单符合模拟退款条件。", order)
+                : new HandoffSuggestion(Action.CHECK_ORDER, decision.message(), order);
     }
 
     /** 接待关联的工单确定订单。旧版无订单工单仅在顾客确有唯一订单时兼容。 */

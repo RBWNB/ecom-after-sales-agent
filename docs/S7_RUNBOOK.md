@@ -67,6 +67,8 @@ cd web
 S5_VITE_DISABLE_DOTENV=1 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
+可选的[实时退款辅助](LIVE_ASSIST_PLAN.md)默认关闭。使用 Mock 演示时，在 Java 和 Agent 两个终端分别加载原有配置后、启动服务前执行 `export LIVE_ASSIST_ENABLED=true`，保持 Agent 的 `AGENT_MODEL_PROVIDER=mock`。修改开关后重启两个服务，重新登录并接入人工会话。顾客发送“我要退款”，坐席端按业务状态显示模拟建议。关闭时在两个终端取消该变量后重启。无需更改数据库或重建索引。
+
 打开 `http://127.0.0.1:5173/`。Vite 将 `/api` 同源代理至 Java，Java 代理 Agent SSE。现有 `demo` 实例的管理员、客户 `demo-customer` 和坐席 `demo-operator` 沿用原口令。新实例可用管理员创建客户和坐席，客户绑定合成订单所属的 `demo-user`。客户创建组合预检，确认后检查退款与工单双回执，再用坐席推进工单及管理员核对查阅审计。Java 重启后重新登录，原会话和业务数据从各自存储恢复。
 
 ## S7 真实模型启动方式

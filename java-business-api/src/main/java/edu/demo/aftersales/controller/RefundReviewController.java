@@ -54,8 +54,8 @@ public class RefundReviewController {
 
     @PostMapping("/api/staff/refund-forms/handoffs/{id}")
     public Mono<Map<String, Object>> send(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
-                                          @PathVariable String id, @RequestBody Operation operation) {
-        return db(() -> forms.send(actor, id, operation.request_id()));
+                                          @PathVariable String id, @RequestBody SendForm operation) {
+        return db(() -> forms.send(actor, id, operation.request_id(), operation.source_seq(), operation.source_order()));
     }
 
     @GetMapping("/api/staff/refund-forms/handoffs/{id}")
@@ -184,6 +184,9 @@ public class RefundReviewController {
     }
 
     private <T> Mono<T> db(Callable<T> work) { return Mono.fromCallable(work).subscribeOn(scheduler); }
+
+    /** 快捷发送携带来源，手动发单保留旧协议。 */
+    public record SendForm(UUID request_id, Long source_seq, String source_order) {}
 
     /** 客户与坐席的持久操作编号及预期版本。 */
     public record Operation(long version, UUID request_id) {}

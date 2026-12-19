@@ -1,4 +1,5 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { liveSource } from './liveAssist.js'
 import { portalRequest } from './portalTransport.js'
 
 /** 单连接保留已确认的序号；丢失回执时沿用原消息编号重发。 */
@@ -11,6 +12,7 @@ export function useHandoff(profile, threadId, onError, onHistory, orderId) {
   const pending = ref(null)
   const connected = ref(false)
   const context = ref([])
+  const assistSource = ref(null)
   let socket, queueSocket, retry, queueRetry, scan, queuedHistory
   let generation = 0
   let stopped = false
@@ -19,6 +21,7 @@ export function useHandoff(profile, threadId, onError, onHistory, orderId) {
   const live = computed(() => ['WAITING', 'ACTIVE'].includes(active.value?.status))
 
   function closeRoom() {
+    assistSource.value = null
     generation++
     clearTimeout(retry)
     socket?.close()
@@ -49,6 +52,7 @@ export function useHandoff(profile, threadId, onError, onHistory, orderId) {
     if (socket || !live.value || stopped) return
     const revision = generation
     const ws = new WebSocket(url({ id: room.id, after: cursor }))
+    let replayThrough = cursor
     socket = ws
     ws.onmessage = ({ data }) => {
       if (revision !== generation || socket !== ws) return
@@ -56,6 +60,8 @@ export function useHandoff(profile, threadId, onError, onHistory, orderId) {
       if (packet.ack === pending.value?.client_id && packet.ack) pending.value = null
       if (!packet.handoff) return
       const first = !connected.value
+      if (first) replayThrough = packet.handoff.last_seq
+      const before = cursor
       connected.value = true
       active.value = packet.handoff
       for (const event of packet.events) {
@@ -65,12 +71,15 @@ export function useHandoff(profile, threadId, onError, onHistory, orderId) {
         cursor = event.seq
         if (event.client_id && event.client_id === pending.value?.client_id) pending.value = null
       }
+      if (operator && cursor > before) assistSource.value = liveSource(packet, cursor, replayThrough)
+      if (!live.value) assistSource.value = null
       if (first && live.value && pending.value) ws.send(JSON.stringify(pending.value))
       if (packet.events.length && customer) historyChanged()
       if (!live.value) ws.close()
     }
     ws.onclose = () => {
       if (revision !== generation || socket !== ws) return
+      assistSource.value = null
       connected.value = false
       socket = null
       if (live.value && !stopped) retry = setTimeout(async () => {
@@ -137,6 +146,7 @@ export function useHandoff(profile, threadId, onError, onHistory, orderId) {
       const details = await portalRequest('/api/handoffs/' + id + '/context')
       if (active.value?.id === id) context.value = details
     } else {
+      assistSource.value = null
       active.value = room
       if (customer) historyChanged()
     }
@@ -166,5 +176,5 @@ export function useHandoff(profile, threadId, onError, onHistory, orderId) {
     queueSocket?.close()
     closeRoom()
   })
-  return { active, live, queue, events, context, connected, pending, sync, request, action, send }
+  return { active, live, assistSource, queue, events, context, connected, pending, sync, request, action, send }
 }
