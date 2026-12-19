@@ -1,6 +1,8 @@
 package edu.demo.aftersales.config;
 
 import edu.demo.aftersales.AfterSalesApplication;
+import edu.demo.aftersales.service.storage.LocalObjectStorage;
+import edu.demo.aftersales.service.storage.OssObjectStorage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -77,6 +79,32 @@ class ProfileConfigurationTest {
             assertThat(env.containsProperty("spring.datasource.username")).isFalse();
             assertThat(env.getProperty("knowledge.index.mode")).isEqualTo(live ? "store-live" : "fake");
         });
+    }
+
+    @Test
+    void chatUsesImportedOssSettingsWithoutChangingOtherMedia(@TempDir Path dir) throws IOException {
+        // 测试凭证只用于初始化客户端，不访问云端。
+        Files.writeString(dir.resolve("java.properties"), """
+                spring.config.import=media.properties
+                after-sales.chat-attachments.storage=local
+                after-sales.portal-media.storage=local
+                """);
+        Files.writeString(dir.resolve("media.properties"), """
+                spring.config.import=oss-test.env[.properties]
+                after-sales.chat-attachments.storage=oss
+                """);
+        Files.writeString(dir.resolve("oss-test.env"), """
+                OSS_ACCESS_KEY_ID=test-only
+                OSS_ACCESS_KEY_SECRET=test-only
+                """);
+        runner.withPropertyValues("spring.config.location=classpath:/application.yml," + dir.resolve("java.properties").toUri(),
+                        "after-sales.customer-orders.enabled=true", "after-sales.chat-attachments.enabled=true",
+                        "after-sales.portal-media.enabled=true")
+                .withUserConfiguration(ChatAttachmentConfig.class, PortalMediaConfig.class).run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean("chatObjectStorage")).isInstanceOf(OssObjectStorage.class);
+                    assertThat(context.getBean("portalMediaStorage")).isInstanceOf(LocalObjectStorage.class);
+                });
     }
 
     private void checkMysql(ConfigurableEnvironment env) {

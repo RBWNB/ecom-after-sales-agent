@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
@@ -24,8 +25,9 @@ public class ChatAttachmentConfig {
             @Value("${after-sales.chat-attachments.storage}") String driver,
             @Value("${after-sales.chat-attachments.bucket}") String bucket,
             @Value("${after-sales.chat-attachments.region}") String region,
-            @Value("${after-sales.chat-attachments.local-root}") String root) {
-        return ObjectStorage.open(driver, bucket, region, root);
+            @Value("${after-sales.chat-attachments.local-root}") String root,
+            Environment environment) {
+        return ObjectStorage.open(driver, bucket, region, root, environment);
     }
 
     @Bean(destroyMethod = "dispose")

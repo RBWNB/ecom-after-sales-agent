@@ -53,17 +53,25 @@
 2. 启动 Java。控制台出现 8080 监听后，回到 VS Code 的普通终端，在仓库根目录执行 `python3 scripts/storefront_dev.py seed`。看到 `Demo orders and accounts ready` 后即完成导入。
 3. 停止 Java，删除第 1 步追加的参数，再启动同一个运行配置。打开 [Java 登录模式](http://127.0.0.1:8080/api/auth/mode)，确认 `captcha_enabled` 已恢复为 `true`。
 
-### 5. 登录新版页面并测试本地照片
+### 5. 登录新版页面并测试聊天照片
 
 1. 在 VS Code 内置浏览器或普通浏览器打开 [5173 登录页](http://127.0.0.1:5173/)。打开仓库中的 `infra/local/login.txt`，用 `buyer-lin` 及对应口令登录并完成滑块验证。
-2. 登录后会进入「我的订单」。在任一订单上点击「联系店铺客服」，再点击「选择照片」，确认预览后点击「发送照片」。刷新聊天窗口可核对图片是否仍能读取。
+2. 登录后会进入「我的订单」。在任一订单上点击「问问有应」，再点击输入框左侧的图片按钮，确认预览后点击发送。刷新聊天窗口可核对图片是否仍能读取。
 3. 如需同时看坐席端，用另一个浏览器配置或无痕窗口登录 `qinghe-one` 或 `muchuan-one`。同一浏览器配置的多个普通标签页共享登录状态。
 
-聊天照片保存在 `java-business-api/runtime/dev/storage/chat-photos/`，Agent 会话保存在 `agent/runtime/dev/checkpoints.sqlite`。新安装默认 Mock，切换真实文档模式后自动加载 Agent 模型配置，FAQ 批量向量同步仍关闭。配置、口令、图片和会话均由 Git 忽略。
+未配置 OSS 的新环境默认将聊天照片保存在 `java-business-api/runtime/dev/storage/chat-photos/`，Agent 会话保存在 `agent/runtime/dev/checkpoints.sqlite`。新安装默认 Mock，切换真实文档模式后自动加载 Agent 模型配置，FAQ 批量向量同步仍关闭。配置、口令、图片和会话均由 Git 忽略。
 
 商品图和头像默认保存在 `java-business-api/runtime/dev/storage/media/`。已有日常环境从旧版更新后，在仓库根目录执行 `python3 scripts/storefront_dev.py prepare`，再从 IDEA 重启 **AfterSalesApplication - Dev**。Flyway 会追加 V20，原账号仍可登录。坐席在「本店商品」展开商品后更新主图，也可通过顶部账号按钮编辑头像。顾客在「我的」更换头像，并可在本人订单及聊天中看到商品图。
 
-日常环境可通过私有 `java-business-api/runtime/dev/config/media.properties` 单独切换商品图和头像的存储。原来的 **AfterSalesApplication - Dev** 启动项继续读取 `java.properties`，`prepare` 会保留这份私有覆盖配置。OSS 模式在覆盖文件设置 `after-sales.portal-media.storage=oss`，并用 `spring.config.import=file:<本机私有 OSS 环境文件的绝对路径>[.properties]` 导入凭证。该凭证文件只保留 `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` 和可选的 `OSS_SESSION_TOKEN`。切换已有商品图或头像的环境前，需先将这些图片按原对象键复制到目标存储并校验读取。聊天照片的存储按自身配置运行。
+日常环境可通过私有 `java-business-api/runtime/dev/config/media.properties` 单独切换商品图和头像的存储。原来的 **AfterSalesApplication - Dev** 启动项继续读取 `java.properties`，`prepare` 会保留这份私有覆盖配置。OSS 模式在覆盖文件设置 `after-sales.portal-media.storage=oss`，并用 `spring.config.import=file:<本机私有 OSS 环境文件的绝对路径>[.properties]` 导入凭证。该凭证文件只保留 `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` 和可选的 `OSS_SESSION_TOKEN`。切换已有商品图或头像的环境前，需先将这些图片按原对象键复制到目标存储并校验读取。聊天照片有独立的存储开关，可共用上面的私有凭证导入。在同一份 `media.properties` 中加入下列设置，按实际私有 Bucket 和地域调整。
+
+```properties
+after-sales.chat-attachments.storage=oss
+after-sales.chat-attachments.bucket=after-sale-agent
+after-sales.chat-attachments.region=cn-beijing
+```
+
+切换前暂停上传，按 `media_chat_attachment.object_key` 将历史照片无覆盖复制到目标存储并回读核对内容，保留原键和数据库记录。重启 IDEA 的 **AfterSalesApplication - Dev** 后，5173 通过 Java 读写私有照片。新照片只写当前存储。回切本地前也要先补齐并核验新增照片，旧备份不会自动同步。
 
 | 遇到的问题 | 从哪里检查 |
 | --- | --- |
@@ -110,7 +118,7 @@ PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py --
 
 ### 独立 OSS 联调
 
-日常 IDE 配置使用本地存储。需要连真实 OSS 时，从仓库根目录运行下面的独立入口。它使用与日常开发不同的端口、MySQL 库、Agent 会话和 `chat-attachments/smoke/<运行编号>/` 对象前缀。现有 5173、8080 和 8000 可以继续运行。
+无论日常 IDE 使用哪种存储，需要独立验证真实 OSS 时，从仓库根目录运行下面的独立入口。它使用与日常开发不同的端口、MySQL 库、Agent 会话和 `chat-attachments/smoke/<运行编号>/` 对象前缀。现有 5173、8080 和 8000 可以继续运行。
 
 1. 在私有的 `agent/.env` 中设置 `OSS_ACCESS_KEY_ID` 和 `OSS_ACCESS_KEY_SECRET`。使用临时凭证时同时设置 `OSS_SESSION_TOKEN`。当前目标是北京地域 `cn-beijing` 的私有 Bucket `after-sale-agent`。
 2. 确认 JDK 21、项目锁定的 Node 版本和 Docker Desktop 可用。以下示例把 Playwright 装在 Git 忽略的 `web/runtime/` 下，并使用 macOS 默认位置的 Chrome。已有 Playwright 或 Chrome 安装时，可将环境变量指向实际路径。
