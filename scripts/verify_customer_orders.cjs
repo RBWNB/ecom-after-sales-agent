@@ -362,7 +362,7 @@ async function verifyAttachments(browser) {
   const file = buyer.locator('input[type=file]')
   await file.setInputFiles({name:'keyboard.png',mimeType:'image/png',buffer:photo})
   await buyer.getByAltText('待发送照片预览').waitFor()
-  await buyer.screenshot({path:'chat-photo-preview-mobile.png'})
+  await buyer.screenshot({path:'chat-photo-preview-mobile.png',animations:'disabled'})
   await button(buyer,'移除照片').click()
   assert.equal(await buyer.getByAltText('待发送照片预览').count(),0)
   await file.setInputFiles({name:'keyboard.png',mimeType:'image/png',buffer:photo})
@@ -394,8 +394,14 @@ async function verifyAttachments(browser) {
   await buyer.reload()
   await button(buyer,'查看顾客照片').click()
   await buyer.getByRole('dialog',{name:'顾客照片'}).waitFor()
+  const buyerImage = buyer.getByRole('dialog',{name:'顾客照片'}).locator('img')
+  const dimensions = await buyerImage.evaluate(async img => {
+    await img.decode()
+    return [img.naturalWidth, img.naturalHeight]
+  })
+  assert.ok(dimensions.every(size => size > 0))
   await button(buyer,'关闭照片').click()
-  await buyer.screenshot({path:'chat-photo-sent-mobile.png'})
+  await buyer.screenshot({path:'chat-photo-sent-mobile.png',animations:'disabled'})
 
   await staffLogin(staff,'qinghe-one',process.env.STORE_STAFF_PASSWORD)
   await staffLogin(other,'muchuan-one',process.env.STORE_OTHER_STAFF_PASSWORD)
@@ -414,16 +420,45 @@ async function verifyAttachments(browser) {
   await staffChat.getByRole('button',{name:'查看顾客照片'}).waitFor()
   const staffPath = base+'/api/handoffs/'+room.id+'/attachments'
   assert.equal((await other.request.get(staffPath+'/'+first.attachment_id)).status(),403)
+  // 同一个附件分别经买家和当前接待坐席的鉴权接口取回，不能只检查按钮存在。
+  const staffUrl = staffPath + '/' + first.attachment_id
+  const staffContent = await staff.request.get(staffUrl)
+  assert.equal(staffContent.status(),200)
+  assert.equal(staffContent.headers()['cache-control'],'no-store')
+  assert.ok((await staffContent.body()).equals(await content.body()), '坐席和顾客读取的照片内容不一致')
+  async function viewReceivedPhoto(capture) {
+    const thumbnail = staffChat.locator('button.chat-photo').filter({
+      has:staff.locator('img[src$="/' + first.attachment_id + '"]'),
+    })
+    await thumbnail.scrollIntoViewIfNeeded()
+    await thumbnail.locator('img').evaluate(img => img.decode())
+    await thumbnail.click()
+    const dialog = staff.getByRole('dialog',{name:'顾客照片'})
+    const image = dialog.locator('img')
+    await image.waitFor({state:'visible'})
+    const rendered = await image.evaluate(async img => {
+      await img.decode()
+      return {url:img.currentSrc, dimensions:[img.naturalWidth,img.naturalHeight]}
+    })
+    assert.equal(rendered.url,staffUrl)
+    assert.deepEqual(rendered.dimensions,dimensions)
+    if (capture) await staff.screenshot({path:'chat-photo-reception-viewer.png',animations:'disabled'})
+    await button(dialog,'关闭照片').click()
+    await dialog.waitFor({state:'hidden'})
+  }
+  await viewReceivedPhoto(true)
   const totalPhotos = process.env.LIVE_ATTACHMENT_SMOKE ? 1 : 2
   if (totalPhotos === 2) {
     await file.setInputFiles({name:'detail.png',mimeType:'image/png',buffer:photo})
     await button(buyer,'发送照片').click()
   }
   await staffChat.getByRole('button',{name:'查看顾客照片'}).nth(totalPhotos-1).waitFor()
-  await staff.screenshot({path:'chat-photo-reception-desktop.png'})
+  await staff.screenshot({path:'chat-photo-reception-desktop.png',animations:'disabled'})
   await staff.reload()
   await button(staff,'打开聊天').click()
   await staffChat.getByRole('button',{name:'查看顾客照片'}).nth(totalPhotos-1).waitFor()
+  await viewReceivedPhoto(false)
+  console.log('坐席接入及刷新后均可打开顾客照片，两端内容一致，尺寸', dimensions.join('×'))
   const [ended] = await Promise.all([
     staff.waitForResponse(res => res.request().method()==='POST' && res.url().endsWith('/'+room.id+'/end')),
     button(staff,'结束接待').click(),
