@@ -9,10 +9,28 @@ async function signIn(page, username='buyer-lin', password=process.env.STORE_PAS
   await page.getByRole('button', {name:'登录', exact:true}).click()
   await page.getByRole('heading', {name:'我的订单'}).waitFor()
 }
+async function verifyComposer(page, height) {
+  const editor = page.getByLabel('咨询内容')
+  const send = page.getByRole('button',{name:'发送消息',exact:true})
+  const draft = await editor.inputValue()
+  await editor.fill('  ')
+  assert.ok(await send.isDisabled())
+  await editor.fill('售后咨询')
+  const dimensions = await editor.evaluate(el => {
+    const style = getComputedStyle(el)
+    return [el.tagName, style.borderWidth, style.outlineStyle, style.boxShadow, style.backgroundColor, el.form.offsetHeight]
+  })
+  assert.deepEqual(dimensions, ['TEXTAREA','0px','none','none','rgba(0, 0, 0, 0)',height])
+  await editor.dispatchEvent('keydown',{key:'Enter',isComposing:true})
+  await editor.press('Shift+Enter')
+  assert.equal(await editor.inputValue(),'售后咨询\n')
+  await editor.fill('一\n二\n三\n四\n五')
+  assert.ok(await editor.evaluate(el=>el.scrollHeight > el.clientHeight))
+  await editor.fill(draft)
+}
 async function ask(page, label, expectedText) {
   const action = page.getByRole('button', {name:label, exact:true})
-  await page.waitForFunction(name => [...document.querySelectorAll('.quick-actions button')].some(
-    button => button.textContent.trim() === name && !button.disabled), label)
+  await action.waitFor()
   const replies = page.locator('.line.assistant')
   const count = await replies.count()
   await action.click()
@@ -327,6 +345,7 @@ async function verifyAttachments(browser) {
   await signIn(buyer)
   await buyer.locator('.order-card').filter({hasText:'键盘'}).getByRole('button').click()
   await button(buyer,'选择照片').waitFor()
+  await verifyComposer(buyer,46)
   const photo = Buffer.from(await buyer.evaluate(() => {
     const canvas = document.createElement('canvas')
     canvas.width = 320
@@ -344,6 +363,9 @@ async function verifyAttachments(browser) {
   await file.setInputFiles({name:'keyboard.png',mimeType:'image/png',buffer:photo})
   await buyer.getByAltText('待发送照片预览').waitFor()
   await buyer.screenshot({path:'chat-photo-preview-mobile.png'})
+  await button(buyer,'移除照片').click()
+  assert.equal(await buyer.getByAltText('待发送照片预览').count(),0)
+  await file.setInputFiles({name:'keyboard.png',mimeType:'image/png',buffer:photo})
   const [sent] = await Promise.all([
     buyer.waitForResponse(res => res.request().method()==='POST' && res.url().includes('/attachments?request_id=')),
     button(buyer,'发送照片').click(),
@@ -447,6 +469,7 @@ async function main() {
     page.on('request', request => {
       if (new URL(request.url()).pathname === '/api/agent/chat') chats.push(request.postDataJSON().message)
     })
+    await verifyComposer(page,48)
     await ask(page,'查订单',/329/)
     assert.deepEqual(chats, [])
     async function typeLookup(text) {

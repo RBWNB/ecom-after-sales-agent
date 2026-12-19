@@ -61,7 +61,7 @@ onMounted(() => { title.value?.focus({ preventScroll: true }); if (props.message
         <button class="order-toggle secondary" @click="dialog.showModal()"><Box />本店订单</button>
         <ThemeToggle />
       </header>
-      <div class="context-strip" v-product="order.id"><ManagedImage :src="order.photo" :fallback="order.photoFallback" /><div><small>正在咨询</small><strong>{{ order.name }}</strong></div><span>¥{{ order.price }}</span></div>
+      <div class="context-strip" v-product="order.id"><ManagedImage :src="order.photo" :fallback="order.photoFallback" /><div><small>正在咨询</small><strong>{{ order.name }}</strong></div><span>¥{{ order.price }}</span><slot name="contextActions" /></div>
       <slot name="history" />
       <div ref="stream" v-arrival:chat="arrivals" class="stream" role="log" aria-label="咨询记录" aria-live="polite">
         <slot name="earlier" />

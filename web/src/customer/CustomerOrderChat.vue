@@ -1,9 +1,9 @@
 <script setup>
 import { useAgentTrace } from './useAgentTrace.js'
 import { suggestedDraft } from './serviceGuide.js'
-import { play } from '../motion.js'
+import ChatComposer from './ChatComposer.vue'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { Box, Picture, Position, Van, Wallet } from '@element-plus/icons-vue'
+import { Box, Van, Wallet } from '@element-plus/icons-vue'
 import { useHandoff } from '../useHandoff.js'
 import { stopLabel } from './demo-routes.js'
 import CustomerRefundForms from '../CustomerRefundForms.vue'
@@ -31,8 +31,7 @@ async function suggest(text) {
   }
   draft.value = value
   await nextTick()
-  composerInput.value?.focus({ preventScroll:true })
-  play(composerInput.value, [{ opacity:.5, translate:'0 4px' }, { opacity:1, translate:'0 0' }], 220)
+  composerInput.value?.focus()
 }
 const flow = useConversations({ storage: null, onLiveEvent(event) {
   // 历史回放不再次调用记录卡片的接口。仅使用本会话成功的物流回执。
@@ -87,7 +86,7 @@ const orderPath = '/api/customer/orders/' + encodeURIComponent(props.order.id)
 const attachmentPath = computed(() => props.shopMode && props.order.shopRegistered && threadId.value
   ? orderPath + '/chat/' + encodeURIComponent(threadId.value) + '/attachments' : '')
 const {items:photos,available:photosEnabled,refresh:refreshPhotos} = useChatAttachments(attachmentPath)
-const photoInput = ref(null), photoDraft = ref(null), sendingPhoto = ref(false), photoError = ref('')
+const photoDraft = ref(null), sendingPhoto = ref(false), photoError = ref('')
 function discardPhoto() {
   if (photoDraft.value) URL.revokeObjectURL(photoDraft.value.url)
   photoDraft.value = null
@@ -112,6 +111,7 @@ async function sendPhoto() {
     await uploadChatAttachment(attachmentPath.value,photoDraft.value.file,photoDraft.value.request)
     discardPhoto()
     await refreshPhotos()
+    followRequest.value++
     await flow.refreshCurrent({quiet:true})
     emit('refresh')
   } catch (failure) {
@@ -293,10 +293,25 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <ShopChatLayout :follow-request="followRequest" :welcome="welcome" :returning="!!welcome?.after && !human" :progress="progress" :preview="preview" :order="order" :shop="shop" :shop-orders="shopOrders" :messages="welcome.loading ? [] : lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '小应 · 智能客服'" @choose="emit('choose', $event)">
+    <template #contextActions>
+      <div class="order-tools">
+        <button v-if="!human" type="button" aria-label="查订单" title="查订单"
+          :disabled="welcome.loading || readingOrder || !threadId" @click="showOrder">
+          <Box aria-hidden="true" /><span>查订单</span>
+        </button>
+        <button type="button" aria-label="查物流" title="查物流"
+          :disabled="welcome.loading || readingShipment || !threadId" @click="showShipment()">
+          <Van aria-hidden="true" /><span>查物流</span>
+        </button>
+      </div>
+    </template>
     <template #welcome>
       <ShopWelcome :loading="welcome.loading && busy" :entering="welcome.entering" :order="order" :available="!welcome.loading && canChat && !question && !human"
         :connected="!welcome.loading && !!threadId && !syncError && !flow.readOnly.value" :human="human" :transfer="canTransfer" :transfer-disabled="welcome.loading || transferDisabled"
-        @suggest="suggest" @transfer="reception" />
+        @suggest="suggest" @transfer="reception">
+        <button v-if="shopMode && order.shopRegistered" class="browse-faq" type="button"
+          @click="faqOpen=true; faqDialog.showModal()">本店常见问题</button>
+      </ShopWelcome>
     </template>
     <template #reply="{line}"><OrderReply :text="line.text" :snapshot="line.snapshot" :order="order" /></template>
     <template #shipment="{ snapshot }"><LogisticsCard :snapshot="snapshot" :address="address" @apply="applyAddress" /></template>
@@ -323,40 +338,37 @@ onBeforeUnmount(() => {
       <dialog ref="faqDialog" class="shop-faq-dialog" aria-label="本店常见问题" @close="faqOpen=false">
         <header><strong>本店常见问题</strong><button class="secondary" @click="faqDialog.close()">关闭</button></header>
         <ShopFaqs v-if="faqOpen" :order="order.id" /></dialog>
-      <div class="quick-actions"><button v-if="shopMode && order.shopRegistered" @click="faqOpen=true; faqDialog.showModal()">本店常见问题</button><button v-if="canTransfer && (human || lines.length)" :disabled="transferDisabled" @click="reception">{{ human ? '取消等待' : '转人工' }}</button><button v-if="!human" :disabled="welcome.loading || readingOrder || !threadId" @click="showOrder"><Box />{{ readingOrder ? '正在查询…' : '查订单' }}</button><button :disabled="welcome.loading || readingShipment || !threadId" @click="showShipment()"><Van />{{ readingShipment ? '正在查询…' : '查物流' }}</button></div>
-      <div v-if="photoDraft" class="photo-draft">
-        <img :src="photoDraft.url" alt="待发送照片预览">
-        <div><strong>发送给客服</strong><small>转人工后，本店接待坐席可查看。</small></div>
-        <button type="button" class="secondary" :disabled="sendingPhoto" @click="discardPhoto">取消</button>
-        <button type="button" class="primary-button" :disabled="sendingPhoto || busy" @click="sendPhoto">
-          {{ sendingPhoto ? '正在发送…' : photoError ? '重试发送' : '发送照片' }}
-        </button>
-      </div>
-      <p v-if="photoError" class="photo-error" role="alert">{{ photoError }}</p>
-      <form class="write" @submit.prevent="send(draft)">
-        <input v-if="photosEnabled" ref="photoInput" type="file" accept="image/jpeg,image/png,image/webp" hidden @change="choosePhoto">
-        <button v-if="photosEnabled" class="pick-photo" type="button" aria-label="选择照片"
-          :disabled="sendingPhoto || busy" @click="photoInput.click()"><Picture /></button>
-        <input ref="composerInput" v-model="draft" aria-label="咨询内容" maxlength="2000" :placeholder="question ? '补充所需信息' : human ? '给店铺坐席留言' : '问问小应…'"><button class="send" :disabled="(human ? !connected || !!pending : !canChat) || sendingPhoto || !draft.trim()" aria-label="发送消息"><Position /></button></form>
+      <button v-if="human && canTransfer" type="button" class="cancel-wait"
+        :disabled="transferDisabled" @click="reception">取消等待</button>
+      <ChatComposer ref="composerInput" v-model="draft"
+        :placeholder="question ? '补充所需信息' : human ? '给店铺坐席留言' : '问问小应...'"
+        :disabled="(human ? !connected || !!pending : !canChat) || sendingPhoto"
+        :photos-enabled="photosEnabled" :photo="photoDraft" :photo-error="photoError"
+        :photo-disabled="sendingPhoto || busy" :uploading="sendingPhoto"
+        @choose-photo="choosePhoto" @discard-photo="discardPhoto" @send-photo="sendPhoto" @send="send" />
       <small v-if="busy && !welcome.loading && !progress && !preview" role="status">正在同步会话…</small>
     </div></template>
   </ShopChatLayout>
 </template>
 
 <style scoped>
-.quick-actions button { border-radius:22px; color:var(--muted); background:var(--canvas); }
-.write input { color:var(--ink); background:transparent; }
-.write { border-radius:16px; }
-.write:focus-within { box-shadow:0 0 0 3px var(--rose); }
-@media(max-width:480px) { .quick-actions button { font-size:12px; padding-inline:7px; } }
-
-.photo-draft{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:9px;background:var(--night-raised, #f7f8f5);border:1px solid var(--night-edge, #dde3da);border-radius:12px;margin-bottom:7px}
-.photo-draft img{width:49px;height:49px;object-fit:cover;border-radius:8px}
-.photo-draft>div{flex:1 1 115px;font-size:.86rem}.photo-draft small{display:block;color:var(--night-muted, #45564a)}
-.photo-draft button{min-height:36px;padding:5px 9px}.photo-draft .primary-button{background:#a7352e;color:white;border-radius:8px}.photo-error{font-size:.86rem;color:var(--night-accent, #8f372e)}
-.write input[hidden]{display:none}.write .pick-photo{flex:0 0 38px;width:38px;height:38px;display:grid;place-items:center;background:var(--night-raised, #f0f3ee);border:0;border-radius:8px;color:var(--night-text, #37483e);cursor:pointer}
-.pick-photo svg{width:20px;height:20px}.pick-photo:disabled{opacity:.45;cursor:default}
-
+.composer { padding-block:13px max(14px, env(safe-area-inset-bottom)); }
+.composer > p { margin-bottom:10px; }
+.context-strip .order-tools { display:flex; flex:none; flex-wrap:nowrap; gap:4px; }
+.order-tools button, .browse-faq, .cancel-wait {
+  display:inline-flex; align-items:center; gap:5px; color:var(--night-green,#476353);
+  font-size:13px; padding:0 6px; min-height:34px; border-radius:10px;
+}
+.order-tools button:disabled, .cancel-wait:disabled { opacity:.5; }
+.order-tools svg { width:17px; height:17px; }
+.browse-faq { padding-left:0; text-decoration:underline; text-underline-offset:4px; }
+.cancel-wait { margin-bottom:8px; }
+@media(hover:hover) { .order-tools button:enabled:hover, .cancel-wait:enabled:hover { background:var(--night-sage,#ebefe9); } }
+@media(max-width:980px) {
+  .order-tools button { width:34px; justify-content:center; }
+  .order-tools span { display:none; }
+}
+@media(max-width:700px) { .composer { padding-block:10px max(10px, env(safe-area-inset-bottom)); } }
 
 .approval-editor{display:grid;gap:9px;max-height:44dvh;overflow:auto;padding:12px;background:var(--night-panel, #fbf8f5);border-color:var(--night-tint, #eadbd3)}
 .approval-editor header,.approval-order{display:flex;gap:8px;align-items:center;flex-wrap:wrap}

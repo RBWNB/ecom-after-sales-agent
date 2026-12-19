@@ -55,7 +55,7 @@ onMounted(() => read())
         <button v-for="item in intents" :key="item.title" :disabled="!available" @click="$emit('suggest', item.text)">
           <component :is="item.icon" /><span>{{ item.title }}<small>{{ item.sub }}</small></span><ArrowRight />
         </button>
-        <button v-if="transfer" :disabled="transferDisabled" @click="$emit('transfer')">
+        <button v-if="transfer" aria-label="转人工" :disabled="transferDisabled" @click="$emit('transfer')">
           <Service /><span>人工客服<small>转接本店坐席</small></span><ArrowRight />
         </button>
       </div>
@@ -64,9 +64,10 @@ onMounted(() => read())
         <button v-for="q in hints.prompts" :key="q" :disabled="!available" @click="$emit('suggest',q)">{{ q }}<ArrowRight /></button>
       </section>
     </template>
-    <div v-if="guide?.topics?.length" class="questions">
-      <small>本店常见问题 · 演示资料</small>
-      <div v-for="(topic,index) in guide.topics" :key="topic.question + index">
+    <div v-if="guide?.topics?.length || $slots.default" class="questions">
+      <slot><small>本店常见问题</small></slot>
+      <small v-if="guide?.topics?.length"> · 演示资料</small>
+      <div v-for="(topic,index) in guide?.topics" :key="topic.question + index">
         <button type="button" :aria-expanded="selected === index"
           @click="selected === index ? read() : read(index)">{{ topic.question }}<span aria-hidden="true">{{ selected === index ? '−' : '＋' }}</span></button>
         <p v-if="selected === index" class="answer">{{ topic.answer }}</p>
