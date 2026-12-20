@@ -503,6 +503,8 @@ Java 的 dev 配置组开启文档、索引与搜索。离线模式使用独立�
 
 [工具注册表](../agent/src/after_sales_agent/tools/tool_registry.py)有七项。目录可见的四项是 query_order、query_logistics、refund_preview、create_ticket。另三项 submit_refund、cancel_refund、ticket_context 仅由受控代码使用。具体派发另受模式、授权和操作状态限制。新版模型输出语义目标，由[计划编译函数](../agent/src/after_sales_agent/tools/intent.py)展开工具依赖。子图和新增只读工具的候选方案见[讨论记录](../outputs/毕业设计-设计讨论与技术选型记录.md#2026-12-21-业务子图与只读工具建议)。
 
+C124 已选定父子图和两梯队九项工具方向。[详细改造方案](DOMAIN_SUBGRAPHS_PLAN.md)建议父图统一理解和调度，五个业务子图按授权执行，旧规划分阶段退出。U18 待评审，当前拓扑、七项工具与默认入口均未变更。
+
 常用导入如 `from after_sales_agent.graph import build_graph` 保留。直接导入旧内部模块的外部脚本需更新，例如 `after_sales_agent.session_store` 现为 `after_sales_agent.memory.session_store`。冻结报告与历史授权清单保留当时的源码路径和摘要，旧批次不能直接套用重构后的代码。
 
 ### 坐席接待工作区（2026-12-20）
