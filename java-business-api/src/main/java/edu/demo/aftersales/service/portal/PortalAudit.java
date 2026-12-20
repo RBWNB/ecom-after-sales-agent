@@ -22,13 +22,28 @@ public final class PortalAudit {
         String address = remote == null || remote.getAddress() == null
                 ? null : remote.getAddress().getHostAddress().split("%", 2)[0];
         String username = account == null ? attempted : account.username();
+        String agent = exchange.getRequest().getHeaders().getFirst("User-Agent");
+        String family = browser(agent);
         jdbc.update("""
                 INSERT INTO log_login
-                (id, account_id, username, role, action, result, fail_code, ip_address, browser, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))
+                (id, account_id, username, role, action, result, fail_code, ip_address, browser, user_agent, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))
                 """, UUID.randomUUID().toString(), account == null ? null : account.id(), username,
                 account == null ? null : account.role(), action, failure == null ? "SUCCESS" : "FAILED",
-                failure, address, browser(exchange.getRequest().getHeaders().getFirst("User-Agent")));
+                failure, address, family, clientSummary(agent, family));
+    }
+
+    // 请求头可伪造，禁止截取原文、版本号或设备型号作为日志字段。
+    private static String clientSummary(String agent, String family) {
+        if (agent == null || agent.isBlank()) return null;
+        String ua = agent.toLowerCase(Locale.ROOT);
+        String os = ua.contains("android") ? "Android"
+                : ua.contains("iphone") || ua.contains("ipad") ? "iOS"
+                : ua.contains("windows") ? "Windows" : ua.contains("macintosh") ? "macOS"
+                : ua.contains("linux") ? "Linux" : "未知系统";
+        String device = ua.contains("mobile") || os.equals("iOS") || os.equals("Android")
+                ? "移动端" : os.equals("未知系统") ? "未知设备" : "桌面端";
+        return family + " · " + os + " · " + device;
     }
 
     private static String browser(String agent) {
@@ -36,7 +51,7 @@ public final class PortalAudit {
         String value = agent.toLowerCase(Locale.ROOT);
         if (value.contains("edg/")) return "Edge";
         if (value.contains("firefox/")) return "Firefox";
-        if (value.contains("chrome/")) return "Chrome";
+        if (value.contains("chrome/") || value.contains("crios/")) return "Chrome";
         if (value.contains("safari/")) return "Safari";
         return "Other";
     }

@@ -5,6 +5,7 @@ import hashlib
 from typing import Any, Mapping
 import uuid
 
+from after_sales_agent.telemetry.run_metadata import INPUT_LABELS, FALLBACKS, safe_codes
 from after_sales_agent.memory.state_contracts import canonical_json
 
 
@@ -148,6 +149,12 @@ def project_public_event(event: Mapping[str, Any]) -> dict[str, Any] | None:
     if event_type not in _EVENT_KEYS:
         return None
     result = _pick(event, _ENVELOPE | _EVENT_KEYS[event_type])
+    if event_type == "tool_result" and event.get("dispatched") is not False and "input_fields" in event:
+        result["input_fields"] = safe_codes(event["input_fields"], INPUT_LABELS)
+    if event_type == "done" and isinstance(event.get("fallback_codes"), list):
+        codes = safe_codes(event["fallback_codes"], FALLBACKS)
+        if codes or not event["fallback_codes"]:
+            result["fallback_codes"] = codes
     if isinstance(event.get("result"), Mapping) and event_type == "tool_result":
         result["result"] = project_tool_result(event["result"])
     for field in ("citations", "evidence", "candidates", "source_refs"):

@@ -11,6 +11,7 @@ import httpx
 from langchain_core.messages import HumanMessage
 from langgraph.types import Command, Overwrite
 
+from after_sales_agent.telemetry.run_metadata import FALLBACKS, fallback_codes
 from after_sales_agent.telemetry.call_logging import call_context
 from after_sales_agent.tools.execution import execution_window, order_lookup_only, storefront_chat, reply_preview
 from after_sales_agent.tools.business_routing import requested_ticket_kind
@@ -394,6 +395,7 @@ class Conversations:
                 nonlocal model_calls
                 model_calls += 1
 
+            fallbacks = set()
             ordinal = 0
             async def publish(event):
                 nonlocal ordinal
@@ -408,6 +410,7 @@ class Conversations:
                 queue.put_nowait({"type": "assistant_preview", "thread_id": thread_id,
                                   "turn_id": turn_id, "content": safe_value(text)})
 
+            fallback_token = fallback_codes.set(fallbacks)
             preview_token = reply_preview.set(preview if storefront_chat.get() else None)
             try:
                 with execution_window(), call_context(agent_thread_id=thread_id, turn_id=turn_id,
@@ -415,6 +418,9 @@ class Conversations:
                     async for event in stream_graph(self.graph, graph_input, self.config(thread_id)):
                         # done follows the durable directory update below.
                         if event.get("type") != "done":
+                            code = event.get("reason_code")
+                            if event.get("type") == "plan_validated" and isinstance(code, str) and code in FALLBACKS:
+                                fallbacks.add(code)
                             failed = failed or event.get("type") == "error"
                             await publish(event)
             except BaseException:
@@ -422,6 +428,7 @@ class Conversations:
                 await publish({"type": "error", "error_code": "execution_interrupted",
                                "summary": "执行中断，请读取会话状态核对结果"})
             finally:
+                fallback_codes.reset(fallback_token)
                 reply_preview.reset(preview_token)
                 try:
                     snapshot = await self.graph.aget_state(self.config(thread_id))
@@ -440,7 +447,8 @@ class Conversations:
                         task_state={"task_id": values.get("task_id"), "goal": values.get("task_goal"),
                                     "status": status, "question_id": question.get("question_id"),
                                     "question": question.get("prompt")}, touch=True, lease_until=None)
-                    await publish({"type": "done", "interrupted": pending, "status": status})
+                    await publish({"type": "done", "interrupted": pending, "status": status,
+                                   "fallback_codes": sorted(fallbacks)})
                     if report:
                         finished = {**metadata, "status": status, "expected_calls": model_calls,
                                     "finished_at": max(metadata["started_at"], datetime.now(timezone.utc).isoformat()),

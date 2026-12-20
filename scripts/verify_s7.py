@@ -301,7 +301,7 @@ def main():
         evidence.update(status="passed", zero_supplier_calls=True, upgrade_v7_v9=True,
                         verified_utc=datetime.now(timezone.utc).isoformat())
         (source.directory / "result.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n")
-        print("S7 isolated V7 to V24 upgrade passed", flush=True)
+        print("S7 isolated V7 to V25 upgrade passed", flush=True)
     finally:
         for stack in (upgraded, restored, source):
             if (stack.directory / "settings.json").exists():

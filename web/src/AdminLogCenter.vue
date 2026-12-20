@@ -45,6 +45,8 @@ const labels = {
   REFUND_FORM: '退款表单', REFUND_PREVIEW: '退款预检', REFUND_APPLICATION: '退款申请',
   CONVERSATION: '客户对话', LOGIN_LOG: '登录日志', OPERATION_LOG: '操作日志', AGENT_RUN_LOG: '运行日志',
   MODEL_CALL_LOG: '模型调用日志', user_message: '客户消息', assistant_message: '助手答复',
+  plan_proposed:'提出计划', business_check_planned:'安排业务核验',
+  business_check_tool_scheduled:'调度核验工具', business_check_completed:'业务核验完成',
   order:'订单查询', logistics:'物流查询', agent_started:'开始处理', plan_validated:'计划已核验',
   plan_created:'生成计划', route_plan:'识别问题', tool_start:'开始调用', tool_retry:'重试工具',
   knowledge_search_started:'开始检索资料', knowledge_search_result:'资料检索结果', model_step:'模型响应',
@@ -96,11 +98,18 @@ const metrics = computed(() => {
   ]
 })
 const recentKey = computed(() => detail.value?.username)
-const raw = ref(null)
+const outcome = computed(() => events.value.find(e => e.type === 'done' && typeof e.degraded === 'boolean') || detail.value)
+const raw = computed(() => {
+  if (!detail.value) return null
+  if (!isRun.value) return JSON.stringify(detail.value, null, 2)
+  return JSON.stringify({...detail.value, degraded: outcome.value.degraded ?? null,
+    degradation_reasons: outcome.value.degradation_reasons, tool_events: tools.value,
+    has_more_events: eventsMore.value}, null, 2)
+})
 const tools = computed(() => events.value.filter(e => e.type==='tool_result' && e.dispatched!==false))
 const enriched = ref({})
 const baseFields = computed(() => [...columns[category.value],...extras[category.value]].filter(([k])=>!['ip_address','browser','fail_code'].includes(k)))
-const environment = [['ip_address','来源 IP'],['browser','浏览器'],['user_agent','User-Agent']]
+const environment = [['ip_address','来源 IP'],['browser','浏览器'],['user_agent','User-Agent（脱敏）']]
 function quick(n) {
   filters.from = localDate(n-1)
   filters.to = localDate()
@@ -254,7 +263,6 @@ async function openDetail(row) {
   drawer.value = true
   if (!sheet.value.open) sheet.value.showModal()
   copied.value = ''
-  raw.value = null
   recent.value = []
   recentError.value = false
   recentFailures.value = null
@@ -276,7 +284,6 @@ async function openDetail(row) {
     const result = await props.request('/api/admin/logs/' + category.value + '/' + encodeURIComponent(row.id))
     if (request !== detailRequest) return
     detail.value = result
-    raw.value = JSON.stringify(result,null,2)
     if (result.username) loadRecent(result,request)
     if (category.value === 'agent-runs' && result.turn_id) {
       await Promise.all([loadEvents(request), loadCalls(request)])
@@ -512,7 +519,8 @@ onMounted(()=>quick(7))
             <section class="log-group">
               <h3><Xiaoying small/>小应的处理摘要</h3>
               <p>{{ intents[enriched.intent] || '意图未记录' }} · {{ enriched.order_id || '订单未记录' }} · {{ display(detail.result) }}</p>
-              <p>工具调用 {{ enriched.tool_count ?? (events.length && !eventsMore ? tools.length : '—') }} 次 · 模型调用 {{ detail.call_count }} 次 · 降级{{ detail.degraded==null?'未记录':detail.degraded?'已发生':'未发生' }}</p>
+              <p>工具调用 {{ enriched.tool_count ?? (events.length && !eventsMore ? tools.length : '—') }} 次 · 模型调用 {{ detail.call_count }} 次 · 降级{{ outcome.degraded == null ? (eventsMore ? '待加载' : '未记录') : outcome.degraded ? '已发生' : '未发生' }}</p>
+              <p v-if="outcome.degradation_reasons?.length">降级原因 · {{ outcome.degradation_reasons.join('、') }}</p>
               <p v-if="tools.length">{{ tools.map(t=>toolNames[t.tool] || t.tool).join(' → ') }}</p>
               <p v-if="!detail.turn_id">此运行段没有关联轮次，无法回放。</p>
             </section>
@@ -522,7 +530,7 @@ onMounted(()=>quick(7))
               <ol class="log-events">
                 <li v-for="e in tools" :key="e.sequence">
                   <strong>{{ toolNames[e.tool] || e.tool }}</strong> · {{ e.tool }} · {{ display(e.duration_ms,'duration_ms') }}
-                  <p>{{ e.ok===true?'成功':e.ok===false?'失败':'结果待核对' }} {{ e.error_code }} · {{ e.input_summary || (enriched.order_id ? '关联订单 '+enriched.order_id : '未记录入参') }}</p>
+                  <p>{{ e.ok===true?'成功':e.ok===false?'失败':'结果待核对' }} {{ e.error_code }} · {{ e.input_summary || '未记录入参' }}</p>
                 </li>
               </ol>
               <p v-if="!tools.length">{{ timelineError || (detailBusy?'正在加载…':'已加载的事件中没有工具返回记录。') }}</p>
@@ -550,6 +558,7 @@ onMounted(()=>quick(7))
               <p v-if="recentFailures!=null">同账号近 7 天同类失败 {{ recentFailures }} 次</p>
               <p>{{ diagnostic(detail) }}</p>
             </template>
+            <p v-else-if="isRun && outcome.degraded">{{ display(detail.result) }} · 运行中触发了降级。请结合处理摘要和模型调用记录核对原因。</p>
             <p v-else>{{ display(detail.action || detail.kind || detail.call_type) }} · {{ display(detail.result) }}。{{ detail.error_code || (resultTone(detail.result)==='success'?'本条记录未报告异常。':'请结合关联记录核对当前进度。') }}</p>
           </section>
           <template v-if="isRun && detail.turn_id">

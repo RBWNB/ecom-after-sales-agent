@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from langgraph.config import get_stream_writer
 
+from after_sales_agent.telemetry.run_metadata import input_fields
 from after_sales_agent.tools.execution import execute
 
 
@@ -31,11 +32,13 @@ def publish_progress(event):
 async def traced_execute(spec, payload, *, state, call, store):
     """仅在守卫放行并实际派发时发出进度。只读重试共用一次逻辑调用的编号。"""
     started = None
+    fields = []
     attempt = 0
     call_id = uuid4().hex
 
     async def dispatch(path, body):
-        nonlocal started, attempt
+        nonlocal started, attempt, fields
+        fields = input_fields(body)
         attempt += 1
         if started is None:
             started = monotonic_ns()
@@ -45,7 +48,7 @@ async def traced_execute(spec, payload, *, state, call, store):
 
     result, updates, _ = await execute(spec, payload, state=state, call=dispatch, store=store)
     timing = {"dispatched": False} if started is None else {
-        "call_id": call_id, "attempt": attempt, "duration_ms": (monotonic_ns() - started) // 1_000_000,
+        "input_fields": fields, "call_id": call_id, "attempt": attempt, "duration_ms": (monotonic_ns() - started) // 1_000_000,
     }
     return result, updates, timing
 

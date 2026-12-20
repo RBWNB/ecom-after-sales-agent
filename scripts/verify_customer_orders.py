@@ -415,7 +415,7 @@ def main():
                 "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             }, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "24"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "25"
             if not resume:
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
@@ -631,7 +631,7 @@ def main():
                 print("两端照片、跨店隔离、重试与清理验收通过。",flush=True)
             if not any(live_modes) and not args.attachments:
                 verify_cart(lin, zhou, qinghe, sql, browser_command, browser_env, run)
-            print("V24、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            print("V25、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve and not args.live_shop_rag:
                 # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
                 sql("""SET @demo_order=concat('O',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16)));

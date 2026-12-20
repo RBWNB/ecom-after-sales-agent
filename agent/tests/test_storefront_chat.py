@@ -200,7 +200,11 @@ class StorefrontChatTests(unittest.IsolatedAsyncioTestCase):
         self.adapter.model = "backup"
         self.adapter.invoke.return_value = response("你好")
         adapter = FailoverModelAdapter(primary, self.adapter, primary_timeout=0.01)
+        from after_sales_agent.telemetry.run_metadata import fallback_codes
+        reasons = set()
+        self.addCleanup(fallback_codes.reset, fallback_codes.set(reasons))
         with patch("after_sales_agent.models.providers.CallTimer") as timer:
             result = await adapter.invoke([], [])
             self.assertIsInstance(timer.return_value.finish.call_args.kwargs["error"], TimeoutError)
         self.assertEqual(result.message.content, "你好")
+        self.assertEqual(reasons, {"primary_timeout"})

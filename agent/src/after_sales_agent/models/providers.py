@@ -14,6 +14,7 @@ from openai import APIConnectionError, APIStatusError
 from pydantic import ValidationError
 
 from after_sales_agent.telemetry.call_logging import CallTimer
+from after_sales_agent.telemetry.run_metadata import record_fallback
 from after_sales_agent.rag.evidence import (
     EVIDENCE_SYSTEM_PROMPT,
     EvidenceCandidate,
@@ -294,10 +295,13 @@ class FailoverModelAdapter:
             # 临近执行期限时，为备用调用预留一部分剩余时间。
             async with provider_window(min(self.primary_timeout, remaining / 2)):
                 return await primary_call(*args)
-        except (TimeoutError, APIConnectionError):
-            pass
+        except TimeoutError:
+            reason = "primary_timeout"
+        except APIConnectionError:
+            reason = "primary_connection"
         except APIStatusError as error:
             status = error.status_code
+            reason = {408: "primary_timeout", 429: "primary_limit"}.get(status, "primary_service")
             if status not in (408, 429) and not 500 <= status < 600:
                 raise
 
@@ -306,6 +310,7 @@ class FailoverModelAdapter:
             raise ExecutionLimit("execution_deadline")
 
         async with provider_window(min(self.backup_timeout, remaining)):
+            record_fallback(reason)
             return await backup_call(*args)
 
     async def invoke(

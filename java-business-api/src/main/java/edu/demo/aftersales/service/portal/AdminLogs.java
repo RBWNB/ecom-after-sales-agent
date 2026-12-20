@@ -188,7 +188,7 @@ public class AdminLogs {
     /** 固定查询投影和允许使用的筛选列，使用绑定参数处理用户输入。 */
     private enum Source {
         LOGINS("logins", "LOGIN_LOG", Set.of("username", "role", "action", "result"), """
-                SELECT id, account_id, username, role, action, result, fail_code, ip_address, browser,
+                SELECT id, account_id, username, role, action, result, fail_code, ip_address, browser, user_agent,
                        created_at AS logged_at FROM log_login
                 """),
         OPERATIONS("operations", "OPERATION_LOG", Set.of("username", "role", "module", "result", "biz_id", "thread_id"), """

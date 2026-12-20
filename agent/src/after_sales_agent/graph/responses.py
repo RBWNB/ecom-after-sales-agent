@@ -62,11 +62,14 @@ def build_responses_nodes(adapter):
                     "pending_question": None, "final_answer": "",
                     "events": [event, _event("route_plan", required_business_tools=required,
                                             business_check_required=True, faq_query_required=False)]}
+        events = [event]
         text = shop_chat.safe_text(result)
         if not text or shop_chat.CLAIM.search(text) or not greeting and not text.endswith(("？", "?")):
+            if result is not None:
+                events.append(_event("plan_validated", reason_code="safe_prompt", summary="使用预设引导语"))
             text = "你好呀，有什么我能帮忙的？" if greeting else "方便说说这笔订单遇到了什么问题吗？"
         return {"messages": [AIMessage(content=text)], "final_answer": text, "task_status": "COMPLETED",
-                "pending_question": None, "events": [event, _event("assistant_message", content=text, citations=[])]}
+                "pending_question": None, "events": [*events, _event("assistant_message", content=text, citations=[])]}
 
     async def agent_node(state: AgentState) -> dict[str, Any]:
         current_results = _current_turn_tool_results(state.get("messages", []))
@@ -190,7 +193,8 @@ def build_responses_nodes(adapter):
         except Exception:
             content = deterministic_answer(state)
             return {"messages": [AIMessage(content=content)], "final_answer": content, "tool_call_queue": [],
-                    "events": [_event("assistant_message", content=content, citations=state.get("faq_evidence", []),
+                    "events": [_event("plan_validated", reason_code="local_answer", summary="使用本地答复"),
+                               _event("assistant_message", content=content, citations=state.get("faq_evidence", []),
                                       faq_status=state.get("faq_support_status", "not_checked"))]}
         allowed_proposals: dict[str, dict[str, Any]] = {}
         for call in result.message.tool_calls:

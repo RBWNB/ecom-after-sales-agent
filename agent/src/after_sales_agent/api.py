@@ -15,6 +15,7 @@ import httpx
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import BaseModel, Field
 
+from after_sales_agent.telemetry.run_metadata import admin_event
 from after_sales_agent.telemetry.call_logging import active_call_logging_from_env
 from after_sales_agent.memory.conversations import Conversations
 from after_sales_agent.graph import build_graph
@@ -376,9 +377,7 @@ async def admin_run_events(thread_id: str, turn_id: UUID, user_id: str = Query(m
                            after_sequence: int = Query(default=0, ge=0)):
     page = await app.state.session_store.list_events(thread_id, owner_id=user_id,
                                                      turn_id=str(turn_id), after_sequence=after_sequence)
-    fields = ("sequence", "timestamp", "type", "node", "tool", "status", "error_code",
-              "duration_ms", "ok", "attempt", "dispatched", "call_id")
-    return {"items": [{key: event[key] for key in fields if key in event} for event in page["items"]],
+    return {"items": [admin_event(event) for event in page["items"]],
             "next_sequence": page["next_sequence"], "has_more": page["has_more"]}
 
 

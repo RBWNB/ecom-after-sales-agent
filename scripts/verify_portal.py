@@ -118,7 +118,7 @@ def main():
                 assert response.status_code == 409
             assert sql("SELECT COUNT(*) FROM user_customer") == "3"
             customer_b = account_b["customer_id"]
-            assert sql("SELECT max(version+0) FROM flyway_schema_history WHERE success") == "24"
+            assert sql("SELECT max(version+0) FROM flyway_schema_history WHERE success") == "25"
             sql(f"""INSERT INTO order_main
                 (order_id, customer_id, item_name, paid_amount, order_status, paid_at, created_at, updated_at)
                 VALUES ('OD20261201002','{customer_b}','验证订单乙',29.90,'WAITING_FOR_DELIVERY',
@@ -163,9 +163,12 @@ def main():
                 login_rows = admin.get(log_path + "logins", params={"username": "admin", "result": status}).raise_for_status().json()
                 assert login_rows["items"] and all(row["result"] == status for row in login_rows["items"])
                 assert all("password" not in row for row in login_rows["items"])
-            assert anonymous.post("/api/auth/login", json={"username": "missing-account", "password": secrets.token_hex(16)}).status_code == 401
+            assert anonymous.post("/api/auth/login", headers={"User-Agent": "Mozilla/5.0 (Android; UA_CANARY) Chrome/125.0 Mobile"},
+                                  json={"username": "missing-account", "password": secrets.token_hex(16)}).status_code == 401
             missing = admin.get(log_path + "logins", params={"username": "missing-account"}).raise_for_status().json()["items"]
             assert len(missing) == 1 and missing[0]["account_id"] is None
+            assert missing[0]["user_agent"] == "Chrome · Android · 移动端"
+            assert sql("SELECT user_agent FROM log_login WHERE username='missing-account'") == missing[0]["user_agent"]
             assert admin.get(log_path + "logins", params={"limit": 101}).status_code == 400
             assert admin.get(log_path + "operations", params={"sort": "invalid"}).status_code == 400
 
@@ -187,6 +190,9 @@ def main():
             run_path = log_path + "agent-runs/" + run_entry["id"]
             assert admin.get(run_path).raise_for_status().json()["turn_id"] == run_entry["turn_id"]
             run_events = admin.get(run_path + "/events").raise_for_status().json()["items"]
+            assert run_events[-1]["degraded"] is False and not run_events[-1]["degradation_reasons"]
+            assert any("订单号" in event.get("input_summary", "") for event in run_events)
+            assert "OD20261201002" not in str(run_events)
             assert run_events[-1]["type"] == "done" and all("content" not in row for row in run_events)
             assert admin.get(run_path + "/calls").raise_for_status().json()["items"] == []
             assert anonymous.post("/internal/telemetry/agent-runs/" + run_entry["id"], json={}).status_code == 403

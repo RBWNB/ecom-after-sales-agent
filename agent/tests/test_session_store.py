@@ -47,6 +47,20 @@ class SessionStoreTest(unittest.IsolatedAsyncioTestCase):
         self.store = SessionStore(self.path, clock=lambda: self.now)
         await self.store.initialize()
 
+    def test_trace_metadata_drops_values_unknown_keys_and_untrusted_summaries(self):
+        from after_sales_agent.telemetry.run_metadata import admin_event, input_fields
+        body = {"order_id": "CANARY", "notes": "CANARY", "preview_token": "CANARY", "CANARY": "secret"}
+        event = project_public_event({"type": "tool_result", "input_fields": input_fields(body) + ["CANARY"],
+                                      "input_summary": "CANARY", "payload": body})
+        self.assertNotIn("CANARY", str(event))
+        self.assertEqual(admin_event(event)["input_summary"], "订单号、备注（值已隐藏）")
+        self.assertNotIn("input_summary", admin_event({**event, "dispatched": False}))
+        for legacy in ({"type": "done"}, {"type": "done", "fallback_codes": ["CANARY"]}):
+            self.assertNotIn("degraded", admin_event(project_public_event(legacy)))
+        row = admin_event(project_public_event({"type": "done", "fallback_codes": ["CANARY", "local_answer"]}))
+        self.assertTrue(row["degraded"])
+        self.assertNotIn("CANARY", str(row))
+
     async def test_admin_run_summary_scopes_each_turn_and_omits_content(self):
         await self.session()
         await self.store.append_events("one", [
