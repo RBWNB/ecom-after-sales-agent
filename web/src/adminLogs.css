@@ -11,7 +11,7 @@
 .log-center .surface-nav button.active,.log-ranges button[aria-pressed=true] { color:var(--rust); background:var(--rose); box-shadow:none; font-weight:650; }
 .log-center .log-subtabs button { min-height:34px; font-size:13px; }
 .log-center .log-subtabs { border-top:1px solid var(--edge); padding-top:10px; margin-top:-5px; }
-.log-center button,.log-center select,.log-center input {
+.log-center button,.log-center input {
   min-height:40px; border-radius:11px; padding:0 12px; border:1px solid transparent; background:none;
   color:inherit; font-size:13px; transition:box-shadow .16s,background-color .16s,border-color .16s;
 }
@@ -19,10 +19,10 @@
 .log-center button svg { width:16px; }
 .log-center button:disabled { opacity:.48; cursor:not-allowed; }
 .log-center button:hover:not(:disabled) { color:var(--rust); background:var(--rose); }
-.log-center .quiet-button,.log-center input,.log-center select { border-color:var(--night-control,#dedad3); background-color:var(--paper); }
+.log-center .quiet-button,.log-center input { border-color:var(--night-control,#dedad3); background-color:var(--paper); }
 .log-center .primary-button { color:white; background:#a43b30; padding-inline:18px; }
 .log-center button.primary-button:hover:not(:disabled) { color:white; background:#892f24; }
-#app .log-center :is(input,select,button,summary,[tabindex]):focus {
+#app .log-center :is(input,button,summary,[tabindex]):not(.el-select__input):focus {
   outline:none; border-color:var(--rust); box-shadow:0 0 0 3px rgba(164,59,48,.14);
 }
 #app .log-center button:focus:not(:focus-visible) { box-shadow:none; border-color:transparent; }
@@ -40,13 +40,9 @@
 .log-meta,.log-buttons,.log-pagination,.log-ranges,.log-sheet header,.log-banner>div,.log-browser { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .log-meta,.log-pagination,.log-sheet header span { font-size:12px; color:var(--muted); gap:14px; }
 .log-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:12px; }
-.log-filters label { display:grid; gap:7px; min-width:0; font-size:12px; font-weight:600; color:var(--muted); }
-.log-filters :is(input,select) { height:40px; min-width:0; width:100%; padding-left:10px; font-weight:400; color:var(--text-1); }
-.log-center select {
-  appearance:none; padding-right:29px; cursor:pointer;
-  background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
-  background-size:5px 5px; background-repeat:no-repeat; background-position:calc(100% - 16px) 52%,calc(100% - 11px) 52%;
-}
+.log-filters :is(label,.log-select-field) { display:grid; gap:7px; min-width:0; font-size:12px; font-weight:600; color:var(--muted); }
+.log-filters label input { height:40px; min-width:0; width:100%; padding-left:10px; font-weight:400; color:var(--text-1); }
+.log-pagination .portal-select { width:116px; }
 .log-buttons { grid-column:1/-1; justify-content:flex-end; gap:6px; }
 .log-ranges { margin-right:auto; gap:3px; }
 .log-ranges button { border-radius:24px; min-height:34px; color:var(--muted); }

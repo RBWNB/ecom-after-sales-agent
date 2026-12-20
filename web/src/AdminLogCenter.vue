@@ -5,6 +5,7 @@ import { portalRequest } from './portalTransport.js'
 
 import { Close, ArrowRight, ArrowLeft, Refresh, Download, CopyDocument, Document, CircleCheck, Warning, Calendar, Cpu, Search, Monitor } from '@element-plus/icons-vue'
 import { diagnostic, fromPage, localDate, intents, toCsv, toolNames } from './logPresentation.js'
+import PortalSelect from './PortalSelect.vue'
 import Xiaoying from './customer/Xiaoying.vue'
 
 const props = defineProps({ request: { type:Function, default:portalRequest } })
@@ -82,6 +83,23 @@ const exporting = ref(false)
 const pageNo = computed(() => Math.floor(offset.value / size.value) + 1)
 const pages = computed(() => Math.max(1, Math.ceil((summary.value.total || 0) / size.value)))
 const range = ref(7)
+const pageSizes = [10, 20, 50, 100].map(value => ({ value, label: value + ' 条 / 页' }))
+const selectFields = computed(() => {
+  const field = (key, label, values) => ({
+    key, label, options: [{ value: '', label: '全部' }, ...values.map(value => ({ value, label: labels[value] || value }))],
+  })
+  const fields = [field('result', '状态', category.value === 'agent-runs'
+    ? ['IDLE','PENDING','WAITING_APPROVAL','WAITING_USER','UNKNOWN','INTERRUPTED','REJECTED','EXISTING_CONFIRMATION','NOT_ELIGIBLE']
+    : ['SUCCESS','FAILED'])]
+  if (category.value === 'logins') {
+    fields.push(field('role', '角色', ['CUSTOMER','AGENT','ADMIN']), field('action', '事件', ['LOGIN','LOGOUT']))
+  } else if (category.value === 'operations') {
+    fields.push(field('role', '角色', ['CUSTOMER','AGENT','ADMIN','SYSTEM']),
+      field('module', '模块', ['ACCOUNT','SERVICE_TICKET','HANDOFF','FAQ_DOCUMENT','REFUND_FORM','REFUND_PREVIEW',
+        'REFUND_APPLICATION','CONVERSATION','ORDER','LOGISTICS','LOGIN_LOG','OPERATION_LOG','AGENT_RUN_LOG','MODEL_CALL_LOG']))
+  }
+  return fields
+})
 const isRun = computed(() => category.value === 'agent-runs')
 const isModel = computed(() => category.value === 'model-calls')
 const visible = computed(() => {
@@ -416,37 +434,11 @@ onMounted(()=>quick(7))
       <label>开始日期<input v-model="filters.from" type="date" @input="range=0"></label>
       <label>结束日期<input v-model="filters.to" type="date" @input="range=0"></label>
       <label>账号<input v-model="filters.username" maxlength="64" placeholder="精确账号名"></label>
-      <label>状态
-        <select v-model="filters.result">
-          <option value="">全部</option>
-          <template v-if="category === 'agent-runs'">
-            <option v-for="value in ['IDLE','PENDING','WAITING_APPROVAL','WAITING_USER','UNKNOWN','INTERRUPTED','REJECTED','EXISTING_CONFIRMATION','NOT_ELIGIBLE']"
-              :key="value" :value="value">{{ labels[value] }}</option>
-          </template>
-          <template v-else>
-            <option value="SUCCESS">成功</option><option value="FAILED">失败</option>
-          </template>
-        </select>
-      </label>
-      <label v-if="['logins', 'operations'].includes(category)">角色
-        <select v-model="filters.role">
-          <option value="">全部</option>
-          <option v-for="value in (category === 'operations' ? ['CUSTOMER','AGENT','ADMIN','SYSTEM'] : ['CUSTOMER','AGENT','ADMIN'])"
-            :key="value" :value="value">{{ labels[value] }}</option>
-        </select>
-      </label>
-      <label v-if="category === 'logins'">事件
-        <select v-model="filters.action"><option value="">全部</option><option value="LOGIN">登录</option><option value="LOGOUT">退出</option></select>
-      </label>
+      <div v-for="field in selectFields" :key="field.key" class="log-select-field">
+        {{ field.label }}
+        <PortalSelect v-model="filters[field.key]" :label="field.label" :options="field.options"/>
+      </div>
       <template v-if="category === 'operations'">
-        <label>模块
-          <select v-model="filters.module">
-            <option value="">全部</option>
-            <option v-for="value in ['ACCOUNT','SERVICE_TICKET','HANDOFF','FAQ_DOCUMENT','REFUND_FORM','REFUND_PREVIEW',
-              'REFUND_APPLICATION','CONVERSATION','ORDER','LOGISTICS','LOGIN_LOG','OPERATION_LOG','AGENT_RUN_LOG','MODEL_CALL_LOG']"
-              :key="value" :value="value">{{ labels[value] || value }}</option>
-          </select>
-        </label>
         <label>业务编号<input v-model="filters.biz_id" maxlength="80"></label>
       </template>
       <template v-if="['agent-runs', 'model-calls'].includes(category)">
@@ -489,9 +481,8 @@ onMounted(()=>quick(7))
     </div>
     <div class="log-pagination">
       <span>共 {{ summary.total ?? '—' }} 条</span>
-      <select :value="size" aria-label="每页条数" :disabled="busy" @change="load(0,Number($event.target.value))">
-        <option v-for="n in [10,20,50,100]" :key="n" :value="n">{{ n }} 条 / 页</option>
-      </select>
+      <PortalSelect label="每页条数" :model-value="size" :options="pageSizes" :disabled="busy"
+        @update:model-value="load(0, $event)"/>
       <button aria-label="上一页" :disabled="busy || !offset" @click="load(offset-size)"><ArrowLeft/></button>
       <span>第 {{ pageNo }} / {{ pages }} 页</span>
       <button aria-label="下一页" :disabled="busy || !more" @click="load(offset+size)"><ArrowRight/></button>
