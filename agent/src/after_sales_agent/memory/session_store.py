@@ -367,15 +367,37 @@ class SessionStore:
         async with self._db_lock:
             await self._session(thread_id, owner)
             rows = await self._all("""
-                SELECT json_extract(event_json,'$.type') AS kind,json_extract(event_json,'$.content') AS content
-                FROM app_public_events WHERE thread_id=? AND json_extract(event_json,'$.type') IN ('user_message','assistant_message')
-                AND json_extract(event_json,'$.turn_id') IN (
-                    SELECT json_extract(event_json,'$.turn_id') FROM app_public_events WHERE thread_id=?
-                    AND json_extract(event_json,'$.type')='tool_result' AND json_extract(event_json,'$.tool')='create_ticket'
-                    AND json_extract(event_json,'$.result.ticket_id')=?)
-                ORDER BY sequence DESC LIMIT 12""", (thread_id, thread_id, ticket_id))
-        return [{"role": "客户" if row["kind"] == "user_message" else "售后助手", "content": row["content"]}
-                for row in reversed(rows)]
+                WITH linked AS (
+                    SELECT DISTINCT json_extract(event_json,'$.turn_id') AS turn FROM app_public_events
+                    WHERE thread_id=? AND json_extract(event_json,'$.type')='tool_result'
+                    AND json_extract(event_json,'$.tool')='create_ticket'
+                    AND json_extract(event_json,'$.result.ticket_id')=?
+                )
+                SELECT event_json FROM app_public_events WHERE thread_id=?
+                AND json_extract(event_json,'$.turn_id') IN (SELECT turn FROM linked)
+                AND json_extract(event_json,'$.type') IN ('user_message','assistant_message','tool_result',
+                    'knowledge_search_result','search_faq_result')
+                ORDER BY sequence DESC LIMIT 120""", (thread_id, ticket_id, thread_id))
+        # 仅交接本工单相关轮次的公开结果，排除参数、原始返回值和未派发操作。
+        messages, steps = [], {}
+        for row in reversed(rows):
+            event = json.loads(row["event_json"])
+            kind = event["type"]
+            turn = steps.setdefault(event["turn_id"], [])
+            if kind in ("user_message", "assistant_message"):
+                line = {"role": "客户" if kind == "user_message" else "售后助手", "content": event.get("content")}
+                if kind == "assistant_message" and turn:
+                    line["steps"] = turn.copy()
+                    turn.clear()
+                messages.append(line)
+            elif kind == "tool_result" and event.get("dispatched") is not False:
+                step = {key: event[key] for key in ("tool", "ok", "duration_ms") if key in event}
+                if (event.get("result") or {}).get("outcome_unknown"):
+                    step.pop("ok", None)
+                turn.append(step)
+            elif kind.endswith("search_result") or kind == "search_faq_result":
+                turn.append({"tool": "knowledge_search", "status": event.get("status")})
+        return messages[-12:]
 
     async def handoff_cursor(self, thread_id: str, namespace: str = "handoff") -> int:
         async with self._db_lock:

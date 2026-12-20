@@ -8,6 +8,7 @@ export function useHandoff(profile, threadId, onError, onHistory, orderId) {
   const operator = profile?.role === 'AGENT'
   const active = ref(null)
   const queue = ref([])
+  const queueOnline = ref(false)
   const events = ref([])
   const pending = ref(null)
   const connected = ref(false)
@@ -126,9 +127,10 @@ export function useHandoff(profile, threadId, onError, onHistory, orderId) {
     ws.onmessage = ({ data }) => {
       if (queueSocket !== ws) return
       const rows = JSON.parse(data).queue
-      if (rows) queue.value = rows
+      if (rows) { queue.value = rows; queueOnline.value = true }
     }
     ws.onclose = () => {
+      queueOnline.value = false
       if (!stopped) queueRetry = setTimeout(() => {
         portalRequest('/api/handoffs/queue').then(rows => { queue.value = rows; connectQueue() })
           .catch(error => {
@@ -176,5 +178,5 @@ export function useHandoff(profile, threadId, onError, onHistory, orderId) {
     queueSocket?.close()
     closeRoom()
   })
-  return { active, live, assistSource, queue, events, context, connected, pending, sync, request, action, send }
+  return { active, live, assistSource, queue, queueOnline, events, context, connected, pending, sync, request, action, send }
 }

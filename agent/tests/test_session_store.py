@@ -47,6 +47,20 @@ class SessionStoreTest(unittest.IsolatedAsyncioTestCase):
         self.store = SessionStore(self.path, clock=lambda: self.now)
         await self.store.initialize()
 
+    async def test_handoff_only_projects_dispatched_tools_of_linked_turn(self):
+        await self.session()
+        await self.store.append_events("one", [
+            {"event_id": "other", "turn_id": "a", "type": "user_message", "content": "其他咨询"},
+            {"event_id": "skip", "turn_id": "b", "type": "tool_result", "tool": "query_order", "dispatched": False},
+            {"event_id": "link", "turn_id": "b", "type": "tool_result", "tool": "create_ticket",
+             "ok": True, "duration_ms": 80, "result": {"ticket_id": "TK1", "amount": 99}},
+            {"event_id": "reply", "turn_id": "b", "type": "assistant_message", "content": "已转接"},
+        ])
+        self.assertEqual(await self.store.ticket_messages("one", "customer", "TK1"), [
+            {"role": "售后助手", "content": "已转接", "steps": [{"tool": "create_ticket", "ok": True, "duration_ms": 80}]}
+        ])
+        self.assertEqual(await self.store.ticket_messages("one", "customer", "TK2"), [])
+
     async def test_order_directory_filters_before_paging_and_concurrent_open_is_atomic(self):
         await self.session("first")
         await self.store.create_session(owner_id="customer", order_id="second", thread_id="z")

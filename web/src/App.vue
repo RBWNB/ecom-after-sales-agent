@@ -3,7 +3,9 @@ import { vGlide, vRefresh, vArrival } from './motion.js'
 import TicketAssistant from './TicketAssistant.vue'
 import ThemeToggle from './ThemeToggle.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Headset, Tickets, Wallet, ArrowLeft, Notebook, Goods } from '@element-plus/icons-vue'
+import { ArrowLeft } from '@element-plus/icons-vue'
+import StaffBar from './staff/StaffBar.vue'
+import StaffInbox from './staff/StaffInbox.vue'
 import { ElMessage } from 'element-plus'
 import { approvalPreviewStatus, businessReceipt, canConfirmApproval, eventTimeLabel, previewStatusTitle } from './conversationTransport.js'
 import { SESSION_REFERENCE_KEY, useConversations } from './useConversations.js'
@@ -17,7 +19,6 @@ import RefundReviewDesk from './RefundReviewDesk.vue'
 import { refundRequest } from './refundReviewTransport.js'
 import { useLiveAssist } from './liveAssist.js'
 import { useHandoff } from './useHandoff.js'
-import ChatAttachment from './ChatAttachment.vue'
 import { attachmentTime, useChatAttachments } from './chatAttachmentTransport.js'
 import { portalFetch } from './portalTransport.js'
 
@@ -50,12 +51,8 @@ function openAvatar() {
   avatarDialog.value.showModal()
 }
 const staffTab = ref(isStaff ? 'inbox' : 'ticket')
-const sections = [{id:'inbox',label:'接待',icon:Headset},{id:'ticket',label:'工单',icon:Tickets},{id:'review',label:'退款审核',icon:Wallet}]
-if (props.profile?.shop_mode && isStaff) sections.push({id:'address',label:'改址审核',icon:Tickets},{id:'knowledge',label:'本店语料',icon:Notebook},{id:'products',label:'本店商品',icon:Goods})
 const mobileDetail = ref(false)
 const changingRoom = ref(false)
-const roomMessages = ref(null)
-const replyField = ref(null)
 function changeSection(id) {
   staffTab.value = id
   mobileDetail.value = false
@@ -118,15 +115,9 @@ const waitingRooms = computed(() => {
   }
   return [...rooms.values()]
 })
-const pendingRooms = computed(() => waitingRooms.value.filter(room => room.status === 'WAITING'))
-const pendingIds = computed(() => pendingRooms.value.map(room => room.id).join(','))
 const roomTools = ref(null)
 const operatorDraft = ref('')
 watch(() => reception.value?.id, () => { operatorDraft.value = '' })
-watch(() => receptionMessages.value.length, async () => {
-  await nextTick()
-  if (roomMessages.value) roomMessages.value.scrollTop = roomMessages.value.scrollHeight
-})
 const visibleMessages = computed(() => {
   const saved = new Set(messages.value.map(message => message.id))
   const local = humanEvents.value.filter(event => !saved.has('handoff:' + event.event_id)).map(event => ({
@@ -150,8 +141,6 @@ async function receptionAction(id, action) {
       if (action === 'end' && ticket) openTicket(ticket)
       if (action === 'claim') {
         mobileDetail.value = true
-        await nextTick()
-        replyField.value?.focus({preventScroll:true})
       }
     }
   } catch (error) { ElMessage.error(error.message) }
@@ -451,11 +440,13 @@ watch(selectedTicketId, (id, previous) => {
 
 <template>
   <main class="page-shell" :class="{'staff-shell':isStaff, 'staff-inbox':isStaff && staffTab === 'inbox'}">
-    <header class="topbar">
+    <StaffBar v-if="isStaff" :profile="profile" :avatar-id="avatarId" :online="handoff.queueOnline.value"
+      :rooms="waitingRooms" :tab="staffTab" @avatar="openAvatar" @change="changeSection" @logout="$emit('logout')"/>
+    <header v-else class="topbar">
       <div class="brand-lockup">
         <img class="brand-mark" src="/project-logo-256.png" alt="">
         <div>
-          <div class="brand-title">{{ isStaff ? '有应 · 坐席工作台' : '售后智能客服' }}</div>
+          <div class="brand-title">售后智能客服</div>
           <div v-if="!isStaff" class="brand-subtitle">LangGraph 多工具 Agent 可行性 Demo</div>
         </div>
       </div>
@@ -468,15 +459,10 @@ watch(selectedTicketId, (id, previous) => {
     </nav>
       <div class="topbar-meta">
         <ThemeToggle />
-        <span v-if="isStaff" class="demo-scope">订单、物流与退款均为模拟</span>
-        <el-tag v-else type="success" effect="light" round>模拟业务数据</el-tag>
+        <el-tag type="success" effect="light" round>模拟业务数据</el-tag>
         <span v-if="!profile || profile.order_id" class="order-chip">订单 {{ profile?.order_id || 'OD20261015001' }}</span>
         <template v-if="profile">
-          <button v-if="isStaff && profile.media_enabled" class="quiet-button staff-avatar-button"
-            type="button" aria-haspopup="dialog" aria-label="编辑我的头像" @click="openAvatar">
-            <AccountAvatar :id="avatarId" />{{ profile.display_name }}
-          </button>
-          <span v-else>{{ profile.display_name }}</span>
+          <span>{{ profile.display_name }}</span>
           <button class="quiet-button" @click="$emit('logout')">退出登录</button>
         </template>
       </div>
@@ -646,25 +632,49 @@ watch(selectedTicketId, (id, previous) => {
     </section>
 
   <template v-else-if="activeView === 'tickets'">
-  <nav v-if="isStaff" v-glide="staffTab" class="staff-sections" aria-label="坐席工作区"><button v-for="section in sections" :key="section.id" :aria-pressed="staffTab === section.id" @click="changeSection(section.id)"><component :is="section.icon"/>{{ section.label }}<span v-if="section.id === 'inbox' && pendingRooms.length" :key="pendingIds" class="waiting-badge" aria-hidden="true">{{ pendingRooms.length }}</span></button>
-    <span role="status" class="sr-queue">{{ pendingRooms.length ? pendingRooms.length + ' 位客户等待接入' : '暂无待接入客户' }}</span></nav>
-  <AddressReview v-if="staffTab === 'address'" />
+  <template v-if="staffTab === 'inbox'">
+    <StaffInbox v-model:draft="operatorDraft" :rooms="waitingRooms" :active-id="inReception ? reception?.id : ''"
+      :context="handoffContext" :messages="receptionMessages" :online="handoff.queueOnline.value"
+      :shop="profile.shop_mode" :media="profile.media_enabled" :connected="roomConnected" :sending="!!sendingHuman"
+      :busy="changingRoom" :mobile-detail="mobileDetail" @back="mobileDetail=false" @details="roomTools.showModal()"
+      @claim="receptionAction($event,'claim')" @end="receptionAction(reception.id,'end')"
+      @send="handoff.send($event) && (operatorDraft='')" @change="changeSection" @ticket="openTicket">
+        <aside v-if="assistCard" class="live-assist" aria-label="坐席辅助" aria-live="polite">
+          <div class="assist-label">
+            <strong>{{ assistCard.mock ? '模拟 AI 建议' : 'AI 建议' }} · 仅你可见</strong>
+            <button type="button" class="quiet-button" @click="dismissAssist">忽略</button>
+          </div>
+          <p>{{ assistCard.message }}</p>
+          <div class="assist-actions">
+            <small v-if="assistCard.order_id">订单 {{ assistCard.order_id }}</small>
+            <button v-if="assistCard.action === 'SEND_REFUND_FORM'" class="primary-button" type="button"
+              :disabled="sendingRefundForm || !roomConnected" @click="sendRefundForm(assistCard)">发送退款表单</button>
+            <button v-if="['CHECK_ORDER','SEND_REFUND_FORM'].includes(assistCard.action)" class="quiet-button"
+              type="button" @click="roomTools.showModal(); loadReceptionFacts()">核对订单与物流</button>
+          </div>
+        </aside>
+    </StaffInbox>
+        <dialog v-if="inReception && reception" ref="roomTools" :key="reception.id" class="room-tools" aria-label="会话详情">
+          <header><h2>会话详情</h2><button class="quiet-button" @click="roomTools.close()">关闭</button></header>
+        <section class="tools-group"><h3>订单与售后</h3><div class="tools-actions">
+          <button class="quiet-button" type="button" @click="loadReceptionFacts">核对订单与物流</button>
+          <button class="quiet-button" :disabled="sendingRefundForm || reception.status !== 'ACTIVE'" @click="sendRefundForm()">发送退款表单</button></div>
+        <p v-if="receptionFacts">{{ receptionFacts.order_id }} · {{ receptionFacts.item }} ·
+          ¥{{ receptionFacts.paid_amount }} · {{ receptionFacts.decision_message }}</p>
+        <button v-for="form in openRefundForms" :key="form.form_id" class="quiet-button" type="button"
+          :disabled="sendingRefundForm" @click="withdrawRefundForm(form)">撤回退款表单 · {{ form.order_id }}</button>
+        </section>
+        <section class="tools-group"><h3>接待记录</h3>
+          <article v-for="ticket in handoffContext" :key="ticket.ticket_id"><strong>{{ ticket.customer_goal }}</strong>
+            <p>{{ ticket.facts }}</p><p>{{ ticket.completed_actions }}</p>
+            <p v-for="(line, index) in ticket.conversation" :key="index">{{ line.role }} · {{ line.content }}</p></article>
+        </section></dialog>
+  </template>
+  <AddressReview v-else-if="staffTab === 'address'" />
   <ShopProductDesk v-else-if="staffTab === 'products'" :media-enabled="profile.media_enabled" />
   <KnowledgeLibrary staff :documents-enabled="profile.documents_enabled" v-else-if="staffTab === 'knowledge'" :shop="profile.shop_id" />
   <section v-else v-refresh="staffTab" class="tickets-layout" :class="{'work-orders': staffTab === 'ticket', 'mobile-detail': mobileDetail, 'review-only': staffTab === 'review'}">
     <aside v-if="staffTab !== 'review'" class="panel ticket-queue">
-      <section v-if="isStaff && staffTab === 'inbox'" class="handoff-queue">
-        <h2>接待队列</h2>
-        <p v-if="waitingRooms.length">{{ pendingRooms.length }} 位客户等待接入</p>
-        <p v-if="!waitingRooms.length">暂无等待接入的客户</p>
-        <article v-for="item in waitingRooms" :key="item.id">
-          <small>{{ item.status === 'WAITING' ? '待接入' : '我接待中' }} · {{ tickets.find(t => t.ticket_id === item.ticket_id)?.order_id || item.ticket_id }}</small>
-          <strong>{{ item.goals.join(' · ') }}</strong>
-          <time>{{ formatDate(item.created_at) }}</time>
-          <p v-if="item.latest_note">{{ item.latest_note }}</p>
-          <button class="quiet-button" :class="{'claim-now':item.status === 'WAITING'}" :disabled="changingRoom" @click="receptionAction(item.id, 'claim')">{{ item.status === 'ACTIVE' ? '打开聊天' : '接入' }}</button>
-        </article>
-      </section>
       <template v-if="staffTab === 'ticket'">
       <div class="panel-heading ticket-queue-heading">
         <div><h1>工单列表</h1><p>{{ openTicketCount }} 项待办 · 共 {{ tickets.length }} 项</p></div>
@@ -698,48 +708,6 @@ watch(selectedTicketId, (id, previous) => {
         <RefundReviewDesk v-if="profile?.role === 'AGENT'" />
       </div>
       <div v-show="staffTab !== 'review'" class="ticket-detail-body">
-      <section v-if="staffTab === 'inbox' && reception && inReception" id="current-reception" class="operator-chat" v-refresh="reception.id">
-        <header class="room-bar"><div><h2>与客户对话</h2><small>{{ roomConnected ? '已连接' : '连接中…' }}</small></div>
-          <button class="quiet-button" @click="roomTools.showModal()">会话详情</button>
-          <button class="end-room quiet-button" :disabled="changingRoom" @click="receptionAction(reception.id,'end')">结束接待</button></header>
-        <dialog ref="roomTools" :key="reception.id" class="room-tools" aria-label="会话详情">
-          <header><h2>会话详情</h2><button class="quiet-button" @click="roomTools.close()">关闭</button></header>
-        <section class="tools-group"><h3>订单与售后</h3><div class="tools-actions">
-          <button class="quiet-button" type="button" @click="loadReceptionFacts">核对订单与物流</button>
-          <button class="quiet-button" :disabled="sendingRefundForm || reception.status !== 'ACTIVE'" @click="sendRefundForm()">发送退款表单</button></div>
-        <p v-if="receptionFacts">{{ receptionFacts.order_id }} · {{ receptionFacts.item }} ·
-          ¥{{ receptionFacts.paid_amount }} · {{ receptionFacts.decision_message }}</p>
-        <button v-for="form in openRefundForms" :key="form.form_id" class="quiet-button" type="button"
-          :disabled="sendingRefundForm" @click="withdrawRefundForm(form)">撤回退款表单 · {{ form.order_id }}</button>
-        </section>
-        <section class="tools-group"><h3>接待记录</h3>
-          <article v-for="ticket in handoffContext" :key="ticket.ticket_id"><strong>{{ ticket.customer_goal }}</strong>
-            <p>{{ ticket.facts }}</p><p>{{ ticket.completed_actions }}</p>
-            <p v-for="(line, index) in ticket.conversation" :key="index">{{ line.role }} · {{ line.content }}</p></article>
-        </section></dialog>
-        <ul ref="roomMessages" v-arrival:room="receptionMessages.length" aria-label="人工接待消息" aria-live="polite"><li v-for="event in receptionMessages" :key="event.key" :class="event.sender_role">
-          <strong>{{ event.sender_name }}</strong><ChatAttachment v-if="event.photoUrl" :src="event.photoUrl" /><template v-else> {{ event.content }}</template>
-        </li></ul>
-        <aside v-if="assistCard" class="live-assist" aria-label="坐席辅助" aria-live="polite">
-          <div class="assist-label">
-            <strong>{{ assistCard.mock ? '模拟 AI 建议' : 'AI 建议' }} · 仅你可见</strong>
-            <button type="button" class="quiet-button" @click="dismissAssist">忽略</button>
-          </div>
-          <p>{{ assistCard.message }}</p>
-          <div class="assist-actions">
-            <small v-if="assistCard.order_id">订单 {{ assistCard.order_id }}</small>
-            <button v-if="assistCard.action === 'SEND_REFUND_FORM'" class="primary-button" type="button"
-              :disabled="sendingRefundForm || !roomConnected" @click="sendRefundForm(assistCard)">发送退款表单</button>
-            <button v-if="['CHECK_ORDER','SEND_REFUND_FORM'].includes(assistCard.action)" class="quiet-button"
-              type="button" @click="roomTools.showModal(); loadReceptionFacts()">核对订单与物流</button>
-          </div>
-        </aside>
-        <form @submit.prevent="handoff.send(operatorDraft) && (operatorDraft = '')">
-          <input ref="replyField" v-model="operatorDraft" aria-label="回复客户" maxlength="2000" placeholder="回复客户…" />
-          <button class="primary-button" :disabled="!roomConnected || sendingHuman || !operatorDraft.trim()">发送回复</button>
-        </form>
-      </section>
-      <div v-else-if="staffTab === 'inbox'" class="staff-welcome"><Headset/><h2>选择要接待的客户</h2><p>从队列接入后，即可查看咨询记录并回复。</p></div>
       <template v-if="staffTab === 'ticket' && selectedTicket">
         <header class="panel-heading ticket-detail-heading">
           <div>
@@ -815,68 +783,36 @@ watch(selectedTicketId, (id, previous) => {
 </template>
 
 <style scoped>
-.handoff-controls,.operator-chat header,.operator-chat form {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.handoff-controls,.room-tools header {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .handoff-controls {margin-bottom:8px}
-.handoff-queue,.operator-chat {padding:16px 18px;border-bottom:1px solid var(--border)}
-.handoff-queue h2 {margin:0 0 6px;font-size:15px}
-.handoff-queue p {margin:0 0 8px;color:var(--text-2);font-size:var(--fs-xs)}
-.handoff-queue article {padding:10px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--border);font-size:var(--fs-sm)}
-.handoff-queue article strong {color:var(--text-1)}
-.handoff-queue article time {color:var(--text-2);font-size:var(--fs-xs)}
-.operator-chat header h2 {margin:0;font-size:15px}
-.operator-chat > p {color:var(--text-2);font-size:var(--fs-sm);line-height:1.7}
-.operator-chat ul {max-height:240px;overflow:auto;list-style:none;padding:0;margin:10px 0;display:flex;flex-direction:column;gap:8px}
-.operator-chat li {padding:9px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);overflow-wrap:anywhere;white-space:pre-wrap;font-size:var(--fs-sm);line-height:1.7}
-.operator-chat li strong {display:block;margin-bottom:3px;color:var(--text-2);font-size:var(--fs-xs)}
-.operator-chat input {flex:1;min-width:0;padding:9px 12px;border:1px solid var(--border-strong);border-radius:10px;font-size:var(--fs-sm)}
-.operator-chat input:focus {border-color:var(--primary);box-shadow:0 0 0 3px rgba(59,110,246,.12)}
-.operator-chat details {margin:10px 0;font-size:var(--fs-sm);color:var(--text-2)}
-.operator-chat details article {padding:8px 0;border-top:1px solid var(--border)}
 .message-row.system .bubble {background:var(--surface-2);color:var(--text-2)}
 .message-row.operator .bubble {background:var(--success-soft);border-color:var(--success-border);color:var(--text-1)}
 
 .staff-shell {max-width:1440px;background:var(--night-page, #f7f7f5);color:var(--night-text, #222621);--primary:var(--night-accent, #a43b30);--primary-soft:var(--night-tint, #f8eae5);--border:var(--night-edge, #e3e4df);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
 .staff-shell .primary-button{background:#a43b30;color:white}
-.staff-sections{display:flex;flex-wrap:wrap;align-self:flex-start;gap:2px;background:var(--night-raised, #eaeae7);padding:4px;border-radius:12px}
-.staff-sections button,.staff-back{display:inline-flex;align-items:center;gap:7px;padding:0 16px;min-height:42px;white-space:nowrap;background:transparent;border:0;border-radius:9px;color:inherit;cursor:pointer}
-.staff-sections svg,.staff-back svg{width:17px}.staff-sections button[aria-pressed=true]{background:var(--night-panel, white);box-shadow:0 1px 4px #151c201a;font-weight:650}
 .staff-shell .panel{border-radius:16px;background:var(--night-panel, white)}.staff-shell .tickets-layout{grid-template-columns:minmax(255px,1fr) minmax(0,2.3fr)}
-.staff-shell .review-only{grid-template-columns:1fr}.staff-welcome{margin:auto;text-align:center;padding:48px 16px;color:var(--night-muted, #68706a)}.staff-welcome svg{width:36px;color:var(--night-accent, #a43b30)}.staff-welcome h2{font-size:20px;color:var(--night-text, #272c28)}
-.staff-shell .handoff-queue{padding:20px}.staff-shell .handoff-queue article{display:grid;grid-template-columns:1fr auto}.handoff-queue article small,.handoff-queue article p{grid-column:1/-1}.handoff-queue article button{justify-self:start}
-.staff-shell .operator-chat{display:flex;flex-direction:column;padding:20px;min-height:430px;gap:8px}.operator-chat ul{flex:1;min-height:110px;max-height:42vh}.operator-chat li{align-self:flex-start;max-width:86%}.operator-chat li.AGENT{align-self:flex-end;background:var(--night-tint, #f8eae5)}.operator-chat li.SYSTEM{align-self:center;color:var(--night-muted, #69706b);background:transparent;border:0}.operator-chat li.SYSTEM strong{display:none}
-.staff-shell .operator-chat details{margin:0;padding:8px 0;border-bottom:1px solid var(--border)}.operator-chat summary{cursor:pointer}.operator-chat .end-room{align-self:flex-end}.staff-back{display:none}
-@media(max-width:760px){.staff-shell .tickets-layout{display:block;min-height:0}.staff-shell .ticket-queue{min-height:0;max-height:none}.staff-shell .ticket-detail{min-height:0}.staff-shell .tickets-layout:not(.mobile-detail):not(.review-only) .ticket-detail,.staff-shell .mobile-detail .ticket-queue{display:none}.staff-back{display:inline-flex}.staff-shell .operator-chat{padding:12px}.staff-sections{align-self:stretch}.staff-sections button{flex:1;justify-content:center;padding:0 7px}}
 
-.waiting-badge,.staff-shell .claim-now{color:white;background:#ad392f;border-color:#ad392f;animation:queue-pulse 1.6s ease-out 3}
-.waiting-badge{min-width:21px;height:21px;padding:0 5px;border-radius:12px;display:inline-grid;place-items:center;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
-.staff-shell .claim-now:hover{background:#8e2d24;color:white}
-@keyframes queue-pulse{0%,100%{box-shadow:0 0 0 0 transparent}40%{box-shadow:0 0 0 4px #b9433428,0 0 12px #b9433430}}
-@media(prefers-reduced-motion:reduce){.waiting-badge,.staff-shell .claim-now{animation:none}}
-.sr-queue{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.staff-inbox{height:100dvh;min-height:0}
-.staff-inbox .topbar,.staff-inbox .staff-sections,.staff-inbox .staff-back{flex-shrink:0}
-.staff-inbox .tickets-layout{min-height:0;grid-template-rows:minmax(0,1fr);overflow:hidden}
-.staff-inbox .ticket-queue,.staff-inbox .ticket-detail{min-height:0;height:100%;max-height:none}
-.staff-inbox .ticket-queue{overflow-y:auto}
-.staff-inbox .ticket-detail-body{overflow:hidden}
-.staff-inbox .operator-chat{flex:1;min-height:0;gap:0;padding:0;border:0;overflow:hidden}
-.staff-inbox .room-bar{padding:12px 16px;border-bottom:1px solid var(--border);flex:0 0 auto}
-.room-bar>div{margin-right:auto}.room-bar small{color:var(--night-muted, #52665a)}
-.staff-inbox .end-room{align-self:center}
-.staff-inbox .operator-chat ul{min-height:0;max-height:none;margin:0;padding:16px;overflow-y:auto;background:var(--night-page, #f8f8f6)}
+.staff-shell .review-only{grid-template-columns:1fr}
+.staff-back{display:none}
+@media(max-width:760px){
+  .staff-shell .tickets-layout{display:block;min-height:0}
+  .staff-shell .ticket-queue{min-height:0;max-height:none}
+  .staff-shell .ticket-detail{min-height:0}
+  .staff-shell .tickets-layout:not(.mobile-detail):not(.review-only) .ticket-detail,.staff-shell .mobile-detail .ticket-queue{display:none}
+  .staff-back{display:inline-flex;align-items:center;gap:7px;border:0;background:transparent;color:inherit}
+  .staff-back svg{width:17px}
+}
 .live-assist{flex:none;padding:10px 16px;background:var(--night-tint,#f8eae5);border-top:1px solid var(--border);font-size:var(--fs-sm)}
 .assist-label,.assist-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .assist-label{justify-content:space-between}
 .live-assist p{margin:4px 0;line-height:1.6}
 .live-assist small{margin-right:auto;color:var(--text-2);overflow-wrap:anywhere}
 .live-assist button{min-height:32px;padding:4px 10px}
-.staff-inbox .operator-chat form{flex:0 0 auto;margin:0;padding:12px 16px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--border);background:var(--night-panel, white)}
 .room-tools{width:min(450px,94vw);max-height:80dvh;overflow:auto;border:1px solid var(--border);border-radius:16px;padding:20px;color:inherit}
 .room-tools::backdrop{background:#19201955}.room-tools header{justify-content:space-between}
 .tools-group{border-top:1px solid var(--border);margin-top:16px;padding-top:12px}.tools-group h3{margin:0 0 10px;font-size:15px}
 .tools-actions{display:flex;flex-wrap:wrap;gap:8px}.tools-group p{overflow-wrap:anywhere;line-height:1.55}
-@media(max-width:760px){.staff-inbox .room-bar,.staff-inbox .operator-chat form{padding:8px 12px}.room-tools{margin:auto auto 0;width:100%;border-radius:16px 16px 0 0}}
-.staff-avatar-button{display:inline-flex;align-items:center;gap:8px}
+@media(max-width:760px){.room-tools{margin:auto auto 0;width:100%;border-radius:16px 16px 0 0}}
 .staff-avatar-dialog{width:min(420px,calc(100% - 32px));box-sizing:border-box;border:1px solid var(--night-edge, #e3e4df);border-radius:16px;padding:18px;color:var(--night-text, #222621);background:var(--night-panel, white)}
 .staff-avatar-dialog::backdrop{background:#22262170}
 .staff-avatar-dialog header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}

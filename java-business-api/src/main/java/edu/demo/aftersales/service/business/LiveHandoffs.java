@@ -148,10 +148,18 @@ public class LiveHandoffs {
         require("AGENT".equals(actor.role()));
         return jdbc.queryForList("""
                 select h.id,h.status,h.created_at,h.last_seq,t.ticket_id,t.customer_goal,t.issue_type,
+                       c.display_name as customer_name,o.order_id,o.item_name,o.variant,o.quantity,o.photo_key,
+                       o.product_id,p.image_asset_id as image_id,cast(o.paid_amount as char) as amount,
+                       o.order_status,d.logistics_status,d.last_event_summary,
                        (select e.content from handoff_event e where e.handoff_id=h.id and e.sender_role='CUSTOMER'
                         order by e.seq desc limit 1) as latest_note
                 from handoff_session h join handoff_ticket l on l.handoff_id=h.id
                 join ticket_main t on t.ticket_id=l.ticket_id
+                join user_customer c on c.customer_id=h.customer_id
+                left join order_main o on o.order_id=t.order_id and o.customer_id=h.customer_id
+                    and (h.shop_id is null or o.shop_id=h.shop_id)
+                left join shop_product p on p.product_id=o.product_id and p.shop_id=o.shop_id
+                left join order_logistics d on d.order_id=o.order_id
                 where (h.status='WAITING' or (h.status='ACTIVE' and h.operator_id=?))
                   and (?=false or h.shop_id=(select shop_id from user_account where account_id=? and enabled))
                 order by h.created_at,h.id,t.created_at

@@ -33,6 +33,11 @@ async function verify(browser) {
     await incoming(customer,'正在等待坐席接入')
     await say('快递五天没有更新')
     await incoming(seat,'快递五天没有更新')
+    const row = (await (await seat.request.get('/api/handoffs/queue')).json())[0]
+    assert.ok(row.customer_name && row.item_name && row.order_id)
+    await incoming(seat.locator('.handoff-queue'),row.customer_name)
+    await button(seat,'查看摘要').click()
+    await incoming(seat.locator('.handoff-queue'),row.ticket_id)
     await customer.screenshot({path:'customer-waiting.png'})
     await button(seat,'接入').click()
     await incoming(customer,'坐席operator已接入')
@@ -142,7 +147,8 @@ async function verify(browser) {
     const mirror = await seat.context().newPage()
     await mirror.goto(base)
     await button(mirror,'打开聊天').click()
-    await incoming(mirror,'算了，不退了')
+    // 队列摘要也会显示最新消息，等聊天通道完成补读后再发送下一条。
+    await incoming(mirror.getByLabel('人工接待消息'),'算了，不退了')
     await say('算了，我要退款')
     const secondCard = mirror.getByLabel('坐席辅助')
     await button(secondCard,'发送退款表单').waitFor({timeout:8000})

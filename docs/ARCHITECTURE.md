@@ -496,3 +496,7 @@ Java 的 dev 配置组开启文档、索引与搜索。离线模式使用独立�
 `graph/documents.py` 是主图的单轮文档节点，`rag/documents/graph.py` 是独立知识子图。新增节点时在对应职责模块实现并在主图注册。保持已存检查点依赖的节点名和状态键稳定。仓库路径统一从 `after_sales_agent.PROJECT_ROOT` 获取。
 
 常用导入如 `from after_sales_agent.graph import build_graph` 保留。直接导入旧内部模块的外部脚本需更新，例如 `after_sales_agent.session_store` 现为 `after_sales_agent.memory.session_store`。冻结报告与历史授权清单保留当时的源码路径和摘要，旧批次不能直接套用重构后的代码。
+
+### 坐席接待工作区（2026-12-20）
+
+[接待组件](../web/src/staff/StaffInbox.vue)按接待编号合并队列，在线状态来自队列连接，负载只统计本人接待中的会话。Java 依照原店铺范围关联顾客昵称和订单摘要。接入后仍由 Java 两次检查领取资格，Python 只投影关联工单轮次的消息和已派发工具的公开状态与耗时。按钮转人工没有关联轮次时显示工单事实。话术只填草稿，工单入口打开已关联的工单。独立样例在 `/prototype/staff/` 和 `/prototype/staff/#active`。
