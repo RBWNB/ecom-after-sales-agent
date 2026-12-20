@@ -497,6 +497,12 @@ Java 的 dev 配置组开启文档、索引与搜索。离线模式使用独立�
 
 `graph/documents.py` 是主图的单轮文档节点，`rag/documents/graph.py` 是独立知识子图。新增节点时在对应职责模块实现并在主图注册。保持已存检查点依赖的节点名和状态键稳定。仓库路径统一从 `after_sales_agent.PROJECT_ROOT` 获取。
 
+#### 顾客主图与子图边界（2026-12-21）
+
+[主图](../agent/src/after_sales_agent/graph/workflow.py)按配置组装。旧店铺入口可直接分流，新版任务先经过 memory 和 interpret，开关与验收限制见[统一意图报告](UNIFIED_INTENT_REPORT.md)。FAQ 的 [evidence_check 包装节点](../agent/src/after_sales_agent/graph/faq.py)在需要时调用[独立核验图](../agent/src/after_sales_agent/rag/evidence_graph.py)。通用文档问答在提供知识检索器并开启答案生成时将[编译后的知识子图](../agent/src/after_sales_agent/rag/documents/graph.py)直接注册为 knowledge。店铺 store_documents 使用单轮节点。订单、物流、工单与退款共用主图业务守卫和执行器，退款确认与提交、取消也是主图节点。
+
+[工具注册表](../agent/src/after_sales_agent/tools/tool_registry.py)有七项。目录可见的四项是 query_order、query_logistics、refund_preview、create_ticket。另三项 submit_refund、cancel_refund、ticket_context 仅由受控代码使用。具体派发另受模式、授权和操作状态限制。新版模型输出语义目标，由[计划编译函数](../agent/src/after_sales_agent/tools/intent.py)展开工具依赖。子图和新增只读工具的候选方案见[讨论记录](../outputs/毕业设计-设计讨论与技术选型记录.md#2026-12-21-业务子图与只读工具建议)。
+
 常用导入如 `from after_sales_agent.graph import build_graph` 保留。直接导入旧内部模块的外部脚本需更新，例如 `after_sales_agent.session_store` 现为 `after_sales_agent.memory.session_store`。冻结报告与历史授权清单保留当时的源码路径和摘要，旧批次不能直接套用重构后的代码。
 
 ### 坐席接待工作区（2026-12-20）
