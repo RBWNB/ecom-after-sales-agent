@@ -26,9 +26,11 @@ from .turn import (
 
 def build_document_node(adapter, knowledge_retriever, shop_documents):
     async def knowledge_node(state: AgentState, *, library=knowledge_retriever) -> dict[str, Any]:
-        query=_planning_query(state)
-        business=resolve_business_plan(query)
-        mixed=bool(business.required_business_tools or business.user_requested_human)
+        query = state.get("knowledge_query") if state.get("intent_version") == 2 else _planning_query(state)
+        unified = state.get("intent_version") == 2
+        business = None if unified else resolve_business_plan(query)
+        mixed = bool(state.get("required_business_tools")) if unified else bool(
+            business.required_business_tools or business.user_requested_human)
         base={"knowledge_handled":False,"knowledge_entities":{}}
         events=[]
         live_docs = (library is shop_documents and shop_documents is not None
@@ -36,7 +38,7 @@ def build_document_node(adapter, knowledge_retriever, shop_documents):
         async def retrieve():
             catalog=await library.authority.catalog()
             entities=resolve_entities(query,catalog,state.get("knowledge_entities"))
-            intended = entities['intended'] or (shop_documents is not None and library is shop_documents and business.faq_query_required)
+            intended = unified or entities['intended'] or (shop_documents is not None and library is shop_documents and business.faq_query_required)
             if not intended and not (live_docs and catalog['items'] and not mixed):
                 return None,entities
             events.append(_event('knowledge_search_started',schema=1,round=1,subquery_count=1,summary='正在检索已发布资料'))
@@ -68,7 +70,7 @@ def build_document_node(adapter, knowledge_retriever, shop_documents):
         except Exception:
             # Preserve independent business execution even if knowledge authority/retrieval fails.
             terms=os.getenv('KNOWLEDGE_INTENT_TERMS','资料,说明,材料,规格,参数,政策,保养,材质,成分,洗护,尺寸').split(',')
-            if not events and not any(term and term in query for term in terms): return base
+            if not unified and not events and not any(term and term in query for term in terms): return base
             if not events: events.append(_event('knowledge_search_started',schema=1,round=1,subquery_count=1))
             result={'status':'unavailable','sources':[],'tokens':0};entities={'products':[],'materials':[],'question':''}
         status=result['status'];sources=result['sources'];question=entities.get('question','')
@@ -81,6 +83,8 @@ def build_document_node(adapter, knowledge_retriever, shop_documents):
             _event('assistant_message',content=message,citations=sources)])
         updates={**base,'knowledge_handled':not mixed,'knowledge_entities':{'products':entities['products'],'materials':entities['materials']},'events':events}
         # Public citations never enter business model context, including mixed messages.
+        if unified and mixed:
+            updates.update(faq_query_required=False, faq_support_status="not_checked")
         if not mixed:
             updates.update(final_answer=message,messages=[AIMessage(content=message)],task_status='WAITING_USER' if question else 'COMPLETED')
             if question:

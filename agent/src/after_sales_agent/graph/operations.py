@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import uuid
 from typing import Any
@@ -13,6 +14,7 @@ from after_sales_agent.graph.ticket_matters import (
     needs_context,
     select_matter,
 )
+from after_sales_agent.services.handoffs import HandoffClient
 from after_sales_agent.tools.business_routing import (
     requested_ticket_kind,
 )
@@ -48,10 +50,13 @@ def build_operations_nodes(call_java, session_store):
             return {"business_check_status": "failed", "business_facts": results, "tool_call_queue": []}
         query = state.get("planning_query") or next((str(item.content) for item in reversed(
             state.get("messages", [])) if isinstance(item, HumanMessage)), "")
-        conditional_human = re.search(r"(?:查不到|查不了|查询失败|查询不成功).{0,8}(?:转人工|人工客服|创建工单|提交工单)", query)
+        conditional_human = state.get("intent_flags", {}).get("depends_on")
+        if state.get("intent_version") != 2:
+            conditional_human = re.search(r"(?:查不到|查不了|查询失败|查询不成功).{0,8}(?:转人工|人工客服|创建工单|提交工单)", query)
         reads = [name for name in required if REGISTRY.get(name).effect.value == "read"]
         human_not_triggered = ("create_ticket" in required and conditional_human and reads
-                               and all(name in results and results[name].get("ok", True) for name in reads))
+                               and (results.get(conditional_human, {}).get("ok") if state.get("intent_version") == 2
+                                    else all(name in results and results[name].get("ok", True) for name in reads)))
         if human_not_triggered:
             required.remove("create_ticket")
         failed_tools = [
@@ -62,6 +67,12 @@ def build_operations_nodes(call_java, session_store):
             and "create_ticket" in required
             and "create_ticket" not in results
         )
+        if state.get("intent_version") == 2 and "query_order" in failed_tools:
+            human_ticket_pending = False
+        if (state.get("intent_version") == 2 and failed_tools and human_ticket_pending
+                and "refund_preview" in required and "refund_preview" not in results):
+            # 读取失败不能越过预检依赖，独立授权的投诉仍可继续。
+            required.remove("refund_preview")
         if failed_tools and not human_ticket_pending:
             return {
                 "business_check_status": "failed",
@@ -103,6 +114,7 @@ def build_operations_nodes(call_java, session_store):
             remaining_queue = [item for item in queue if item.get("name") not in missing]
             return {
                 "messages": [ai_call],
+                "required_business_tools": required,
                 "tool_call_queue": [call, *remaining_queue],
                 "business_check_status": "pending",
                 "events": [
@@ -203,7 +215,9 @@ def build_operations_nodes(call_java, session_store):
                 order = current.get("query_order", {})
                 verified_order = order.get("order_id") if order.get("ok") and order.get("order_id") == state["order_id"] else None
                 args["order_id"] = verified_order
-                ticket_kind = requested_ticket_kind(_planning_query(state))
+                unified = state.get("intent_version") == 2
+                flags = state.get("intent_flags", {})
+                ticket_kind = flags.get("ticket_kind") if unified else requested_ticket_kind(_planning_query(state))
                 prior_ticket = _tool_results(state.get("messages", [])).get("create_ticket", {})
                 has_previous = bool(prior_ticket.get("ticket_id")) or any(
                     item.get("tool") == "create_ticket" and item.get("status") == "SUCCEEDED"
@@ -218,7 +232,9 @@ def build_operations_nodes(call_java, session_store):
                     event_list.append(_event("tool_result", tool="ticket_context",
                                              ok=context.get("ok", False), **context_timing))
                     publish_progress(event_list[-1])
-                if not ticket_kind:
+                if unified and not verified_order:
+                    result = failure("order_not_verified")
+                elif not ticket_kind:
                     result = failure("human_request_not_authorized")
                 elif not context.get("ok"):
                     result = {"ok": False, "error": "ticket_context_unavailable", "message": "暂时无法核对已有工单，请稍后重试。"}
@@ -226,10 +242,18 @@ def build_operations_nodes(call_java, session_store):
                     selection, prompt = select_matter(current_text, context["matters"],
                         task_id=state.get("task_id") or state.get("turn_id") or state["thread_id"],
                         thread_id=state["thread_id"], has_previous=has_previous)
+                    if (unified and flags.get("handoff") and flags.get("ticket_kind") == "人工协助"
+                            and not flags.get("depends_on") and not needs_context(current_text, False)
+                            and state.get("turn_intent", {}).get("relation") != "continue"):
+                        # 单独申请接待无需强行把新请求合并到已结束的旧事项。
+                        selection, prompt = select_matter(current_text, [], task_id=state["task_id"],
+                            thread_id=state["thread_id"], has_previous=False)
                     if selection is None:
                         question = {"question_id": str(uuid.uuid4()), "prompt": prompt,
                                     "goal": _planning_query(state), "kind": "ticket_matter",
                                     "ticket_kind": ticket_kind}
+                        if unified:
+                            question["reception"] = flags["reception"]
                         return {**execution_updates, "pending_question": question, "task_status": "WAITING_USER",
                                 "tool_call_queue": [], "final_answer": prompt,
                                 "messages": [ToolMessage(content=json.dumps({"ok": False, "error": "matter_clarification"}),
@@ -242,15 +266,26 @@ def build_operations_nodes(call_java, session_store):
                     if (refund.get("ok") is True and refund.get("refund_id") and refund.get("order_id") == args.get("order_id")
                             and not names_new_matter(args.get("customer_goal", ""))):
                         args["refund_id"] = refund["refund_id"]
+                    if unified:
+                        args.update(intent_version=2, reception=flags["reception"])
                     args["issue_type"] = ticket_kind
                     args["turn_id"] = state.get("turn_id")
                     args["idempotency_key"] = _operation_key(state, "ticket")
                     result, write_updates, timing = await traced_execute(
                         REGISTRY.get(name), args, state={**state, **execution_updates}, call=call_java, store=session_store)
                     execution_updates.update(write_updates)
+                    if unified and flags.get("live") and result.get("ok") and flags["reception"] == "QUEUE":
+                        try:
+                            client = HandoffClient(os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080").rstrip("/"))
+                            active = await client.request("GET", "current", state["user_id"], state["thread_id"])
+                            status = (active or {}).get("status")
+                        except Exception:
+                            status = None
+                        result = dict(result, reception_status=status if status in ("WAITING", "ACTIVE") else "UNVERIFIED")
             else:
                 if name == "refund_preview":
-                    args["reason"] = str((call.get("args") or {}).get("reason", "物流长时间未更新"))[:60]
+                    default_reason = "顾客申请模拟退款" if state.get("intent_version") == 2 else "物流长时间未更新"
+                    args["reason"] = str((call.get("args") or {}).get("reason", default_reason))[:60]
                     args["notes"] = str((call.get("args") or {}).get("notes", ""))[:200]
                 result, execution_updates, timing = await traced_execute(
                     REGISTRY.get(name), args, state=state, call=call_java, store=session_store)

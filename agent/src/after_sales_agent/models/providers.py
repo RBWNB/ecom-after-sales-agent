@@ -28,6 +28,7 @@ from after_sales_agent.tools.execution import ExecutionLimit, remaining_seconds,
 
 
 from after_sales_agent.tools.tool_registry import REGISTRY
+from after_sales_agent.tools.intent import EXAMPLES, PROMPT, TurnIntent, intent_protocol, strict_format
 from after_sales_agent.tools.planning import PLAN_PROMPT, TaskPlan
 from after_sales_agent.memory import build_model_context
 
@@ -104,10 +105,19 @@ class _ChatCompletionsAdapter:
         timer.finish(usage=usage)
         return result
 
-    async def plan(self, messages: list[BaseMessage], feedback: str | None = None) -> TaskPlan:
-        prompt = PLAN_PROMPT + "\nJSON schema:" + json.dumps(TaskPlan.model_json_schema(), ensure_ascii=False)
-        prompt += self._plan_prompt_suffix
-        prompt += "\n注册工具目录:" + json.dumps(REGISTRY.model_tools(), ensure_ascii=False)
+    async def plan(self, messages: list[BaseMessage], feedback: str | None = None) -> TaskPlan | TurnIntent:
+        schema = TurnIntent if intent_protocol.get() == 2 else TaskPlan
+        strict = schema is TurnIntent and self.model == "qwen4-max"
+        if strict:
+            prompt = (PROMPT
+                      + "每个目标填全字段，无摘录时 evidence 填空字符串。转述他人的要求用 mention。"
+                      + "询问联系坐席的方法是 handoff/query。普通问候和感谢是 general/query。")
+        else:
+            prompt = (PROMPT + EXAMPLES if schema is TurnIntent else PLAN_PROMPT) + "\nJSON schema:" + json.dumps(
+                schema.model_json_schema(), ensure_ascii=False)
+        if schema is TaskPlan:
+            prompt += self._plan_prompt_suffix
+            prompt += "\n注册工具目录:" + json.dumps(REGISTRY.model_tools(), ensure_ascii=False)
         if feedback:
             prompt += "\n上次计划校验错误码:" + feedback
         timer = CallTimer(provider=self.provider, model_name=self.model, call_type="AGENT_CHAT")
@@ -117,12 +127,20 @@ class _ChatCompletionsAdapter:
             context = build_model_context(
                 prompt + "\n" + "\n".join(str(item.content) for item in messages if isinstance(item, SystemMessage)),
                 [item for item in messages if not isinstance(item, SystemMessage)])
-            result = await self._client.with_structured_output(
-                TaskPlan, method="json_mode", include_raw=True
-            ).ainvoke(context)
+            if strict:
+                raw = await self._client.bind(response_format=strict_format(),
+                                              extra_body={"enable_thinking": False}).ainvoke(context)
+                try:
+                    result = {"raw": raw, "parsed": TurnIntent.model_validate_json(raw.content)}
+                except ValidationError as exc:
+                    result = {"raw": raw, "parsed": None, "parsing_error": exc}
+            else:
+                result = await self._client.with_structured_output(
+                    schema, method="json_mode", include_raw=True
+                ).ainvoke(context)
             usage = dict(getattr(result.get("raw"), "usage_metadata", None) or {})
             plan = result.get("parsed")
-            if not isinstance(plan, TaskPlan):
+            if not isinstance(plan, schema):
                 # LangChain wraps JSON and schema errors. Inspect their types only.
                 parse_error = result.get("parsing_error")
                 if isinstance(parse_error, BaseException) and parse_error.__cause__ is not None:
@@ -322,7 +340,7 @@ class FailoverModelAdapter:
 
     async def plan(
         self, messages: list[BaseMessage], feedback: str | None = None
-    ) -> TaskPlan:
+    ) -> TaskPlan | TurnIntent:
         return await self._call(
             self.primary.plan, self.backup.plan, messages, feedback
         )

@@ -201,6 +201,25 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("idempotency_key", encoded)
         self.assertNotIn("private-preview-", encoded)
 
+    async def test_unified_task_version_survives_restart_and_rollback(self):
+        thread = await self.create()
+        with patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true"):
+            await self.chat(thread, "请帮忙")
+        before = await self.detail(thread)
+        question = before["question"]["question_id"]
+        await self.close()
+        await self.open()
+        with patch.dict("os.environ", UNIFIED_INTENT_ENABLED="false"):
+            with self.assertRaises(VersionConflict):
+                await self.chat(thread, "查询订单", question_id=question)
+            await self.chat(thread, "查询订单", question_id=question, version=before["session"]["state_version"])
+            state = (await self.graph.aget_state(self.service.config(thread))).values
+            self.assertEqual(state["intent_version"], 2)
+            self.assertEqual(state["planning_query"], "查询订单")
+            self.assertEqual(state["required_business_tools"], ["query_order"])
+            await self.chat(thread, "你好")
+            self.assertEqual((await self.graph.aget_state(self.service.config(thread))).values["intent_version"], 1)
+
     async def test_progress_dedup_preserves_distinct_attempts_and_legacy_calls(self):
         from types import SimpleNamespace
 

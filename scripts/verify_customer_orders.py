@@ -332,10 +332,13 @@ def main():
     parser.add_argument("--product-media", action="store_true", help="验证商品主图及本人头像")
     parser.add_argument("--oss-media-env", type=Path, metavar="PRIVATE_ENV",
                         help="用独立前缀验证商品图和头像的 OSS 读写及清理")
+    parser.add_argument("--unified-intent", action="store_true", help="独立库 Mock 文字接待回归")
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--base-port", type=int, default=18260)
     args = parser.parse_args()
     live_modes = (args.serve, args.documents, args.live_shop_rag, args.joint_shop_rag, args.resume_joint_shop_rag)
+    if args.unified_intent and (any(live_modes) or args.product_media or args.attachments):
+        parser.error("统一意图验收单独运行")
     if args.product_media and any(live_modes):
         parser.error("商品图与头像验收使用独立演示环境")
     if args.oss_media_env and (not args.product_media or args.attachments or args.oss_attachment_env):
@@ -421,6 +424,7 @@ def main():
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
                 "after_sales_agent.api:app", "--port", str(ports[1]), "--no-access-log"], {
                 **base, **guard, "PYTHONPATH": str(ROOT / "agent/src"), "JAVA_BUSINESS_API": api,
+                "UNIFIED_INTENT_ENABLED": "true" if args.unified_intent else "false",
                 "AGENT_MODEL_PROVIDER": "mock", "AGENT_CHECKPOINT_DB": str(target_run / "store.sqlite"),
                 "FAQ_CHROMA_PATH": str(run / "chroma"), "FAQ_INDEX_SYNC_ENABLED": "false", "ANONYMIZED_TELEMETRY": "False",
             }, run))
@@ -464,6 +468,42 @@ def main():
             assert lin.post("/api/handoffs", headers=order, json={}).status_code == 400
             assert zhou.post("/api/agent/chat", headers=order, json={"thread_id":thread,"message":"帮我提交退款"}).status_code == 404
             assert not zhou.get("/api/customer/recent").raise_for_status().json()
+            if args.unified_intent:
+                def ask(text, headers=order, thread_id=thread):
+                    return lin.post("/api/agent/chat", headers=headers, timeout=30,
+                                    json={"thread_id": thread_id, "message": text}).raise_for_status().text
+
+                def current():
+                    return lin.get("/api/handoffs/current", headers=order, params={"thread_id": thread}).raise_for_status().json()
+
+                assert "done" in ask("怎么转人工") and not current()
+                assert "done" in ask("不要转人工") and not current()
+                assert sql("SELECT COUNT(*) FROM ticket_main") == "0"
+                old = lin.post("/api/handoffs", headers=order,
+                    json={"thread_id": thread, "request_id": str(uuid4())}).raise_for_status().json()["id"]
+                lin.post("/api/handoffs/" + old + "/cancel", headers=order).raise_for_status()
+                assert not current()
+                assert "正在排队" in ask("我想要转人工")
+                room = current()
+                assert room["status"] == "WAITING" and room["id"] != old
+                assert lin.post("/api/agent/chat", headers=order,
+                    json={"thread_id": thread, "message": "我想要转人工"}).status_code == 409
+                assert sql("SELECT COUNT(*) FROM handoff_session WHERE status='WAITING'") == "1"
+                other = scope("QH12020826")
+                other_thread = lin.post("/api/agent/sessions", headers=other).raise_for_status().json()["thread_id"]
+                assert "工单" in ask("不要转人工，我要投诉", other, other_thread)
+                assert sql("SELECT COUNT(*) FROM handoff_session") == "2"
+                assert sql("SELECT COUNT(*) FROM ticket_main") == "3"
+                assert sql("SELECT COUNT(*) FROM log_llm_call") == "0"
+                subprocess.run([node, str(ROOT / "scripts/verify_customer_orders.cjs"), "intent"],
+                               check=True, cwd=run, env={**base, "STORE_WEB": web,
+                               "STORE_PASSWORD": passwords["buyer-lin"],
+                               "S6_PLAYWRIGHT_MODULE": os.environ["S6_PLAYWRIGHT_MODULE"],
+                               "S6_CHROMIUM_EXECUTABLE": os.environ["S6_CHROMIUM_EXECUTABLE"]})
+                assert sql("SELECT COUNT(*) FROM handoff_session WHERE status='WAITING'") == "1"
+                assert sql("SELECT COUNT(*) FROM handoff_session") == "3"
+                print("统一意图 Mock 接待、取消后重排、仅登记投诉和隔离检查通过")
+                return
             historical = asyncio.run(seed_historical_card(run / "store.sqlite"))
             lamp = scope("MC12010462")
             snapshot = lin.get("/api/agent/sessions/" + historical, headers=lamp).raise_for_status().json()

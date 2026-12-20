@@ -98,7 +98,8 @@ public class LiveHandoffs {
 
     public void link(TicketPayloads.Draft draft, String ticket) {
         String thread = draft.agentThreadId();
-        if (thread == null || draft.customerGoal().matches(".*(?:不用|不要|无需|不需要)转人工[。！! ]*$"))
+        if (thread == null || "REGISTER_ONLY".equals(draft.reception())
+                || draft.reception() == null && draft.customerGoal().matches(".*(?:不用|不要|无需|不需要)转人工[。！! ]*$"))
             return;
         lockCustomer(draft.customerId());
         var active = current(draft.customerId(), thread);

@@ -50,6 +50,23 @@ class TicketMatterContractTest {
         assertThatThrownBy(() -> tickets.createTicket(changed)).isInstanceOf(IllegalStateException.class);
     }
 
+    @Test
+    void bindsReceptionToTheIdempotentRequest() {
+        var tickets = new DemoTickets();
+        var body = new HashMap<>(request("thread-test", UUID.randomUUID().toString(), "create", "我要投诉"));
+        body.put("order_id", "OD20261015001");
+        body.put("intent_version", 2);
+        assertThatThrownBy(() -> tickets.createTicket(body)).isInstanceOf(IllegalArgumentException.class);
+        body.put("reception", "REGISTER_ONLY");
+        assertThatThrownBy(() -> tickets.createTicket(body)).isInstanceOf(IllegalArgumentException.class);
+        body.put("issue_type", "投诉");
+        var receipt = tickets.createTicket(body);
+        assertThat(tickets.createTicket(body)).isEqualTo(receipt);
+        body.put("reception", "QUEUE");
+        assertThatThrownBy(() -> tickets.createTicket(body)).isInstanceOf(IllegalStateException.class);
+        assertThat(tickets.listTickets()).hasSize(1);
+    }
+
     static Map<String, Object> request(String thread, String matter, String action, String goal) {
         String turn = UUID.randomUUID().toString();
         return Map.of("user_id", "demo-user", "agent_thread_id", thread, "turn_id", turn,

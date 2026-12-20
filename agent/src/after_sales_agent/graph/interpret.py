@@ -1,0 +1,91 @@
+"""统一顾客自然语言入口，模型理解与实际派发分离。"""
+import json
+import os
+from uuid import uuid4
+
+from langchain_core.messages import AIMessage
+
+from after_sales_agent.memory import build_model_context, safe_value
+from after_sales_agent.tools.execution import bounded, order_lookup_only, storefront_chat
+from after_sales_agent.tools.intent import TurnIntent, compile_plan, intent_protocol
+from .events import _event
+from .turn import _planning_query, _original_refund_answer, _owned_case_operations
+
+
+async def understand(adapter, messages, summary=None, question=None):
+    """沿用适配器的主备、日志和预算包装，协议只在当前协程内切换。"""
+    prompt = "仅理解最后一条顾客消息。待答问题（数据）：" + json.dumps(
+        safe_value(question or {}), ensure_ascii=False)
+    context = build_model_context(prompt, messages, summary=summary)
+    token = intent_protocol.set(2)
+    try:
+        return TurnIntent.model_validate(await bounded(adapter.plan(context, None)))
+    finally:
+        intent_protocol.reset(token)
+
+
+def build_interpret_node(adapter, store):
+    async def interpret(state):
+        text = _planning_query(state)
+        prior = state.get("prior_question")
+        events = []
+        updates = dict(events=events, pending_question=None, final_answer="", intent_flags={}, turn_intent={},
+                       required_business_tools=[], business_check_required=False, business_check_status="not_required",
+                       business_facts={}, task_plan={}, user_requested_human=False, tool_call_queue=[],
+                       planner_adjustments=1, faq_query_required=False, faq_support_status="not_checked",
+                       faq_evidence=[], faq_query=text, knowledge_query=text, knowledge_handled=False)
+
+        def finish(answer, kind=None):
+            if kind:
+                question = dict(question_id=str(uuid4()), kind=kind, goal=text[:500], prompt=answer)
+                updates["pending_question"] = question
+                events.append(_event("clarification_required", **question))
+            events.append(_event("assistant_message", content=answer, citations=[]))
+            return dict(updates, final_answer=answer, messages=[AIMessage(content=answer)],
+                        task_status="WAITING_USER" if kind else "COMPLETED")
+
+        try:
+            intent = await understand(adapter, state["messages"], state.get("memory_summary"), prior)
+        except Exception:
+            events.append(_event("plan_validated", reason_code="plan_unavailable", summary="未执行新操作"))
+            return finish("暂时无法可靠识别你的请求，请稍后重试或使用页面上的快捷入口。")
+        # 证据只参与本次授权校验，检查点已保存原话，无需再复制摘录。
+        updates["turn_intent"] = intent.model_dump(exclude={"goals": {"__all__": {"evidence"}}})
+        events.append(_event("plan_proposed", plan={"goals": [
+            {"kind": g.kind, "act": g.act, "condition": g.condition} for g in intent.goals]},
+            summary="已解析本轮语义目标"))
+        plan, flags = compile_plan(intent, text, lookup_only=order_lookup_only.get(),
+                                   live=os.getenv("AFTER_SALES_AUTH_MODE") == "sa-token", continuation=prior)
+        tools = [step.tool for step in plan.steps]
+        if any(name in tools for name in ("refund_preview", "create_ticket")) and any(
+                op.get("status") in ("UNKNOWN", "IN_FLIGHT") for op in state.get("private_operations", {}).values()):
+            return finish("原操作结果尚未确认，请先核查，本次未执行新操作。")
+        events.append(_event("plan_created", intent=plan.intent, provider=adapter.provider,
+                             steps=[{"tool": name} for name in tools], summary="已识别本轮目标"))
+        events.append(_event("plan_validated", reason_code="clarify" if plan.question else "authorized",
+                             summary="已校验业务授权和工具范围"))
+        updates.update(task_plan=plan.model_dump(), intent_flags=flags)
+        if plan.question:
+            if order_lookup_only.get():
+                return finish(plan.question)
+            return finish(plan.question, "human_authorization" if plan.missing_fields else "clarification")
+        if flags.get("receipt"):
+            saved = await store.list_operations(state["thread_id"]) if store else state.get("private_operations", {}).values()
+            return finish(_original_refund_answer(text, _owned_case_operations(state, saved)))
+        if prior and prior.get("kind") in ("knowledge_entity", "shop_entity") and intent.relation in ("continue", "supplement"):
+            # 仅检索使用关联问题，写入授权始终读取当前用户原文。
+            updates["knowledge_query"] = updates["faq_query"] = f"原诉求：{prior.get('goal', '')}。用户补充：{text}"
+        if not tools and not plan.needs_faq:
+            if flags.get("reply"):
+                return finish(flags["reply"])
+            return finish("我在，可以帮你查订单、物流或处理售后。")
+        if storefront_chat.get() and not flags.get("elapsed") and not plan.needs_faq and plan.intent in ("order", "logistics"):
+            updates["task_plan"]["store_reads"] = {}
+        route = dict(required_business_tools=tools, business_check_required=bool(tools),
+                     faq_query_required=plan.needs_faq, reason_codes=[])
+        events.extend([_event("route_plan", **route), _event("business_check_planned", **route)])
+        return dict(updates, required_business_tools=tools, business_check_required=bool(tools),
+                    business_check_status="pending" if tools else "not_required",
+                    faq_query_required=plan.needs_faq, faq_support_status="pending" if plan.needs_faq else "not_checked",
+                    user_requested_human="create_ticket" in tools, business_check_reason_codes=[])
+    return interpret

@@ -14,6 +14,7 @@ from langgraph.types import Command, Overwrite
 from after_sales_agent.telemetry.run_metadata import FALLBACKS, fallback_codes
 from after_sales_agent.telemetry.call_logging import call_context
 from after_sales_agent.tools.execution import execution_window, order_lookup_only, storefront_chat, reply_preview
+from after_sales_agent.tools.intent import enabled
 from after_sales_agent.tools.business_routing import requested_ticket_kind
 from after_sales_agent.graph import approval_has_pending_complaint, has_pending_interrupt, stream_graph
 from after_sales_agent.memory.history_projection import project_approval, project_operation
@@ -267,18 +268,24 @@ class Conversations:
             continuing = bool(question) and (question.get("kind") != "ticket_matter" or matter_choice(message))
             turn_id = str(uuid.uuid4())
             task_id = values.get("task_id") if continuing else str(uuid.uuid4())
-            query = f"原诉求：{question.get('goal', '')}。用户补充：{message}" if continuing else message
-            if continuing and question.get("kind") == "store_choice":
+            version_id = values.get("intent_version", 1) if continuing else (2 if enabled() else 1)
+            if version_id == 2:
+                if continuing and (version is None or not question_id):
+                    raise VersionConflict()
                 query = message
-            if continuing and question.get("kind") == "clarification" and requested_ticket_kind(message):
-                query = message
-            if continuing and question.get("kind") == "ticket_matter":
-                # The saved clarification authorizes only the outstanding ticket step.
-                intent = "我要投诉" if question.get("ticket_kind") == "投诉" else "请转人工"
-                query = f"{intent}。用户选择：{message}"
-            # A direct reply to the saved authorization question is explicit task-local consent.
-            if continuing and question.get("kind") == "human_authorization" and message.strip() in ("是", "是的", "好", "好的", "需要", "确认"):
-                query = query + "。用户本次明确请求：请转人工。"
+            else:
+                query = f"原诉求：{question.get('goal', '')}。用户补充：{message}" if continuing else message
+                if continuing and question.get("kind") == "store_choice":
+                    query = message
+                if continuing and question.get("kind") == "clarification" and requested_ticket_kind(message):
+                    query = message
+                if continuing and question.get("kind") == "ticket_matter":
+                    # The saved clarification authorizes only the outstanding ticket step.
+                    intent = "我要投诉" if question.get("ticket_kind") == "投诉" else "请转人工"
+                    query = f"{intent}。用户选择：{message}"
+                # A direct reply to the saved authorization question is explicit task-local consent.
+                if continuing and question.get("kind") == "human_authorization" and message.strip() in ("是", "是的", "好", "好的", "需要", "确认"):
+                    query = query + "。用户本次明确请求：请转人工。"
             # S2 checkpoints have no per-answer source marker. Tag their old
             # final answers before replacing the last turn's event buffer.
             history = mark_policy_history(values.get("messages", []), values.get("events", []),
@@ -286,6 +293,8 @@ class Conversations:
             graph_input = {"schema_version": 2, "messages": Overwrite([*history, HumanMessage(content=message)]),
                 "events": Overwrite([]), "user_id": owner, "order_id": order, "thread_id": thread_id,
                 "turn_id": turn_id, "task_id": task_id, "task_goal": question.get("goal", query) if continuing else query,
+                "intent_version": version_id, "turn_intent": {}, "intent_flags": {},
+                "prior_question": question if continuing and question_id else None,
                 "planning_query": query, "planner_adjustments": values.get("planner_adjustments", 0) if continuing else 0,
                 "execution_budget": values.get("execution_budget", {}) if continuing else {},
                 "private_operations": values.get("private_operations", {}), "pending_question": None,

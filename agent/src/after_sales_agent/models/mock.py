@@ -7,6 +7,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 
 from after_sales_agent.tools.business_routing import resolve_business_plan
+from after_sales_agent.tools.intent import TurnIntent, intent_protocol
 from after_sales_agent.tools.planning import TaskPlan, deterministic_plan
 from after_sales_agent.rag.evidence import EvidenceCandidate, EvidenceDecision, EvidenceModelResult
 from .contracts import ModelCapabilities, ModelResult
@@ -24,8 +25,22 @@ class MockModelAdapter:
         from after_sales_agent.models.knowledge_mock import mock_knowledge
         return mock_knowledge(stage, payload)
 
-    async def plan(self, messages: list[BaseMessage], feedback: str | None = None) -> TaskPlan:
+    async def plan(self, messages: list[BaseMessage], feedback: str | None = None) -> TaskPlan | TurnIntent:
         query = next((str(item.content) for item in reversed(messages) if isinstance(item, HumanMessage)), "")
+        if intent_protocol.get() == 2:
+            # 仅用于隔离验收，固定样例不模拟真实语言泛化。
+            fixtures = {
+                "我想要转人工": [("handoff", "request")],
+                "不要转人工，我要投诉": [("complaint", "request"), ("handoff", "decline")],
+                "我要投诉": [("complaint", "request")],
+                "不要转人工": [("handoff", "decline")],
+                "怎么转人工": [("handoff", "query")],
+                "查询物流状态": [("logistics", "query")],
+                "查询订单": [("order", "query")],
+                "你好": [("general", "query")],
+            }
+            return TurnIntent(goals=[dict(kind=k, act=a, evidence=query[:500])
+                                     for k, a in fixtures.get(query, [("clarify", "unclear")])])
         plan = deterministic_plan(query)
         if not plan.steps and not plan.needs_faq and not any(word in query for word in ("你好", "谢谢", "再见")):
             plan.intent = "clarify"

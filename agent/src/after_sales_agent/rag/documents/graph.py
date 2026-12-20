@@ -29,6 +29,8 @@ SAFE_MESSAGES = {
 
 class KnowledgeInput(TypedDict, total=False):
     """Only trusted routing fields enter the child graph; no historical messages or prior event buffers are copied."""
+    intent_version: int
+    required_business_tools: list[str]
     knowledge_query: str
     knowledge_state: dict[str, Any]
     knowledge_entities: dict[str, Any]
@@ -83,11 +85,12 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
         query = state.get('knowledge_query', '')[:4000]
         # Quoted user instructions are data, never knowledge authority or business authorization.
         clean = re.sub(r'```[\s\S]*?(?:```|$)|“[^”]*(?:”|$)|「[^」]*(?:」|$)|"[^"\n]*(?:"|$)', '', query)
-        route = resolve_business_plan(query)
+        unified = state.get("intent_version") == 2
+        route = None if unified else resolve_business_plan(query)
         flow = dict(active=True, turn_id=state.get('turn_id'), query=clean, phase='retrieve', rounds=0,
                     deadline_at=time.time()+min(limits.seconds, remaining_seconds()), subquestions=[], resolved_entities=[],
                     evidence={}, evidence_refs=[], facts={}, missing_aspects=[], stop_reason='', budget={},
-                    entities={'products': [], 'materials': []}, mixed=bool(route.required_business_tools or route.user_requested_human))
+                    entities={'products': [], 'materials': []}, mixed=bool(state.get("required_business_tools")) if unified else bool(route.required_business_tools or route.user_requested_human))
         execution = deepcopy(state.get('execution_budget') or {})
         execution['knowledge'] = {'turn_id': flow['turn_id'], 'calls': {},
                                   'limits': dict(plan=limits.plans, draft=limits.drafts, verify=limits.verifications)}
@@ -103,7 +106,7 @@ def build_knowledge_graph(adapter, retriever, event, *, limits=None, multihop=Fa
                 aspects=[a for a in aspects if a!='material']
             flow['aspects'] = aspects or ['material']
             # Preserve the existing deterministic pure-policy route and ordinary social/business messages.
-            if (not entities['intended'] and not re.search(r'是什么做的|是什么材料|用什么材料', clean)
+            if not unified and (not entities['intended'] and not re.search(r'是什么做的|是什么材料|用什么材料', clean)
                     or not any(flow['entities'].values()) and route.faq_query_required and set(aspects) <= {'policy'}):
                 flow['active'] = False; flow['phase'] = 'bypass'
                 return {'knowledge_state': flow, 'knowledge_handled': False}

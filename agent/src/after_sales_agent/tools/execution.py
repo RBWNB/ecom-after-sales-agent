@@ -102,9 +102,26 @@ async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, A
                   store: Any = None) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     if order_lookup_only.get() and spec.name not in {"query_order", "query_logistics"}:
         return failure("operation_blocked"), {}, []
-    if storefront_resume.get() and spec.name not in {"submit_refund", "cancel_refund", "query_order", "query_logistics"}:
+    ticket_allowed = False
+    if state.get("intent_version") == 2 and spec.name in ("create_ticket", "ticket_context"):
+        from .intent import ticket_permission
+        flags = state.get("intent_flags", {})
+        raw = next((str(m.content) for m in reversed(state.get("messages", [])) if isinstance(m, HumanMessage)), "")
+        kind, reception = ticket_permission(raw, state.get("prior_question"))
+        ticket_allowed = (bool(kind and reception) and flags.get("ticket_kind") == kind
+                          and flags.get("reception") == reception and "create_ticket" in state.get("required_business_tools", [])
+                          and (spec.name == "ticket_context" or (payload.get("issue_type") == kind
+                               and payload.get("reception") == reception and payload.get("order_id") == state.get("order_id"))))
+        if not ticket_allowed:
+            return failure("human_request_not_authorized"), {}, []
+        if flags.get("depends_on"):
+            from after_sales_agent.graph.turn import _current_turn_tool_results
+            result = _current_turn_tool_results(state.get("messages", [])).get(flags["depends_on"], {})
+            if result.get("ok") is not False or result.get("outcome_unknown"):
+                return failure("human_condition_not_met"), {}, []
+    if storefront_resume.get() and not ticket_allowed and spec.name not in {"submit_refund", "cancel_refund", "query_order", "query_logistics"}:
         return failure("operation_blocked"), {}, []
-    if storefront_chat.get() and spec.name not in {"query_order", "query_logistics", "refund_preview"}:
+    if storefront_chat.get() and not ticket_allowed and spec.name not in {"query_order", "query_logistics", "refund_preview"}:
         return failure("operation_blocked"), {}, []
     if spec.authorization in ("refund_intent", "explicit_human_request"):
         # Re-evaluate the user text at dispatch, including old checkpoints.
@@ -112,7 +129,7 @@ async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, A
             state.get("messages", [])) if isinstance(m, HumanMessage)), "")
         if spec.authorization == "refund_intent" and not user_requested_refund_check(query):
             return failure("refund_request_not_authorized"), {}, []
-        if spec.authorization == "explicit_human_request" and not user_requested_human(query):
+        if spec.authorization == "explicit_human_request" and not ticket_allowed and not user_requested_human(query):
             return failure("human_request_not_authorized"), {}, []
     if spec.authorization == "hitl_cancel" and state.get("approval_decision", {}).get("action") != "cancel":
         return failure("cancel_not_authorized"), {}, []

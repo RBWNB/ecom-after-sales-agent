@@ -39,6 +39,20 @@ async function ask(page, label, expectedText) {
   if (expectedText) assert.match(await reply.innerText(), expectedText)
   await page.waitForFunction(() => !document.querySelector('.composer [role=status]'))
 }
+async function verifyIntent(browser) {
+  const buyer = await browser.newPage({viewport:{width:390,height:844}})
+  await signIn(buyer)
+  await buyer.locator('.order-card').filter({hasText:'耳机'}).getByRole('button').click()
+  const cancel = buyer.getByRole('button',{name:'取消等待',exact:true})
+  await cancel.click()
+  await cancel.waitFor({state:'hidden'})
+  await buyer.getByLabel('咨询内容').fill('我想要转人工')
+  await buyer.getByRole('button',{name:'发送消息',exact:true}).click()
+  await cancel.waitFor()
+  await buyer.reload()
+  await cancel.waitFor()
+}
+
 async function verifyReception(browser) {
   const buyer = await browser.newPage({viewport:{width:390,height:844}})
   const staff = await browser.newPage({viewport:{width:1157,height:795}})
@@ -487,6 +501,7 @@ async function verifyShipping(browser, id) {
 async function main() {
   const browser = await chromium.launch({executablePath:process.env.S6_CHROMIUM_EXECUTABLE})
   try {
+    if (process.argv[2] === 'intent') return await verifyIntent(browser)
     if (process.argv[2] === 'shipping') return await verifyShipping(browser, process.argv[3])
     if (process.argv[2] === 'attachments') return await verifyAttachments(browser)
     if (process.argv[2] === 'joint') return await verifyJoint(browser)

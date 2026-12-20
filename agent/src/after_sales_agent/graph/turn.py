@@ -138,7 +138,8 @@ def _planning_query(state: AgentState) -> str:
 def approval_has_pending_complaint(state: AgentState) -> bool:
     """Expose the queued complaint on a refund approval without granting authority."""
     return ("create_ticket" in state.get("required_business_tools", ())
-            and requested_ticket_kind(_planning_query(state)) == "投诉")
+            and (state.get("intent_flags", {}).get("ticket_kind") if state.get("intent_version") == 2
+                 else requested_ticket_kind(_planning_query(state))) == "投诉")
 
 
 def _owned_case_operations(state: AgentState, operations):
@@ -255,5 +256,7 @@ def _result_summary(name: str, result: dict[str, Any]) -> str:
         content += f"当前状态：{status}。" if status else "状态未返回，需核对。"
         if status in ("待处理", "PENDING"):
             content += "坐席待受理，后续核查仍为待办。"
+        content += {"WAITING": "已申请人工服务，正在排队。", "ACTIVE": "坐席已接入。",
+                    "UNVERIFIED": "接待状态待核实。"}.get(result.get("reception_status"), "")
         return content
     return "工具执行完成"

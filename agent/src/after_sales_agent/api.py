@@ -413,13 +413,21 @@ async def search_shop_documents(request: ShopDocumentQuery):
 @app.post("/agent/chat/stream")
 async def chat_stream(request: ChatRequest):
     runtime = getattr(app.state, "acceptance_runtime", None)
-    from after_sales_agent.tools.business_routing import resolve_business_plan
-    store_question = (os.getenv('STOREFRONT_DOCUMENT_RAG') != 'true'
-                      and os.getenv('KNOWLEDGE_QUERY_MODE')=='store-live' and app.state.knowledge is not None
-                      and not resolve_business_plan(request.message).required_business_tools
-                      and not any(action in request.message for action in ('提交退款','帮我退款','发起退款','转人工','帮我投诉')))
-    if request.order_lookup_only and (not request.thread_id or not (store_question or is_direct_fact_lookup(request.message))):
-        raise HTTPException(422, "当前可查询订单或物流")
+    if request.order_lookup_only:
+        from after_sales_agent.tools.intent import enabled, ticket_permission
+        from after_sales_agent.tools.business_routing import resolve_business_plan, user_requested_refund_check
+        if enabled():
+            # 保留明确越权请求的 422，其他表达只由统一规划判断。派发层始终只读。
+            allowed = not (ticket_permission(request.message)[0] or user_requested_refund_check(request.message))
+        else:
+            store_question = (os.getenv("STOREFRONT_DOCUMENT_RAG") != "true"
+                              and os.getenv("KNOWLEDGE_QUERY_MODE") == "store-live" and app.state.knowledge is not None
+                              and not resolve_business_plan(request.message).required_business_tools
+                              and not any(action in request.message for action in
+                                          ("提交退款", "帮我退款", "发起退款", "转人工", "帮我投诉")))
+            allowed = store_question or is_direct_fact_lookup(request.message)
+        if not request.thread_id or not allowed:
+            raise HTTPException(422, "当前可查询订单或物流")
     if request.storefront_chat and not request.thread_id:
         raise HTTPException(422, "请选择订单会话")
     scope = storefront_chat.set(request.storefront_chat)

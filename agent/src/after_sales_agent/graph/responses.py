@@ -126,12 +126,13 @@ def build_responses_nodes(adapter):
                 }
             return {"messages": [AIMessage(content=content)], "final_answer": content,
                     "task_status": "COMPLETED", "events": [*events, reply]}
-        conclusion = followup_policy_response(state, citations, faq_status)
+        unified = state.get("intent_version") == 2
+        conclusion = None if unified else followup_policy_response(state, citations, faq_status)
         if not conclusion and current_status == "not_required":
             conclusion = (deterministic_policy_conclusion(state, citations, faq_status)
                           or pure_policy_answer(state, citations, faq_status))
         if (current_status == "completed" and not state.get("faq_query_required")
-                and asks_logistics_elapsed_days(_planning_query(state))):
+                and (state["intent_flags"].get("elapsed") if unified else asks_logistics_elapsed_days(_planning_query(state)))):
             logistics = current_results.get("query_logistics", {})
             days = logistics.get("stalled_days")
             order = current_results.get("query_order", {})
@@ -142,8 +143,10 @@ def build_responses_nodes(adapter):
                               "这项天数从末次物流更新起算，不能登记为从付款起经过的天数。")
         if (not conclusion and current_status == "completed" and not state.get("faq_query_required")
                 and not state.get("tool_call_queue") and not state.get("pending_approval")
-                and is_direct_fact_lookup(_planning_query(state))):
+                and (unified or is_direct_fact_lookup(_planning_query(state)))):
             conclusion = _direct_fact_answer(state.get("order_id"), current_results)
+        if unified and not conclusion and current_status == "completed" and not state.get("faq_query_required"):
+            conclusion = deterministic_answer(state)
         if conclusion:
             # scoped_node still performs Java's final source admission before
             # either the answer or the corresponding history can be published.

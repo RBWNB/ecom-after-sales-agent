@@ -46,7 +46,7 @@ public final class TicketPayloads {
     public record Draft(String customerId, String orderId, String issueType, String priority,
                         String customerGoal, String contextSnapshot, String idempotencyKey,
                         String requestHash, String agentThreadId, String matterId,
-                        String matterAction, String turnId, String refundId) {}
+                        String matterAction, String turnId, String refundId, String reception) {}
 
     public Draft draft(Map<String, Object> request) {
         requireCustomer(request);
@@ -66,11 +66,20 @@ public final class TicketPayloads {
         String priority = "COMPLAINT".equals(type) || goal.contains("投诉") ? "HIGH" : "NORMAL";
         boolean matterRequest = request.get("matter_id") != null || request.get("matter_action") != null
                 || request.get("context_snapshot") != null;
+        // 旧请求保留原摘要。新版必须明确接待策略，不能再用目标文本推断。
+        String reception = null;
+        if (request.containsKey("intent_version") || request.containsKey("reception")) {
+            reception = required(request.get("reception"), 16, "接待方式");
+            if (!Integer.valueOf(2).equals(request.get("intent_version")) || !matterRequest || orderId == null
+                    || !("QUEUE".equals(reception) || "REGISTER_ONLY".equals(reception) && "COMPLAINT".equals(type))) {
+                throw new IllegalArgumentException("接待方式无效");
+            }
+        }
         if (!matterRequest) {
             String snapshot = encode(legacySnapshot(request));
             return new Draft(customerId, orderId, type, priority, goal, snapshot, key,
                     digest(customerId, orderId, type, priority, goal, snapshot, threadId),
-                    threadId, null, null, null, null);
+                    threadId, null, null, null, null, null);
         }
         threadId = required(threadId, 80, "会话 ID");
         String matterId = matterId(request.get("matter_id"));
@@ -84,8 +93,9 @@ public final class TicketPayloads {
         String requestHash = refundId == null
                 ? digest(customerId, orderId, type, priority, goal, snapshot, threadId, matterId, action, turnId)
                 : digest(customerId, orderId, type, priority, goal, snapshot, threadId, matterId, action, turnId, refundId);
+        if (reception != null) requestHash = digest(requestHash, "v2", reception);
         return new Draft(customerId, orderId, type, priority, goal, snapshot, key,
-                requestHash, threadId, matterId, action, turnId, refundId);
+                requestHash, threadId, matterId, action, turnId, refundId, reception);
     }
 
     public static String contextThread(Map<String, Object> request) {

@@ -37,6 +37,7 @@ from .documents import build_document_node
 from .events import _event
 from .faq import build_faq_nodes
 from .operations import build_operations_nodes
+from .interpret import build_interpret_node
 from .planning import build_planning_nodes
 from .refunds import build_refunds_nodes
 from .responses import build_responses_nodes
@@ -105,6 +106,7 @@ def build_graph(
         return run
 
     graph = StateGraph(AgentState)
+    graph.add_node("interpret", scoped_node("interpret", build_interpret_node(adapter, session_store)))
     graph.add_node("memory", scoped_node("memory", memory_node))
     graph.add_node("replan", scoped_node("replan", replan_node))
     graph.add_node("route_plan", scoped_node("route_plan", route_plan_node))
@@ -119,6 +121,8 @@ def build_graph(
     graph.add_node("cancel_refund", scoped_node("cancel_refund", cancel_refund_node))
     def first_node(state):
         if state.get("staff_refund_confirmation"): return "approval"
+        if state.get("intent_version") == 2:
+            return "memory"
         from after_sales_agent.tools.business_routing import user_requested_refund_check
         if storefront_chat.get():
             query = _planning_query(state)
@@ -173,14 +177,15 @@ def build_graph(
         fallback = "store_question" if adapter.provider == "mock" else "store_chat"
         graph.add_node("store_documents", store_documents)
         starts["store_documents"] = "store_documents"
-        graph.add_conditional_edges("store_documents", lambda state: END if state["knowledge_handled"] else fallback,
-                                    {END: END, fallback: fallback})
+        graph.add_conditional_edges("store_documents", lambda state: END if state["knowledge_handled"] else
+                                    "business_guard" if state.get("intent_version") == 2 else fallback,
+                                    {END: END, fallback: fallback, "business_guard": "business_guard"})
     if shop_retriever:
         from after_sales_agent.rag.shop_rag import ShopClarification
         from after_sales_agent.rag.shop_rag import answer as shop_answer
         async def shop_node(state):
             try:
-                query = _planning_query(state)
+                query = state["knowledge_query"] if state.get("intent_version") == 2 else _planning_query(state)
                 turn = _current_turn_messages(state.get("messages", []))
                 reply = turn[0].content if turn and query != turn[0].content and query.startswith("原诉求：") else None
                 text,cards=await shop_answer(shop_retriever,query,state["user_id"],state["order_id"],entity_reply=reply)
@@ -193,24 +198,68 @@ def build_graph(
                         _event("assistant_message",content=prompt)]}
             except Exception:
                 text,cards="本次未能完成资料查询，请稍后再试或联系人工客服。",[]
+            if state.get("intent_version") == 2 and state.get("required_business_tools"):
+                return {"events":[_event("assistant_message",content=text,citations=cards)],
+                        "faq_query_required":False, "faq_support_status":"not_checked"}
             return {"events":[_event("assistant_message",content=text,citations=cards)],
                     "messages":[AIMessage(content=text)],"final_answer":text,"task_status":"COMPLETED"}
         graph.add_node("shop_knowledge",shop_node)
         starts["shop_knowledge"]="shop_knowledge"
-        graph.add_edge("shop_knowledge",END)
+        graph.add_conditional_edges("shop_knowledge", lambda s: "business_guard"
+            if s.get("intent_version") == 2 and s.get("required_business_tools") and not s.get("pending_question")
+            else END, {END: END, "business_guard": "business_guard"})
     graph.add_conditional_edges(START,first_node,starts)
+    legacy_start = "knowledge_input" if answers else "knowledge" if knowledge_retriever is not None else "route_plan"
+    graph.add_conditional_edges("memory", lambda s: "interpret" if s.get("intent_version") == 2 else legacy_start,
+                                {node: node for node in ("interpret", legacy_start)})
+    def after_interpret(state):
+        if state.get("final_answer"):
+            return END
+        if not state.get("faq_query_required"):
+            return "business_guard"
+        if storefront_chat.get() or order_lookup_only.get():
+            if shop_retriever:
+                return "shop_knowledge"
+            if shop_documents is not None:
+                return "store_documents"
+            return "shop_unavailable"
+        return legacy_start if knowledge_retriever is not None else "search_faq"
+
+    async def unavailable(state):
+        text = "本次没有可核验的店铺资料。"
+        mixed = bool(state.get("required_business_tools"))
+        return {"events": [_event("assistant_message", content=text, citations=[])],
+                "final_answer": "" if mixed else text, "faq_query_required": False,
+                "faq_support_status": "not_checked", "messages": [] if mixed else [AIMessage(content=text)]}
+
+    graph.add_node("shop_unavailable", unavailable)
+    graph.add_conditional_edges("shop_unavailable", lambda s: END if s.get("final_answer") else "business_guard",
+                                {END: END, "business_guard": "business_guard"})
+    targets = {END, "business_guard", "search_faq", "shop_unavailable"}
+    if knowledge_retriever is not None:
+        targets.add(legacy_start)
+    targets.update(set(starts) & {"shop_knowledge", "store_documents"})
+    graph.add_conditional_edges("interpret", after_interpret, {node: node for node in targets})
     if knowledge_retriever is not None:
         if answers:
-            async def knowledge_input(state): return {'knowledge_query':_planning_query(state)}
+            async def knowledge_input(state):
+                return {"knowledge_query": state["knowledge_query"] if state.get("intent_version") == 2
+                        else _planning_query(state)}
             graph.add_node('knowledge_input',knowledge_input)
             graph.add_node('knowledge',build_knowledge_graph(adapter,knowledge_retriever,_event,multihop=hops))
-            graph.add_edge('memory','knowledge_input');graph.add_edge('knowledge_input','knowledge')
+            graph.add_edge('knowledge_input','knowledge')
         else:
             graph.add_node("knowledge",knowledge_node)
-            graph.add_edge("memory","knowledge")
-        graph.add_conditional_edges("knowledge",lambda state:END if state.get('knowledge_handled') else 'route_plan',{END:END,'route_plan':'route_plan'})
-    else:
-        graph.add_edge("memory", "route_plan")
+
+        def after_knowledge(state):
+            if state.get("knowledge_handled"):
+                return END
+            if state.get("intent_version") != 2:
+                return "route_plan"
+            return "business_guard" if state.get("required_business_tools") and not state.get("faq_query_required") else "search_faq"
+        graph.add_conditional_edges("knowledge", after_knowledge, {name: name for name in
+                                    (END, "route_plan", "business_guard", "search_faq")})
+
     graph.add_conditional_edges(
         "route_plan",
         lambda state: END if state.get("pending_question") else "search_faq" if state.get("faq_query_required") else "business_guard",
