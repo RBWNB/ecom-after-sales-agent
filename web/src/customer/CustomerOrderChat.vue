@@ -1,4 +1,5 @@
 <script setup>
+import PortalSelect from '../PortalSelect.vue'
 import { useAgentTrace } from './useAgentTrace.js'
 import { suggestedDraft } from './serviceGuide.js'
 import ChatComposer from './ChatComposer.vue'
@@ -44,6 +45,10 @@ const flow = useConversations({ storage: null, onLiveEvent(event) {
   return portalFetch(path, { ...options, headers })
 } })
 const { progress, preview, threadId, sessions, sessionCursor, hasMoreHistory, canChat, approval, question, busy, notice, syncError } = flow
+const historyOptions = computed(() => sessions.value.map(session => ({
+  value: session.thread_id,
+  label: (session.title || '新对话') + ' · ' + (session.created_at?.slice(0,10) || '日期未知'),
+})))
 const handoff = useHandoff(props.shopMode ? {role:'CUSTOMER'} : null, threadId, msg => {error.value = msg},
   () => flow.refreshCurrent({quiet:true}), props.order.id)
 const { active: room, live: human, connected, events: humanEvents, pending } = handoff
@@ -315,7 +320,14 @@ onBeforeUnmount(() => {
     </template>
     <template #reply="{line}"><OrderReply :text="line.text" :snapshot="line.snapshot" :order="order" /></template>
     <template #shipment="{ snapshot }"><LogisticsCard :snapshot="snapshot" :address="address" @apply="applyAddress" /></template>
-    <template #history><div v-if="sessions.length > 1 || sessionCursor" class="history-choice"><label>本单历史 <select :value="threadId" @change="emit('choose', order, $event.target.value)"><option v-for="s in sessions" :key="s.thread_id" :value="s.thread_id">{{ s.title }} · {{ s.created_at?.slice(0,10) }}</option></select></label><button v-if="sessionCursor" @click="flow.refreshSessions({append:true})">更多会话</button></div></template>
+    <template #history>
+      <div v-if="sessions.length > 1 || sessionCursor" class="history-choice">
+        本单历史
+        <PortalSelect label="本单历史" :model-value="threadId" :options="historyOptions"
+          @update:model-value="emit('choose', order, $event)"/>
+        <button v-if="sessionCursor" @click="flow.refreshSessions({append:true})">更多会话</button>
+      </div>
+    </template>
     <template #earlier><button v-if="hasMoreHistory" class="secondary" @click="flow.refreshCurrent({append:true})">继续载入记录</button></template>
     <template #after-messages><CustomerRefundForms v-if="threadId" :key="threadId" :thread="threadId" :order="order.id"
       :pending="!!approval" :busy="busy" :latest-event="humanEvents.at(-1)?.seq"

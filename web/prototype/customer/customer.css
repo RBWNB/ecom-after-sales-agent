@@ -211,8 +211,8 @@ input::placeholder, textarea::placeholder { color: var(--night-muted, #6d716e); 
 .refund-preview button + button { margin-left: 6px; }
 .refund-preview button.contact { background: var(--accent); color: var(--night-action, white); }
 .photo-fallback { width: 68px; height: 68px; color: var(--muted); padding: 16px; background: var(--canvas); border-radius: 8px; }
-.history-choice { padding: 4px 12px; font-size: .875rem; }
-.history-choice select { max-width: 66vw; min-height: 44px; }
+.history-choice { display:flex; align-items:center; gap:8px; padding:6px 12px; font-size:.875rem; white-space:nowrap; }
+.history-choice .portal-select { flex:1; min-width:0; }
 .write input { flex: 1; width: 0; border: 0; padding: 10px 0; }
 .quick-actions button:disabled { opacity: .55; }
 .chat-source { margin-top: 6px; font-size: .8125rem; }

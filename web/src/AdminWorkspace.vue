@@ -1,5 +1,6 @@
 <script setup>
 import { vGlide, vRefresh } from './motion.js'
+import PortalSelect from './PortalSelect.vue'
 import ThemeToggle from './ThemeToggle.vue'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ArrowLeft, ChatDotRound, Close, Document, Notebook, Plus, Shop, User } from '@element-plus/icons-vue'
@@ -25,8 +26,14 @@ const page = computed(() => Math.floor(offset.value / PAGE_SIZE) + 1)
 const sheet = ref(null)
 const action = ref('')
 const target = ref(null)
-const selectedShop = ref('')
+const selectedShop = ref(null)
 const shopNames = computed(() => new Map(shops.value.map(shop => [shop.shop_id, shop.display_name])))
+const roleOptions = [{ value: 'CUSTOMER', label: '客户' }, { value: 'AGENT', label: '坐席' }]
+const shopOptions = computed(() => shops.value.map(shop => ({ value: shop.shop_id, label: shop.display_name })))
+const customerOptions = computed(() => [
+  { value: '', label: '建立新档案' },
+  ...unbound.value.map(item => ({ value: item.customer_id, label: item.display_name + ' · ' + item.customer_id })),
+])
 const saving = computed(() => busy.value && action.value !== 'sessions')
 const sessions = ref([])
 const sessionCursor = ref(null)
@@ -34,7 +41,8 @@ const selectedThread = ref(null)
 const messages = ref([])
 const messageSequence = ref(0)
 const hasMoreMessages = ref(false)
-const form = reactive({ role: 'CUSTOMER', username: '', name: '', password: '', customerId: '', shopId: '' })
+const form = reactive({ role: 'CUSTOMER', username: '', name: '', password: '', customerId: '', shopId: null })
+const needsShop = computed(() => form.role === 'AGENT' && props.profile.shop_mode)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -65,7 +73,7 @@ async function openSheet(kind, account = null) {
   error.value = ''
   notice.value = ''
   target.value = account
-  selectedShop.value = account?.shop_id || ''
+  selectedShop.value = account?.shop_id || null
   action.value = kind
   await nextTick()
   sheet.value.showModal()
@@ -76,10 +84,11 @@ function resetSheet() {
   if (action.value === 'sessions') customerGeneration++
   target.value = null
   action.value = ''
-  Object.assign(form, { role: 'CUSTOMER', username: '', name: '', password: '', customerId: '', shopId: '' })
+  Object.assign(form, { role: 'CUSTOMER', username: '', name: '', password: '', customerId: '', shopId: null })
 }
 
 async function createAccount() {
+  if (needsShop.value && !form.shopId) return
   await perform(async () => {
     try {
       await portalRequest('/api/admin/accounts', { method: 'POST', body: {
@@ -107,6 +116,7 @@ async function loadUnbound() {
 function saveAccount() {
   const account = target.value
   const assigning = action.value === 'shop'
+  if (assigning && (!selectedShop.value || selectedShop.value === account.shop_id)) return
   const body = assigning ? { shop_id: selectedShop.value } : { enabled: !account.enabled }
   return perform(async () => {
     const path = '/api/admin/accounts/' + encodeURIComponent(account.id)
@@ -246,38 +256,33 @@ onMounted(() => perform(async () => {
         <p v-if="error" class="conversation-notice error-notice" role="alert">{{ error }}</p>
         <form v-if="action === 'create'" class="portal-create-form" @submit.prevent="createAccount" :aria-busy="busy">
           <fieldset :disabled="busy">
-            <label>角色
-              <select v-model="form.role"><option value="CUSTOMER">客户</option><option value="AGENT">坐席</option></select>
-            </label>
+            <div class="account-choice">角色
+              <PortalSelect v-model="form.role" label="角色" :options="roleOptions" :append-to="sheet" :disabled="busy"/>
+            </div>
             <label>账号 <input v-model="form.username" autocomplete="off" minlength="3" maxlength="64" required></label>
             <label>显示名称 <input v-model="form.name" maxlength="120" required></label>
             <label>初始口令 <input v-model="form.password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required placeholder="至少 12 位"></label>
-            <label v-if="form.role === 'AGENT' && profile.shop_mode">负责店铺
-              <select v-model="form.shopId" required><option value="" disabled>选择店铺</option>
-                <option v-for="shop in shops" :key="shop.shop_id" :value="shop.shop_id">{{ shop.display_name }}</option>
-              </select>
-            </label>
-            <label v-if="form.role === 'CUSTOMER'">客户业务档案
-              <select v-model="form.customerId">
-                <option value="">建立新档案</option>
-                <option v-for="item in unbound" :key="item.customer_id" :value="item.customer_id">{{ item.display_name }} · {{ item.customer_id }}</option>
-              </select>
-            </label>
+            <div v-if="needsShop" class="account-choice">负责店铺
+              <PortalSelect v-model="form.shopId" label="负责店铺" placeholder="选择店铺" :options="shopOptions"
+                :append-to="sheet" :disabled="busy"/>
+            </div>
+            <div v-if="form.role === 'CUSTOMER'" class="account-choice">客户业务档案
+              <PortalSelect v-model="form.customerId" label="客户业务档案" :options="customerOptions"
+                :append-to="sheet" :disabled="busy"/>
+            </div>
           </fieldset>
           <footer>
             <button type="button" class="quiet-button" :disabled="busy" @click="sheet.close()">取消</button>
-            <button class="primary-button" type="submit" :disabled="busy">{{ busy ? '提交中…' : '创建账号' }}</button>
+            <button class="primary-button" type="submit" :disabled="busy || (needsShop && !form.shopId)">{{ busy ? '提交中…' : '创建账号' }}</button>
           </footer>
         </form>
         <form v-else-if="action === 'shop' || action === 'status'" @submit.prevent="saveAccount">
           <p class="target-name">{{ target.display_name }}（{{ target.username }}）</p>
           <template v-if="action === 'shop'">
-            <label>负责店铺
-              <select v-model="selectedShop" required :disabled="busy">
-                <option disabled value="">选择店铺</option>
-                <option v-for="shop in shops" :key="shop.shop_id" :value="shop.shop_id">{{ shop.display_name }}</option>
-              </select>
-            </label>
+            <div class="account-choice">负责店铺
+              <PortalSelect v-model="selectedShop" label="负责店铺" placeholder="选择店铺" :options="shopOptions"
+                :append-to="sheet" :disabled="busy"/>
+            </div>
             <p v-if="target.shop_id" class="card-sub">调店后，进行中的接待将重新排队，正在处理的退款审核也会释放。</p>
           </template>
           <p v-else class="card-sub">{{ target.enabled ? '停用后，该账号将无法登录。' : '启用后，该账号可以重新登录。' }}</p>
@@ -386,7 +391,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .account-sheet::backdrop { background: rgb(24 22 20 / 36%); }
 .sheet-head { position: sticky; top: 0; background: var(--night-panel, white); padding: 12px 0; margin-right: -10px; }
 .account-sheet fieldset { display: grid; gap: 14px; border: 0; min-width: 0; padding: 0; margin: 0; }
-.account-sheet label, .account-sheet select { min-width: 0; }
+.account-sheet label, .account-choice { min-width: 0; }
 .account-sheet footer { margin-top: 16px; }
 .account-sheet footer button { min-width: 82px; font-size: 14px; }
 .danger { color: var(--night-accent, #b22621); border-color: var(--night-accent, #e9b8b4); }

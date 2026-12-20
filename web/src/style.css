@@ -213,9 +213,9 @@ html.dark .sign-in {
 .login-captcha-host #tianai-captcha-parent { margin: auto; }
 @media (max-width: 360px) { .login-captcha-host { padding: 0; } }
 .portal-create-form { display: grid; gap: 13px; }
-.portal-card label { display: grid; gap: 6px; color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
-.portal-card input, .portal-card select { width: 100%; min-height: var(--control-h); padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); color: var(--text-1); font-size: var(--fs-base); font-weight: 400; transition: .15s; }
-.portal-card input:focus, .portal-card select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
+.portal-card :is(label, .account-choice) { display: grid; gap: 6px; color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
+.portal-card input:not(.el-select__input) { width: 100%; min-height: var(--control-h); padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); color: var(--text-1); font-size: var(--fs-base); font-weight: 400; transition: .15s; }
+.portal-card input:not(.el-select__input):focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
 .portal-error, .portal-session-error { color: var(--danger); font-size: var(--fs-sm); }
 .portal-session-error { padding: 12px 24px 0; }
 .portal-card { padding: 20px; }

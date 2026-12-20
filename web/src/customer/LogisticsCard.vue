@@ -1,4 +1,5 @@
 <script setup>
+import PortalSelect from '../PortalSelect.vue'
 import { computed, ref, onBeforeUnmount, watch } from 'vue'
 import { shippingPercent } from './shipping.js'
 import { demoRoutes, stopLabel, trackToStop } from './demo-routes.js'
@@ -11,6 +12,13 @@ const stop = computed(() => props.address?.stop ?? 100)
 const routeKey = computed(() => props.snapshot.simulated
   ? Object.keys(demoRoutes)[parseInt(props.snapshot.order_id.slice(-1),16) % Object.keys(demoRoutes).length]
   : props.snapshot.order_id)
+const stopOptions = computed(() => [82, 91, 100].filter(n => n !== stop.value)
+  .map(n => ({ value: n, label: stopLabel(routeKey.value, n) })))
+function applyAddress() {
+  if (!stopOptions.value.some(item => item.value === selected.value)) return
+  emit('apply', selected.value)
+  editing.value = false
+}
 const route = computed(() => demoRoutes[routeKey.value])
 const track = computed(() => trackToStop(route.value?.track || [],stop.value))
 const labels = { NOT_SHIPPED:'待发货', OUT_FOR_DELIVERY:'派送中', ARRIVED:'已送达', CANCELLED:'配送终止', IN_TRANSIT: '运输中', STALLED: '物流停滞', DELIVERED: '已签收' }
@@ -195,9 +203,10 @@ onBeforeUnmount(stopReplay)
       <p v-if="address.pending">等待本店审核<template v-if="address.requests[0]?.status === 'PENDING'"> · {{ stopLabel(routeKey,address.requests[0].requested_stop) }}</template></p>
       <template v-else-if="address.eligible">
         <button v-if="!editing" class="secondary" @click="editing=true; selected=null">申请改址</button>
-        <form v-else @submit.prevent="emit('apply',selected); editing=false">
-          <label>新收货点<select v-model="selected" required><option disabled :value="null">请选择</option>
-            <option v-for="n in [82,91,100].filter(n=>n!==stop)" :key="n" :value="n">{{ stopLabel(routeKey,n) }}</option></select></label>
+        <form v-else @submit.prevent="applyAddress">
+          <div class="stop-choice">新收货点
+            <PortalSelect v-model="selected" label="新收货点" :options="stopOptions" placeholder="请选择"/>
+          </div>
           <button type="button" class="secondary" @click="editing=false">取消</button>
           <button class="primary-button" :disabled="!selected">提交申请</button>
         </form>
@@ -207,7 +216,7 @@ onBeforeUnmount(stopReplay)
 </template>
 
 <style scoped>
-.destination{padding:12px 14px;border-top:1px solid var(--line);display:grid;gap:8px;font-size:.875rem}.destination button{justify-self:start}.destination form{display:flex;flex-wrap:wrap;gap:6px}.destination label{width:100%}.destination select{margin-left:8px;max-width:90%}
+.destination{padding:12px 14px;border-top:1px solid var(--line);display:grid;gap:8px;font-size:.875rem}.destination button{justify-self:start}.destination form{display:flex;flex-wrap:wrap;gap:6px}.stop-choice{width:100%;min-width:0;display:grid;gap:6px}
 .shipment {width:min(410px,65vw);background:var(--paper,#fff);border:1px solid var(--line);border-radius:3px 14px 14px;overflow:hidden;margin-top:4px}
 .shipment header,.caption,.event,.itinerary,.shipment summary {padding:10px 14px}
 .shipment header,.shipment header span,.caption {display:flex;align-items:center;gap:6px}
