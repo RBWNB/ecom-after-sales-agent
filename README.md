@@ -2,23 +2,34 @@
 
 > 基于大语言模型与 LangGraph 的电商售后客服系统：AI 负责理解诉求、检索政策、编排工具，业务规则和数据安全由 Java 服务端把关，退款等关键操作必须经用户确认后才执行。
 
+![v1.4.0](https://img.shields.io/badge/release-v1.4.0-blue)
 ![Java 21](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-6DB33F?logo=springboot&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.143-009688?logo=fastapi&logoColor=white)
 ![LangGraph](https://img.shields.io/badge/LangGraph-1.2-1C3C3C)
-![Vue](https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs&logoColor=white)
+![Vue](https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs&logoColor=white)
+![Element Plus](https://img.shields.io/badge/Element%20Plus-2.14-409EFF?logo=element&logoColor=white)
 ![MySQL](https://img.shields.io/badge/MySQL-8.4-4479A1?logo=mysql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-7.4-DC382D?logo=redis&logoColor=white)
+![Chroma](https://img.shields.io/badge/Chroma-1.5-FF6F61)
+![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+
+## 目录
+
+[项目简介](#项目简介) · [功能特性](#功能特性) · [系统架构](#系统架构) · [技术栈](#技术栈) · [本地启动](#本地启动) · [测试与验证](#测试与验证) · [文档知识能力](#文档知识能力) · [目录结构](#目录结构) · [常见问题](#常见问题) · [版本历史](#版本历史) · [更多文档](#更多文档) · [说明](#说明) · [V22](#v22-升级) / [V23 升级](#v23-升级)
 
 ## 项目简介
 
 这是一个模拟完整电商售后场景的项目：客户在聊天窗口里说"快递没收到，帮我退款并投诉"，系统会查询订单和物流、检索售后政策并给出带引用的回答，符合退款条件时生成退款草稿，等客户明确确认后才真正提交；客户明确要求投诉或转人工时，系统创建工单或进入人工排队，由坐席领取后实时聊天。
 
-系统由三个服务组成：Vue 前端、Java 业务服务、Python 智能体，MySQL、Chroma 和 Redis 由 Docker Compose 提供。默认使用 Mock 模型，不需要任何 API Key 就能离线跑通全部流程。所有订单、物流、退款均为合成演示数据，不接真实支付和物流。
+系统由三个服务组成：Vue 前端、Java 业务服务、Python 智能体，MySQL、Chroma 和 Redis 由 Docker Compose 提供。仓库按 Monorepo（单仓库多模块）组织，三个业务模块各自独立开发运行，共享 `infra/` 中的跨服务凭据与基础设施配置。默认使用 Mock 模型，不需要任何 API Key 就能离线跑通全部流程。所有订单、物流、退款均为合成演示数据，不接真实支付和物流。
 
 ## 功能特性
 
 **客户端**
 
+- 商城与购物车：浏览商品、加入购物车、模拟结算下单（合成演示，不接真实支付）
 - 「我的订单」：按订单进入对应店铺客服，物流轨迹卡片、可读订单号一目了然，离开后可从「客服消息」恢复会话
 - 多轮对话与订单 / 物流查询，会话历史刷新和重启后可恢复
 - FAQ 政策问答：RAG 检索 + 证据支持度分级 + 原文引用
@@ -27,24 +38,22 @@
 - 明确投诉自动建单，支持"退款并投诉"组合诉求，确认后返回双回执
 - 会话内申请转人工，同店坐席共享等待队列；聊天中可发送一张私有照片（JPEG / PNG / WebP，≤5 MiB），接入的坐席可见，图片不进入模型
 - 个人头像、商品主图展示；退款确认卡置顶带阶段进度，关键操作不会被消息流刷走
-- 登录滑块拼图验证；暖纸色视觉与新标识，移动端窄屏与无障碍细节修正
+- 登录滑块拼图验证；暖纸色视觉与新标识，明暗主题跨端记忆，移动端窄屏与无障碍细节修正
 
 **坐席端**
 
-接待用于和顾客实时沟通。结束接待后可进入关联工单，核对建单交接和补充记录，再填写处理结果。办结工单不会自动发消息或批准退款。退款和改址分别在对应审核页处理。
-
-在处理中的工单点击「AI 辅写」会读取当前坐席可见的工单快照，生成回复草稿和内部核查要点。Mock 显示模拟模板，Qwen 或 failover 模式会把筛选后的交接文本发送到配置的模型服务，可能计费。建议只填空白字段，须核实实际结果。工单间切换保留本页草稿，刷新后不保留。
-
 - 坐席归属店铺，共享本店工单与人工等待队列；领取会话后与客户双向文字聊天，可查看客户发来的照片
-- 人工退款表单：接待中代客发送 / 撤回退款表单，顾客在原会话确认，金额仍由服务端计算
-- 统一退款审核：人工表单与 AI 渠道的申请进入同一队列，可领取、通过、驳回、退回补充，批准前复验规则与事实
-- 「本店商品」维护商品主图；账号头像编辑；结束接待后客户可继续 AI 咨询
+- 接待关联订单上下文与公开交接轨迹；结束接待后可进入关联工单，核对建单交接和补充记录、填写处理结果；办结工单不会自动发消息或批准退款，客户可继续 AI 咨询
+- 人工退款表单：接待中代客发送 / 撤回退款表单，顾客在原会话确认，金额仍由服务端计算；系统会向坐席建议退款动作
+- 统一退款审核：人工表单与 AI 渠道的申请进入同一队列，可领取、通过、驳回、退回补充，批准前复验规则与事实；改址在独立审核页处理
+- 工单「AI 辅写」：读取当前坐席可见的工单快照，生成回复草稿和内部核查要点，建议只填空白字段并核实实际结果；Mock 显示模拟模板，真实模式会把筛选后的交接文本发送到配置的模型服务，可能计费；草稿在工单间切换保留，刷新后不保留
+- 「本店商品」维护商品主图；「本店语料」维护问答与文档；账号头像编辑
 
 **管理端**
 
 - 客户 / 坐席账号管理（Sa-Token 登录，角色隔离），创建坐席时指定店铺、可随时调店
 - 跨用户对话记录分页查阅，每次查阅写入审计
-- 日志中心：登录、业务操作、智能体运行、模型调用四类日志分页查询，运行可关联调用明细与公开执行事件，读取留审计
+- 日志中心：登录、业务操作、智能体运行、模型调用四类日志分页查询，运行可关联调用明细与公开执行事件，读取留审计；新增日志诊断、按条件导出与智能体运行时间线，客户端 / 工具 / 故障转移元数据脱敏入库
 - 文档知识库：TXT / MD / DOCX / PDF 上传、禁网容器解析与预览确认、父子分块整版发布、版本管理与逻辑删除
 - FAQ 知识库维护：新增、查看、删除，向量索引增量同步与失败重试
 - 接口文档：Springdoc OpenAPI UI，登录后才能查看
@@ -66,16 +75,19 @@ flowchart LR
     A -.->|"可选，默认 Mock"| LLM["Qwen / DashScope"]
 ```
 
+店铺开发的真实文档 RAG 使用 Agent 模块内的本地 Chroma（`agent/runtime/dev/knowledge-live/`），Docker 中的 Chroma 供发布演示等环境使用，两者是不同的存储实例。
+
 几个关键设计：
 
 - Java 是唯一的业务权威端：订单归属、退款资格和金额都由 Java 校验计算，模型和前端传什么都不能直接改业务数据
-- 模型只输出结构化计划，由代码守卫校验依赖、参数和授权后再执行工具，退款提交必须经过用户显式确认
+- 模型只输出结构化计划，由代码守卫校验依赖、参数和授权后再执行工具，退款提交必须经过用户显式确认；客户意图统一规划，明确查询漏调或超时可由规则补齐
 - FAQ 的证据核验与业务核验相互独立，回答引用必须来自本轮检索到的真实原文
-- 写入操作带幂等键和审计，结果未知时暂停等待核对，不自动重提
+- 写入操作带幂等键和审计，结果未知时暂停等待核对，不自动重提；中断轨迹可对齐恢复，模拟送达与退款入账只记一次
 - 人工与 AI 两渠道退款共用同一审核队列，顾客补充产生版本，批准前在订单锁内复验金额与规则
 - 文档解析在禁网、只读、无特权的 Linux 容器内执行；知识结论逐条门禁，缺证移除、冲突失败关闭，输出前 Java 最后复核
 - 照片、商品图与头像存私有对象存储（默认本地目录，可切 OSS）：上传时重编码清除元数据、限制尺寸，会话到期先停访问再清理对象
 - 模型故障转移：主模型遇到暂时性故障时按配置试一次备用供应商，不延长本轮执行期限；默认 Mock 不走该路径
+- 登录滑块拼图与一次性票据存 Redis，Redis 不可用时明确拒绝登录，不跳过验证放行
 - Redis 只做可重建的父段缓存和登录验证码挑战 / 一次性票据，不承载会话状态、向量或消息队列
 
 ## 技术栈
@@ -129,7 +141,7 @@ python3 scripts/s7.py up --infrastructure-only
 
 仅首次安装或确实需要重新生成配置时，在仓库根目录执行 `python3 scripts/storefront_dev.py prepare`。已有迁移数据无需重新 prepare 或 seed。旧版工作区请先按[迁移说明](docs/STOREFRONT_DEV_GUIDE.md#本地目录迁移)处理，避免空白配置或新会话文件。
 
-店铺开发默认启用[文档管理与单轮检索](#文档知识能力开关)。新机器首次启动前，在仓库根目录准备本地分词器和禁网解析镜像。已有这两项资源时可跳过。
+店铺开发默认启用[文档管理与单轮检索](#文档知识能力)。新机器首次启动前，在仓库根目录准备本地分词器和禁网解析镜像。已有这两项资源时可跳过。
 
 ```bash
 python3 scripts/prepare-knowledge-tokenizer.py
@@ -243,44 +255,95 @@ docker compose up -d --wait --wait-timeout 120
 5. 坐席在接待中发送人工退款表单，或在"退款审核"领取队列（通过 / 驳回 / 退回补充）；管理员在"日志中心"查看四类日志
 6. 管理员在"知识库"上传文档并确认发布；按下文开关启用知识能力后，客户可问文档问题并拿到来源卡与追问
 
-### 登录验证码
+## 测试与验证
 
-登录时先完成一个滑块拼图：把拼图块拖到缺口位置，服务端核对位置后发一张一次性"通行证"，登录接口拿它和密码一起校验，用过即作废。拼图和通行证都只有 2 分钟寿命，拖慢了或放久了就刷新重来，不会卡死流程。
+日常改动后按风险运行对应测试，以下命令默认离线、不调用付费模型：
 
-- 验证码默认开启；离线演示和自动化测试可以用 `AFTER_SALES_AUTH_CAPTCHA_ENABLED=false` 关掉，日常使用建议保持开启。
-- 拼图状态放在 Redis 里（`AFTER_SALES_AUTH_CAPTCHA_STORE=redis`，单机离线测试可用 `local`）。Redis 暂时不可用时登录会明确报"服务不可用"，而不是跳过验证放行——安全优先。
-- 登录态本身仍在 Java 内存中：重启服务后重新登录、重做一次滑块即可，对话和业务数据都在 MySQL / SQLite 里，不会丢。
+```bash
+# Python 单元与集成测试
+PYTHONPATH=agent/src agent/.venv/bin/python -m unittest discover -s agent/tests -v
 
-实现与验收细节见[登录验证码实施记录](docs/CAPTCHA_REPORT.md)。
+# 前端逻辑测试与生产构建
+node --test web/tests/*.test.mjs
+npm --prefix web run build
+```
 
-## 文档知识能力开关
+MySQL 集成验证必须使用独立验证库和独立 SQLite / 索引状态，不要用日常开发库。先按 `.env.mysql.example` 准备独立库配置，再执行（路径按本机实际替换）：
 
-店铺开发使用 Java `dev` 和 `scripts/storefront_dev.py agent`，默认打开文档管理、索引发布和按订单所属店铺检索。首次变更配置后重启两端，坐席重新登录以刷新权限信息。其他部署仍须单独配置。
+```bash
+MYSQL_ENV_FILE="$PWD/.env.mysql.verify" ./scripts/verify-business-mysql.sh
+MYSQL_ENV_FILE="$PWD/.env.mysql.verify" ./scripts/verify-mysql-persistence.sh
+```
+
+- Java 构建与测试用 `java-business-api/mvnw`，完整命令见 [S7 操作手册](docs/S7_RUNBOOK.md)；普通 Maven 测试可能按环境开关跳过数据库集成套件，验证脚本会显式启用，报告须如实区分通过与跳过
+- FAQ 证据评测入口为 `scripts/evaluate_evidence_v2.py`，真实调用须另行授权并核对调用日志，历史评测见[更多文档](#更多文档)
+
+## 文档知识能力
+
+店铺开发默认打开文档管理、索引发布和按订单所属店铺检索；其他部署须单独配置。首次变更配置后重启 Java 与 Agent，坐席重新登录以刷新权限信息。
 
 1. 坐席进入「本店语料 → 文档资料」，上传 TXT、Markdown、DOCX 或文字型 PDF，核对解析预览后确认发布。
-2. 状态变为「已发布」后，顾客在同店订单会话中询问文档中的具体内容，例如「耳机怎么保养？」。展开来源卡查看原文。空库不会自动导入演示政策。
-3. 本地原件保存在 `java-business-api/runtime/dev/storage/knowledge/`，离线索引位于 `agent/runtime/dev/knowledge-index/`，真实索引位于 `agent/runtime/dev/knowledge-live/`。文档名、分类和商品编号等元数据应与实际资料一致。
+2. 状态变为「已发布」后，顾客在同店订单会话中询问文档中的具体内容，例如「耳机怎么保养？」，展开来源卡查看原文。空库不会自动导入演示政策。
+3. 离线模式使用 BM25 和隔离测试向量，须词项命中才展示摘录；真实模式使用语义向量和 BM25 混合检索，引用逐字匹配并在返回前复核。两种模式都不开启多跳，切换模式不会自动重建旧索引。
 
-离线模式使用 BM25 和隔离测试向量，须词项命中才展示摘录。真实模式使用语义向量和 BM25 混合检索，Java 核对店铺、订单归属和发布状态。模型基于核验后的文档作答，引用须逐字匹配并在返回前复核。切换模式不会自动重建旧索引，旧模式已发布的文档须在目标模式上传新版本并核对发布。两种模式都不开启多跳。其他模式与验收边界见[知识库实施记录](docs/KNOWLEDGE_RAG_REPORT.md)。
+本地原件、离线索引与真实索引分别位于 `java-business-api/runtime/dev/storage/knowledge/`、`agent/runtime/dev/knowledge-index/`、`agent/runtime/dev/knowledge-live/`。文档名、分类和商品编号等元数据应与实际资料一致。模式细节与验收边界见[知识库实施记录](docs/KNOWLEDGE_RAG_REPORT.md)。
 
 ## 目录结构
 
-```
-├── web/                  # Vue 前端：我的订单 / 店铺客服、坐席工作台、管理后台
-├── java-business-api/    # Java 业务服务：权限、事务、Flyway 迁移、WebSocket、对象存储
-├── agent/                # Python 智能体：LangGraph、RAG、知识子图、工具执行、checkpoint
-├── scripts/              # 启动、验证与评测脚本
-├── deploy/               # 端口模板、部署配置与禁网解析镜像
+单仓库多模块（Monorepo）：三个业务模块独立开发运行，共享 Docker 基础设施与 `infra/` 凭据。
+
+```text
+├── java-business-api/    # Java 业务服务：权限、事务、Flyway、WebSocket、对象存储
+├── agent/                # Python 智能体：LangGraph、RAG、工具执行、checkpoint
+├── web/                  # Vue 前端：顾客 / 坐席 / 管理员三端
+├── infra/                # 共享开发基础设施：跨服务凭据、体验账号、共享实例配置
+├── scripts/              # 启动、初始化、验证与评测脚本
+├── deploy/               # 部署模板、端口配置与禁网解析镜像
 ├── docs/                 # 架构、决策记录、实施报告与开发指南
-└── docker-compose.yml    # 唯一 Compose，MySQL + Chroma + Redis
+├── eval/                 # 评测数据集与配置
+├── outputs/              # 毕业设计记录与实验报告
+├── experiments/          # 历史实验数据（归档保留）
+├── backups/              # 本地备份（不提交）
+├── work/                 # 缓存与临时产物（含兼容链接，勿整目录删除）
+└── docker-compose.yml    # 唯一 Compose：MySQL + Chroma + Redis
 ```
+
+| 分类 | 目录 |
+| --- | --- |
+| 业务开发 | `java-business-api/`、`agent/`、`web/` |
+| 环境配置 | `infra/`、各模块 `runtime/` |
+| 工程管理 | `scripts/`、`deploy/` |
+| 毕设研究 | `docs/`、`eval/`、`outputs/` |
+| 历史与备份 | `experiments/`、`backups/`、`work/` |
+
+各模块运行数据保存在各自 `runtime/`（不提交）：Java 配置与媒体在 `java-business-api/runtime/dev/`，Agent 会话、分词器与索引在 `agent/runtime/dev/`，前端 Node 运行时在 `web/runtime/`。IDEA 启动配置在 Java 模块内，VS Code 启动任务在 `.vscode/tasks.json`。
+
+**Agent 子包导航**（路径相对 `agent/src/after_sales_agent/`，完整对照见[架构文档](docs/ARCHITECTURE.md#agent-子包导航)）：
+
+| 要改什么 | 去哪里 |
+| --- | --- |
+| 退款确认与提交 | `graph/refunds.py` |
+| 工作流路由与规划 | `graph/workflow.py`、`graph/planning.py` |
+| 工具注册与执行 | `tools/tool_registry.py`、`tools/execution.py` |
+| 文档切分与召回 | `rag/documents/split.py`、`rag/documents/retrieval.py` |
+| 更换模型 / 提示词 | `models/providers.py`、`models/prompts.py` |
+| 会话恢复与记忆 | `memory/conversations.py`、`memory/session_store.py` |
 
 ## 常见问题
 
 - **端口被占用**：两套环境并行时，在发布演示的根目录 `.env` 中为各服务指定空闲端口。
 - **重启后要重新登录**：Java 登录态在内存中，重启或过期后重新登录、重做一次滑块即可。对话、退款、工单都持久化在 MySQL / SQLite 里，不会丢。
 - **滑块加载失败**：先看 Redis 容器是否在跑（回环 6379）；基础设施没起时登录会报服务不可用，起好后刷新重试。
+- **关闭滑块验证**：离线演示和自动化测试可设 `AFTER_SALES_AUTH_CAPTCHA_ENABLED=false`，日常建议保持开启。拼图与一次性票据寿命 2 分钟，超时刷新重来；Redis 不可用时登录明确报"服务不可用"，不会跳过验证放行。实现细节见[登录验证码实施记录](docs/CAPTCHA_REPORT.md)。
 - **如何停止**：先退出三个应用。店铺开发的共享容器用 `python3 scripts/s7.py stop` 停止，发布演示的容器用 `docker compose stop` 停止。
+
+## 版本历史
+
+- `v1.0.0`　首发基线
+- `v1.1.0`　人工退款审核与日志中心
+- `v1.2.0`　文档知识库与 Redis 父段缓存
+- `v1.3.0`　我的订单与店铺客服、聊天照片与商品图 / 头像、登录滑块验证码、模型故障转移、OpenAPI 接口文档与暖纸色新视觉
+- `v1.4.0`　商城购物车与模拟结算、店铺语料与真实文档问答、工单 AI 辅写与接待订单上下文、日志诊断 / 导出 / 运行时间线、逐轮处理轨迹与店铺欢迎语、明暗主题记忆、Monorepo 与 Agent 子包重构、V22/V23 表迁移
 
 ## 更多文档
 
@@ -290,18 +353,20 @@ docker compose up -d --wait --wait-timeout 120
 | [客服退款表单与统一审核](docs/STAFF_REFUND_REVIEW_REPORT.md) | v1.1 人工表单、审核队列与验收证据 |
 | [管理员日志中心](docs/ADMIN_LOG_CENTER_REPORT.md) | v1.1 四类日志、关联明细与读取审计 |
 | [文档知识库实施记录](docs/KNOWLEDGE_RAG_REPORT.md) | v1.2 导入、父子分块、混合召回、受控多跳与真实小批边界 |
+| [S6 正式评测记录](docs/S6_FORMAL_REPORT.md) | FAQ 证据正式评测、停测与补测边界 |
 | [登录验证码实施记录](docs/CAPTCHA_REPORT.md) | v1.3 滑块验证、一次性票据与 Redis 故障语义 |
 | [店铺前台开发指南](docs/STOREFRONT_DEV_GUIDE.md) | IDE 启动、体验数据、照片 / 商品图 / 头像与 OSS 联调 |
 | [架构基线](docs/ARCHITECTURE.md) | 技术版本、图流程、API 与数据库设计 |
 | [项目范围](docs/PROJECT_BRIEF.md) | 需求、MVP 与完成状态 |
 | [S7 操作手册](docs/S7_RUNBOOK.md) | 部署、备份与恢复 |
+| [第三方组件声明](docs/THIRD_PARTY_NOTICES.md) | 依赖组件与许可证 |
 | [AGENTS.md](AGENTS.md) | 开发约定与文档阅读顺序 |
 
 ## 说明
 
 - 本项目为毕业设计演示系统，所有业务数据均为合成数据，退款不涉及真实资金
 - 默认只绑定本机回环地址，公网部署需要自行补充 HTTPS、会话与多实例方案
-- 版本以 tag 标记：`v1.0.0` 首发基线；`v1.1.0` 人工退款审核与日志中心；`v1.2.0` 文档知识库与 Redis 父段缓存；当前 `v1.3.0` 新增我的订单与店铺客服、聊天照片与商品图 / 头像、登录滑块验证码、模型故障转移、OpenAPI 接口文档与暖纸色新视觉
+- 仓库暂未附加开源许可证，默认保留所有权利，仅供学习与交流；第三方组件及其许可见[第三方组件声明](docs/THIRD_PARTY_NOTICES.md)
 
 ## V22 升级
 
