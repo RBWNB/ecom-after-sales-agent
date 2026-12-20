@@ -121,9 +121,9 @@ watch(draft,resize,{flush:'post'})
       </section>
       <section><h3>快捷操作</h3>
         <button class="seat-link" @click="$emit('ticket',room.ticket_id)">关联工单</button>
-        <button class="seat-link" @click="$emit('change','review')">退款审核</button>
-        <button v-if="shop" class="seat-link" @click="$emit('change','address')">改址审核</button>
-        <button v-if="shop" class="seat-link" @click="$emit('change','knowledge')">本店语料</button>
+        <button class="seat-link" @click="$emit('change','review')">打开退款审核</button>
+        <button v-if="shop" class="seat-link" @click="$emit('change','address')">打开改址审核</button>
+        <button v-if="shop" class="seat-link" @click="$emit('change','knowledge')">查阅本店语料</button>
       </section>
     </aside>
   </section>

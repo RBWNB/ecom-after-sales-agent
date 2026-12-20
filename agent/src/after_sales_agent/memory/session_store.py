@@ -362,6 +362,33 @@ class SessionStore:
             await self._connection().execute("UPDATE app_sessions SET last_event_sequence=?,projection_cursor=COALESCE(?,projection_cursor) WHERE thread_id=?", (sequence, projection_cursor, thread_id))
         return saved
 
+    async def admin_run_summaries(self, runs: list[dict[str, str]]) -> dict:
+        """按 Java 已筛选的一页运行批量取公开摘要，已清理或归属不符的会话不返回。"""
+        async with self._db_lock:
+            rows = await self._all("""
+                SELECT json_extract(r.value,'$.id') AS run_id, s.order_id, e.sequence,
+                       json_extract(e.event_json,'$.type') AS kind,
+                       json_extract(e.event_json,'$.intent') AS intent,
+                       json_extract(e.event_json,'$.call_id') AS call_id,
+                       json_extract(e.event_json,'$.dispatched') AS dispatched
+                FROM json_each(?) r
+                JOIN app_sessions s ON s.thread_id=json_extract(r.value,'$.thread_id')
+                    AND s.owner_id=json_extract(r.value,'$.customer_id') AND s.status!='DELETING'
+                JOIN app_public_events e ON e.thread_id=s.thread_id
+                    AND json_extract(e.event_json,'$.turn_id')=json_extract(r.value,'$.turn_id')
+                ORDER BY e.sequence""", (json.dumps(runs),))
+        summaries, calls = {}, {}
+        for row in rows:
+            key = row["run_id"]
+            summary = summaries.setdefault(key, {"order_id": row["order_id"], "tool_count": 0})
+            if row["kind"] in ("plan_validated", "plan_adjusted") and row["intent"] in (
+                    "order", "logistics", "refund", "human", "policy", "general", "clarify"):
+                summary["intent"] = row["intent"]
+            if row["kind"] == "tool_result" and row["dispatched"] != 0:
+                calls.setdefault(key, set()).add(row["call_id"] or row["sequence"])
+                summary["tool_count"] = len(calls[key])
+        return summaries
+
     async def ticket_messages(self, thread_id: str, owner: str, ticket_id: str) -> list[dict]:
         """仅投影创建或续接指定工单的轮次，不向坐席展开整段客户历史。"""
         async with self._db_lock:

@@ -364,12 +364,20 @@ async def admin_messages(thread_id: str, user_id: str = Query(min_length=1, max_
     return await app.state.conversations.admin_messages(thread_id, user_id, after_sequence=after_sequence, limit=limit)
 
 
+@app.post("/internal/admin/run-summaries")
+async def admin_run_summaries(runs: list[dict[str, str]]):
+    if len(runs) > 100:
+        raise HTTPException(400)
+    return await app.state.session_store.admin_run_summaries(runs)
+
+
 @app.get("/internal/admin/sessions/{thread_id}/run-events")
 async def admin_run_events(thread_id: str, turn_id: UUID, user_id: str = Query(min_length=1, max_length=64),
                            after_sequence: int = Query(default=0, ge=0)):
     page = await app.state.session_store.list_events(thread_id, owner_id=user_id,
                                                      turn_id=str(turn_id), after_sequence=after_sequence)
-    fields = ("sequence", "timestamp", "type", "node", "tool", "status", "error_code")
+    fields = ("sequence", "timestamp", "type", "node", "tool", "status", "error_code",
+              "duration_ms", "ok", "attempt", "dispatched", "call_id")
     return {"items": [{key: event[key] for key in fields if key in event} for event in page["items"]],
             "next_sequence": page["next_sequence"], "has_more": page["has_more"]}
 

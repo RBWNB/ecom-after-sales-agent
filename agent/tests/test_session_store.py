@@ -47,6 +47,18 @@ class SessionStoreTest(unittest.IsolatedAsyncioTestCase):
         self.store = SessionStore(self.path, clock=lambda: self.now)
         await self.store.initialize()
 
+    async def test_admin_run_summary_scopes_each_turn_and_omits_content(self):
+        await self.session()
+        await self.store.append_events("one", [
+            {"event_id": "plan", "turn_id": "a", "type": "plan_validated", "intent": "order"},
+            {"event_id": "skip", "turn_id": "a", "type": "tool_result", "tool": "query_order", "dispatched": False},
+            {"event_id": "order", "turn_id": "a", "type": "tool_result", "tool": "query_order", "ok": True},
+            {"event_id": "other", "turn_id": "b", "type": "tool_result", "tool": "query_logistics"},
+        ])
+        run = {"id": "run", "customer_id": "customer", "thread_id": "one", "turn_id": "a"}
+        self.assertEqual(await self.store.admin_run_summaries([run, {**run, "id": "bad", "customer_id": "other"}]),
+                         {"run": {"order_id": "order-one", "intent": "order", "tool_count": 1}})
+
     async def test_handoff_only_projects_dispatched_tools_of_linked_turn(self):
         await self.session()
         await self.store.append_events("one", [

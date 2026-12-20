@@ -57,7 +57,9 @@ public class AdminLogs {
         Query query = filter(source, params);
         String aggregate = switch (source) {
             case RUNS -> """
-                    COUNT(*) AS total, COALESCE(SUM(call_count),0) AS call_count,
+                    COUNT(*) AS total, COALESCE(SUM(result='IDLE'),0) AS successes,
+                    COALESCE(SUM(result IN ('REJECTED','INTERRUPTED','FAILED','ERROR')),0) AS failures,
+                    COALESCE(SUM(call_count),0) AS call_count,
                     COALESCE(SUM(successful_calls),0) AS successful_calls,
                     SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
                     COALESCE(SUM(unknown_usage),0) AS unknown_usage,

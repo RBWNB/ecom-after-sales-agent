@@ -171,9 +171,11 @@ def main():
 
             def completed_run():
                 nonlocal run_entry
-                run_rows = admin.get(log_path + "agent-runs", params={"thread_id": thread_b}).raise_for_status().json()["items"]
+                page = admin.get(log_path + "agent-runs", params={"thread_id": thread_b}).raise_for_status().json()
+                run_rows = page["items"]
                 if run_rows and run_rows[0]["log_state"] == "NO_CALLS":
                     run_entry = run_rows[0]
+                    assert page["traces"][run_entry["id"]]["tool_count"] >= 0
                     return True
                 return False
 

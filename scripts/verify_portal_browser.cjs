@@ -79,6 +79,12 @@ async function verify(page, phase) {
     await button('日志中心').click()
     const logs = page.getByRole('region', { name: '日志中心' })
     await logs.getByRole('table').getByRole('row').filter({ hasText: 'admin' }).first().waitFor()
+    await logs.getByRole('row').filter({hasText:'admin'}).first().getByRole('button',{name:'查看'}).click()
+    const drawer = page.getByRole('dialog',{name:'日志详情'})
+    await drawer.getByRole('heading',{name:'环境信息'}).waitFor()
+    await drawer.getByText('原始日志 JSON',{exact:true}).click()
+    await drawer.locator('pre').waitFor()
+    await drawer.getByRole('button',{name:'关闭'}).click()
     await button('操作日志').click()
     await logs.getByRole('table').getByRole('row').filter({ hasText: '删除 FAQ' }).waitFor()
     await button('智能体运行日志').click()
@@ -142,7 +148,11 @@ async function verify(page, phase) {
   await login('operator')
   const row = page.locator('.ticket-row').filter({ hasText: ticket.ticket_id })
   await button('接入').first().click()
-  await button('结束接待').click()
+  await Promise.all([
+    page.waitForResponse(r => r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/end') && r.ok()),
+    button('结束接待').click(),
+  ])
+  await page.getByRole('heading',{name:'工单列表'}).waitFor()
   await button('退款审核').click()
   const refundRow = page.locator('.refund-queue li').filter({ hasText: refund.refund_id })
   await refundRow.getByRole('button', { name: '领取审核' }).click()

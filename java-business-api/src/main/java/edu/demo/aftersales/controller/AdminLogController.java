@@ -1,5 +1,8 @@
 package edu.demo.aftersales.controller;
 
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -47,7 +50,26 @@ public class AdminLogController {
 
     @GetMapping("/api/admin/logs/{category}")
     public Mono<Map<String, Object>> list(@PathVariable String category, @RequestParam MultiValueMap<String, String> filters) {
-        return Mono.fromCallable(() -> logs.page(category, filters)).subscribeOn(scheduler);
+        var result = Mono.fromCallable(() -> logs.page(category, filters)).subscribeOn(scheduler);
+        if (!"agent-runs".equals(category)) return result;
+        // 只发送本页的关联键。Agent 不可用时仍可查看 MySQL 运行记录。
+        return result.flatMap(page -> {
+            var keys = new ArrayList<Map<String, Object>>();
+            if (page.get("items") instanceof List<?> items) {
+                for (var item : items) {
+                    if (item instanceof Map<?, ?> row && row.get("thread_id") != null
+                            && row.get("turn_id") != null && row.get("customer_id") != null) {
+                        keys.add(Map.of("id", row.get("id"), "thread_id", row.get("thread_id"),
+                                "turn_id", row.get("turn_id"), "customer_id", row.get("customer_id")));
+                    }
+                }
+            }
+            if (keys.isEmpty()) return Mono.just(page);
+            return agent.post().uri("/internal/admin/run-summaries").bodyValue(keys).retrieve()
+                    .bodyToMono(JsonNode.class).timeout(Duration.ofSeconds(2))
+                    .map(traces -> Map.of("items", page.get("items"), "has_more", page.get("has_more"), "traces", traces))
+                    .defaultIfEmpty(page).onErrorReturn(page);
+        });
     }
 
     @GetMapping("/api/admin/logs/{category}/summary")
