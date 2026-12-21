@@ -82,6 +82,9 @@ class ProtocolTests(unittest.TestCase):
                         dict(tool_call_queue=[]), dict(semantic_grants={})):
             self.assertFalse(permits({**state, **changes}, "create_ticket", payload))
 
+        state["semantic_grants"][step]["spans"][0][0] = -1
+        self.assertFalse(permits(state, "create_ticket", payload))
+
     def test_candidates(self):
         from after_sales_agent.graph.ticket_matters import resolve_read, semantic_selection
         row = dict(ticket_id="t", matter_id="m", order_id="o", public_label="投诉", status="处理", updated_at="今天")
@@ -167,3 +170,25 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(result["graph_version"], 2)
                     self.assertEqual((len(java.refunds), len(java.matters)), (int(action == "confirm"), 1))
                     adapter.plan.assert_awaited_once()
+
+    async def test_bound_handoff_reply(self):
+        from langchain_core.messages import HumanMessage
+        from after_sales_agent.graph.interpret import build_interpret_node
+        from after_sales_agent.models import MockModelAdapter
+        from test_conversations import ORDER
+        intent, text = fixture(14, missing=["authorization"], act="unclear", disposition="uncertain")
+        answer, _ = fixture(14, source="bound_reply", evidence="嗯好")
+        adapter = MockModelAdapter()
+        adapter.plan = AsyncMock(side_effect=[intent, answer, answer])
+        node = build_interpret_node(adapter, None)
+        state = dict(messages=[HumanMessage(content=text)], planning_query=text,
+                     semantic_version=3, graph_version=2, intent_version=2, user_id="demo-user", thread_id="bound",
+                     turn_id="first", task_id="first", order_id=ORDER)
+        question = (await node(state))["pending_question"]
+        self.assertEqual(question["kind"], "human_authorization")
+        state.update(messages=[HumanMessage(content="嗯好")], planning_query="嗯好", turn_id="second")
+        self.assertFalse((await node(state))["semantic_grants"])
+        state["prior_question"] = question
+        result = await node(state)
+        grant, = result["semantic_grants"].values()
+        self.assertEqual(grant["question"], question["question_id"])

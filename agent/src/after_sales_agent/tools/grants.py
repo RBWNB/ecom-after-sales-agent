@@ -12,7 +12,7 @@ def binding(state, name):
     return dict(scope=[state[k] for k in ("user_id", "thread_id", "order_id", "task_id", "turn_id")],
                 question=(state.get("prior_question") or {}).get("question_id"),
                 action=name, step=operation_id_for(state, name),
-                goals=flags["approved"][name], kind=flags.get("ticket_kind"), reception=flags.get("reception"),
+                goals=list(flags["approved"][name]), kind=flags.get("ticket_kind"), reception=flags.get("reception"),
                 matter=flags.get("matter_relation"), hint=flags.get("matter_hint"), detail=flags.get("refund_detail"),
                 requires=flags.get("depends_on"), order_step=operation_id_for(state, "query_order"),
                 logistics_step=operation_id_for(state, "query_logistics"),
@@ -27,7 +27,7 @@ def issue(state, intent):
         for index in indices:
             evidence = intent.goals[index].evidence
             start = state["planning_query"].index(evidence)
-            spans.append([start, start + len(evidence)])
+            spans.append([start, start + len(evidence), hashlib.sha256(evidence.encode()).hexdigest()])
         result[grant["step"]] = dict(grant, spans=spans)
     return result
 
@@ -50,6 +50,12 @@ def permits(state, tool, payload):
                 or any(op.get("status") in ("IN_FLIGHT", "UNKNOWN")
                        for op in state.get("private_operations", {}).values())):
             return False
+        raw = state["planning_query"]
+        if len(grant["spans"]) != len(grant["goals"]):
+            return False
+        for start, end, digest in grant["spans"]:
+            if not 0 <= start < end <= len(raw) or hashlib.sha256(raw[start:end].encode()).hexdigest() != digest:
+                return False
         receipts = {}
         for msg in reversed(state["messages"]):
             if isinstance(msg, HumanMessage):
@@ -61,10 +67,12 @@ def permits(state, tool, payload):
         else:
             return False
         order = receipts["query_order"]
-        if order["ok"] is not True or order["order_id"] != state["order_id"]:
+        if order["ok"] is not True or order["order_id"] != state["order_id"] or order.get("outcome_unknown"):
             return False
         if name == "refund_preview":
-            return receipts["query_logistics"]["ok"] is True
+            logistics = receipts["query_logistics"]
+            return (logistics["ok"] is True and logistics["order_id"] == state["order_id"]
+                    and not logistics.get("outcome_unknown"))
         if grant["requires"]:
             parent = receipts[grant["requires"]]
             if (parent["ok"] is not False or parent.get("outcome_unknown")

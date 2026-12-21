@@ -93,6 +93,13 @@ def build_interpret_node(adapter, store):
         if plan.question:
             if order_lookup_only.get():
                 return finish(plan.question)
+            if state.get("semantic_version") == 3 and len(intent.goals) == 1:
+                goal = intent.goals[0]
+                if (goal.kind == "handoff" and goal.source == "self" and goal.act in ("unclear", "request")
+                        and goal.missing == ["authorization"] and goal.condition == "always"
+                        and goal.target == "current_order" and state.get("order_id")
+                        and os.getenv("AFTER_SALES_AUTH_MODE") == "sa-token"):
+                    return finish("需要我现在为你申请人工接待吗？", "human_authorization")
             return finish(plan.question, "human_authorization" if plan.missing_fields else "clarification")
         if flags.get("receipt"):
             saved = await store.list_operations(state["thread_id"]) if store else state.get("private_operations", {}).values()

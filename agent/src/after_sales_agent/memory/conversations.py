@@ -335,7 +335,9 @@ class Conversations:
                 return {"status": "unavailable", "message": preview.get("reason") or preview.get("message")}
             turn_id = str(uuid.uuid4())
             values = snapshot.values or {}
-            inputs = {"schema_version": 2, "graph_version": graph_version({}, False, 2 if enabled() else 1), "events": Overwrite([]),
+            inputs = {"semantic_grants": {}, "intent_flags": {}, "turn_intent": {}, "prior_question": None,
+                      "required_business_tools": [], "tool_call_queue": [],
+                      "schema_version": 2, "graph_version": graph_version({}, False, 2 if enabled() else 1), "events": Overwrite([]),
                 "messages": Overwrite(mark_policy_history(values.get("messages", []), values.get("events", []),
                     legacy=True, has_evidence=bool(values.get("faq_evidence")))),
                 "thread_id": thread_id, "user_id": owner, "order_id": order, "turn_id": turn_id,
