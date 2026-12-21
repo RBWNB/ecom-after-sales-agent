@@ -161,6 +161,11 @@ class DomainResult(GenericResult):
 
 
 READ_GOALS = {
+    ("after_sales", "history"): ("query_after_sales_history", "查询综合售后历史"),
+    ("address", "eligibility"): ("check_address_change_eligibility", "查询能否改址"),
+    ("handoff", "status"): ("query_handoff_status", "查询人工排队状态"),
+    ("product", "info"): ("query_product_info", "查询本单商品当前在售资料"),
+    ("order", "items"): ("query_order_items", "查询下单商品明细"),
     ("logistics", "history"): ("query_logistics_history", "查询物流轨迹"),
     ("address", "status"): ("query_address_change_status", "查询改址审核进度"),
     ("ticket", "status"): ("query_ticket_status", "查询工单或投诉进度"),

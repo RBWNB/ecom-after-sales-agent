@@ -2,9 +2,9 @@
 from langgraph.graph import StateGraph, START, END
 
 DOMAINS = {
-    "order_domain": ("query_order", "query_logistics", "query_logistics_history"),
-    "ticket_domain": ("query_ticket_status",),
-    "address_domain": ("query_address_change_status",),
+    "order_domain": ("query_order", "query_logistics", "query_logistics_history", "query_order_items", "query_product_info"),
+    "ticket_domain": ("query_ticket_status", "query_handoff_status"),
+    "address_domain": ("query_address_change_status", "check_address_change_eligibility"),
     "refund_domain": ("query_refund_status",),
 }
 
@@ -36,3 +36,27 @@ def business_graph(domain, execute):
     child.add_edge("validate", "execute")
     child.add_edge("execute", END)
     return child.compile(name=domain, checkpointer=False)
+
+
+def knowledge_domain(search, verify, shop=None):
+    """店铺资料按订单隔离，通用 FAQ 先检索后核验并合并公开事件。"""
+    async def retrieve(state):
+        return {"context": state, "delta": await search(state)}
+
+    async def check(frame):
+        first = frame["delta"]
+        second = await verify({**frame["context"], **first})
+        return {**first, **second, "events": first.get("events", []) + second.get("events", [])}
+
+    child = StateGraph(dict)
+    if shop:
+        child.add_node("shop", shop)
+        child.add_edge(START, "shop")
+        child.add_edge("shop", END)
+    else:
+        child.add_node("retrieve", retrieve)
+        child.add_node("verify", check)
+        child.add_edge(START, "retrieve")
+        child.add_edge("retrieve", "verify")
+        child.add_edge("verify", END)
+    return child.compile(name="knowledge_domain", checkpointer=False)

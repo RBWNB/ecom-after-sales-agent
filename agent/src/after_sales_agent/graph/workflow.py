@@ -33,7 +33,7 @@ from after_sales_agent.tools.execution import (
 )
 
 from . import storefront_chat as shop_chat
-from .domains import DOMAINS, business_graph, dispatch
+from .domains import DOMAINS, business_graph, dispatch, knowledge_domain
 from .documents import build_document_node
 from .events import _event
 from .faq import build_faq_nodes
@@ -240,11 +240,34 @@ def build_graph(
     graph.add_node("shop_unavailable", unavailable)
     graph.add_conditional_edges("shop_unavailable", lambda s: END if s.get("final_answer") else "business_guard",
                                 {END: END, "business_guard": "business_guard"})
-    targets = {END, "business_guard", "search_faq", "shop_unavailable"}
+    async def shop_lookup(state):
+        if shop_retriever:
+            return await shop_node(state)
+        return await store_documents(state)
+
+    graph.add_node("knowledge_domain", knowledge_domain(
+        scoped_node("search_faq", search_faq_node), scoped_node("evidence_check", evidence_check_node)))
+    graph.add_conditional_edges("knowledge_domain", lambda s: "business_guard", {"business_guard": "business_guard"})
+    targets = {"knowledge_domain", END, "business_guard", "search_faq", "shop_unavailable"}
     if knowledge_retriever is not None:
         targets.add(legacy_start)
     targets.update(set(starts) & {"shop_knowledge", "store_documents"})
-    graph.add_conditional_edges("interpret", after_interpret, {node: node for node in targets})
+    if shop_retriever or shop_documents is not None:
+        targets.add("shop_domain")
+        graph.add_node("shop_domain", knowledge_domain(None, None, shop_lookup))
+        graph.add_conditional_edges("shop_domain", lambda s: END if s.get("final_answer") or s.get("knowledge_handled")
+                                    else "business_guard", {END: END, "business_guard": "business_guard"})
+
+    def route_intent(state):
+        target = after_interpret(state)
+        if state.get("graph_version") == 2:
+            if target == "search_faq":
+                return "knowledge_domain"
+            if target in ("store_documents", "shop_knowledge"):
+                return "shop_domain"
+        return target
+
+    graph.add_conditional_edges("interpret", route_intent, {node: node for node in targets})
     if knowledge_retriever is not None:
         if answers:
             async def knowledge_input(state):
