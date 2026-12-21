@@ -103,7 +103,13 @@ async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, A
     if order_lookup_only.get() and spec.name not in {"query_order", "query_logistics"}:
         return failure("operation_blocked"), {}, []
     ticket_allowed = False
-    if state.get("intent_version") == 2 and spec.name in ("create_ticket", "ticket_context"):
+    semantic = state.get("semantic_version") == 3
+    if semantic and spec.name in ("create_ticket", "ticket_context", "refund_preview"):
+        from .grants import permits
+        if not permits(state, spec.name, payload):
+            return failure("operation_blocked"), {}, []
+        ticket_allowed = spec.name != "refund_preview"
+    elif state.get("intent_version") == 2 and spec.name in ("create_ticket", "ticket_context"):
         from .intent import ticket_permission
         flags = state.get("intent_flags", {})
         raw = next((str(m.content) for m in reversed(state.get("messages", [])) if isinstance(m, HumanMessage)), "")
@@ -128,7 +134,7 @@ async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, A
         return failure("operation_blocked"), {}, []
     if storefront_chat.get() and not domain_read and not ticket_allowed and spec.name not in {"query_order", "query_logistics", "refund_preview"}:
         return failure("operation_blocked"), {}, []
-    if spec.authorization in ("refund_intent", "explicit_human_request"):
+    if not semantic and spec.authorization in ("refund_intent", "explicit_human_request"):
         # Re-evaluate the user text at dispatch, including old checkpoints.
         query = state.get("planning_query") or next((str(m.content) for m in reversed(
             state.get("messages", [])) if isinstance(m, HumanMessage)), "")

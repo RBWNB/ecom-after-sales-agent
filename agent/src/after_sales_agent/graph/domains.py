@@ -29,7 +29,7 @@ def business_graph(domain, execute):
             raise ValueError("unbound_domain_step")
         fields = {"messages", "thread_id", "turn_id", "task_id", "user_id", "order_id", "task_goal",
                   "planning_query", "execution_budget", "private_operations", "intent_version", "graph_version",
-                  "intent_flags", "turn_intent", "prior_question", "required_business_tools", "tool_call_queue",
+                  "semantic_version", "semantic_grants", "intent_flags", "turn_intent", "prior_question", "required_business_tools", "tool_call_queue",
                   "business_check_status", "faq_support_status", "faq_evidence", "memory_summary"}
         return {k: v for k, v in state.items() if k in fields}
 

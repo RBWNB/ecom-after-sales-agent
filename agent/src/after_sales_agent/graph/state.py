@@ -13,6 +13,8 @@ class AgentState(TypedDict, total=False):
     knowledge_entities: dict[str, Any]
     read_page: dict[str, str]
     graph_version: int
+    semantic_version: int
+    semantic_grants: dict[str, Any]
     intent_version: int
     turn_intent: dict[str, Any]
     intent_flags: dict[str, Any]

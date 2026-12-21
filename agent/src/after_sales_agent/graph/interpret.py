@@ -33,7 +33,7 @@ def build_interpret_node(adapter, store):
         text = _planning_query(state)
         prior = state.get("prior_question")
         events = []
-        updates = dict(read_page={}, events=events, pending_question=None, final_answer="", intent_flags={}, turn_intent={},
+        updates = dict(semantic_grants={}, read_page={}, events=events, pending_question=None, final_answer="", intent_flags={}, turn_intent={},
                        required_business_tools=[], business_check_required=False, business_check_status="not_required",
                        business_facts={}, task_plan={}, user_requested_human=False, tool_call_queue=[],
                        planner_adjustments=1, faq_query_required=False, faq_support_status="not_checked",
@@ -49,7 +49,8 @@ def build_interpret_node(adapter, store):
                         task_status="WAITING_USER" if kind else "COMPLETED")
 
         try:
-            intent = await understand(adapter, state["messages"], state.get("memory_summary"), prior)
+            intent = await understand(adapter, state["messages"], state.get("memory_summary"), prior,
+                                      state.get("semantic_version", 2), bool(state.get("order_id")))
         except IntentSchemaError as error:
             events.append(_event("plan_validated", reason_code=error.code, summary="目标未通过校验，未执行操作"))
             return finish("暂时不能确定你的最终要求，请只说现在想办理的事项后重试。")
@@ -77,6 +78,9 @@ def build_interpret_node(adapter, store):
             from after_sales_agent.tools.execution import operation_id_for
             for step in updates["task_plan"]["steps"]:
                 step["step_id"] = operation_id_for(state, step["tool"])
+        if state.get("semantic_version") == 3 and flags.get("approved"):
+            from after_sales_agent.tools.grants import issue
+            updates["semantic_grants"] = issue({**state, **updates}, intent)
         page = state.get("read_page") or {}
         if (intent.relation == "continue" and page.get("name") in tools and page.get("cursor")
                 and page.get("order") == state["order_id"] and page.get("owner") == state["user_id"]):

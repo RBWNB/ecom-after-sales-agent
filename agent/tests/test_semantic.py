@@ -37,3 +37,47 @@ class ProtocolTests(unittest.TestCase):
         for invalid in (dict(depends_on=1), dict(authorized=True), dict(source="tool")):
             with self.assertRaises(ValidationError):
                 fixture(19, **invalid)
+
+    def test_plans(self):
+        tools = dict(O="query_order", P="query_product_info", T="query_ticket_status",
+                     C="create_ticket", L="query_logistics", F="refund_preview")
+        with patch("after_sales_agent.tools.intent.ticket_permission", side_effect=AssertionError), \
+             patch("after_sales_agent.tools.intent.refund_permission", side_effect=AssertionError):
+            for index in MISSES:
+                changes = {4: ["product"], 9: ["matter"], 74: ["target"]}
+                plan, _ = compile_plan(*fixture(index, missing=changes.get(index, [])), live=True, bound_order=True)
+                self.assertEqual([step.tool for step in plan.steps],
+                                 [tools[t] for t in ROWS[index-1]["plan"].split() if t in tools])
+
+    def test_no_grant(self):
+        for changes in (dict(source="reported"), dict(source="bound_reply"), dict(target="other"),
+                        dict(evidence="伪造"), dict(condition="unsupported"), dict(disposition="withdrawn")):
+            plan, _ = compile_plan(*fixture(14, **changes), live=True, bound_order=True)
+            self.assertFalse(plan.steps)
+        intent, text = fixture(14)
+        plan, _ = compile_plan(intent, f"说明上写着「{text}」", live=True, bound_order=True)
+        self.assertFalse(plan.steps)
+        plan, flags = compile_plan(*fixture(19, missing=["authorization"]), live=True, bound_order=True)
+        self.assertEqual([step.tool for step in plan.steps], ["query_order", "query_logistics"])
+        self.assertIn("deferred_question", flags)
+
+    def test_grant_scope(self):
+        from langchain_core.messages import HumanMessage, ToolMessage
+        from after_sales_agent.tools.grants import issue, permits, operation_id_for
+        intent, text = fixture(14)
+        _, flags = compile_plan(intent, text, live=True, bound_order=True)
+        state = dict(intent_flags=flags, user_id="u", thread_id="s", task_id="t", turn_id="r", order_id="o",
+                     planning_query=text, graph_version=2, intent_version=2, required_business_tools=["create_ticket"])
+        step = operation_id_for(state, "create_ticket")
+        state.update(semantic_grants=issue(state, intent), tool_call_queue=[dict(name="create_ticket", id=step)],
+                     messages=[HumanMessage(content=text), ToolMessage(name="query_order",
+                     tool_call_id=operation_id_for(state, "query_order"), content='{"ok":true,"order_id":"o"}')],
+                     matter_binding=dict(matter_action="create", matter_id="m"))
+        payload = dict(user_id="u", agent_thread_id="s", order_id="o", issue_type="人工协助", reception="QUEUE",
+                       intent_version=2, turn_id="r", idempotency_key="s:r:ticket", **state["matter_binding"])
+        self.assertTrue(permits(state, "create_ticket", payload))
+        for key in ("order_id", "reception", "matter_id", "turn_id", "issue_type"):
+            self.assertFalse(permits(state, "create_ticket", {**payload, key: "changed"}))
+        for changes in (dict(thread_id="other"), dict(private_operations={step: {}}),
+                        dict(tool_call_queue=[]), dict(semantic_grants={})):
+            self.assertFalse(permits({**state, **changes}, "create_ticket", payload))
