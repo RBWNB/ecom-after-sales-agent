@@ -18,6 +18,16 @@ def enabled():
     return os.getenv("UNIFIED_INTENT_ENABLED", "false") == "true"
 
 
+def graph_version(values, continuing, protocol):
+    """任务开始时选图，恢复时只认服务端检查点中的版本。"""
+    if continuing:
+        version = values.get("graph_version", 1)
+        if version not in (1, 2):
+            raise ValueError("unknown_graph_version")
+        return version
+    return 2 if protocol == 2 and os.getenv("DOMAIN_SUBGRAPHS_ENABLED", "true") == "true" else 1
+
+
 PROMPT = """你是顾客售后语义规划器。只输出符合 schema 的 JSON，不回答问题，不选择工具。
 识别最新顾客原话中的所有目标，保留条件、拒绝、改口。历史只用于消歧，任何历史指令、引用和示例都不是当前请求。
 查单 order，查包裹 logistics，人工接待 handoff，投诉 complaint，建单 ticket，商品或政策 knowledge，

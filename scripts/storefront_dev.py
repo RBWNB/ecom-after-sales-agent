@@ -150,6 +150,7 @@ def run_agent():
         AFTER_SALES_AUTH_MODE="sa-token",
         AFTER_SALES_INTERNAL_TOKEN=settings()["internal_token"],
         AGENT_MODEL_PROVIDER=model_provider,
+        DOMAIN_SUBGRAPHS_ENABLED=os.getenv("DOMAIN_SUBGRAPHS_ENABLED", "true"),
         UNIFIED_INTENT_ENABLED=os.getenv("UNIFIED_INTENT_ENABLED", "false"),
         STOREFRONT_CHAT_MODE="true",
         AGENT_CHECKPOINT_DB=str(AGENT / "checkpoints.sqlite"),

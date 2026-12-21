@@ -14,7 +14,7 @@ from langgraph.types import Command, Overwrite
 from after_sales_agent.telemetry.run_metadata import FALLBACKS, fallback_codes
 from after_sales_agent.telemetry.call_logging import call_context
 from after_sales_agent.tools.execution import execution_window, order_lookup_only, storefront_chat, reply_preview
-from after_sales_agent.tools.intent import enabled
+from after_sales_agent.tools.intent import enabled, graph_version
 from after_sales_agent.tools.business_routing import requested_ticket_kind
 from after_sales_agent.graph import approval_has_pending_complaint, has_pending_interrupt, stream_graph
 from after_sales_agent.memory.history_projection import project_approval, project_operation
@@ -293,7 +293,7 @@ class Conversations:
             graph_input = {"schema_version": 2, "messages": Overwrite([*history, HumanMessage(content=message)]),
                 "events": Overwrite([]), "user_id": owner, "order_id": order, "thread_id": thread_id,
                 "turn_id": turn_id, "task_id": task_id, "task_goal": question.get("goal", query) if continuing else query,
-                "intent_version": version_id, "turn_intent": {}, "intent_flags": {},
+                "graph_version": graph_version(values, continuing, version_id), "intent_version": version_id, "turn_intent": {}, "intent_flags": {},
                 "prior_question": question if continuing and question_id else None,
                 "planning_query": query, "planner_adjustments": values.get("planner_adjustments", 0) if continuing else 0,
                 "execution_budget": values.get("execution_budget", {}) if continuing else {},
@@ -329,7 +329,7 @@ class Conversations:
                 return {"status": "unavailable", "message": preview.get("reason") or preview.get("message")}
             turn_id = str(uuid.uuid4())
             values = snapshot.values or {}
-            inputs = {"schema_version": 2, "events": Overwrite([]),
+            inputs = {"schema_version": 2, "graph_version": graph_version({}, False, 2 if enabled() else 1), "events": Overwrite([]),
                 "messages": Overwrite(mark_policy_history(values.get("messages", []), values.get("events", []),
                     legacy=True, has_evidence=bool(values.get("faq_evidence")))),
                 "thread_id": thread_id, "user_id": owner, "order_id": order, "turn_id": turn_id,
@@ -352,6 +352,7 @@ class Conversations:
             snapshot = await self.graph.aget_state(self.config(thread_id))
             if not has_pending_interrupt(snapshot):
                 raise SessionBusy("当前会话没有等待确认的任务")
+            graph_version(snapshot.values or {}, True, (snapshot.values or {}).get("intent_version", 1))
             expected = session.get("pending_approval") or {}
             # New workflows always require their own form identifier. Legacy
             # checkpoints are bound once at startup, then obey this same gate.
