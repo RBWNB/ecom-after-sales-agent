@@ -27,6 +27,14 @@ class MockModelAdapter:
 
     async def plan(self, messages: list[BaseMessage], feedback: str | None = None) -> TaskPlan | TurnIntent:
         query = next((str(item.content) for item in reversed(messages) if isinstance(item, HumanMessage)), "")
+        if intent_protocol.get() == 4:
+            from after_sales_agent.tools.actions import ActionIntent
+            # 仅测试固定入口，不模拟口语泛化。
+            action = {"我要投诉": "COMPLAINT_FILE", "我要申请退款": "REFUND_APPLY",
+                      "转人工": "HANDOFF_NOW", "查询物流": "LOGISTICS"}.get(query, "GENERAL")
+            return ActionIntent(relation="new", goals=[dict(action=action, source="self",
+                condition="always", depends_on=None, target="current_order", target_hint="",
+                matter_relation="unspecified", evidence=query[:500])])
         if intent_protocol.get() == 3:
             # 隔离流程夹具，不通过旧路由推断授权。
             from after_sales_agent.tools.semantic import SemanticIntent

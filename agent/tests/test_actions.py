@@ -21,3 +21,25 @@ class BaselineTests(unittest.TestCase):
         for batch, source in zip("abc", SOURCES):
             self.assertEqual(len(rows(source)), 78)
             self.assertEqual([int(r["row"]) for r in records if r["batch"] == batch], list(range(1, 79)))
+
+
+def goal(action, **changes):
+    return {**dict(action=action, source="self", target="current_order", target_hint="", evidence="本轮",
+                   condition="always", depends_on=None, matter_relation="unspecified"), **changes}
+
+
+class ActionTests(unittest.TestCase):
+    """人工结构化动作夹具，不表示真实模型理解能力。"""
+    def test_schema(self):
+        from after_sales_agent.tools.actions import ActionIntent, LABELS
+        from after_sales_agent.tools.intent import strict_format
+        from pydantic import ValidationError
+        schema = strict_format(ActionIntent)
+        self.assertNotIn("$ref", str(schema))
+        for name in LABELS:
+            value = ActionIntent(relation="new", goals=[goal(name)])
+            self.assertEqual(value, ActionIntent.model_validate_json(value.model_dump_json()))
+        for invalid in (goal("submit_refund"), goal("ORDER", authorized=True),
+                        goal("HANDOFF_NOW", condition="lookup_failed", depends_on=0)):
+            with self.assertRaises(ValidationError):
+                ActionIntent(relation="new", goals=[invalid])
