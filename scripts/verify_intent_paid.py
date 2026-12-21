@@ -15,7 +15,7 @@ from after_sales_agent.evaluation.live_cost import normalize_qwen_request
 from after_sales_agent.graph.interpret import understand
 from after_sales_agent.models.providers import QwenPlusAdapter
 from after_sales_agent.telemetry.call_logging import active_call_logging_from_env, call_context
-from after_sales_agent.tools.intent import compile_plan
+from after_sales_agent.tools.intent import IntentSchemaError, compile_plan
 from run_s6_eval_rehearsal import launch
 from run_s6_smoke import ROOT, child_environment, docker, mysql, wait_until
 from s6_eval_fixtures import WORK, check_target, provision_mysql, target
@@ -153,9 +153,12 @@ async def evaluate(db, sql, spoken=None):
             turn = str(uuid4())
             meter.call = str(uuid4())
             intent = None
+            diagnostic = None
             try:
                 with call_context(agent_thread_id="intent-eval", turn_id=turn, call_id=meter.call, node_name="interpret"):
                     intent = await understand(adapter, messages, question=prior)
+            except IntentSchemaError as error:
+                diagnostic = error.code
             except ValueError:
                 # 已知用量的结构错误计入失败，保留真实调用并校验失败日志。
                 pass
@@ -170,6 +173,8 @@ async def evaluate(db, sql, spoken=None):
             require(actual == f"{row[0]}\t{row[1]}", "usage_mismatch")
             if spoken:
                 result = score(case, intent)
+                if diagnostic:
+                    result["diagnostic"] = diagnostic
                 with db:
                     db.execute("update calls set verified=1,sample=?,correct=?,result=? where id=?",
                                (index, result["both"], json.dumps(result), meter.call))
@@ -239,18 +244,30 @@ async def evaluate(db, sql, spoken=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--authorized-batch", required=True, choices=["20261221-default", "20261221-spoken"])
+    parser.add_argument("--authorized-batch", required=True, choices=["20261221-default", "20261221-spoken",
+                        "spoken-regression", "spoken-fresh"])
     args = parser.parse_args()
     spoken = None
-    if args.authorized_batch == "20261221-spoken":
-        from spoken_intent_cases import cases
-        spoken = cases()
+    batch = args.authorized_batch
+    marker = WORK / "default-intent-20261221.batch"
+    if batch != "20261221-default":
+        from spoken_intent_cases import cases, SOURCE
+        source = SOURCE
+        marker = WORK / "spoken-intent-20261221.batch"
+        if batch in ("spoken-regression", "spoken-fresh"):
+            marker = WORK / (batch + "-c130.batch")
+        if batch == "spoken-fresh":
+            # 本批只有原题已完整对账才能启动，两个一次性标记各自占用最多 78 笔。
+            parent = WORK / (WORK / "spoken-regression-c130.batch").read_text().strip()
+            target(parent)
+            require((parent / "reconciled").exists(), "regression_not_complete")
+            source = SOURCE.with_name("spoken_fresh_78.tsv")
+        spoken = cases(source)
         require(len(spoken) == 78 and __debug__, "invalid_batch")
     env, _ = child_environment((19389,))
     run = WORK / str(uuid4())
     run.mkdir(mode=0o700, parents=True)
     print(run.name, flush=True)
-    marker = WORK / ("spoken-intent-20261221.batch" if spoken else "default-intent-20261221.batch")
     with marker.open("x") as handle:
         handle.write(run.name)
     db = sqlite3.connect(run / "usage.sqlite")
@@ -275,6 +292,7 @@ def main():
                 return mysql(container, database, query)
             require(sql("select count(*) from ai_llm_call_log") == "0", "nonempty_log")
             asyncio.run(evaluate(db, sql, spoken))
+            (run / "reconciled").touch()
     finally:
         if db.execute("select count(*) from calls").fetchone() == (0,):
             (run / "preflight-ended").touch()

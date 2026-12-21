@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage
 
 from after_sales_agent.memory import build_model_context, safe_value
 from after_sales_agent.tools.execution import bounded, order_lookup_only, storefront_chat
-from after_sales_agent.tools.intent import TurnIntent, compile_plan, intent_protocol
+from after_sales_agent.tools.intent import IntentSchemaError, TurnIntent, compile_plan, intent_protocol
 from .events import _event
 from .turn import _planning_query, _original_refund_answer, _owned_case_operations
 
@@ -46,6 +46,9 @@ def build_interpret_node(adapter, store):
 
         try:
             intent = await understand(adapter, state["messages"], state.get("memory_summary"), prior)
+        except IntentSchemaError as error:
+            events.append(_event("plan_validated", reason_code=error.code, summary="目标未通过校验，未执行操作"))
+            return finish("暂时不能确定你的最终要求，请只说现在想办理的事项后重试。")
         except Exception:
             events.append(_event("plan_validated", reason_code="plan_unavailable", summary="未执行新操作"))
             return finish("暂时无法可靠识别你的请求，请稍后重试或使用页面上的快捷入口。")

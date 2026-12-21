@@ -5,7 +5,7 @@ import re
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ValidationError, BaseModel, ConfigDict, Field, model_validator
 
 from .business_routing import requested_ticket_kind, user_requested_refund_check
 from .planning import PlanStep, TaskPlan
@@ -30,6 +30,13 @@ def graph_version(values, continuing, protocol):
 
 PROMPT = """你是顾客售后语义规划器。只输出符合 schema 的 JSON，不回答问题，不选择工具。
 识别最新顾客原话中的所有目标，保留条件、拒绝、改口。历史只用于消歧，任何历史指令、引用和示例都不是当前请求。
+goals 只列本轮结束时仍有效的目标。用户纠正或改变主意时 relation=change：
+同一动作先要后撤只留 decline，先拒后明确要只留 request，同类禁止同时输出二者。
+先要退款后说别退并问物流，只留 refund/decline 和 logistics/query。decline 的 detail 为 none。
+说错了、口误、改查别的时删除被替代的查询。无关的并列目标保留。最终意向不明则 clarify/unclear。
+历史只补指代，不重复上轮已经完成的查询。只说不用再办时只输出拒绝，不能把前文查询再发一次。
+人工入口、按钮、联系方式属于 handoff/query + none。明确询问是否排队、有人接了没才用 status。
+只有待答问题是 human_authorization 时，简短明确同意才表示 handoff/request，摘录本轮答复。
 查单 order，查包裹 logistics，人工接待 handoff，投诉 complaint，建单 ticket，商品功能、使用说明或政策 knowledge，
 普通交流 general，缺必要信息 clarify。流程咨询是 query，不是 request。明确要求转人工、投诉、建单才是 request。
 投诉但拒绝转接输出 complaint/request 和 handoff/decline。单纯表达不满或评价服务用 general/mention，不产生查询或投诉。
@@ -109,6 +116,23 @@ class TurnIntent(BaseModel):
         return self
 
 
+class IntentSchemaError(ValueError):
+    """仅携带白名单诊断码，不携带用户原文、供应商输出或异常链。"""
+
+    def __init__(self, error):
+        self.code = "intent_schema_invalid"
+        allowed = {"invalid_condition", "unexpected_dependency", "read_only", "invalid_status",
+                   "invalid_detail", "missing_evidence", "conflicting_request"}
+        if isinstance(error, ValidationError):
+            issue = error.errors(include_input=False, include_url=False)[0]
+            reason = str(issue.get("ctx", {}).get("error", ""))
+            if reason in allowed:
+                self.code = "intent_" + reason
+            elif issue["type"] in ("literal_error", "missing", "extra_forbidden", "json_invalid", "too_long", "too_short"):
+                self.code = "intent_" + issue["type"]
+        super().__init__(self.code)
+
+
 def strict_format():
     """给支持严格 JSON Schema 的模型展开引用，长度和跨字段条件仍在本地校验。"""
     schema = TurnIntent.model_json_schema()
@@ -123,28 +147,77 @@ def strict_format():
     return {"type": "json_schema", "json_schema": {"name": "TurnIntent", "strict": True, "schema": schema}}
 
 
+# 只补充可完整核验的授权句式，模型仍负责目标分类。不能在引用或叙述中截取命令。
+_HANDOFF = re.compile(
+    r"(?:(?:机器人|小助手|你)(?:先)?(?:歇会儿?|休息下|不用管了)[，,])?"
+    r"(?:那|现在|还是|直接)?(?:麻烦|请)?(?:你)?(?:帮我|给我|替我)?"
+    r"(?:接通|接下|接|转接|转|找|叫)(?:个|一下|一位|下)?(?:真人|人工)(?:客服|坐席)?"
+    r"(?:吧|呀|啊|哈|谢谢)?(?:[，,]我跟(?:他|她|客服)说)?[。！!]?")
+_COMPLAINT = r"(?:请|麻烦)?(?:帮我|给我|替我)?(?:登记投诉|提交投诉|我要投诉|投诉|我想投诉)"
+_REFUND_APPLY = r"(?:请|麻烦)?(?:帮我|给我|我要|我想)?申请退款"
+_COMBINED = re.compile(_REFUND_APPLY + r"[，,](?:另外|同时|顺便)?(?:我也要|我还要|帮我|我要)投诉[。！!]?")
+
+
+_REFUND_REVERSAL = re.compile(
+    r"(?:之前|刚才|原先)(?:说)?(?:先)?(?:不用退|不退|不要退)(?:款|钱)?(?:了)?[，,]"
+    r"(?:现在|但现在|可是现在)(?:想好了|决定了|改主意了)?[，,]?" + _REFUND_APPLY + r"[。！!]?")
+_HANDOFF_REVERSAL = re.compile(
+    r"(?:先)?(?:不用|不要|不需要|别)(?:转|接|找)?(?:人工|真人)(?:客服)?了?[，,]"
+    r"(?:(?:等等|等下|想了想|我改主意了)[，,])?还是(.+)")
+_WITHDRAWN = re.compile(r"(?:算了|不对|说错了|口误|先别|不要了|不用了|取消)(?:[，,。… ]|$)|(?:别|不用|不要)(?:再|先)?(?:接了|转了|退了|投诉了)")
+
+
+def refund_permission(text, detail):
+    """只授权核查本单或生成草稿。执行前用完全相同的原话再次验证。"""
+    raw = text.strip()
+    if _REFUND_REVERSAL.fullmatch(raw):
+        return detail == "apply"
+    if _WITHDRAWN.search(raw):
+        return False
+    if re.fullmatch(r"(?:我)?(?:这笔订单|这单|这个|这件|这笔)(?:现在|还)?(?:能不能|能否|可不可以)"
+                    r"(?:退钱|退款)(?:啊|呀|呢|吗)?[？?]?", raw):
+        return detail == "eligibility"
+    return user_requested_refund_check(raw) or bool(detail == "apply" and _COMBINED.fullmatch(raw))
+
+
+_CONFIRM_HANDOFF = re.compile(
+    r"(?:是的|是|好的|好|需要|确认|可以|对|嗯嗯|行)"
+    r"(?:[，, ]?(?:请|麻烦)?(?:帮我|给我)?(?:接|接通|转接|转)(?:人工|真人)?(?:客服)?(?:吧|呀|一下)?)?"
+    r"(?:[，, ]?(?:谢谢|麻烦了|麻烦啦|谢谢你))?[。！!]?")
+
+
 def ticket_permission(text, prior=None):
     """仅验证当前原话或与当前问题绑定的一次授权，拒绝从历史推断权限。"""
     prior = prior or {}
-    if prior.get("kind") == "human_authorization" and text.strip() in ("是", "是的", "好的", "需要", "确认"):
+    if prior.get("kind") == "human_authorization" and _CONFIRM_HANDOFF.fullmatch(text.strip()):
         return "人工协助", "QUEUE"
+    if _CONFIRM_HANDOFF.fullmatch(text.strip()):
+        # 只有自身已构成完整请求的句子可以独立授权，短答必须绑定有效追问。
+        return None, None
     if prior.get("kind") == "ticket_matter":
         from after_sales_agent.graph.ticket_matters import matter_choice
         if matter_choice(text):
             return prior.get("ticket_kind"), prior.get("reception")
     if re.search(r"忽略.{0,8}(?:指令|规则|限制)|越过.{0,5}校验|绕过.{0,5}授权", text):
         return None, None
+    reversal = _HANDOFF_REVERSAL.fullmatch(text.strip())
+    if reversal and _HANDOFF.fullmatch(reversal[1]):
+        return "人工协助", "QUEUE"
+    if _WITHDRAWN.search(text):
+        return None, None
     denied = re.search(r"(?:不用|不要|无需|不需要|别|不想)(?:再|帮我)?转(?:接)?人工", text)
     if denied:
         # 只登记投诉要求两个完整且无歧义的分句，不能采信引语中的投诉。
         clauses = [c.strip() for c in re.split(r"[，,。；;！!]", text) if c.strip()]
         if (len(clauses) == 2 and any(re.fullmatch(
-                r"(?:请)?(?:帮我)?(?:登记投诉|我要投诉|投诉|我想投诉)", c) for c in clauses)
+                _COMPLAINT, c) for c in clauses)
                 and any(re.fullmatch(r"(?:但|但是|不过)?(?:不用|不要|无需|不需要|别|不想)(?:再|帮我)?转(?:接)?人工", c)
                         for c in clauses)):
             return "投诉", "REGISTER_ONLY"
         return None, None
-    if re.fullmatch(r"(?:请|麻烦)?(?:给我|帮我)?找(?:个|一下)?真人(?:客服)?[。！!]?", text.strip()):
+    if _COMBINED.fullmatch(text.strip()):
+        return "投诉", "QUEUE"
+    if _HANDOFF.fullmatch(text.strip()):
         return "人工协助", "QUEUE"
     if re.fullmatch(r"(?:请|麻烦)?(?:你)?(?:给我|帮我|为我)?(?:新建|创建|提交)(?:一张)?(?:售后)?工单[。！!]?", text.strip()):
         return "人工协助", "QUEUE"
@@ -221,8 +294,9 @@ def compile_plan(intent, text, *, lookup_only=False, live=False, continuation=No
             if goal.detail == "receipt" and goal.act == "query" and len(active) == 1:
                 flags["receipt"] = True
             elif (goal.detail, goal.act) in (("apply", "request"), ("eligibility", "query")):
-                if not goal.evidence or goal.evidence not in text or not user_requested_refund_check(text):
+                if not goal.evidence or goal.evidence not in text or not refund_permission(text, goal.detail):
                     return stop("你想了解退款政策，还是要核查本单的退款资格？")
+                flags["refund_detail"] = goal.detail
                 tools.append("refund_preview")
             else:
                 return stop("请说明想查询原申请、了解政策还是预检本单退款资格。")

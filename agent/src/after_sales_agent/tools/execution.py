@@ -132,8 +132,15 @@ async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, A
         # Re-evaluate the user text at dispatch, including old checkpoints.
         query = state.get("planning_query") or next((str(m.content) for m in reversed(
             state.get("messages", [])) if isinstance(m, HumanMessage)), "")
-        if spec.authorization == "refund_intent" and not user_requested_refund_check(query):
-            return failure("refund_request_not_authorized"), {}, []
+        if spec.authorization == "refund_intent":
+            if state.get("intent_version") == 2:
+                from .intent import refund_permission
+                raw = next((str(m.content) for m in reversed(state.get("messages", [])) if isinstance(m, HumanMessage)), "")
+                permitted = raw == query and refund_permission(raw, state.get("intent_flags", {}).get("refund_detail"))
+            else:
+                permitted = user_requested_refund_check(query)
+            if not permitted:
+                return failure("refund_request_not_authorized"), {}, []
         if spec.authorization == "explicit_human_request" and not ticket_allowed and not user_requested_human(query):
             return failure("human_request_not_authorized"), {}, []
     if spec.authorization == "hitl_cancel" and state.get("approval_decision", {}).get("action") != "cancel":

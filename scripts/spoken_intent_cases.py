@@ -11,8 +11,8 @@ TOOLS = dict(O="query_order", L="query_logistics", I="query_order_items", P="que
              W="query_handoff_status", S="query_after_sales_history", C="create_ticket", F="refund_preview")
 
 
-def cases():
-    with SOURCE.open(encoding="utf-8") as handle:
+def cases(source=SOURCE):
+    with source.open(encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle, delimiter="\t"))
     assert len(rows) == len(set(r["text"] for r in rows)) == 78
     histories = {}

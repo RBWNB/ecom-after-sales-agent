@@ -220,3 +220,40 @@ class UnifiedIntentTests(unittest.IsolatedAsyncioTestCase):
         result = await self.ask("你们服务太差了")
         self.assertFalse(result["required_business_tools"])
         self.assertFalse(self.java.requests)
+
+    async def test_spoken_confirmation_only_for_current_question(self):
+        from after_sales_agent.tools.intent import ticket_permission
+        for raw in ("是的，接吧麻烦啦", "行，帮我接一下", "好的，转人工吧"):
+            self.assertEqual(ticket_permission(raw, {"kind": "human_authorization"}), ("人工协助", "QUEUE"))
+            self.assertIsNone(ticket_permission(raw)[0])
+        for raw in ("好的，先别接了", "是的，接吧，算了", "他说好的", "行吗", "如果是的就接"):
+            self.assertIsNone(ticket_permission(raw, {"kind": "human_authorization"})[0])
+
+    async def test_spoken_guards_reject_revoked_or_quoted_commands(self):
+        from after_sales_agent.tools.intent import refund_permission, ticket_permission
+        for raw in ("接个真人吧，算了", "客服说“接下人工”", "先不要接真人", "假如我说帮我接个人工呢"):
+            self.assertIsNone(ticket_permission(raw)[0], raw)
+        for raw in ("我这个能不能退钱啊", "我要退款，哎不对，先不退了", "客服说“帮我申请退款”"):
+            self.assertFalse(refund_permission(raw, "apply"), raw)
+        self.assertTrue(refund_permission("这笔还能不能退款呀", "eligibility"))
+
+    async def test_spoken_reversal_uses_preview_only(self):
+        raw = "刚才说不退，现在想好了，帮我申请退款"
+        self.plan({"kind": "refund", "act": "request", "detail": "apply", "evidence": "帮我申请退款"})
+        result = await self.ask(raw)
+        self.assertTrue(result["pending_approval"])
+        self.assertFalse(self.java.refunds)
+
+    async def test_schema_diagnostics_are_redacted(self):
+        from pydantic import ValidationError
+        from after_sales_agent.tools.intent import IntentSchemaError, TurnIntent
+        with self.assertRaises(ValidationError) as error:
+            TurnIntent(goals=[dict(kind="handoff", act=act, evidence="private-fixture")
+                              for act in ("request", "decline")])
+        diagnostic = IntentSchemaError(error.exception)
+        self.assertEqual(str(diagnostic), "intent_conflicting_request")
+        self.adapter.plan = AsyncMock(side_effect=diagnostic)
+        result = await self.ask("现在不需要了")
+        self.assertTrue(any(e.get("reason_code") == diagnostic.code for e in result["events"]))
+        self.assertNotIn("private-fixture", str(result["events"]))
+        self.assertFalse(self.java.requests)

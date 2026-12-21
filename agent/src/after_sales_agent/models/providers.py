@@ -28,7 +28,7 @@ from after_sales_agent.tools.execution import ExecutionLimit, remaining_seconds,
 
 
 from after_sales_agent.tools.tool_registry import REGISTRY
-from after_sales_agent.tools.intent import EXAMPLES, PROMPT, TurnIntent, intent_protocol, strict_format
+from after_sales_agent.tools.intent import EXAMPLES, PROMPT, IntentSchemaError, TurnIntent, intent_protocol, strict_format
 from after_sales_agent.tools.planning import PLAN_PROMPT, TaskPlan
 from after_sales_agent.memory import build_model_context
 
@@ -151,6 +151,8 @@ class _ChatCompletionsAdapter:
                     parse_code = "PLAN_SCHEMA_INVALID"
                 else:
                     parse_code = "PLAN_PARSE_INVALID"
+                if schema is TurnIntent:
+                    raise IntentSchemaError(parse_error) from None
                 raise ValueError("invalid_plan_schema")
         except BaseException as error:
             timer.finish(usage=usage, error=error, plan_parse_code=parse_code)
