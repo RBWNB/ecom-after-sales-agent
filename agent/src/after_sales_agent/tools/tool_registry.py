@@ -161,6 +161,9 @@ class DomainResult(GenericResult):
 
 
 READ_GOALS = {
+    ("logistics", "history"): ("query_logistics_history", "查询物流轨迹"),
+    ("address", "status"): ("query_address_change_status", "查询改址审核进度"),
+    ("ticket", "status"): ("query_ticket_status", "查询工单或投诉进度"),
     ("refund", "status"): ("query_refund_status", "查询模拟退款审核进度"),
 }
 READ_NAMES = frozenset(name for name, _ in READ_GOALS.values())

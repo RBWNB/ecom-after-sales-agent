@@ -103,5 +103,14 @@ public class SimulatedShipping {
                 UPDATE order_logistics SET logistics_status=?, last_event_summary=?,
                     last_event_at=UTC_TIMESTAMP(6), updated_at=UTC_TIMESTAMP(6) WHERE order_id=?
                 """, logistics, summary, id);
+        recordEvent(jdbc, id);
+    }
+
+    // 与订单快照共用事务和事件时间，失败时整个状态变更回滚。
+    static void recordEvent(JdbcTemplate jdbc, String id) {
+        jdbc.update("""
+                INSERT INTO order_logistics_event(order_id,event_at,status,summary)
+                SELECT order_id,last_event_at,logistics_status,last_event_summary FROM order_logistics WHERE order_id=?
+                """, id);
     }
 }

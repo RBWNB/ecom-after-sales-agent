@@ -111,5 +111,6 @@ public class CustomerCart {
                 INSERT INTO order_logistics(order_id,logistics_status,last_event_at,last_event_summary,updated_at)
                 VALUES(?,'NOT_SHIPPED',UTC_TIMESTAMP(6),'模拟支付完成，等待仓库发货',UTC_TIMESTAMP(6))
                 """, order);
+        SimulatedShipping.recordEvent(jdbc, order);
     }
 }

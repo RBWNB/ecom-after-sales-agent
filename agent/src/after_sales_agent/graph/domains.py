@@ -2,6 +2,9 @@
 from langgraph.graph import StateGraph, START, END
 
 DOMAINS = {
+    "order_domain": ("query_order", "query_logistics", "query_logistics_history"),
+    "ticket_domain": ("query_ticket_status",),
+    "address_domain": ("query_address_change_status",),
     "refund_domain": ("query_refund_status",),
 }
 

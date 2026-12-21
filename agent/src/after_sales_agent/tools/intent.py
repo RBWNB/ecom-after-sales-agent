@@ -34,6 +34,9 @@ PROMPT = """你是顾客售后语义规划器。只输出符合 schema 的 JSON�
 普通交流 general，缺必要信息 clarify。流程咨询是 query，不是 request。明确要求转人工、投诉、建单才是 request。
 投诉但拒绝转接输出 complaint/request 和 handoff/decline。一般不满不是投诉请求。
 退款规则用 knowledge/query，问本单能否退用 refund/query + eligibility，申请用 refund/request + apply，
+查询工单或投诉进度用 ticket/query + status。
+查询改址审核进度用 address/query + status。
+查询物流轨迹用 logistics/query + history。
 查询退款审核进度用 refund/query + status。查原退款用 refund/query + receipt。查询物流停了几天加 elapsed。其他目标 detail 默认 none。
 所有 request、decline、退款资格查询必须用 evidence 逐字摘录本轮对应连续原文。
 查不到就转人工时标注 lookup_failed 和之前查询的零起始下标。无条件时 depends_on 填 null。
@@ -53,12 +56,12 @@ EXAMPLES = """例如用户“请接人工客服”，输出
 class Goal(BaseModel):
     """单个语义目标，只能引用本轮已声明的前置查询。"""
     model_config = ConfigDict(extra="forbid", strict=True)
-    kind: Literal["order", "logistics", "refund", "handoff", "complaint", "ticket", "knowledge", "general", "clarify"]
+    kind: Literal["address", "order", "logistics", "refund", "handoff", "complaint", "ticket", "knowledge", "general", "clarify"]
     act: Literal["query", "request", "decline", "mention", "unclear"]
     condition: Literal["always", "lookup_failed"] = "always"
     depends_on: int | None = Field(None, ge=0)
     evidence: str = Field("", max_length=500)
-    detail: Literal["none", "eligibility", "apply", "receipt", "elapsed", "status"] = "none"
+    detail: Literal["none", "eligibility", "apply", "receipt", "elapsed", "status", "history"] = "none"
 
 
 class TurnIntent(BaseModel):
@@ -83,7 +86,7 @@ class TurnIntent(BaseModel):
                 if goal.act != "query":
                     raise ValueError("read_only")
                 continue
-            if goal.detail == "status":
+            if goal.detail in ("status", "history"):
                 raise ValueError("invalid_status")
             if goal.detail != "none" and goal.kind != ("logistics" if goal.detail == "elapsed" else "refund"):
                 raise ValueError("invalid_detail")

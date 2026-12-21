@@ -1010,3 +1010,15 @@ ALTER TABLE order_main
 -- @migration portal V25__login_agent_summary.sql
 ALTER TABLE log_login ADD user_agent VARCHAR(96) NULL COMMENT '脱敏客户端摘要，仅浏览器族、平台和设备类别';
 -- @end
+
+-- @migration portal V26__logistics_events.sql
+CREATE TABLE order_logistics_event (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    order_id VARCHAR(40) NOT NULL,
+    event_at DATETIME(6) NOT NULL,
+    status VARCHAR(32) NOT NULL,
+    summary VARCHAR(500),
+    UNIQUE KEY uk_logistics_source(order_id,event_at,status),
+    FOREIGN KEY(order_id) REFERENCES order_main(order_id)
+) ENGINE=InnoDB;
+-- @end
