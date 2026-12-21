@@ -27,8 +27,7 @@ body { margin: 0; min-width: 320px; min-height: 100vh; background: var(--bg); fo
 button, input, textarea, select { font: inherit; }
 button, input:not([type="hidden"]), select, textarea, summary, nav a { min-height: var(--control-h); }
 nav a { display: inline-flex; align-items: center; }
-:root :is(button, a, input, textarea, select, summary, [tabindex]):focus-visible,
-:root:not([data-pointer-focus]) input[type="date"]:focus-within {
+:root :is(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;
   transition-property: color, background-color, border-color, box-shadow;

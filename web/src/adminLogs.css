@@ -6,12 +6,15 @@
   display:grid; grid-template-columns:minmax(0,1fr); gap:16px; padding:20px; min-width:0;
   border:1px solid var(--edge); border-radius:20px; background:var(--paper); box-shadow:0 6px 25px #6c412109;
 }
-.log-center .surface-nav { order:0; justify-content:flex-start; background:none; padding:0; gap:4px; max-width:100%; overflow:auto; }
+.log-center .surface-nav { isolation:isolate; border-radius:0; order:0; justify-content:flex-start; background:none; padding:0; gap:4px; max-width:100%; overflow:auto; }
 .log-center .surface-nav button { white-space:nowrap; border-radius:11px; padding:0 15px; font-size:14px; }
 .log-center .surface-nav button.active,.log-ranges button[aria-pressed=true] { color:var(--rust); background:var(--rose); box-shadow:none; font-weight:650; }
+/* 内侧描边不受窄屏滚动容器裁切，点击只显示选中底色。 */
+#app .log-center .surface-nav button:focus { outline:none; border-color:transparent; box-shadow:none; }
+#app .log-center .surface-nav button:focus-visible { box-shadow:inset 0 0 0 2px var(--rust); }
 .log-center .log-subtabs button { min-height:34px; font-size:13px; }
 .log-center .log-subtabs { border-top:1px solid var(--edge); padding-top:10px; margin-top:-5px; }
-.log-center button,.log-center input {
+.log-center button,.log-center label input {
   min-height:40px; border-radius:11px; padding:0 12px; border:1px solid transparent; background:none;
   color:inherit; font-size:13px; transition:box-shadow .16s,background-color .16s,border-color .16s;
 }
@@ -19,10 +22,10 @@
 .log-center button svg { width:16px; }
 .log-center button:disabled { opacity:.48; cursor:not-allowed; }
 .log-center button:hover:not(:disabled) { color:var(--rust); background:var(--rose); }
-.log-center .quiet-button,.log-center input { border-color:var(--night-control,#dedad3); background-color:var(--paper); }
+.log-center .quiet-button,.log-center label input { border-color:var(--night-control,#dedad3); background-color:var(--paper); }
 .log-center .primary-button { color:white; background:#a43b30; padding-inline:18px; }
 .log-center button.primary-button:hover:not(:disabled) { color:white; background:#892f24; }
-#app .log-center :is(input,button,summary,[tabindex]):not(.el-select__input):focus {
+#app .log-center :is(input,button,summary,[tabindex]):where(:not(.el-select__input,.el-input__inner,.surface-nav button)):focus {
   outline:none; border-color:var(--rust); box-shadow:0 0 0 3px rgba(164,59,48,.14);
 }
 #app .log-center button:focus:not(:focus-visible) { box-shadow:none; border-color:transparent; }

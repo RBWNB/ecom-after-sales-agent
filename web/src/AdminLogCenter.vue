@@ -5,6 +5,7 @@ import { portalRequest } from './portalTransport.js'
 
 import { Close, ArrowRight, ArrowLeft, Refresh, Download, CopyDocument, Document, CircleCheck, Warning, Calendar, Cpu, Search, Monitor } from '@element-plus/icons-vue'
 import { diagnostic, fromPage, localDate, intents, toCsv, toolNames } from './logPresentation.js'
+import PortalDatePicker from './PortalDatePicker.vue'
 import PortalSelect from './PortalSelect.vue'
 import Xiaoying from './customer/Xiaoying.vue'
 
@@ -431,8 +432,12 @@ onMounted(()=>quick(7))
       <span>仅统计已入库调用，异步记录可能延迟或缺失。</span>
     </div>
     <form v-refresh="category" class="log-filters" @submit.prevent="search">
-      <label>开始日期<input v-model="filters.from" type="date" @input="range=0"></label>
-      <label>结束日期<input v-model="filters.to" type="date" @input="range=0"></label>
+      <div class="log-select-field">开始日期
+        <PortalDatePicker v-model="filters.from" label="开始日期" @update:model-value="range=0"/>
+      </div>
+      <div class="log-select-field">结束日期
+        <PortalDatePicker v-model="filters.to" label="结束日期" @update:model-value="range=0"/>
+      </div>
       <label>账号<input v-model="filters.username" maxlength="64" placeholder="精确账号名"></label>
       <div v-for="field in selectFields" :key="field.key" class="log-select-field">
         {{ field.label }}

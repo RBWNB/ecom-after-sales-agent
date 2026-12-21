@@ -57,6 +57,10 @@
     transform-origin: left center;
     animation: yy-glide 265ms var(--yy-settle);
   }
+  /* 两级日志导航共用整排的层叠上下文，滑块沿途不会遮住相邻文字。 */
+  #app .log-center .surface-nav > button { scale:none; transition-property:color,box-shadow; }
+  #app .log-center .surface-nav > [data-glide] { isolation:auto; }
+  #app .log-center .surface-nav > [data-glide]::before { background:var(--rose); box-shadow:none; }
   #app .rail nav > [data-glide]::before { background: var(--rose); box-shadow: none }
   .tabbar a[aria-current=page] svg, .order-filters .chosen span, .phase-item.done .phase-dot,
   .send:not(:disabled) svg, .shop-guide button[aria-expanded=true] span {

@@ -84,6 +84,16 @@ async function checkGlide(page, selector, reduced = false) {
   const name = await active.evaluate(el => getComputedStyle(el,'::before').animationName)
   assert.equal(name, reduced ? 'none' : 'yy-glide')
 }
+async function checkLogTab(page, selector) {
+  await checkGlide(page, selector)
+  const styles = await page.locator(selector).evaluate(el => ({
+    group: getComputedStyle(el.parentElement).isolation,
+    button: getComputedStyle(el).isolation,
+    shadow: getComputedStyle(el).boxShadow,
+    tint: getComputedStyle(el, '::before').backgroundColor,
+  }))
+  assert.deepEqual(styles, {group:'isolate', button:'auto', shadow:'none', tint:'rgb(252, 236, 231)'})
+}
 async function checkCustomer(browser, mobile, reduced) {
   const page = await screen(browser, 'CUSTOMER', mobile, reduced)
   await page.locator('.order-card').first().waitFor()
@@ -160,8 +170,20 @@ async function main() {
     await button(admin,'日志中心').click()
     await checkGlide(admin,'.topbar .surface-nav .active')
     await button(admin,'智能体运行日志').click()
+    await checkLogTab(admin,'.log-tabs .active')
     await button(admin,'模型调用明细').click()
-    await checkGlide(admin,'.log-subtabs .active')
+    await checkLogTab(admin,'.log-subtabs .active')
+    for (const label of ['开始日期','结束日期']) {
+      const input = admin.getByLabel(label, { exact:true })
+      assert.equal(await input.evaluate(el => el.type), 'text')
+      await input.click()
+      const calendar = admin.locator('.portal-calendar:visible')
+      await calendar.locator('td.available').filter({hasText:/^5$/}).click()
+      await calendar.waitFor({state:'hidden'})
+      assert.ok((await input.inputValue()).endsWith('/05'))
+    }
+    await button(admin,'今天').click()
+    assert.equal(await admin.getByLabel('开始日期').inputValue(),await admin.getByLabel('结束日期').inputValue())
     await admin.emulateMedia({reducedMotion:'reduce'})
     await checkGlide(admin,'.log-subtabs .active',true)
     await admin.close()
