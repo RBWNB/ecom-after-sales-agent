@@ -71,7 +71,9 @@ def build_interpret_node(adapter, store):
             return finish("原操作结果尚未确认，请先核查，本次未执行新操作。")
         events.append(_event("plan_created", intent=plan.intent, provider=adapter.provider,
                              steps=[{"tool": name} for name in tools], summary="已识别本轮目标"))
-        events.append(_event("plan_validated", reason_code="clarify" if plan.question else "authorized",
+        outcome = ("clarify" if plan.question else "partial" if flags.get("blocked")
+                   else "no_action" if not tools and not plan.needs_faq else "authorized")
+        events.append(_event("plan_validated", reason_code=outcome,
                              summary="已校验业务授权和工具范围"))
         updates.update(task_plan=plan.model_dump(), intent_flags=flags)
         if state.get("graph_version") == 2:

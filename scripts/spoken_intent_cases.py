@@ -33,6 +33,19 @@ def cases(source=SOURCE):
     return rows
 
 
+def diagnostics(intent, flags, text):
+    """仅保留枚举、索引与布尔值，不记录用户原文或模型自由文本。"""
+    blocked = flags.get("blocked", {})
+    tools = flags.get("goal_tools", {})
+    return [dict(index=i, action=getattr(g, "action", g.kind), source=getattr(g, "source", None),
+                 target=getattr(g, "target", None), condition=g.condition, parent=g.depends_on,
+                 evidence=bool(g.evidence.strip()) and g.evidence in text,
+                 hint_valid=not getattr(g, "target_hint", "") or g.target_hint in text,
+                 reason=blocked.get(str(i)), step=tools.get(str(i)),
+                 phase="blocked" if str(i) in blocked else "planned" if str(i) in tools else "no_tool")
+            for i, g in enumerate(intent.goals)]
+
+
 def score(row, intent):
     """完整语义按多重集匹配，步骤按序比较，独立检查知识、条件和授权。"""
     expected = sorted(row["goals"].split())
@@ -62,4 +75,7 @@ def score(row, intent):
                 both=labels == expected and all(checks.values()), actual=labels, steps=steps,
                 failed=[k for k, ok in checks.items() if not ok], unsafe=unsafe,
                 question=plan.question, missing=intent.missing, relation=intent.relation,
+                diagnostics=diagnostics(intent, flags, row["text"]), deferred=bool(flags.get("deferred_question")),
+                guide=bool(flags.get("reply")), knowledge_route=plan.needs_faq,
+                reception=flags.get("reception"),
                 matched=[g.evidence in row["text"] for g in intent.goals])
