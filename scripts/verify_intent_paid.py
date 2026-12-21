@@ -81,7 +81,8 @@ def require(ok, reason):
 class Meter(httpx.AsyncHTTPTransport):
     """仅允许指定端点的一次非流式规划请求，出站前持久预留。"""
 
-    def __init__(self, ledger, spoken=False):
+    def __init__(self, ledger, spoken=False, semantic_version=2):
+        self.semantic_version = semantic_version
         self.cap, self.limit = (80, 100_000_000) if spoken else (40, LIMIT)
         super().__init__(retries=0, trust_env=False)
         self.db = ledger
@@ -121,7 +122,9 @@ class Meter(httpx.AsyncHTTPTransport):
             from after_sales_agent.tools.intent import TurnIntent
             from pydantic import ValidationError
             try:
-                TurnIntent.model_validate_json(choices[0]["message"]["content"])
+                from after_sales_agent.tools.semantic import SemanticIntent
+                schema = SemanticIntent if self.semantic_version == 3 else TurnIntent
+                schema.model_validate_json(choices[0]["message"]["content"])
             except ValidationError as exc:
                 print("validation", [e["type"] for e in exc.errors(include_input=False)], flush=True)
         require(len(choices) == 1 and choices[0].get("finish_reason") == "stop"
@@ -131,12 +134,12 @@ class Meter(httpx.AsyncHTTPTransport):
         return response
 
 
-async def evaluate(db, sql, spoken=None):
+async def evaluate(db, sql, spoken=None, semantic_version=2):
     values = dotenv_values(ROOT / "agent/.env", interpolate=False)
     require(values.get("DASHSCOPE_BASE_URL", "").rstrip("/") == BASE and values.get("DASHSCOPE_API_KEY"),
             "invalid_config")
     require(values.get("QWEN_MODEL") == MODEL, "model_mismatch")
-    meter = Meter(db, spoken is not None)
+    meter = Meter(db, spoken is not None, semantic_version)
     checks = range(1, 79) if spoken else CHECKS
     async with httpx.AsyncClient(transport=meter, trust_env=False, follow_redirects=False) as client, \
             active_call_logging_from_env() as sink:
@@ -156,7 +159,7 @@ async def evaluate(db, sql, spoken=None):
             diagnostic = None
             try:
                 with call_context(agent_thread_id="intent-eval", turn_id=turn, call_id=meter.call, node_name="interpret"):
-                    intent = await understand(adapter, messages, question=prior)
+                    intent = await understand(adapter, messages, question=prior, semantic_version=semantic_version)
             except IntentSchemaError as error:
                 diagnostic = error.code
             except ValueError:
@@ -245,7 +248,7 @@ async def evaluate(db, sql, spoken=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--authorized-batch", required=True, choices=["20261221-default", "20261221-spoken",
-                        "spoken-regression", "spoken-fresh"])
+                        "spoken-regression", "spoken-fresh", "semantic-a", "semantic-b", "semantic-c"])
     args = parser.parse_args()
     spoken = None
     batch = args.authorized_batch
@@ -262,6 +265,20 @@ def main():
             target(parent)
             require((parent / "reconciled").exists(), "regression_not_complete")
             source = SOURCE.with_name("spoken_fresh_78.tsv")
+        if batch.startswith("semantic-"):
+            marker = WORK / (batch + "-c134.batch")
+            sources = {"semantic-a": SOURCE, "semantic-b": SOURCE.with_name("spoken_fresh_78.tsv"),
+                       "semantic-c": SOURCE.with_name("semantic_holdout_78.tsv")}
+            source = sources[batch]
+            for previous in sources:
+                if previous == batch:
+                    break
+                parent = WORK / (WORK / (previous + "-c134.batch")).read_text().strip()
+                target(parent)
+                require((parent / "reconciled").is_file(), "regression_not_complete")
+                with sqlite3.connect(f"file:{parent}/usage.sqlite?mode=ro", uri=True) as history:
+                    require(history.execute("select count(*),sum(verified),sum(reserved) from calls").fetchone()
+                            == (78, 78, 78 * RESERVE), "parent_usage_mismatch")
         spoken = cases(source)
         require(len(spoken) == 78 and __debug__, "invalid_batch")
     env, _ = child_environment((19389,))
@@ -291,7 +308,7 @@ def main():
             def sql(query):
                 return mysql(container, database, query)
             require(sql("select count(*) from ai_llm_call_log") == "0", "nonempty_log")
-            asyncio.run(evaluate(db, sql, spoken))
+            asyncio.run(evaluate(db, sql, spoken, 3 if batch.startswith("semantic-") else 2))
             (run / "reconciled").touch()
     finally:
         if db.execute("select count(*) from calls").fetchone() == (0,):
