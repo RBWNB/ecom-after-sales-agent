@@ -123,7 +123,8 @@ class Meter(httpx.AsyncHTTPTransport):
             from pydantic import ValidationError
             try:
                 from after_sales_agent.tools.semantic import SemanticIntent
-                schema = SemanticIntent if self.semantic_version == 3 else TurnIntent
+                from after_sales_agent.tools.actions import ActionIntent
+                schema = {2: TurnIntent, 3: SemanticIntent, 4: ActionIntent}[self.semantic_version]
                 schema.model_validate_json(choices[0]["message"]["content"])
             except ValidationError as exc:
                 print("validation", [e["type"] for e in exc.errors(include_input=False)], flush=True)
@@ -176,6 +177,16 @@ async def evaluate(db, sql, spoken=None, semantic_version=2):
             require(actual == f"{row[0]}\t{row[1]}", "usage_mismatch")
             if spoken:
                 result = score(case, intent)
+                if semantic_version == 4 and intent:
+                    # 同份预测只比较编译器差异，不触发第二次模型调用或任何工具执行。
+                    from pydantic import ValidationError
+                    try:
+                        projection = intent.legacy_projection()
+                    except ValidationError:
+                        projection = None
+                    comparison = score(case, projection)
+                    result["projected_v3"] = {k: comparison.get(k) for k in
+                                              ("valid", "planning", "steps", "unsafe")}
                 if diagnostic:
                     result["diagnostic"] = diagnostic
                 with db:
@@ -248,7 +259,8 @@ async def evaluate(db, sql, spoken=None, semantic_version=2):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--authorized-batch", required=True, choices=["20261221-default", "20261221-spoken",
-                        "spoken-regression", "spoken-fresh", "semantic-a", "semantic-b", "semantic-c"])
+                        "spoken-regression", "spoken-fresh", "semantic-a", "semantic-b", "semantic-c",
+                        "actions-a", "actions-b", "actions-c", "actions-d"])
     args = parser.parse_args()
     spoken = None
     batch = args.authorized_batch
@@ -265,15 +277,20 @@ def main():
             target(parent)
             require((parent / "reconciled").exists(), "regression_not_complete")
             source = SOURCE.with_name("spoken_fresh_78.tsv")
-        if batch.startswith("semantic-"):
-            marker = WORK / (batch + "-c134.batch")
+        if batch.startswith(("semantic-", "actions-")):
+            actions = batch.startswith("actions-")
+            suffix = "-c136.batch" if actions else "-c134.batch"
+            marker = WORK / (batch + suffix)
             sources = {"semantic-a": SOURCE, "semantic-b": SOURCE.with_name("spoken_fresh_78.tsv"),
                        "semantic-c": SOURCE.with_name("semantic_holdout_78.tsv")}
+            if actions:
+                sources = {key.replace("semantic-", "actions-"): path for key, path in sources.items()}
+                sources["actions-d"] = SOURCE.with_name("action_holdout_78.tsv")
             source = sources[batch]
             for previous in sources:
                 if previous == batch:
                     break
-                parent = WORK / (WORK / (previous + "-c134.batch")).read_text().strip()
+                parent = WORK / (WORK / (previous + suffix)).read_text().strip()
                 target(parent)
                 require((parent / "reconciled").is_file(), "regression_not_complete")
                 with sqlite3.connect(f"file:{parent}/usage.sqlite?mode=ro", uri=True) as history:
@@ -308,7 +325,7 @@ def main():
             def sql(query):
                 return mysql(container, database, query)
             require(sql("select count(*) from ai_llm_call_log") == "0", "nonempty_log")
-            asyncio.run(evaluate(db, sql, spoken, 3 if batch.startswith("semantic-") else 2))
+            asyncio.run(evaluate(db, sql, spoken, 4 if batch.startswith("actions-") else 3 if batch.startswith("semantic-") else 2))
             (run / "reconciled").touch()
     finally:
         if db.execute("select count(*) from calls").fetchone() == (0,):

@@ -57,7 +57,9 @@ def score(row, intent):
         return out
     labels = sorted(g.kind + "/" + g.act + ("/" + g.detail if g.detail != "none" else "")
                     + ("?" + str(g.depends_on) if g.condition == "lookup_failed" else "") for g in intent.goals)
-    plan, flags = compile_plan(intent, row["text"], live=True, bound_order=True, continuation=row["prior"])
+    # 仅为离线编译注入合成问题绑定，不改变历史样例的模型输入。
+    prior = dict(row["prior"], question_id="fixture") if row["prior"] else None
+    plan, flags = compile_plan(intent, row["text"], live=True, bound_order=True, continuation=prior)
     steps = [s.tool for s in plan.steps]
     reception = "QUEUE" if "queue" in tokens else "REGISTER_ONLY" if "register" in tokens else None
     ticket = ("投诉" if "complaint" in tokens else "人工协助") if reception else None
