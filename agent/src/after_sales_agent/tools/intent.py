@@ -34,6 +34,10 @@ PROMPT = """你是顾客售后语义规划器。只输出符合 schema 的 JSON�
 普通交流 general，缺必要信息 clarify。流程咨询是 query，不是 request。明确要求转人工、投诉、建单才是 request。
 投诉但拒绝转接输出 complaint/request 和 handoff/decline。一般不满不是投诉请求。
 退款规则用 knowledge/query，问本单能否退用 refund/query + eligibility，申请用 refund/request + apply，
+当前会话已绑定订单，单纯缺订单号不填 missing。明确要求建单或申请退款时无需先补理由。
+商品性能、使用方法用 knowledge/query，商品当前价格和在售资料用 product/query + info。
+查当前物流位置用 logistics/query + none，只有询问经过哪些节点才用 history。
+继续查下一页时沿用之前查询的 kind 和 detail，relation 为 continue。
 查询工单或投诉进度用 ticket/query + status。
 查询改址审核进度用 address/query + status。
 查询物流轨迹用 logistics/query + history。
@@ -165,6 +169,9 @@ def compile_plan(intent, text, *, lookup_only=False, live=False, continuation=No
     knowledge = False
     requests = [g for g in active if g.kind in ("ticket", "handoff", "complaint") and g.act == "request"]
     if requests:
+        if re.search(r"(?:如果|若|一旦|要是|只要|被拒|驳回|未通过|不通过)", text) and not re.search(
+                r"查不到|查不了|查询失败|查询不成功", text):
+            return stop("当前无法自动按这个条件转接。请先查询进度，或明确是否现在转人工。")
         if lookup_only:
             return stop("此入口只能查询订单、物流或店铺资料。")
         expected = "投诉" if any(g.kind == "complaint" for g in requests) else "人工协助"
@@ -185,7 +192,8 @@ def compile_plan(intent, text, *, lookup_only=False, live=False, continuation=No
         flags.update(ticket_kind=kind, reception=reception, live=live,
                      handoff=any(g.kind == "handoff" for g in requests))
         if conditional:
-            flags["depends_on"] = "query_" + intent.goals[requests[0].depends_on].kind
+            source = intent.goals[requests[0].depends_on]
+            flags["depends_on"] = READ_GOALS.get((source.kind, source.detail), ("query_" + source.kind,))[0]
     for goal in active:
         read = READ_GOALS.get((goal.kind, goal.detail))
         if read:

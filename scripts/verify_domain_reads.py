@@ -38,6 +38,9 @@ def main():
                 insert into shop_info values ('fixture','演示');
                 update order_main set shop_id='fixture',variant='标准版',delivery_stop=100,quantity=1
                 where order_id='OD20261015001';
+                insert into order_logistics_event(order_id,event_at,status,summary)
+                select 'OD20261015001',utc_timestamp(6)-interval n hour,'IN_TRANSIT','测试轨迹'
+                from json_table('[1,2,3,4,5,6,7,8,9,10,11]', '$[*]' columns(n int path '$')) x;
                 """)
             for name in sorted(READ_NAMES):
                 path = "/internal/tools/read/" + name
@@ -46,6 +49,12 @@ def main():
                 headers = {"X-After-Sales-Internal": token}
                 response = client.post(path, json=body, headers=headers)
                 assert response.status_code == 200 and response.json()["ok"] and response.json()["summary"], name
+                if name == "query_logistics_history":
+                    page = response.json()
+                    assert len(page["records"]) == 10
+                    body["cursor"] = page["next_cursor"]
+                    last = client.post(path, json=body, headers=headers).raise_for_status().json()
+                    assert len(last["records"]) == 1 and last["records"][0] not in page["records"]
                 body["user_id"] = "other"
                 assert client.post(path, json=body, headers=headers).json()["ok"] is False
                 print(name, "ok")

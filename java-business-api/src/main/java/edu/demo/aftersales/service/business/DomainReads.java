@@ -25,11 +25,15 @@ public class DomainReads {
     }
 
     @Transactional(readOnly=true)
-    public Map<String,Object> query(String name, String owner, String order, String thread) {
+    public Map<String,Object> query(String name, String owner, String order, String thread, String cursor) {
         if (thread == null || thread.isBlank() || !Boolean.TRUE.equals(jdbc.queryForObject(
                 "select exists(select 1 from order_main where customer_id=? and order_id=? and shop_id is not null)",
                 Boolean.class, owner, order))) {
             return Map.of("ok", false, "message", "当前无法查看该订单");
+        }
+        // 游标只控制已过滤结果的窗口，身份和订单每页重新检查。
+        if (cursor != null && !cursor.matches("[0-9]{20}[0-9A-Za-z:-]{1,64}")) {
+            return Map.of("ok", false, "message", "请重新查询第一页");
         }
         return switch (name) {
             case "query_refund_status" -> result("模拟退款（批准不代表真实到账）", jdbc.queryForList("""
@@ -48,12 +52,14 @@ public class DomainReads {
                     """, order, thread));
             case "query_logistics_history" -> {
                 var events = jdbc.queryForList("""
-                        select event_at,status,summary from order_logistics_event
-                        where order_id=? order by event_at desc,id desc limit 10
-                        """, order);
-                yield events.isEmpty() ? result("仅有最新物流快照，历史不完整", jdbc.queryForList("""
+                        select event_at,status,summary,
+                        concat(date_format(event_at,'%Y%m%d%H%i%s%f'),lpad(id,20,'0')) page_key
+                        from order_logistics_event where order_id=?
+                        having (? is null or page_key < ?) order by page_key desc limit 11
+                        """, order, cursor, cursor);
+                yield events.isEmpty() && cursor == null ? result("仅有最新物流快照，历史不完整", jdbc.queryForList("""
                         select last_event_at,logistics_status,last_event_summary from order_logistics where order_id=?
-                        """, order)) : result("最近物流轨迹（仅含启用记录后的最多十条）", events);
+                        """, order)) : page("物流轨迹（仅含启用记录后的事件）", events);
             }
             case "query_order_items" -> result("下单商品、规格、数量和实付金额", jdbc.queryForList("""
                     select item_name,variant,quantity,paid_amount from order_main where order_id=? and customer_id=?
@@ -73,21 +79,33 @@ public class DomainReads {
                 yield Map.of("ok", true, "eligible", eligible, "summary", pending ? "已有改址申请等待审核"
                         : eligible ? "目前可申请改址，提交时还需核对目标站点" : "当前配送路线或订单状态不支持改址");
             }
-            case "query_after_sales_history" -> result("本会话最近十项售后记录（按更新时间，UTC）", jdbc.queryForList("""
-                    select * from (
-                      select '退款' kind,refund_id ref,coalesce(review_status,application_status) status,updated_at stamp
+            case "query_after_sales_history" -> page("本会话售后记录（按更新时间，UTC）", jdbc.queryForList("""
+                    select kind,ref,status,stamp,concat(date_format(stamp,'%Y%m%d%H%i%s%f'),cat,seq) page_key from (
+                      select '1' cat,refund_id seq,'退款' kind,refund_id ref,coalesce(review_status,application_status) status,updated_at stamp
                         from refund_application where customer_id=? and order_id=? and agent_thread_id=?
-                      union all select '工单',h.history_id,h.to_status,h.created_at from ticket_status_history h
+                      union all select '2',h.history_id,'工单',t.ticket_id,h.to_status,h.created_at from ticket_status_history h
                         join ticket_main t using(ticket_id) where t.customer_id=? and t.order_id=? and t.agent_thread_id=?
-                      union all select '改址',cast(id as char),status,coalesce(reviewed_at,created_at)
+                      union all select '3',lpad(id,20,'0'),'改址',cast(id as char),status,coalesce(reviewed_at,created_at)
                         from order_address_request where order_id=? and thread_id=?
-                      union all select '接待',s.id,s.status,s.updated_at from handoff_session s
+                      union all select '4',s.id,'接待',s.id,s.status,s.updated_at from handoff_session s
                         where s.customer_id=? and s.thread_id=? and exists(select 1 from handoff_ticket ht
                         join ticket_main t using(ticket_id) where ht.handoff_id=s.id and t.order_id=? and t.customer_id=?)
-                    ) events order by stamp desc,kind,ref limit 10
-                    """, owner, order, thread, owner, order, thread, order, thread, owner, thread, order, owner));
+                    ) events having (? is null or page_key < ?) order by page_key desc limit 11
+                    """, owner, order, thread, owner, order, thread, order, thread, owner, thread, order, owner, cursor, cursor));
             default -> Map.of("ok", false, "message", "当前不支持该查询");
         };
+    }
+
+    private Map<String,Object> page(String title, List<Map<String,Object>> rows) {
+        var visible = rows.subList(0, Math.min(10, rows.size()));
+        Object cursor = null;
+        for (var row : visible) cursor = row.remove("page_key");
+        var answer = new java.util.LinkedHashMap<>(result(title, visible));
+        if (rows.size() > 10) {
+            answer.put("next_cursor", cursor);
+            answer.put("summary", answer.get("summary") + "。可继续查询下一页。");
+        }
+        return answer;
     }
 
     private Map<String,Object> result(String title, List<Map<String,Object>> rows) {
@@ -104,6 +122,12 @@ public class DomainReads {
 
     private String display(String value) {
         return switch (value) {
+            case "NOT_SHIPPED" -> "未发货";
+            case "IN_TRANSIT" -> "运输中";
+            case "OUT_FOR_DELIVERY" -> "派送中";
+            case "ARRIVED" -> "已送达";
+            case "DELIVERED" -> "已签收";
+            case "STALLED" -> "运输停滞";
             case "WAITING" -> "排队中";
             case "ACTIVE" -> "接待中";
             case "ENDED" -> "已结束";

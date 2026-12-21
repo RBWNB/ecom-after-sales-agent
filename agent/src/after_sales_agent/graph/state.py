@@ -11,6 +11,7 @@ class AgentState(TypedDict, total=False):
     knowledge_query: str
     knowledge_handled: bool
     knowledge_entities: dict[str, Any]
+    read_page: dict[str, str]
     graph_version: int
     intent_version: int
     turn_intent: dict[str, Any]

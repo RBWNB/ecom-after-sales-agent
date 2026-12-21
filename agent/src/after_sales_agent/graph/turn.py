@@ -198,7 +198,9 @@ def deterministic_answer(state: AgentState) -> str:
             for name, item in facts.items())
     for name in ("submit_refund", "cancel_refund"):
         if name in facts:
-            return _result_summary(name, facts[name])
+            from after_sales_agent.tools.tool_registry import READ_NAMES
+            return "；".join([*[_result_summary(k, v) for k, v in facts.items() if k in READ_NAMES],
+                             _result_summary(name, facts[name])])
     lines = [_result_summary(name, item) for name, item in facts.items()]
     return "；".join(lines) if lines else "本次处理未取得完整结果，请稍后重新描述诉求。"
 

@@ -3,9 +3,9 @@ from langgraph.graph import StateGraph, START, END
 
 DOMAINS = {
     "order_domain": ("query_order", "query_logistics", "query_logistics_history", "query_order_items", "query_product_info"),
-    "ticket_domain": ("query_ticket_status", "query_handoff_status"),
+    "ticket_domain": ("create_ticket", "query_ticket_status", "query_handoff_status"),
     "address_domain": ("query_address_change_status", "check_address_change_eligibility"),
-    "refund_domain": ("query_refund_status",),
+    "refund_domain": ("query_refund_status", "refund_preview"),
 }
 
 
@@ -24,7 +24,14 @@ def business_graph(domain, execute):
         call = state["tool_call_queue"][0]
         if dispatch(state) != domain or call["name"] not in state["required_business_tools"]:
             raise ValueError("invalid_domain_step")
-        return {k: v for k, v in state.items() if k not in ("events", "refund_draft", "approval_decision")}
+        if not any(step.get("step_id") == call["id"] and step["tool"] == call["name"]
+                   for step in state["task_plan"]["steps"]):
+            raise ValueError("unbound_domain_step")
+        fields = {"messages", "thread_id", "turn_id", "task_id", "user_id", "order_id", "task_goal",
+                  "planning_query", "execution_budget", "private_operations", "intent_version", "graph_version",
+                  "intent_flags", "turn_intent", "prior_question", "required_business_tools", "tool_call_queue",
+                  "business_check_status", "faq_support_status", "faq_evidence", "memory_summary"}
+        return {k: v for k, v in state.items() if k in fields}
 
     async def run(state):
         return await execute(state)
@@ -35,7 +42,7 @@ def business_graph(domain, execute):
     child.add_edge(START, "validate")
     child.add_edge("validate", "execute")
     child.add_edge("execute", END)
-    return child.compile(name=domain, checkpointer=False)
+    return child.compile(name=domain)
 
 
 def knowledge_domain(search, verify, shop=None):
@@ -59,4 +66,4 @@ def knowledge_domain(search, verify, shop=None):
         child.add_edge(START, "retrieve")
         child.add_edge("retrieve", "verify")
         child.add_edge("verify", END)
-    return child.compile(name="knowledge_domain", checkpointer=False)
+    return child.compile(name="knowledge_domain")

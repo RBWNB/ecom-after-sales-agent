@@ -46,6 +46,14 @@ def build_operations_nodes(call_java, session_store):
             return {"business_check_status": "not_required"}
 
         results = _current_turn_tool_results(state.get("messages", []))
+        if state.get("graph_version") == 2:
+            # 只有本轮已编译步骤的回执能满足依赖，旧消息和同名历史调用均不可复用。
+            by_step = {m.tool_call_id: m for m in state.get("messages", []) if isinstance(m, ToolMessage)}
+            results = {}
+            for step in state["task_plan"]["steps"]:
+                receipt = by_step.get(step.get("step_id"))
+                if receipt and receipt.name == step["tool"]:
+                    results[receipt.name] = json.loads(receipt.content)
         if any(result.get("outcome_unknown") for result in results.values()):
             return {"business_check_status": "failed", "business_facts": results, "tool_call_queue": []}
         query = state.get("planning_query") or next((str(item.content) for item in reversed(
@@ -73,6 +81,9 @@ def build_operations_nodes(call_java, session_store):
                 and "refund_preview" in required and "refund_preview" not in results):
             # 读取失败不能越过预检依赖，独立授权的投诉仍可继续。
             required.remove("refund_preview")
+        # 扩展查询互不依赖，单项失败保留其错误并继续其余已授权步骤。
+        if state.get("graph_version") == 2:
+            failed_tools = [name for name in failed_tools if name not in READ_NAMES]
         if failed_tools and not human_ticket_pending:
             return {
                 "business_check_status": "failed",
@@ -103,7 +114,8 @@ def build_operations_nodes(call_java, session_store):
                 "name": next_name,
                 "args": next((step.get("args", {}) for step in state.get("task_plan", {}).get("steps", [])
                               if step.get("tool") == next_name), {}),
-                "id": proposed.get(next_name) or f"guard-{uuid.uuid4().hex}",
+                "id": (operation_id_for(state, next_name) if state.get("graph_version") == 2
+                       else proposed.get(next_name) or f"guard-{uuid.uuid4().hex}"),
             }
             ai_call = AIMessage(
                 content="",
@@ -202,6 +214,9 @@ def build_operations_nodes(call_java, session_store):
         args["user_id"] = state["user_id"]
         args["order_id"] = state["order_id"]
         args["agent_thread_id"] = state["thread_id"]
+        page = state.get("intent_flags", {}).get("page", {})
+        if name in ("query_after_sales_history", "query_logistics_history") and page.get("name") == name:
+            args["cursor"] = page["cursor"]
         event_list = []
         timing = {"dispatched": False}
 
@@ -292,6 +307,11 @@ def build_operations_nodes(call_java, session_store):
                 result, execution_updates, timing = await traced_execute(
                     REGISTRY.get(name), args, state=state, call=call_java, store=session_store)
 
+        if name in READ_NAMES and result.get("ok"):
+            cursor = result.get("next_cursor")
+            if cursor:
+                execution_updates["read_page"] = dict(name=name, cursor=cursor, owner=state["user_id"], order=state["order_id"])
+            result = {"ok": True, "summary": result["summary"]}
         tool_message = ToolMessage(
             content=json.dumps(_public_result(result), ensure_ascii=False),
             tool_call_id=call["id"],

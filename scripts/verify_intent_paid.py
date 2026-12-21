@@ -24,11 +24,8 @@ MODEL = "qwen4-max"
 BASE = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 # 每笔按8192 输入、1536 非思考输出预留，单位为千万分之一元。
 RESERVE = 8192 * 100 + 1536 * 300
-PARENT_RESERVE = 128000 * 8 + 1536 * 20
-CANARY_RESERVE = 1_280_000
-# 30 次已对账的规划按实际 Token 结算，保留两次早期尝试的全部预留。
-SETTLED = 28578 * 100 + 1582 * 300
-CHECKS = (1, 3, 6, 9, 17, 20, 22, 23)
+# 独立批次按全额预留计费，39 次合计 4.992 元。
+CHECKS = range(1, 40)
 LIMIT = 50_000_000
 CASES = [
     ("我想要转人工", "handoff/request"),
@@ -61,7 +58,19 @@ CASES = [
     ("帮我处理一下", "clarify/unclear"),
     ("我的东西跑哪儿去了", "logistics/query"),
     ("我说的是退款流程，不是要退款", "knowledge/query refund/decline"),
+    ("退款审到哪一步了？", "refund/query"),
+    ("上回投诉的工单办完了吗", "ticket/query"),
+    ("改地址的申请批了没", "address/query"),
+    ("列出快递走过的所有站点", "logistics/query"),
+    ("这单买了啥，几件？", "order/query"),
+    ("这单的商品现在还卖多少钱？", "product/query"),
+    ("我还在等人工吗", "handoff/query"),
+    ("现在这单还允许改地址吗", "address/query"),
+    ("这笔订单的所有售后记录给我看看", "after_sales/query"),
 ]
+EXPECTED_READS = ["query_refund_status", "query_ticket_status", "query_address_change_status",
+                  "query_logistics_history", "query_order_items", "query_product_info",
+                  "query_handoff_status", "check_address_change_eligibility", "query_after_sales_history"]
 
 
 def require(ok, reason):
@@ -88,7 +97,7 @@ class Meter(httpx.AsyncHTTPTransport):
         with self.db:
             count, reserved, pending = self.db.execute(
                 "select count(*), coalesce(sum(reserved),0), count(*)-count(verified) from calls").fetchone()
-            require(not pending and count + 32 < 40 and PARENT_RESERVE + CANARY_RESERVE + SETTLED + reserved + RESERVE <= LIMIT, "ledger_guard")
+            require(not pending and count < 40 and reserved + RESERVE <= LIMIT, "ledger_guard")
             self.db.execute("insert into calls(id,reserved) values(?,?)", (self.call, RESERVE))
         response = await super().handle_async_request(request)
         await response.aread()
@@ -162,6 +171,8 @@ async def evaluate(db, sql):
             plan, flags = compile_plan(intent, text, live=True)
             steps = [s.tool for s in plan.steps]
             correct = labels == sorted(expected.split())
+            if index > 30:
+                correct &= steps == ["query_order", EXPECTED_READS[index - 31]]
             if index == 17:
                 correct &= flags.get("depends_on") == "query_logistics"
             if index in (9, 10):
@@ -185,38 +196,13 @@ async def evaluate(db, sql):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--authorized-batch", required=True, choices=["20261221-strict"])
+    parser.add_argument("--authorized-batch", required=True, choices=["20261221-domain"])
     parser.parse_args()
     env, _ = child_environment((19389,))
     run = WORK / str(uuid4())
     run.mkdir(mode=0o700, parents=True)
     print(run.name, flush=True)
-    # 仅续接已授权的父批。未结算请求永久占用其全额预留和一次 HTTP。
-    first = WORK / (WORK / "unified-intent-20261221.batch").read_text().strip()
-    target(first)
-    previous = WORK / (first / "empty-preflight-next.batch").read_text().strip()
-    target(previous)
-    require(previous.name == "01e3de96-d440-48bd-abc7-2283e4076f80", "parent_mismatch")
-    for folder, expected in ((first, []), (previous, [(PARENT_RESERVE, None, None, None)])):
-        ledger = sqlite3.connect(f"file:{folder / 'usage.sqlite'}?mode=ro", uri=True)
-        require(ledger.execute("select reserved,input,output,verified from calls").fetchall() == expected,
-                "parent_ledger_changed")
-        ledger.close()
-    canary = WORK / (previous / "max-continuation.batch").read_text().strip()
-    target(canary)
-    require(canary.name == "426bbe57-edc2-4aae-8873-ad45a295271a", "canary_mismatch")
-    ledger = sqlite3.connect(f"file:{canary / 'usage.sqlite'}?mode=ro", uri=True)
-    require(ledger.execute("select reserved,input,output,verified from calls").fetchall()
-            == [(CANARY_RESERVE, 760, 62, None)], "canary_ledger_changed")
-    ledger.close()
-    baseline = WORK / (canary / "schema-recheck.batch").read_text().strip()
-    target(baseline)
-    require(baseline.name == "2c0b51e7-ba40-425f-959b-fcbf32f4c054", "baseline_mismatch")
-    ledger = sqlite3.connect(f"file:{baseline / 'usage.sqlite'}?mode=ro", uri=True)
-    require(ledger.execute("select count(*),sum(verified),sum(input),sum(output),sum(correct) from calls").fetchone()
-            == (30, 30, 28578, 1582, 12), "baseline_ledger_changed")
-    ledger.close()
-    marker = baseline / "strict-regression.batch"
+    marker = WORK / "domain-intent-20261221.batch"
     with marker.open("x") as handle:
         handle.write(run.name)
     db = sqlite3.connect(run / "usage.sqlite")

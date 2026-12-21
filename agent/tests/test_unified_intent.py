@@ -28,7 +28,7 @@ class UnifiedIntentTests(unittest.IsolatedAsyncioTestCase):
         return await self.graph.ainvoke(
             {"messages": [HumanMessage(content=text)], "order_id": ORDER, "thread_id": "test",
              "user_id": "demo-user", "turn_id": "turn", "task_id": "task", "final_answer": "",
-             "intent_version": version},
+             "intent_version": version, "graph_version": version},
             {"configurable": {"thread_id": "test"}})
 
     async def test_legacy_storefront_baseline(self):

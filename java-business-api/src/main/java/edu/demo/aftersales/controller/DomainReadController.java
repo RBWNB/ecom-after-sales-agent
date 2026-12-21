@@ -27,6 +27,6 @@ public class DomainReadController {
     @PostMapping("/internal/tools/read/{name}")
     public Mono<Map<String,Object>> read(@PathVariable String name, @RequestBody Map<String,String> input) {
         return Mono.fromCallable(() -> reads.query(name, input.get("user_id"), input.get("order_id"),
-                input.get("agent_thread_id"))).subscribeOn(scheduler);
+                input.get("agent_thread_id"), input.get("cursor"))).subscribeOn(scheduler);
     }
 }

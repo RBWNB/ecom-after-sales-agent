@@ -119,8 +119,9 @@ def build_graph(
     graph.add_node("tools", scoped_node("tools", tools_node))
     for domain in DOMAINS:
         graph.add_node(domain, business_graph(domain, scoped_node(domain, tools_node)))
-        graph.add_conditional_edges(domain, lambda s: END if s.get("pending_question") else "business_guard",
-                                    {END: END, "business_guard": "business_guard"})
+        graph.add_conditional_edges(domain, lambda s: END if s.get("pending_question") else
+                                    "approval" if s.get("pending_approval") else "business_guard",
+                                    {END: END, "approval": "approval", "business_guard": "business_guard"})
     graph.add_node("approval", scoped_node("approval", approval_node))
     graph.add_node("submit_refund", scoped_node("submit_refund", submit_refund_node))
     graph.add_node("cancel_refund", scoped_node("cancel_refund", cancel_refund_node))

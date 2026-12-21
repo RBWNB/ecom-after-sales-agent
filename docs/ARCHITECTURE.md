@@ -501,9 +501,9 @@ Java 的 dev 配置组开启文档、索引与搜索。离线模式使用独立�
 
 [主图](../agent/src/after_sales_agent/graph/workflow.py)按配置组装。旧店铺入口可直接分流，新版任务先经过 memory 和 interpret，开关与验收限制见[统一意图报告](UNIFIED_INTENT_REPORT.md)。FAQ 的 [evidence_check 包装节点](../agent/src/after_sales_agent/graph/faq.py)在需要时调用[独立核验图](../agent/src/after_sales_agent/rag/evidence_graph.py)。通用文档问答在提供知识检索器并开启答案生成时将[编译后的知识子图](../agent/src/after_sales_agent/rag/documents/graph.py)直接注册为 knowledge。店铺 store_documents 使用单轮节点。订单、物流、工单与退款共用主图业务守卫和执行器，退款确认与提交、取消也是主图节点。
 
-[工具注册表](../agent/src/after_sales_agent/tools/tool_registry.py)有七项。目录可见的四项是 query_order、query_logistics、refund_preview、create_ticket。另三项 submit_refund、cancel_refund、ticket_context 仅由受控代码使用。具体派发另受模式、授权和操作状态限制。新版模型输出语义目标，由[计划编译函数](../agent/src/after_sales_agent/tools/intent.py)展开工具依赖。子图和新增只读工具的候选方案见[讨论记录](../outputs/毕业设计-设计讨论与技术选型记录.md#2026-12-21-业务子图与只读工具建议)。
+C125 在原主图内保留旧节点，服务端按任务保存 graph_version。统一入口启用后默认选 2，DOMAIN_SUBGRAPHS_ENABLED=false 可单独关闭新任务的子图。旧检查点缺版本按 1。新版把订单物流与商品、退款、工单接待、改址、知识接入[编译子图](../agent/src/after_sales_agent/graph/domains.py)，按配置另挂店铺知识分支。父图守卫串行调度、按步骤校验回执，跨域售后历史走共享执行器。预检进入退款图，approval 和提交取消保留在父图。
 
-C124 已选定父子图和两梯队九项工具方向。[详细改造方案](DOMAIN_SUBGRAPHS_PLAN.md)建议父图统一理解和调度，五个业务子图按授权执行，旧规划分阶段退出。U18 待评审，当前拓扑、七项工具与默认入口均未变更。
+[工具注册表](../agent/src/after_sales_agent/tools/tool_registry.py)共 16 项，旧模型目录仍为四项，三项内部能力和九个新增只读工具均不开放模型直接调用。登录模式 Java V26 追加物流事件表，模拟建单和状态推进同事务记录。既有轨迹不回填。[实施及验收边界](DOMAIN_SUBGRAPHS_REPORT.md)
 
 常用导入如 `from after_sales_agent.graph import build_graph` 保留。直接导入旧内部模块的外部脚本需更新，例如 `after_sales_agent.session_store` 现为 `after_sales_agent.memory.session_store`。冻结报告与历史授权清单保留当时的源码路径和摘要，旧批次不能直接套用重构后的代码。
 

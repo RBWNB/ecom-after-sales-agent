@@ -29,6 +29,10 @@ class MockModelAdapter:
         query = next((str(item.content) for item in reversed(messages) if isinstance(item, HumanMessage)), "")
         if intent_protocol.get() == 2:
             # 仅用于隔离验收，固定样例不模拟真实语言泛化。
+            from after_sales_agent.tools.tool_registry import READ_GOALS
+            for (kind, detail), (_, label) in READ_GOALS.items():
+                if query == label:
+                    return TurnIntent(goals=[dict(kind=kind, detail=detail, act="query")])
             fixtures = {
                 "我想要转人工": [("handoff", "request")],
                 "不要转人工，我要投诉": [("complaint", "request"), ("handoff", "decline")],
