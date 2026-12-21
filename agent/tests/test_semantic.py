@@ -2,7 +2,7 @@
 import csv
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from pydantic import ValidationError
 from after_sales_agent.tools.intent import strict_format, compile_plan
@@ -128,3 +128,42 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     turn_id="first", task_id="first", order_id=ORDER), {"configurable": {"thread_id": code}})
             self.assertEqual(len(java.matters), int(code == "service_unavailable"), (code, result.get("final_answer")))
             self.assertNotIn("semantic_grants", str(result["events"]))
+
+    async def test_restart_approval_without_replanning(self):
+        with patch("after_sales_agent.tools.intent.refund_permission", side_effect=AssertionError):
+            for action in ("confirm", "cancel"):
+                await self.check_resume(action)
+
+    async def check_resume(self, action):
+        from langchain_core.messages import HumanMessage
+        from after_sales_agent.graph import build_graph
+        from after_sales_agent.models import MockModelAdapter
+        from test_conversations import FakeJava, ORDER, EmptyRetriever
+        from tempfile import TemporaryDirectory
+        from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+        from langgraph.types import Command
+        from unittest.mock import patch
+        handoff = patch("after_sales_agent.services.handoffs.HandoffClient.request", new_callable=AsyncMock)
+        handoff.start().return_value = {}
+        self.addCleanup(handoff.stop)
+        java = FakeJava()
+        adapter = MockModelAdapter()
+        intent, text = fixture(22)
+        adapter.plan = AsyncMock(return_value=intent)
+        cfg = {"configurable": {"thread_id": "restart"}}
+        with TemporaryDirectory() as root:
+            path = root + "/graph.sqlite"
+            async with AsyncSqliteSaver.from_conn_string(path) as saver:
+                graph = build_graph(adapter, saver, faq_retriever=EmptyRetriever(), business_client_factory=java.client)
+                result = await graph.ainvoke(dict(messages=[HumanMessage(content=text)], semantic_version=3,
+                    graph_version=2, intent_version=2, user_id="demo-user", thread_id="restart",
+                    turn_id="first", task_id="first", order_id=ORDER), cfg)
+                self.assertTrue(result["__interrupt__"])
+                self.assertFalse(java.refunds or java.matters)
+            with patch.dict("os.environ", UNIFIED_INTENT_ENABLED="false", DOMAIN_SUBGRAPHS_ENABLED="false"):
+                async with AsyncSqliteSaver.from_conn_string(path) as saver:
+                    graph = build_graph(adapter, saver, faq_retriever=EmptyRetriever(), business_client_factory=java.client)
+                    result = await graph.ainvoke(Command(resume={"action": action}), cfg)
+                    self.assertEqual(result["graph_version"], 2)
+                    self.assertEqual((len(java.refunds), len(java.matters)), (int(action == "confirm"), 1))
+                    adapter.plan.assert_awaited_once()

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from datetime import datetime, timedelta, timezone
 import uuid
 import time
@@ -290,10 +291,15 @@ class Conversations:
             # final answers before replacing the last turn's event buffer.
             history = mark_policy_history(values.get("messages", []), values.get("events", []),
                                           legacy=True, has_evidence=bool(values.get("faq_evidence")))
-            graph_input = {"schema_version": 2, "messages": Overwrite([*history, HumanMessage(content=message)]),
+            graph_id = graph_version(values, continuing, version_id)
+            semantic_id = (values.get("semantic_version", 2) if continuing else
+                           3 if graph_id == 2 and os.getenv("SEMANTIC_AUTHORIZATION_ENABLED") == "true" else 2)
+            if semantic_id not in (2, 3) or semantic_id == 3 and (version_id != 2 or graph_id != 2):
+                raise VersionConflict()
+            graph_input = {"semantic_version": semantic_id, "semantic_grants": {}, "schema_version": 2, "messages": Overwrite([*history, HumanMessage(content=message)]),
                 "events": Overwrite([]), "user_id": owner, "order_id": order, "thread_id": thread_id,
                 "turn_id": turn_id, "task_id": task_id, "task_goal": question.get("goal", query) if continuing else query,
-                "graph_version": graph_version(values, continuing, version_id), "intent_version": version_id, "turn_intent": {}, "intent_flags": {},
+                "graph_version": graph_id, "intent_version": version_id, "turn_intent": {}, "intent_flags": {},
                 "prior_question": question if continuing and question_id else None,
                 "planning_query": query, "planner_adjustments": values.get("planner_adjustments", 0) if continuing else 0,
                 "execution_budget": values.get("execution_budget", {}) if continuing else {},

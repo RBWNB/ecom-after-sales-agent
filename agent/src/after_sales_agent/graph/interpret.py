@@ -80,6 +80,7 @@ def build_interpret_node(adapter, store):
                 step["step_id"] = operation_id_for(state, step["tool"])
         if state.get("semantic_version") == 3 and flags.get("approved"):
             from after_sales_agent.tools.grants import issue
+            updates["planning_query"] = text
             updates["semantic_grants"] = issue({**state, **updates}, intent)
         page = state.get("read_page") or {}
         if (intent.relation == "continue" and page.get("name") in tools and page.get("cursor")
