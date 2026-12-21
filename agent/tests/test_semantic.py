@@ -81,3 +81,50 @@ class ProtocolTests(unittest.TestCase):
         for changes in (dict(thread_id="other"), dict(private_operations={step: {}}),
                         dict(tool_call_queue=[]), dict(semantic_grants={})):
             self.assertFalse(permits({**state, **changes}, "create_ticket", payload))
+
+    def test_candidates(self):
+        from after_sales_agent.graph.ticket_matters import resolve_read, semantic_selection
+        row = dict(ticket_id="t", matter_id="m", order_id="o", public_label="投诉", status="处理", updated_at="今天")
+        state = dict(order_id="o", intent_flags=dict(matter_relation="same", matter_hint=""))
+        for rows in ([], [dict(row, order_id="other")], [row, dict(row, ticket_id="v")]):
+            self.assertIsNone(semantic_selection(state, rows)[0])
+        self.assertEqual(semantic_selection(state, [row])[0]["matter_id"], "m")
+        page = dict(records=[row], summary="进度")
+        self.assertIn("编号", resolve_read("query_ticket_status", page, "破损")["summary"])
+        self.assertIn("编号", resolve_read("query_ticket_status", dict(page, truncated=True), "投诉")["summary"])
+        self.assertIn("确认款式", resolve_read("query_product_info", page, "轻便款")["summary"])
+
+
+@patch.dict("os.environ", AFTER_SALES_AUTH_MODE="sa-token")
+class WorkflowTests(unittest.IsolatedAsyncioTestCase):
+    """由测试替身记录真实组图的工具调用，不发送外部请求。"""
+
+    async def test_condition(self):
+        from unittest.mock import AsyncMock
+        from langchain_core.messages import HumanMessage
+        from langgraph.checkpoint.memory import MemorySaver
+        from after_sales_agent.graph import build_graph
+        from after_sales_agent.models import MockModelAdapter
+        from test_conversations import FakeJava, ORDER, Response, EmptyRetriever
+        for code in ("success", "service_unavailable", "business_rejected", "execution_budget", "unknown"):
+            java = FakeJava()
+            original = java.post
+
+            async def post(path, payload):
+                if path.endswith("logistics/query") and code != "success":
+                    return Response(dict(ok=False, error="service_unavailable" if code == "unknown" else code,
+                                         outcome_unknown=code == "unknown"))
+                return await original(path, payload)
+
+            java.post = post
+            intent, text = fixture(19)
+            adapter = MockModelAdapter()
+            adapter.plan = AsyncMock(return_value=intent)
+            graph = build_graph(adapter, MemorySaver(), faq_retriever=EmptyRetriever(), business_client_factory=java.client)
+            with patch("after_sales_agent.services.handoffs.HandoffClient.request", new_callable=AsyncMock, return_value={}), \
+                 patch("after_sales_agent.tools.intent.ticket_permission", side_effect=AssertionError):
+                result = await graph.ainvoke(dict(messages=[HumanMessage(content=text)], planning_query=text,
+                    semantic_version=3, graph_version=2, intent_version=2, user_id="demo-user", thread_id=code,
+                    turn_id="first", task_id="first", order_id=ORDER), {"configurable": {"thread_id": code}})
+            self.assertEqual(len(java.matters), int(code == "service_unavailable"), (code, result.get("final_answer")))
+            self.assertNotIn("semantic_grants", str(result["events"]))

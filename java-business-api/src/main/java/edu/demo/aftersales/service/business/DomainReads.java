@@ -42,10 +42,17 @@ public class DomainReads {
                     (agent_thread_id=? or (agent_thread_id is null and review_source='LEGACY'))
                     order by updated_at desc,refund_id limit 10
                     """, owner, order, thread));
-            case "query_ticket_status" -> result("工单进度", jdbc.queryForList("""
-                    select ticket_id,status,updated_at from ticket_main
-                    where customer_id=? and order_id=? and agent_thread_id=? order by updated_at desc,ticket_id limit 10
-                    """, owner, order, thread));
+            case "query_ticket_status" -> {
+                var rows = jdbc.queryForList("""
+                    select ticket_id,status,updated_at,
+                           case when issue_type='投诉' then '投诉' else '人工协助' end as public_label
+                    from ticket_main
+                    where customer_id=? and order_id=? and agent_thread_id=? order by updated_at desc,ticket_id limit 11
+                    """, owner, order, thread);
+                var page = new java.util.LinkedHashMap<>(result("工单进度", rows.stream().limit(10).toList()));
+                page.put("truncated", rows.size() > 10);
+                yield page;
+            }
             case "query_address_change_status" -> result("改址申请", jdbc.queryForList("""
                     select id,status,created_at,reviewed_at from order_address_request
                     where order_id=? and thread_id=? order by id desc limit 10

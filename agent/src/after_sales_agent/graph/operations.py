@@ -242,7 +242,9 @@ def build_operations_nodes(call_java, session_store):
                 current_text = next((str(item.content) for item in reversed(state.get("messages", []))
                                      if isinstance(item, HumanMessage)), "")
                 context = {"ok": True, "matters": []}
-                if ticket_kind and needs_context(current_text, has_previous):
+                semantic = state.get("semantic_version") == 3
+                if ticket_kind and ((has_previous or flags["matter_relation"] == "same")
+                                    if semantic else needs_context(current_text, has_previous)):
                     context, execution_updates, context_timing = await traced_execute(
                         REGISTRY.get("ticket_context"), {"user_id": state["user_id"],
                         "agent_thread_id": state["thread_id"]}, state=state, call=call_java, store=session_store)
@@ -256,15 +258,19 @@ def build_operations_nodes(call_java, session_store):
                 elif not context.get("ok"):
                     result = {"ok": False, "error": "ticket_context_unavailable", "message": "暂时无法核对已有工单，请稍后重试。"}
                 else:
-                    selection, prompt = select_matter(current_text, context["matters"],
-                        task_id=state.get("task_id") or state.get("turn_id") or state["thread_id"],
-                        thread_id=state["thread_id"], has_previous=has_previous)
-                    if (unified and flags.get("handoff") and flags.get("ticket_kind") == "人工协助"
-                            and not flags.get("depends_on") and not needs_context(current_text, False)
-                            and state.get("turn_intent", {}).get("relation") != "continue"):
-                        # 单独申请接待无需强行把新请求合并到已结束的旧事项。
-                        selection, prompt = select_matter(current_text, [], task_id=state["task_id"],
-                            thread_id=state["thread_id"], has_previous=False)
+                    if semantic:
+                        from .ticket_matters import semantic_selection
+                        selection, prompt = semantic_selection(state, context["matters"])
+                    else:
+                        selection, prompt = select_matter(current_text, context["matters"],
+                            task_id=state.get("task_id") or state.get("turn_id") or state["thread_id"],
+                            thread_id=state["thread_id"], has_previous=has_previous)
+                        if (unified and flags.get("handoff") and flags.get("ticket_kind") == "人工协助"
+                                and not flags.get("depends_on") and not needs_context(current_text, False)
+                                and state.get("turn_intent", {}).get("relation") != "continue"):
+                            # 单独申请接待无需强行把新请求合并到已结束的旧事项。
+                            selection, prompt = select_matter(current_text, [], task_id=state["task_id"],
+                                thread_id=state["thread_id"], has_previous=False)
                     if selection is None:
                         question = {"question_id": str(uuid.uuid4()), "prompt": prompt,
                                     "goal": _planning_query(state), "kind": "ticket_matter",
@@ -281,7 +287,7 @@ def build_operations_nodes(call_java, session_store):
                     args.update(_ticket_summary(state, args.get("order_id")))
                     refund = _current_turn_tool_results(state.get("messages", [])).get("submit_refund", {})
                     if (refund.get("ok") is True and refund.get("refund_id") and refund.get("order_id") == args.get("order_id")
-                            and not names_new_matter(args.get("customer_goal", ""))):
+                            and (flags["matter_relation"] != "new" if semantic else not names_new_matter(args.get("customer_goal", "")))):
                         args["refund_id"] = refund["refund_id"]
                     if unified:
                         args.update(intent_version=2, reception=flags["reception"])
@@ -289,7 +295,7 @@ def build_operations_nodes(call_java, session_store):
                     args["turn_id"] = state.get("turn_id")
                     args["idempotency_key"] = _operation_key(state, "ticket")
                     result, write_updates, timing = await traced_execute(
-                        REGISTRY.get(name), args, state={**state, **execution_updates}, call=call_java, store=session_store)
+                        REGISTRY.get(name), args, state={**state, **execution_updates, "matter_binding": selection}, call=call_java, store=session_store)
                     execution_updates.update(write_updates)
                     if unified and flags.get("live") and result.get("ok") and flags["reception"] == "QUEUE":
                         try:
@@ -308,6 +314,9 @@ def build_operations_nodes(call_java, session_store):
                     REGISTRY.get(name), args, state=state, call=call_java, store=session_store)
 
         if name in READ_NAMES and result.get("ok"):
+            if state.get("semantic_version") == 3:
+                from .ticket_matters import resolve_read
+                result = resolve_read(name, result, state["intent_flags"].get(name + "_hint", ""))
             cursor = result.get("next_cursor")
             if cursor:
                 execution_updates["read_page"] = dict(name=name, cursor=cursor, owner=state["user_id"], order=state["order_id"])

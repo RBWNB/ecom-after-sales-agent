@@ -75,9 +75,11 @@ def _ticket_summary(state: AgentState, order_id: str | None) -> dict[str, Any]:
         ),
         "售后问题需要人工跟进",
     )
-    if names_new_matter(user_request):
+    semantic = state.get("semantic_version") == 3
+    if (state.get("intent_flags", {}).get("matter_relation") == "new" if semantic else names_new_matter(user_request)):
         refund, submitted_refund = {}, {}
-    if matter_choice(user_request) and state.get("task_goal"):
+    if ((any(g.get("source") == "bound_reply" for g in state["turn_intent"]["goals"])
+         if semantic else matter_choice(user_request)) and state.get("task_goal")):
         user_request = state["task_goal"]
     completed_actions = []
     if order:

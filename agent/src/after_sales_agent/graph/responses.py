@@ -264,4 +264,19 @@ def build_responses_nodes(adapter):
             ),
         }
 
-    return store_chat_node, agent_node
+    async def respond(state):
+        result = await agent_node(state)
+        prompt = state.get("intent_flags", {}).get("deferred_question")
+        if (prompt and result.get("final_answer") and not result.get("tool_call_queue")
+                and not result.get("pending_question") and not state.get("pending_approval")
+                and result.get("task_status") != "WRITE_OUTCOME_UNKNOWN"):
+            question = dict(kind="clarification", prompt=prompt, question_id=str(uuid.uuid4()),
+                            goal=_planning_query(state)[:500])
+            result.update(pending_question=question, task_status="WAITING_USER",
+                          final_answer=result["final_answer"] + "\n" + prompt)
+            result["messages"].append(AIMessage(content=prompt))
+            result["events"].extend([_event("clarification_required", **question),
+                                     _event("assistant_message", content=prompt, citations=[])])
+        return result
+
+    return store_chat_node, respond

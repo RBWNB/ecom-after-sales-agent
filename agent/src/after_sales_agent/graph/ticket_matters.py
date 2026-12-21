@@ -106,3 +106,37 @@ def _new_matter(thread_id: str, task_id: str) -> dict[str, str]:
 
 def _continue_matter(item: dict[str, Any]) -> dict[str, Any]:
     return {"matter_action": "continue", "matter_id": item["matter_id"], "order_id": item.get("order_id")}
+
+
+def semantic_selection(state, matters):
+    """只从 Java 返回的本单候选中选择，模型不提供事项主键。"""
+    flags = state["intent_flags"]
+    relation, hint = flags["matter_relation"], flags["matter_hint"]
+    candidates = [m for m in matters if m.get("order_id") == state["order_id"]
+                  and m.get("ticket_id") and m.get("matter_id")]
+    if relation == "same":
+        matches = [m for m in candidates if not hint or m["ticket_id"] == hint]
+        if len(matches) == 1:
+            return _continue_matter(matches[0]), ""
+    elif relation == "new" or not candidates or flags.get("handoff"):
+        return _new_matter(state["thread_id"], state["task_id"]), ""
+    labels = "、".join(m["ticket_id"] for m in candidates[:5])
+    return None, f"请回复本单工单编号{('（' + labels + '）') if labels else ''}，或说明是新事项。"
+
+
+def resolve_read(name, result, hint):
+    """仅在返回范围内消歧，无法确认时只展示受限候选。"""
+    rows = result.get("records", [])
+    if not rows:
+        return result
+    if name == "query_product_info" and hint:
+        if len(rows) != 1 or not any(hint in str(rows[0].get(k) or "") for k in ("name", "variant")):
+            return dict(result, summary="未核实指定款式。本单在售款为" + str(rows[0].get("variant") or "未知") + "，请确认款式。")
+    if name == "query_ticket_status":
+        matches = [row for row in rows if not hint or hint in (row.get("public_label"), row.get("ticket_id"))]
+        if result.get("truncated") or len(matches) != 1:
+            return dict(result, summary="无法唯一确定工单，请按编号选择。以下仅列最近可见记录。\n" + result["summary"])
+        if len(rows) > 1:
+            row = matches[0]
+            return dict(result, summary="工单进度 " + " ".join(str(row[k]) for k in ("ticket_id", "status", "updated_at")))
+    return result

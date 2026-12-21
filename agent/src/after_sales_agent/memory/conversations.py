@@ -265,7 +265,7 @@ class Conversations:
                 raise VersionConflict()
             if question_id and (not question or question_id != question.get("question_id")):
                 raise VersionConflict()
-            continuing = bool(question) and (question.get("kind") != "ticket_matter" or matter_choice(message))
+            continuing = bool(question) and (values.get("semantic_version") == 3 or question.get("kind") != "ticket_matter" or matter_choice(message))
             turn_id = str(uuid.uuid4())
             task_id = values.get("task_id") if continuing else str(uuid.uuid4())
             version_id = values.get("intent_version", 1) if continuing else (2 if enabled() else 1)
