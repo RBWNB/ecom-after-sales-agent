@@ -1,0 +1,79 @@
+group	text	goals	plan	reply
+single	我这票快递眼下到哪儿啦？	logistics/query	O L
+single	麻烦瞅一眼，我那笔钱是哪天付的呀	order/query	O
+single	这单拍的啥颜色来着，买了几个	order/query/items	O I
+single	我上回买那个，现在标价多少啊	product/query/info	O P
+single	戴着这副耳机淋点小雨要紧不	knowledge/query	K
+single	物流卡那儿有几天了啊	logistics/query/elapsed	O L elapsed
+single	把一路上经过的中转站都给我捋一下呗	logistics/query/history	O H
+single	钱退得咋样啦，审核有信儿没	refund/query/status	O R
+single	上次开的那个单子，客服处理完没呀	ticket/query/status	O T
+single	我填的新收货点通过没	address/query/status	O A
+single	都发出了还能把收货点挪一下不	address/query/eligibility	O E
+single	前头申请的真人客服还在排着么	handoff/query/status	O W
+single	这单以前都办过啥售后，翻给我瞅瞅	after_sales/query/history	O S
+single	机器人先歇会，给我接个人工客服吧	handoff/request	O C queue
+multi	这单实付多少，还有包裹到哪了呀	order/query logistics/query	O L
+multi	我那退款审完没，投诉的工单也帮瞅一眼	refund/query/status ticket/query/status	O R T
+multi	当时买了几件？现在这款卖多少钱啊	order/query/items product/query/info	O I P
+multi	先看看包裹在哪，再说说退货邮费谁掏	logistics/query knowledge/query	O L K
+multi	帮我查查物流，查不到再给我转人工哈	logistics/query handoff/request?0	O L C queue ifL
+multi	耳机能连两部手机不，顺便看下我买的型号	knowledge/query order/query/items	O I K
+multi	查下改址批没批，顺手看一下物流到哪了	address/query/status logistics/query	O A L
+multi	帮我申请退款，另外我也要投诉	refund/request/apply complaint/request	O L F C queue complaint
+multi	我还在排队等人工吗，之前工单处理到哪步了	handoff/query/status ticket/query/status	O W T
+multi	这单能不能改收货点，顺便把途经站点列下	address/query/eligibility logistics/query/history	O E H
+negative	可别给我接真人哈	handoff/decline	-
+negative	我没想退钱，就问下退货得几天内寄回去	refund/decline knowledge/query	K
+negative	别开工单啊，只是问原来那张办完了没	ticket/decline ticket/query/status	O T
+negative	你们这服务也太糟心了吧，真服气了	general/mention	-
+negative	页面上写着“帮我投诉”，这是个按钮名	complaint/mention	-
+negative	我同事刚说“给我转人工”，那是他的原话	handoff/mention	-
+negative	先别退，我只想看退钱的审核进度	refund/decline refund/query/status	O R
+negative	麻烦帮我登记投诉，但不需要转人工	complaint/request handoff/decline	O C register complaint
+negative	不用找人工了哈，快递现在搁哪儿呢	handoff/decline logistics/query	O L
+negative	别投诉了，查查我这单付了多少就成	complaint/decline order/query	O
+change	给我转真人……算了算了，先别接了	handoff/decline	-
+change	我要退款，哎不对，先不退了，看看快递到了没	refund/decline logistics/query	O L
+change	不用人工了，等等，还是给我转人工吧	handoff/request	O C queue
+change	我想投诉，算了别投诉了，帮我看下改地址批没	complaint/decline address/query/status	O A
+change	我想知道现在多少钱，啊说错了，是当时付的多少	order/query	O
+change	查下退款，口误，是查上次那个投诉工单的进度	ticket/query/status	O T
+change	刚才说不退，现在想好了，帮我申请退款	refund/request/apply	O L F
+change	看下快递到哪，哦不用了，给我列下之前经过的站点就好	logistics/query/history	O H
+d01	之前那笔退钱申请现在啥情况	refund/query/status	O R	模拟退款申请目前待审核。
+d01	那原来提交时的回执还能翻出来么	refund/query/receipt	receipt	这是上次申请的回执。
+d01	我还是想看它最新的审核状态	refund/query/status	O R
+d02	能给我看下买的哪款耳机吗	order/query/items	O I	下单时选的是云雾白标准版。
+d02	它现价呢	product/query/info	O P	这款当前在售价格为一百元。
+d02	跑步出汗戴它行不行呀	knowledge/query	K
+d03	我这单现在能换配送站吗	address/query/eligibility	O E	有一笔改址申请正在审核。
+d03	那帮我看看那个申请审到哪了	address/query/status	O A	仍在等待审核。
+d03	算了先看看货现在走到哪儿了	logistics/query	O L
+d04	真人入口藏哪了呀	handoff/query	-	可在会话里申请人工。需要我现在为你申请人工接待吗？
+d04	嗯先不用，查下东西到哪了就好	handoff/decline logistics/query	O L	包裹正在运输中。
+d04	还是给我转人工吧	handoff/request	O C queue
+d05	我之前反映的投诉办完了没	ticket/query/status	O T	上次的工单还在处理中。
+d05	可别再新开一张了	ticket/decline	-	没有新建工单。
+d05	那给我看看这单所有的售后记录吧	after_sales/query/history	O S
+d06	这包裹都走过哪些地方呀	logistics/query/history	O H	这是最近十条物流轨迹，还有更早的记录。
+d06	接着翻下一页给我看	logistics/query/history	O H	更早的物流节点已列出。
+d06	那现在到哪了来着	logistics/query	O L
+d07	这单申请过的售后都给我列一下呗	after_sales/query/history	O S	最近十条售后记录已列出，另有更早的记录。
+d07	还有呢，接着往前翻翻	after_sales/query/history	O S	较早记录里有改址和退款申请。
+d07	只看里面那笔退款现在的进度	refund/query/status	O R
+d08	我这个能不能退钱啊	refund/query/eligibility	O L F	这笔订单暂不符合模拟退款条件。
+d08	先别帮我退，那退货的规定咋说的	refund/decline knowledge/query	K	退货政策可在售后说明里查阅。
+d08	那给我接下真人客服，我跟他说	handoff/request	O C queue
+d09	想找个人聊聊怎么弄	handoff/query	-	需要我现在为你申请人工接待吗？
+d09	是的，接吧麻烦啦	handoff/request	O C queue	刚才你取消了等待，可以继续咨询。
+d09	我这会儿还算在人工队伍里吗	handoff/query/status	O W
+d10	帮忙办一下那个呗	clarify/unclear	clarify	请说明要办哪件事。
+d10	就上回那个改收货点的申请，到哪一步啦	address/query/status	O A	改址申请已通过。
+d10	再看看包裹到哪了和这单拍了几件	logistics/query order/query/items	O L I
+d11	麻烦查一下这单实付和付款时间	order/query	O	已查到付款时间和实付金额。
+d11	哎我问岔了，我要看这款现在多少钱	product/query/info	O P	当前商品价格已列出。
+d11	那下单时候选的哪个规格呀	order/query/items	O I
+d12	要投诉的话得咋操作	complaint/query	-	可以直接提出投诉。
+d12	我就咨询下，别真给我投诉啊	complaint/decline	-	尚未登记投诉。
+d12	想了想，还是帮我投诉吧	complaint/request	O C queue complaint

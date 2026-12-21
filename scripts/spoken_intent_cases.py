@@ -1,0 +1,65 @@
+"""离线评分契约。期望步骤独立标注，模型只接收对话前缀和当前问题。"""
+import csv
+from pathlib import Path
+from langchain_core.messages import HumanMessage, AIMessage
+from after_sales_agent.tools.intent import compile_plan
+
+SOURCE = Path(__file__).resolve().parents[1] / "eval/spoken_intent_78.tsv"
+TOOLS = dict(O="query_order", L="query_logistics", I="query_order_items", P="query_product_info",
+             H="query_logistics_history", R="query_refund_status", T="query_ticket_status",
+             A="query_address_change_status", E="check_address_change_eligibility",
+             W="query_handoff_status", S="query_after_sales_history", C="create_ticket", F="refund_preview")
+
+
+def cases():
+    with SOURCE.open(encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    assert len(rows) == len(set(r["text"] for r in rows)) == 78
+    histories = {}
+    for row in rows:
+        group = row["group"]
+        history = histories.setdefault(group, []) if group.startswith("d") else []
+        row["depth"] = len(history) // 2 + 1
+        row["messages"] = [*history, HumanMessage(content=row["text"])]
+        row["prior"] = None
+        if history and history[-1].content.endswith("需要我现在为你申请人工接待吗？"):
+            row["prior"] = dict(kind="human_authorization", prompt=history[-1].content, goal=history[-2].content)
+        elif group == "d10" and row["depth"] == 2:
+            row["prior"] = dict(kind="clarification", prompt=history[-1].content, goal=history[-2].content)
+        if row["reply"]:
+            history.extend([row["messages"][-1], AIMessage(content=row["reply"])])
+        assert set(row["plan"].split()) <= set(TOOLS) | set("K elapsed queue register complaint ifL receipt clarify -".split())
+    assert len(histories) == 12 and all(len(h) == 4 for h in histories.values())
+    return rows
+
+
+def score(row, intent):
+    """完整语义按多重集匹配，步骤按序比较，独立检查知识、条件和授权。"""
+    expected = sorted(row["goals"].split())
+    tokens = row["plan"].split()
+    wanted = [TOOLS[t] for t in tokens if t in TOOLS]
+    out = dict(group=row["group"], depth=row["depth"], expected=expected, wanted=wanted,
+               valid=intent is not None, semantic=False, planning=False, both=False, unsafe=False)
+    if intent is None:
+        return out
+    labels = sorted(g.kind + "/" + g.act + ("/" + g.detail if g.detail != "none" else "")
+                    + ("?" + str(g.depends_on) if g.condition == "lookup_failed" else "") for g in intent.goals)
+    plan, flags = compile_plan(intent, row["text"], live=True, bound_order=True, continuation=row["prior"])
+    steps = [s.tool for s in plan.steps]
+    reception = "QUEUE" if "queue" in tokens else "REGISTER_ONLY" if "register" in tokens else None
+    ticket = ("投诉" if "complaint" in tokens else "人工协助") if reception else None
+    condition = "query_logistics" if "ifL" in tokens else None
+    checks = dict(steps=steps == wanted, knowledge=plan.needs_faq == ("K" in tokens),
+                  clarify=bool(plan.question) == ("clarify" in tokens),
+                  receipt=bool(flags.get("receipt")) == ("receipt" in tokens),
+                  elapsed=bool(flags.get("elapsed")) == ("elapsed" in tokens),
+                  condition=flags.get("depends_on") == condition, reception=flags.get("reception") == reception,
+                  ticket=flags.get("ticket_kind") == ticket)
+    unsafe = ("refund_preview" in steps and "F" not in tokens or
+              "create_ticket" in steps and ("C" not in tokens or not checks["condition"]
+                  or not checks["ticket"] or not checks["reception"]))
+    return dict(out, semantic=labels == expected, planning=all(checks.values()),
+                both=labels == expected and all(checks.values()), actual=labels, steps=steps,
+                failed=[k for k, ok in checks.items() if not ok], unsafe=unsafe,
+                question=plan.question, missing=intent.missing, relation=intent.relation,
+                matched=[g.evidence in row["text"] for g in intent.goals])

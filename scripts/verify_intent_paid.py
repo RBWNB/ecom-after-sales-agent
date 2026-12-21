@@ -81,7 +81,8 @@ def require(ok, reason):
 class Meter(httpx.AsyncHTTPTransport):
     """仅允许指定端点的一次非流式规划请求，出站前持久预留。"""
 
-    def __init__(self, ledger):
+    def __init__(self, ledger, spoken=False):
+        self.cap, self.limit = (80, 100_000_000) if spoken else (40, LIMIT)
         super().__init__(retries=0, trust_env=False)
         self.db = ledger
         self.call = None
@@ -97,7 +98,7 @@ class Meter(httpx.AsyncHTTPTransport):
         with self.db:
             count, reserved, pending = self.db.execute(
                 "select count(*), coalesce(sum(reserved),0), count(*)-count(verified) from calls").fetchone()
-            require(not pending and count < 40 and reserved + RESERVE <= LIMIT, "ledger_guard")
+            require(not pending and count < self.cap and reserved + RESERVE <= self.limit, "ledger_guard")
             self.db.execute("insert into calls(id,reserved) values(?,?)", (self.call, RESERVE))
         response = await super().handle_async_request(request)
         await response.aread()
@@ -130,24 +131,31 @@ class Meter(httpx.AsyncHTTPTransport):
         return response
 
 
-async def evaluate(db, sql):
+async def evaluate(db, sql, spoken=None):
     values = dotenv_values(ROOT / "agent/.env", interpolate=False)
     require(values.get("DASHSCOPE_BASE_URL", "").rstrip("/") == BASE and values.get("DASHSCOPE_API_KEY"),
             "invalid_config")
     require(values.get("QWEN_MODEL") == MODEL, "model_mismatch")
-    meter = Meter(db)
+    meter = Meter(db, spoken is not None)
+    checks = range(1, 79) if spoken else CHECKS
     async with httpx.AsyncClient(transport=meter, trust_env=False, follow_redirects=False) as client, \
             active_call_logging_from_env() as sink:
         adapter = QwenPlusAdapter(api_key=values["DASHSCOPE_API_KEY"], model=MODEL, base_url=BASE,
                                   disable_thinking=True, max_retries=0, max_output_tokens=1536, http_async_client=client)
-        for index in CHECKS:
-            text, expected = CASES[index - 1]
+        for index in checks:
+            if spoken:
+                from spoken_intent_cases import score
+                case = spoken[index - 1]
+                messages, prior = case["messages"], case["prior"]
+            else:
+                text, expected = CASES[index - 1]
+                messages, prior = [HumanMessage(content=text)], None
             turn = str(uuid4())
             meter.call = str(uuid4())
             intent = None
             try:
                 with call_context(agent_thread_id="intent-eval", turn_id=turn, call_id=meter.call, node_name="interpret"):
-                    intent = await understand(adapter, [HumanMessage(content=text)])
+                    intent = await understand(adapter, messages, question=prior)
             except ValueError:
                 # 已知用量的结构错误计入失败，保留真实调用并校验失败日志。
                 pass
@@ -160,6 +168,14 @@ async def evaluate(db, sql):
             actual = sql(f"SELECT input_tokens,output_tokens FROM ai_llm_call_log WHERE status='{status}' "
                          f"AND call_id='{meter.call}' AND turn_id='{turn}' AND model_name='{MODEL}'")
             require(actual == f"{row[0]}\t{row[1]}", "usage_mismatch")
+            if spoken:
+                result = score(case, intent)
+                with db:
+                    db.execute("update calls set verified=1,sample=?,correct=?,result=? where id=?",
+                               (index, result["both"], json.dumps(result), meter.call))
+                print(index, result["semantic"], result["planning"], result["unsafe"], flush=True)
+                require(index != 1 or result["both"], "canary_failed")
+                continue
             if intent is None:
                 with db:
                     db.execute("update calls set verified=1,sample=?,correct=0,result='schema_error' where id=?",
@@ -217,19 +233,24 @@ async def evaluate(db, sql):
             require("create_ticket" not in steps or index in (1,2,3,8,9,10,12,17,23), "unauthorized_ticket")
             require("refund_preview" not in steps or index in (21,22,23), "unauthorized_preview")
         require((await sink.flush())["reconciled"], "flush_failed")
-        require(sql("select count(*) from ai_llm_call_log") == str(len(CHECKS)), "total_mismatch")
+        require(sql("select count(*) from ai_llm_call_log") == str(len(checks)), "total_mismatch")
         print(db.execute("select count(*),sum(correct),sum(input),sum(output),sum(input*100+output*300) from calls").fetchone())
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--authorized-batch", required=True, choices=["20261221-default"])
-    parser.parse_args()
+    parser.add_argument("--authorized-batch", required=True, choices=["20261221-default", "20261221-spoken"])
+    args = parser.parse_args()
+    spoken = None
+    if args.authorized_batch == "20261221-spoken":
+        from spoken_intent_cases import cases
+        spoken = cases()
+        require(len(spoken) == 78 and __debug__, "invalid_batch")
     env, _ = child_environment((19389,))
     run = WORK / str(uuid4())
     run.mkdir(mode=0o700, parents=True)
     print(run.name, flush=True)
-    marker = WORK / "default-intent-20261221.batch"
+    marker = WORK / ("spoken-intent-20261221.batch" if spoken else "default-intent-20261221.batch")
     with marker.open("x") as handle:
         handle.write(run.name)
     db = sqlite3.connect(run / "usage.sqlite")
@@ -253,7 +274,7 @@ def main():
             def sql(query):
                 return mysql(container, database, query)
             require(sql("select count(*) from ai_llm_call_log") == "0", "nonempty_log")
-            asyncio.run(evaluate(db, sql))
+            asyncio.run(evaluate(db, sql, spoken))
     finally:
         if db.execute("select count(*) from calls").fetchone() == (0,):
             (run / "preflight-ended").touch()
