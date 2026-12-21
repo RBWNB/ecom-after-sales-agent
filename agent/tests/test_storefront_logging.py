@@ -26,6 +26,8 @@ class StorefrontLoggingTests(unittest.IsolatedAsyncioTestCase):
             return execute.call_args.args[2]
 
     def test_unified_default_and_explicit_fallback(self):
+        self.assertEqual(self.launch("mock")["SEMANTIC_AUTHORIZATION_ENABLED"], "false")
+        self.assertEqual(self.launch("mock", SEMANTIC_AUTHORIZATION_ENABLED="true")["SEMANTIC_AUTHORIZATION_ENABLED"], "true")
         self.assertEqual(self.launch("mock")["UNIFIED_INTENT_ENABLED"], "true")
         self.assertEqual(self.launch("mock", UNIFIED_INTENT_ENABLED="false")["UNIFIED_INTENT_ENABLED"], "false")
 

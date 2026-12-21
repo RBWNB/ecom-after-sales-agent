@@ -220,6 +220,30 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(state["pending_approval"])
             self.assertFalse(self.java.refunds)
 
+    async def test_semantic_checkpoint_scope_and_rollback(self):
+        thread = await self.create()
+        with patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",
+                        SEMANTIC_AUTHORIZATION_ENABLED="true"):
+            await self.chat(thread, "我要投诉")
+            state = (await self.graph.aget_state(self.service.config(thread))).values
+            self.assertEqual(state["semantic_version"], 3)
+            self.assertTrue(state["semantic_grants"])
+            self.assertEqual(len(self.java.matters), 1)
+            self.assertNotIn("semantic_grants", str(await self.detail(thread)))
+            await self.chat(thread, "我要申请退款")
+            self.assertFalse(self.java.refunds)
+            self.assertTrue((await self.detail(thread))["approval"])
+        await self.close()
+        await self.open()
+        with patch.dict("os.environ", SEMANTIC_AUTHORIZATION_ENABLED="false", UNIFIED_INTENT_ENABLED="true"):
+            state = (await self.graph.aget_state(self.service.config(thread))).values
+            self.assertEqual(state["semantic_version"], 3)
+            other = await self.create()
+            await self.chat(other, "查询订单")
+            state = (await self.graph.aget_state(self.service.config(other))).values
+            self.assertEqual(state["semantic_version"], 2)
+            self.assertFalse(state["semantic_grants"])
+
     async def test_unified_task_version_survives_restart_and_rollback(self):
         thread = await self.create()
         with patch.dict("os.environ"):
