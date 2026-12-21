@@ -154,7 +154,21 @@ class ToolRegistry:
         return result
 
 
+class DomainResult(GenericResult):
+    """仅接受带有顾客可见摘要的成功查询。"""
+    summary: str | None = Field(None, min_length=1, max_length=4096)
+    success_fields = ("summary",)
+
+
+READ_GOALS = {
+    ("refund", "status"): ("query_refund_status", "查询模拟退款审核进度"),
+}
+READ_NAMES = frozenset(name for name, _ in READ_GOALS.values())
+
 REGISTRY = ToolRegistry([
+    *(ToolSpec(name, "/internal/tools/read/" + name, label, dependencies=("query_order",),
+               model_visible=False, output_model=DomainResult, authorization="domain_read")
+      for name, label in READ_GOALS.values()),
     ToolSpec("query_order", "/internal/tools/orders/query", "查询当前演示身份的订单事实", output_model=OrderResult),
     ToolSpec("query_logistics", "/internal/tools/logistics/query", "查询当前订单物流", dependencies=("query_order",), output_model=LogisticsResult),
     ToolSpec("refund_preview", "/internal/tools/refunds/preview", "Java退款预检，产生待确认草稿；不会提交申请",

@@ -22,7 +22,7 @@ from after_sales_agent.tools.execution import (
     failure,
     operation_id_for,
 )
-from after_sales_agent.tools.tool_registry import REGISTRY
+from after_sales_agent.tools.tool_registry import REGISTRY, READ_NAMES
 
 from .events import _event, publish_progress, traced_execute
 from .state import AgentState
@@ -207,6 +207,8 @@ def build_operations_nodes(call_java, session_store):
 
         execution_updates: dict[str, Any] = {}
         registered_names = {item["function"]["name"] for item in REGISTRY.model_tools()}
+        if state.get("graph_version") == 2:
+            registered_names.update(READ_NAMES)
         if name not in registered_names or name not in state.get("required_business_tools", []):
             result = {"ok": False, "error": "tool_not_registered", "message": "该工具未注册"}
         else:

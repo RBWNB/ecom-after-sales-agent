@@ -121,7 +121,12 @@ async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, A
                 return failure("human_condition_not_met"), {}, []
     if storefront_resume.get() and not ticket_allowed and spec.name not in {"submit_refund", "cancel_refund", "query_order", "query_logistics"}:
         return failure("operation_blocked"), {}, []
-    if storefront_chat.get() and not ticket_allowed and spec.name not in {"query_order", "query_logistics", "refund_preview"}:
+    domain_read = spec.authorization == "domain_read"
+    if domain_read and not (state.get("graph_version") == 2 and state.get("intent_version") == 2
+                            and spec.name in state.get("required_business_tools", [])
+                            and state.get("intent_flags", {}).get("domain_read")):
+        return failure("operation_blocked"), {}, []
+    if storefront_chat.get() and not domain_read and not ticket_allowed and spec.name not in {"query_order", "query_logistics", "refund_preview"}:
         return failure("operation_blocked"), {}, []
     if spec.authorization in ("refund_intent", "explicit_human_request"):
         # Re-evaluate the user text at dispatch, including old checkpoints.

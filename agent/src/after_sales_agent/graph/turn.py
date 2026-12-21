@@ -229,6 +229,9 @@ def _direct_fact_answer(order_id: str | None, facts: dict[str, dict[str, Any]]) 
 def _result_summary(name: str, result: dict[str, Any]) -> str:
     if not result.get("ok", True):
         return result.get("message", "业务工具调用失败")
+    from after_sales_agent.tools.tool_registry import READ_NAMES
+    if name in READ_NAMES:
+        return result["summary"]
     if name == "query_order":
         return f"订单 {result.get('order_id')}：{result.get('status')}，实付金额 ¥{result.get('paid_amount')}"
     if name == "query_logistics":

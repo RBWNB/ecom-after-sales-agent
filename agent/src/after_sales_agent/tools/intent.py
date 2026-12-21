@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .business_routing import requested_ticket_kind, user_requested_refund_check
 from .planning import PlanStep, TaskPlan
-from .tool_registry import REGISTRY
+from .tool_registry import REGISTRY, READ_GOALS
 
 intent_protocol = ContextVar("intent_protocol", default=1)
 
@@ -34,7 +34,7 @@ PROMPT = """你是顾客售后语义规划器。只输出符合 schema 的 JSON�
 普通交流 general，缺必要信息 clarify。流程咨询是 query，不是 request。明确要求转人工、投诉、建单才是 request。
 投诉但拒绝转接输出 complaint/request 和 handoff/decline。一般不满不是投诉请求。
 退款规则用 knowledge/query，问本单能否退用 refund/query + eligibility，申请用 refund/request + apply，
-查原退款用 refund/query + receipt。查询物流停了几天加 elapsed。其他目标 detail 默认 none。
+查询退款审核进度用 refund/query + status。查原退款用 refund/query + receipt。查询物流停了几天加 elapsed。其他目标 detail 默认 none。
 所有 request、decline、退款资格查询必须用 evidence 逐字摘录本轮对应连续原文。
 查不到就转人工时标注 lookup_failed 和之前查询的零起始下标。无条件时 depends_on 填 null。
 多目标按原顺序。禁止给出订单号参数、金额、凭据、操作结果或推理。
@@ -58,7 +58,7 @@ class Goal(BaseModel):
     condition: Literal["always", "lookup_failed"] = "always"
     depends_on: int | None = Field(None, ge=0)
     evidence: str = Field("", max_length=500)
-    detail: Literal["none", "eligibility", "apply", "receipt", "elapsed"] = "none"
+    detail: Literal["none", "eligibility", "apply", "receipt", "elapsed", "status"] = "none"
 
 
 class TurnIntent(BaseModel):
@@ -79,6 +79,12 @@ class TurnIntent(BaseModel):
                     raise ValueError("invalid_condition")
             elif ref is not None:
                 raise ValueError("unexpected_dependency")
+            if (goal.kind, goal.detail) in READ_GOALS:
+                if goal.act != "query":
+                    raise ValueError("read_only")
+                continue
+            if goal.detail == "status":
+                raise ValueError("invalid_status")
             if goal.detail != "none" and goal.kind != ("logistics" if goal.detail == "elapsed" else "refund"):
                 raise ValueError("invalid_detail")
         if any(g.act in ("request", "decline") and not g.evidence for g in self.goals):
@@ -173,7 +179,13 @@ def compile_plan(intent, text, *, lookup_only=False, live=False, continuation=No
         if conditional:
             flags["depends_on"] = "query_" + intent.goals[requests[0].depends_on].kind
     for goal in active:
-        if goal.kind in ("order", "logistics"):
+        read = READ_GOALS.get((goal.kind, goal.detail))
+        if read:
+            if lookup_only:
+                return stop("当前入口只支持查询订单或物流。")
+            tools.append(read[0])
+            flags["domain_read"] = True
+        elif goal.kind in ("order", "logistics"):
             tools.append("query_" + goal.kind)
             if goal.detail == "elapsed":
                 flags["elapsed"] = True
@@ -202,6 +214,8 @@ def compile_plan(intent, text, *, lookup_only=False, live=False, continuation=No
         return stop("此入口只能查询订单、物流或店铺资料。")
     if not active:
         flags["reply"] = "好的，本次未办理新操作。"
+    if len(REGISTRY.expand(tools)) > 6:
+        return stop("请先选择希望优先处理的事项。")
     steps = [PlanStep(tool=name) for name in REGISTRY.expand(tools)]
     label = ("refund" if "refund_preview" in tools else "human" if requests
              else "logistics" if "query_logistics" in tools else "order" if tools

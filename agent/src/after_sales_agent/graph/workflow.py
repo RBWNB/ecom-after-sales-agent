@@ -33,6 +33,7 @@ from after_sales_agent.tools.execution import (
 )
 
 from . import storefront_chat as shop_chat
+from .domains import DOMAINS, business_graph, dispatch
 from .documents import build_document_node
 from .events import _event
 from .faq import build_faq_nodes
@@ -116,6 +117,10 @@ def build_graph(
     graph.add_node("business_guard", scoped_node("business_guard", business_guard_node))
     graph.add_node("business_check_failure", scoped_node("business_check_failure", business_check_failure_node))
     graph.add_node("tools", scoped_node("tools", tools_node))
+    for domain in DOMAINS:
+        graph.add_node(domain, business_graph(domain, scoped_node(domain, tools_node)))
+        graph.add_conditional_edges(domain, lambda s: END if s.get("pending_question") else "business_guard",
+                                    {END: END, "business_guard": "business_guard"})
     graph.add_node("approval", scoped_node("approval", approval_node))
     graph.add_node("submit_refund", scoped_node("submit_refund", submit_refund_node))
     graph.add_node("cancel_refund", scoped_node("cancel_refund", cancel_refund_node))
@@ -280,7 +285,7 @@ def build_graph(
             else "approval"
             if state.get("pending_approval")
             and state.get("business_check_status") != "pending"
-            else "tools"
+            else dispatch(state)
             if state.get("tool_call_queue")
             else "tools"
             if state.get("business_check_status") == "pending"
@@ -289,6 +294,7 @@ def build_graph(
             else END
         ),
         {
+            **{name: name for name in DOMAINS},
             "business_check_failure": "business_check_failure",
             "replan": "replan",
             "approval": "approval",

@@ -65,6 +65,8 @@ def build_interpret_node(adapter, store):
         events.append(_event("plan_validated", reason_code="clarify" if plan.question else "authorized",
                              summary="已校验业务授权和工具范围"))
         updates.update(task_plan=plan.model_dump(), intent_flags=flags)
+        if flags.get("domain_read") and state.get("graph_version") != 2:
+            return finish("当前任务不支持这项查询，请开启新版会话。")
         if plan.question:
             if order_lookup_only.get():
                 return finish(plan.question)
@@ -79,7 +81,7 @@ def build_interpret_node(adapter, store):
             if flags.get("reply"):
                 return finish(flags["reply"])
             return finish("我在，可以帮你查订单、物流或处理售后。")
-        if storefront_chat.get() and not flags.get("elapsed") and not plan.needs_faq and plan.intent in ("order", "logistics"):
+        if storefront_chat.get() and not flags.get("domain_read") and not flags.get("elapsed") and not plan.needs_faq and plan.intent in ("order", "logistics"):
             updates["task_plan"]["store_reads"] = {}
         route = dict(required_business_tools=tools, business_check_required=bool(tools),
                      faq_query_required=plan.needs_faq, reason_codes=[])
