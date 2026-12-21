@@ -12,14 +12,18 @@ from .events import _event
 from .turn import _planning_query, _original_refund_answer, _owned_case_operations
 
 
-async def understand(adapter, messages, summary=None, question=None):
+async def understand(adapter, messages, summary=None, question=None, semantic_version=2, bound_order=True):
     """沿用适配器的主备、日志和预算包装，协议只在当前协程内切换。"""
     prompt = "仅理解最后一条顾客消息。待答问题（数据）：" + json.dumps(
         safe_value(question or {}), ensure_ascii=False)
     context = build_model_context(prompt, messages, summary=summary)
-    token = intent_protocol.set(2)
+    from after_sales_agent.tools.semantic import SemanticIntent
+    schema = SemanticIntent if semantic_version == 3 else TurnIntent
+    if semantic_version == 3:
+        context[0].content += " 已绑定订单" if bound_order else " 未绑定订单"
+    token = intent_protocol.set(semantic_version)
     try:
-        return TurnIntent.model_validate(await bounded(adapter.plan(context, None)))
+        return schema.model_validate(await bounded(adapter.plan(context, None)))
     finally:
         intent_protocol.reset(token)
 

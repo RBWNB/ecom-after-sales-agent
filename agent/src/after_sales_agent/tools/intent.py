@@ -133,10 +133,10 @@ class IntentSchemaError(ValueError):
         super().__init__(self.code)
 
 
-def strict_format():
+def strict_format(model=TurnIntent):
     """给支持严格 JSON Schema 的模型展开引用，长度和跨字段条件仍在本地校验。"""
-    schema = TurnIntent.model_json_schema()
-    goal = schema.pop("$defs")["Goal"]
+    schema = model.model_json_schema()
+    goal = next(iter(schema.pop("$defs").values()))
     schema["properties"]["goals"]["items"] = goal
     for obj in (schema, goal):
         obj["required"] = list(obj["properties"])

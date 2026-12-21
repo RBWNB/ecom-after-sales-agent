@@ -107,8 +107,15 @@ class _ChatCompletionsAdapter:
 
     async def plan(self, messages: list[BaseMessage], feedback: str | None = None) -> TaskPlan | TurnIntent:
         schema = TurnIntent if intent_protocol.get() == 2 else TaskPlan
-        strict = schema is TurnIntent and self.model == "qwen4-max"
-        if strict:
+        from after_sales_agent.tools.semantic import SemanticIntent, PROMPT as semantic_prompt
+        if intent_protocol.get() == 3:
+            schema = SemanticIntent
+        strict = schema is not TaskPlan and self.model == "qwen4-max"
+        if schema is SemanticIntent:
+            prompt = semantic_prompt
+            if not strict:
+                prompt += "\nJSON schema:" + json.dumps(schema.model_json_schema(), ensure_ascii=False)
+        elif strict:
             prompt = (PROMPT
                       + "每个目标填全字段，无摘录时 evidence 填空字符串。转述他人的要求用 mention。"
                       + "询问联系坐席的方法是 handoff/query。普通问候和感谢是 general/query。")
@@ -128,10 +135,10 @@ class _ChatCompletionsAdapter:
                 prompt + "\n" + "\n".join(str(item.content) for item in messages if isinstance(item, SystemMessage)),
                 [item for item in messages if not isinstance(item, SystemMessage)])
             if strict:
-                raw = await self._client.bind(response_format=strict_format(),
+                raw = await self._client.bind(response_format=strict_format(schema),
                                               extra_body={"enable_thinking": False}).ainvoke(context)
                 try:
-                    result = {"raw": raw, "parsed": TurnIntent.model_validate_json(raw.content)}
+                    result = {"raw": raw, "parsed": schema.model_validate_json(raw.content)}
                 except ValidationError as exc:
                     result = {"raw": raw, "parsed": None, "parsing_error": exc}
             else:
@@ -151,7 +158,7 @@ class _ChatCompletionsAdapter:
                     parse_code = "PLAN_SCHEMA_INVALID"
                 else:
                     parse_code = "PLAN_PARSE_INVALID"
-                if schema is TurnIntent:
+                if schema is not TaskPlan:
                     raise IntentSchemaError(parse_error) from None
                 raise ValueError("invalid_plan_schema")
         except BaseException as error:
