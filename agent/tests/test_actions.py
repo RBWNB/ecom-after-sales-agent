@@ -43,3 +43,15 @@ class ActionTests(unittest.TestCase):
                         goal("HANDOFF_NOW", condition="lookup_failed", depends_on=0)):
             with self.assertRaises(ValidationError):
                 ActionIntent(relation="new", goals=[invalid])
+
+    def test_read_isolation(self):
+        from after_sales_agent.tools.intent import compile_plan
+        from after_sales_agent.tools.actions import ActionIntent
+        for changes in (dict(source="quoted"), dict(target="other"), dict(evidence="伪造")):
+            intent = ActionIntent(relation="new", goals=[
+                goal("LOGISTICS", target_hint="无关提示"), goal("HANDOFF_NOW", **changes), goal("KNOWLEDGE")])
+            plan, flags = compile_plan(intent, "本轮", live=True, bound_order=True)
+            self.assertEqual([s.tool for s in plan.steps], ["query_order", "query_logistics"])
+            self.assertTrue(plan.needs_faq)
+            self.assertTrue(flags["blocked"].get("1"))
+            self.assertFalse(flags["approved"])
