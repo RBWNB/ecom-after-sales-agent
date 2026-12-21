@@ -55,3 +55,39 @@ class ActionTests(unittest.TestCase):
             self.assertTrue(plan.needs_faq)
             self.assertTrue(flags["blocked"].get("1"))
             self.assertFalse(flags["approved"])
+
+    def test_frozen_compilation(self):
+        import runpy
+        from after_sales_agent.tools.actions import ActionIntent, LABELS
+        score = runpy.run_path(str(EVAL.parent/"scripts/spoken_intent_cases.py"))["score"]
+        inverse = {v: k for k, v in LABELS.items()}
+        for source in SOURCES:
+            for index, row in enumerate(rows(source), 1):
+                with self.subTest(source=source, index=index):
+                    goals = []
+                    for item in row["goals"].split():
+                        label, _, ref = item.partition("?")
+                        condition = ("lookup_failed" if ref else "unsupported"
+                                     if row["plan"] == "clarify" and "/request" in label else "always")
+                        goals.append(goal(inverse[label], evidence=row["text"], condition=condition,
+                                          depends_on=int(ref) if ref else None))
+                    intent = ActionIntent(relation="new", goals=goals)
+                    row.update(prior=None, depth=1)
+                    result = score(row, intent)
+                    self.assertTrue(result["both"], result["failed"])
+                    self.assertNotIn(row["text"], str(result["diagnostics"]))
+
+    def test_conflicts(self):
+        from after_sales_agent.tools.actions import ActionIntent
+        from after_sales_agent.tools.intent import compile_plan
+        for goals in ([goal("HANDOFF_NOW"), goal("HANDOFF_GUIDE")],
+                      [goal("HANDOFF_NOW"), goal("HANDOFF_DECLINE")],
+                      [goal("COMPLAINT_FILE", source="quoted")],
+                      [goal("HANDOFF_NOW", source="bound_reply")],
+                      [goal("REFUND_APPLY"), goal("REFUND_DECLINE")],
+                      [goal("REFUND_APPLY", source="bound_reply")],
+                      [goal("HANDOFF_NOW", condition="unsupported")]):
+            intent = ActionIntent(relation="new", goals=goals)
+            plan, flags = compile_plan(intent, "本轮", live=True, bound_order=True)
+            self.assertFalse(plan.steps)
+            self.assertFalse(flags["approved"])

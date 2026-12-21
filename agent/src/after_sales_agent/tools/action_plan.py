@@ -106,7 +106,93 @@ def compile_actions(intent, text, *, lookup_only, live, continuation, bound_orde
     blocked = validate_goals(intent, text, prior)
     flags = dict(approved={}, blocked=blocked, goal_tools={})
     compile_reads(intent, blocked, flags, bound_order, lookup_only, live)
-    for i, g in enumerate(intent.goals):
-        if g.act == "request" or g.action == "REFUND_ELIGIBILITY":
-            blocked.setdefault(str(i), "authorization_required")
+    bind_actions(intent, text, flags, prior, live, bound_order, lookup_only)
     return merge(intent, text, flags)
+
+
+def authorization_error(g, text, prior, live, bound_order, lookup_only):
+    from .business_routing import _QUOTED_TEXT
+    if lookup_only or not bound_order:
+        return "scope"
+    if not g.evidence.strip():
+        return "evidence_missing"
+    if g.evidence not in text:
+        return "evidence_mismatch"
+    if _QUOTED_TEXT.search(text):
+        return "quoted_scope"
+    if g.target_hint and g.target_hint not in text:
+        return "target_hint_mismatch"
+    if g.target != "current_order" and not (
+            g.kind != "refund" and g.matter_relation == "same"
+            and g.target in ("visible_ticket", "previous_selection")):
+        return "target_out_of_scope"
+    if g.action == "HANDOFF_NOW" and not live:
+        return "handoff_unavailable"
+    if g.source == "bound_reply":
+        if not prior.get("question_id") or g.condition != "always":
+            return "unbound_reply"
+        if prior.get("kind") == "human_authorization":
+            if g.action != "HANDOFF_NOW":
+                return "reply_action_mismatch"
+        elif (prior.get("kind") != "ticket_matter" or prior.get("action") != g.action
+              or g.matter_relation not in ("same", "new")):
+            return "reply_action_mismatch"
+    return None
+
+
+def bind_actions(intent, text, flags, prior, live, bound_order, lookup_only):
+    """单独核验写入范围；同类冲突、否定及错误依赖不可签发许可。"""
+    goals = intent.goals
+    blocked, tools = flags["blocked"], flags["goal_tools"]
+    actions = {g.action for g in goals}
+    declined = [g for g in goals if g.action == "HANDOFF_DECLINE"]
+    if (actions == {"HANDOFF_UNCLEAR"} and goals[0].source == "self"
+            and goals[0].condition == "always" and goals[0].target == "current_order"
+            and live and bound_order and not lookup_only):
+        flags["ask_human"] = True
+    for i, g in enumerate(goals):
+        key = str(i)
+        if key in blocked or not (g.act == "request" or g.action == "REFUND_ELIGIBILITY"):
+            continue
+        error = authorization_error(g, text, prior, live, bound_order, lookup_only)
+        ticket = g.kind != "refund"
+        name = "create_ticket" if ticket else "refund_preview"
+        group = {"ticket", "complaint", "handoff"} if ticket else {"refund"}
+        if any(j != i and other.kind in group and (other.act in ("request", "unclear")
+               or other.action == "REFUND_ELIGIBILITY" or other.act == "decline"
+               and not (g.action == "REFUND_ELIGIBILITY" or
+                        g.action == "COMPLAINT_FILE" and other.action == "HANDOFF_DECLINE"))
+               for j, other in enumerate(goals)):
+            error = "action_conflict"
+        if (g.action == "HANDOFF_NOW" and "HANDOFF_GUIDE" in actions
+                or g.action == "COMPLAINT_FILE" and "COMPLAINT_GUIDE" in actions):
+            error = "guide_conflict"
+        if ticket and any(d.source != "self" or d.condition != "always" or not d.evidence.strip()
+                          or d.evidence not in text for d in declined):
+            error = "decline_scope"
+        if g.condition == "lookup_failed":
+            if tools.get(str(g.depends_on)) != "query_logistics":
+                error = "dependency_blocked"
+            elif (error in ("evidence_missing", "evidence_mismatch") and live and not declined
+                  and not lookup_only and g.source == "self" and g.target == "current_order"):
+                flags["ask_on_failure"] = True
+        if error:
+            blocked[key] = error
+            continue
+        if ticket:
+            reception = "REGISTER_ONLY" if declined else "QUEUE"
+            if g.source == "bound_reply" and prior.get("kind") == "ticket_matter":
+                reception = prior.get("reception")
+                if reception not in ("QUEUE", "REGISTER_ONLY") or declined and reception != "REGISTER_ONLY":
+                    blocked[key] = "reception_conflict"
+                    continue
+            flags.update(ticket_kind="投诉" if g.kind == "complaint" else "人工协助",
+                         reception=reception, live=live, handoff=g.action == "HANDOFF_NOW",
+                         matter_relation=g.matter_relation, matter_hint=g.target_hint, ticket_action=g.action)
+            if g.condition == "lookup_failed":
+                flags["depends_on"] = tools[str(g.depends_on)]
+                flags["dependency_index"] = g.depends_on
+        else:
+            flags["refund_detail"] = g.detail
+        flags["approved"][name] = [i]
+        tools[key] = name

@@ -181,6 +181,17 @@ def build_operations_nodes(call_java, session_store):
             content = "当前无法完成 FAQ 来源检索或证据核验，因此我不能确认相关政策细节。"
 
         ticket = state.get("business_facts", {}).get("create_ticket", {})
+        facts = state.get("business_facts", {})
+        if (state.get("intent_flags", {}).get("ask_on_failure")
+                and facts.get("query_order", {}).get("ok") is True
+                and facts["query_order"].get("order_id") == state["order_id"]
+                and facts.get("query_logistics", {}).get("error") == "service_unavailable"):
+            prompt = "暂时查不到物流。需要我现在为你申请人工接待吗？"
+            question = dict(kind="human_authorization", question_id=str(uuid.uuid4()),
+                            prompt=prompt, goal=_planning_query(state)[:500])
+            return dict(pending_question=question, task_status="WAITING_USER", final_answer=prompt,
+                        messages=[AIMessage(content=prompt)], events=[_event("clarification_required", **question),
+                        _event("assistant_message", content=prompt, citations=[])])
         if ticket.get("ok") and ticket.get("ticket_id"):
             content += (
                 _result_summary("create_ticket", ticket)
@@ -242,7 +253,7 @@ def build_operations_nodes(call_java, session_store):
                 current_text = next((str(item.content) for item in reversed(state.get("messages", []))
                                      if isinstance(item, HumanMessage)), "")
                 context = {"ok": True, "matters": []}
-                semantic = state.get("semantic_version") == 3
+                semantic = state.get("semantic_version") in (3, 4)
                 if ticket_kind and ((has_previous or flags["matter_relation"] == "same")
                                     if semantic else needs_context(current_text, has_previous)):
                     context, execution_updates, context_timing = await traced_execute(
@@ -277,6 +288,8 @@ def build_operations_nodes(call_java, session_store):
                                     "ticket_kind": ticket_kind}
                         if unified:
                             question["reception"] = flags["reception"]
+                            if flags.get("ticket_action"):
+                                question["action"] = flags["ticket_action"]
                         return {**execution_updates, "pending_question": question, "task_status": "WAITING_USER",
                                 "tool_call_queue": [], "final_answer": prompt,
                                 "messages": [ToolMessage(content=json.dumps({"ok": False, "error": "matter_clarification"}),
@@ -314,7 +327,7 @@ def build_operations_nodes(call_java, session_store):
                     REGISTRY.get(name), args, state=state, call=call_java, store=session_store)
 
         if name in READ_NAMES and result.get("ok"):
-            if state.get("semantic_version") == 3:
+            if state.get("semantic_version") in (3, 4):
                 from .ticket_matters import resolve_read
                 result = resolve_read(name, result, state["intent_flags"].get(name + "_hint", ""))
             cursor = result.get("next_cursor")

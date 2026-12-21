@@ -37,6 +37,12 @@ def permits(state, tool, payload):
     name = "create_ticket" if tool == "ticket_context" else tool
     try:
         expected = binding(state, name)
+        if state.get("semantic_version") == 4 and expected["requires"]:
+            flags = state["intent_flags"]
+            index = flags["dependency_index"]
+            if (flags["goal_tools"][str(index)] != "query_logistics"
+                    or state["turn_intent"]["goals"][expected["goals"][0]]["depends_on"] != index):
+                return False
         step = expected["step"]
         grant = state["semantic_grants"][step]
         call = state["tool_call_queue"][0]

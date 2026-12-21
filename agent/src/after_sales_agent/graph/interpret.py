@@ -81,7 +81,7 @@ def build_interpret_node(adapter, store):
             from after_sales_agent.tools.execution import operation_id_for
             for step in updates["task_plan"]["steps"]:
                 step["step_id"] = operation_id_for(state, step["tool"])
-        if state.get("semantic_version") == 3 and flags.get("approved"):
+        if state.get("semantic_version") in (3, 4) and flags.get("approved"):
             from after_sales_agent.tools.grants import issue
             updates["planning_query"] = text
             updates["semantic_grants"] = issue({**state, **updates}, intent)

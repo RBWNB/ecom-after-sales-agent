@@ -103,7 +103,7 @@ async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, A
     if order_lookup_only.get() and spec.name not in {"query_order", "query_logistics"}:
         return failure("operation_blocked"), {}, []
     ticket_allowed = False
-    semantic = state.get("semantic_version") == 3
+    semantic = state.get("semantic_version") in (3, 4)
     if semantic and spec.name in ("create_ticket", "ticket_context", "refund_preview"):
         from .grants import permits
         if not permits(state, spec.name, payload):

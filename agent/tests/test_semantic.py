@@ -103,6 +103,12 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
     """由测试替身记录真实组图的工具调用，不发送外部请求。"""
 
     async def test_condition(self):
+        await self.check_condition(3)
+
+    async def test_action_condition(self):
+        await self.check_condition(4)
+
+    async def check_condition(self, version):
         from unittest.mock import AsyncMock
         from langchain_core.messages import HumanMessage
         from langgraph.checkpoint.memory import MemorySaver
@@ -121,13 +127,18 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
 
             java.post = post
             intent, text = fixture(19)
+            if version == 4:
+                from after_sales_agent.tools.actions import ActionIntent
+                from test_actions import goal
+                intent = ActionIntent(relation="new", goals=[goal("LOGISTICS", evidence=text),
+                    goal("HANDOFF_NOW", condition="lookup_failed", depends_on=0, evidence=text)])
             adapter = MockModelAdapter()
             adapter.plan = AsyncMock(return_value=intent)
             graph = build_graph(adapter, MemorySaver(), faq_retriever=EmptyRetriever(), business_client_factory=java.client)
             with patch("after_sales_agent.services.handoffs.HandoffClient.request", new_callable=AsyncMock, return_value={}), \
                  patch("after_sales_agent.tools.intent.ticket_permission", side_effect=AssertionError):
                 result = await graph.ainvoke(dict(messages=[HumanMessage(content=text)], planning_query=text,
-                    semantic_version=3, graph_version=2, intent_version=2, user_id="demo-user", thread_id=code,
+                    semantic_version=version, graph_version=2, intent_version=2, user_id="demo-user", thread_id=code,
                     turn_id="first", task_id="first", order_id=ORDER), {"configurable": {"thread_id": code}})
             self.assertEqual(len(java.matters), int(code == "service_unavailable"), (code, result.get("final_answer")))
             self.assertNotIn("semantic_grants", str(result["events"]))
@@ -135,9 +146,10 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_restart_approval_without_replanning(self):
         with patch("after_sales_agent.tools.intent.refund_permission", side_effect=AssertionError):
             for action in ("confirm", "cancel"):
-                await self.check_resume(action)
+                await self.check_resume(action, 3)
+                await self.check_resume(action, 4)
 
-    async def check_resume(self, action):
+    async def check_resume(self, action, version):
         from langchain_core.messages import HumanMessage
         from after_sales_agent.graph import build_graph
         from after_sales_agent.models import MockModelAdapter
@@ -152,13 +164,18 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         java = FakeJava()
         adapter = MockModelAdapter()
         intent, text = fixture(22)
+        if version == 4:
+            from after_sales_agent.tools.actions import ActionIntent
+            from test_actions import goal
+            intent = ActionIntent(relation="new", goals=[goal("REFUND_APPLY", evidence=text),
+                                                        goal("COMPLAINT_FILE", evidence=text)])
         adapter.plan = AsyncMock(return_value=intent)
         cfg = {"configurable": {"thread_id": "restart"}}
         with TemporaryDirectory() as root:
             path = root + "/graph.sqlite"
             async with AsyncSqliteSaver.from_conn_string(path) as saver:
                 graph = build_graph(adapter, saver, faq_retriever=EmptyRetriever(), business_client_factory=java.client)
-                result = await graph.ainvoke(dict(messages=[HumanMessage(content=text)], semantic_version=3,
+                result = await graph.ainvoke(dict(messages=[HumanMessage(content=text)], semantic_version=version,
                     graph_version=2, intent_version=2, user_id="demo-user", thread_id="restart",
                     turn_id="first", task_id="first", order_id=ORDER), cfg)
                 self.assertTrue(result["__interrupt__"])
