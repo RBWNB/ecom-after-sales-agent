@@ -157,6 +157,9 @@ bash scripts/build-knowledge-parser.sh
 # Agent · 8000（默认开启统一意图和业务子图，沿用本机模型配置）
 (cd agent && .venv/bin/python ../scripts/storefront_dev.py agent)
 
+# 试用第三版授权语义（默认关闭，需保持统一意图和业务子图开启）
+(cd agent && SEMANTIC_AUTHORIZATION_ENABLED=true .venv/bin/python ../scripts/storefront_dev.py agent)
+
 # 如需新任务回退到旧版规划，改用下面这条启动 Agent，已有待办沿用原版本
 (cd agent && UNIFIED_INTENT_ENABLED=false .venv/bin/python ../scripts/storefront_dev.py agent)
 
