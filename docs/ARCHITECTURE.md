@@ -4,6 +4,8 @@
 
 2026-12-21 · C120–C123 统一顾客自然语言入口已实现。Agent 开启 `UNIFIED_INTENT_ENABLED=true` 后，新任务在检索和工具前统一调用 interpret，模型理解语义，代码校验授权并编译计划。C127 起默认开启，显式设置 `UNIFIED_INTENT_ENABLED=false` 后重启 Agent 可让新任务回退，已有待办沿用原版本。[默认切换与复测](DOMAIN_SUBGRAPHS_REPORT.md#默认切换与复测)新版工单接待选择纳入 Java 幂等摘要。[实施与验证边界](UNIFIED_INTENT_REPORT.md)
 
+C130 统一入口按本轮最终有效目标编译，口语授权在规划和派发时复核。短答接待授权绑定当前待答问题，冲突计划拒绝执行，校验失败使用脱敏诊断码。[原题及新题结果](SPOKEN_RETEST.md)
+
 Java 启动模式与数据源见[配置速查表](JAVA_CONFIGURATION.md)。内存演示不创建 JDBC 数据源。业务与持久化验证共用 `mysql.yml`，`dev` 只从本机配置取得开发库连接，跳过演示连接段。
 
 正式实施根目录现为 `ecom-after-sales-agent`；S1按源文件摘要一致迁入，S2/S3增量开发；依赖锁和V1—V4保持原基线，S3追加V5。S1环境入口和历史复现证据见[S1报告](S1_REPORT.md)。
