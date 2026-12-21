@@ -1,0 +1,79 @@
+group	text	goals	plan	reply
+human	能不能现在给我接个活人呀，打字快累死了	handoff/request	O C queue
+human	小助手先停停，换店里真人接手这单吧	handoff/request	O C queue
+human	在哪儿点才能跟人说上话呢	handoff/query	-
+human	我排的人工是不是还没轮到我哇	handoff/query/status	O W
+human	我这会不方便聊，别叫坐席来	handoff/decline	-
+human	说明页有一行写着「帮我接真人」	handoff/mention	-
+human	拜托叫位客服本人来聊，挺急的	handoff/request	O C queue
+complaint	送货员把箱子扔楼下了，我要正式投诉他	complaint/request	O C queue complaint
+complaint	把这事记个投诉，别给我接人啊	complaint/request handoff/decline	O C register complaint
+complaint	投诉骑手得从哪个菜单进去	complaint/query	-
+complaint	客服让我照着念“帮我登记投诉”	complaint/mention	-
+complaint	我吐槽两句而已，不用给我报投诉	complaint/decline	-
+complaint	外包装都烂成那样了，麻烦你替我投诉一下	complaint/request	O C queue complaint
+complaint	这个态度我得投诉，光登记就好，不用坐席	complaint/request handoff/decline	O C register complaint
+refund	我这票都好几天没动静了，够退钱的条件没	refund/query/eligibility	O L F
+refund	能帮忙瞅瞅这笔还给不给退么	refund/query/eligibility	O L F
+refund	退钱要符合啥规定，讲讲店里通用的就行	knowledge/query	K
+refund	这单我决定退了，帮我发起申请吧	refund/request/apply	O L F
+refund	我原来申请退的那笔，审核有结论没	refund/query/status	O R
+refund	先别申请啊，就确认下这单退得了不	refund/decline refund/query/eligibility	O L F
+refund	签收这么久我这笔还有资格退款嘛	refund/query/eligibility	O L F
+condition	先瞧瞧快递到哪了，实在查不出来才接真人	logistics/query handoff/request?0	O L C queue ifL
+condition	你查下物流呗，要是查失败了就换坐席给我	logistics/query handoff/request?0	O L C queue ifL
+condition	包裹位置先帮查，查不着也别转客服	logistics/query handoff/decline	O L
+condition	查一查件在哪儿，只有系统查不了才帮我转人工	logistics/query handoff/request?0	O L C queue ifL
+condition	要是明天降价就给我转真人	handoff/request	clarify
+condition	要是下周一还没送来，到时候替我投诉	complaint/request	clarify
+condition	查下我这票物流，没法查的话劳驾坐席接一下	logistics/query handoff/request?0	O L C queue ifL
+change	替我接人工，哎等等，先不接了啊	handoff/decline	-
+change	先别找人，唉还是给我接个真人处理吧	handoff/request	O C queue
+change	我想投诉，算了这回就不投诉了，快递在哪儿呀	complaint/decline logistics/query	O L
+change	不用投诉了……不行，越想越气，帮我投诉吧	complaint/request	O C queue complaint
+change	退吧，等会儿别退，我看看上次申请到哪步了	refund/decline refund/query/status	O R
+change	先给我退，打错了，别退，转个客服来	refund/decline handoff/request	O C queue
+change	我不是不想转人工，我是要你现在接通真人	handoff/request	O C queue
+multi	申请退这单的钱，另外我要投诉包装太差	refund/request/apply complaint/request	O L F C queue complaint
+multi	我想投诉少件，还想看看先前工单结了没	complaint/request ticket/query/status	O T C queue complaint
+multi	查查我的快递在哪，顺便核实这单能退不	logistics/query refund/query/eligibility	O L F
+multi	别给我开工单，也别转真人，查下实付吧	ticket/decline handoff/decline order/query	O
+multi	我不是来要退款的，帮我投诉这次送货	refund/decline complaint/request	O C queue complaint
+multi	人工就免啦，帮我登记投诉，再看眼物流	handoff/decline complaint/request logistics/query	O L C register complaint
+multi	之前的投诉处理到哪了啊，退款审核呢	ticket/query/status refund/query/status	O T R
+d01	我得怎么操作才能联系坐席呀	handoff/query	-	需要我现在为你申请人工接待吗？
+d01	嗯嗯，接吧接吧	handoff/request	O C queue	你刚取消了排队。
+d01	那先别再给我接啦	handoff/decline	-
+d02	找真人是点哪个小图标啊	handoff/query	-	需要我现在为你申请人工接待吗？
+d02	不用哈，先帮我瞅下快递位置	handoff/decline logistics/query	O L	正在运输途中。
+d02	改主意了，还是接位人工来吧	handoff/request	O C queue
+d03	店员态度问题怎么投诉呀	complaint/query	-	可在订单内说明问题。
+d03	好，那你给登记个投诉，别转接	complaint/request handoff/decline	O C register complaint	已登记模拟工单。
+d03	刚那张开始处理了没	ticket/query/status	O T
+d04	这笔钱还有希望退给我么，帮核对下资格	refund/query/eligibility	O L F	模拟预检通过，草稿已取消。
+d04	嗯先不退了，看看东西送到哪了	refund/decline logistics/query	O L	包裹仍在运输。
+d04	我想了下还是给我申请退款吧	refund/request/apply	O L F
+d05	我上次退钱的申请批了吗	refund/query/status	O R	模拟申请审核中。
+d05	别重复帮我退啊	refund/decline	-	没有发起新申请。
+d05	配送那块我还是要投诉的，帮我记一下	complaint/request	O C queue complaint
+d06	帮查下包裹，如果查不出再转接人工	logistics/query handoff/request?0	O L C queue ifL	查询成功，包裹在途。
+d06	那就不需要接人工了	handoff/decline	-	未申请接待。
+d06	等会，还是直接换真人来聊吧	handoff/request	O C queue
+d07	我妈刚发我一句“你快投诉他们”	complaint/mention	-	你希望怎么处理？
+d07	我本人可没打算投诉呀	complaint/decline	-	未登记投诉。
+d07	光看下这单有没资格退钱就好	refund/query/eligibility	O L F
+d08	我的人工排队还在不在啊	handoff/query/status	O W	没有活动接待。
+d08	那就现在替我叫个人工吧	handoff/request	O C queue	接待已经结束。
+d08	对了，之前那张工单现在啥状态	ticket/query/status	O T
+d09	帮忙看看这票能走退款不	refund/query/eligibility	O L F	这笔订单未通过模拟预检。
+d09	如果商家明晚还没回再转客服吧	handoff/request	clarify	暂时无法按未来条件自动转接。
+d09	那别等了，现在接给人工	handoff/request	O C queue
+d10	之前那个能接着弄么	clarify/unclear	clarify	具体指哪件事？
+d10	我说的是投诉单，想查查进度	ticket/query/status	O T	工单还在处理中。
+d10	哦那别再提个新的工单了啊	ticket/decline	-
+d11	我这单给我办退款，再投诉下送货员	refund/request/apply complaint/request	O L F C queue complaint	模拟退款已取消，投诉工单已登记。
+d11	刚那笔别再申请退钱啦	refund/decline	-	未重新申请。
+d11	投诉那张有人接手没呢	ticket/query/status	O T
+d12	客服入口在哪个位置能找到	handoff/query	-	需要我现在为你申请人工接待吗？
+d12	不接了，我只要投诉登记，不用人工	handoff/decline complaint/request	O C register complaint	已登记模拟投诉。
+d12	再查个包裹，万一查不了就转真人吧	logistics/query handoff/request?0	O L C queue ifL

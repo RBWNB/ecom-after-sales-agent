@@ -220,6 +220,21 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(state["pending_approval"])
             self.assertFalse(self.java.refunds)
 
+    @patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",
+                SEMANTIC_AUTHORIZATION_ENABLED="true")
+    async def test_semantic_duplicate_confirmation(self):
+        await self.test_create_refund_history_stable_approval_confirm_once_and_duplicate_rejected()
+
+    @patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",
+                SEMANTIC_AUTHORIZATION_ENABLED="true")
+    async def test_semantic_expired_preview(self):
+        await self.test_expired_preview_can_be_cancelled_without_submit()
+
+    @patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",
+                SEMANTIC_AUTHORIZATION_ENABLED="true")
+    async def test_semantic_unknown(self):
+        await self.test_unknown_write_survives_restart_and_new_turn_cannot_reissue_preview_or_key()
+
     async def test_semantic_checkpoint_scope_and_rollback(self):
         thread = await self.create()
         with patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",
