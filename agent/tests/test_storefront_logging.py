@@ -25,6 +25,10 @@ class StorefrontLoggingTests(unittest.IsolatedAsyncioTestCase):
             run_agent()
             return execute.call_args.args[2]
 
+    def test_unified_default_and_explicit_fallback(self):
+        self.assertEqual(self.launch("mock")["UNIFIED_INTENT_ENABLED"], "true")
+        self.assertEqual(self.launch("mock", UNIFIED_INTENT_ENABLED="false")["UNIFIED_INTENT_ENABLED"], "false")
+
     async def test_inherited_disable_does_not_drop_storefront_calls(self):
         batches = []
 

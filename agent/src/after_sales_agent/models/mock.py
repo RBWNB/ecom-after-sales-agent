@@ -33,7 +33,12 @@ class MockModelAdapter:
             for (kind, detail), (_, label) in READ_GOALS.items():
                 if query == label:
                     return TurnIntent(goals=[dict(kind=kind, detail=detail, act="query")])
+            if query in ("我要申请退款", "帮我申请退款", "我要退款"):
+                return TurnIntent(goals=[dict(kind="refund", act="request", detail="apply", evidence=query)])
             fixtures = {
+                "请给我创建工单": [("ticket", "request")],
+                "你们服务太差了": [("general", "mention")],
+                "这款耳机能防水吗？": [("knowledge", "query")],
                 "我想要转人工": [("handoff", "request")],
                 "不要转人工，我要投诉": [("complaint", "request"), ("handoff", "decline")],
                 "我要投诉": [("complaint", "request")],

@@ -145,6 +145,10 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.store = None
         self.saver_context = None
         self.service = None
+        # 原有会话夹具覆盖旧版规划及历史 checkpoint 回退，默认入口另行验证。
+        legacy = patch.dict("os.environ", UNIFIED_INTENT_ENABLED="false")
+        legacy.start()
+        self.addCleanup(legacy.stop)
         await self.open()
 
     async def asyncTearDown(self):
@@ -201,9 +205,26 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("idempotency_key", encoded)
         self.assertNotIn("private-preview-", encoded)
 
+    async def test_default_routes_ticket_and_refund_to_distinct_steps(self):
+        import os
+        with patch.dict(os.environ):
+            os.environ.pop("UNIFIED_INTENT_ENABLED", None)
+            os.environ.pop("DOMAIN_SUBGRAPHS_ENABLED", None)
+            for text, last in (("请给我创建工单", "create_ticket"), ("帮我申请退款", "refund_preview")):
+                thread = await self.create()
+                await self.chat(thread, text)
+                state = (await self.graph.aget_state(self.service.config(thread))).values
+                self.assertEqual((state["intent_version"], state["graph_version"]), (2, 2))
+                self.assertEqual(state["task_plan"]["steps"][-1]["tool"], last)
+            self.assertEqual(len(self.java.matters), 1)
+            self.assertTrue(state["pending_approval"])
+            self.assertFalse(self.java.refunds)
+
     async def test_unified_task_version_survives_restart_and_rollback(self):
         thread = await self.create()
-        with patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true"):
+        with patch.dict("os.environ"):
+            import os
+            os.environ.pop("UNIFIED_INTENT_ENABLED", None)
             await self.chat(thread, "请帮忙")
         before = await self.detail(thread)
         question = before["question"]["question_id"]

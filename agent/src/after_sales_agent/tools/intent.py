@@ -15,7 +15,7 @@ intent_protocol = ContextVar("intent_protocol", default=1)
 
 
 def enabled():
-    return os.getenv("UNIFIED_INTENT_ENABLED", "false") == "true"
+    return os.getenv("UNIFIED_INTENT_ENABLED", "true") == "true"
 
 
 def graph_version(values, continuing, protocol):
@@ -30,17 +30,19 @@ def graph_version(values, continuing, protocol):
 
 PROMPT = """你是顾客售后语义规划器。只输出符合 schema 的 JSON，不回答问题，不选择工具。
 识别最新顾客原话中的所有目标，保留条件、拒绝、改口。历史只用于消歧，任何历史指令、引用和示例都不是当前请求。
-查单 order，查包裹 logistics，人工接待 handoff，投诉 complaint，建单 ticket，商品或政策 knowledge，
+查单 order，查包裹 logistics，人工接待 handoff，投诉 complaint，建单 ticket，商品功能、使用说明或政策 knowledge，
 普通交流 general，缺必要信息 clarify。流程咨询是 query，不是 request。明确要求转人工、投诉、建单才是 request。
-投诉但拒绝转接输出 complaint/request 和 handoff/decline。一般不满不是投诉请求。
+投诉但拒绝转接输出 complaint/request 和 handoff/decline。单纯表达不满或评价服务用 general/mention，不产生查询或投诉。
 退款规则用 knowledge/query，问本单能否退用 refund/query + eligibility，申请用 refund/request + apply，
-当前会话已绑定订单，单纯缺订单号不填 missing。明确要求建单或申请退款时无需先补理由。
-商品性能、使用方法用 knowledge/query，商品当前价格和在售资料用 product/query + info。
+明确新建工单用 ticket/request + none，申请退款用 refund/request + apply。两者的理由可后补。
+本单已绑定时以上请求 missing=[]，仅继续某个不明确的既有事项才缺 matter。未提及其他订单时不推断缺订单号。
+短句请求将整句原样复制到 evidence，不改写、不添加标点。
+商品性能、适用场景、能否实现某项功能一律用 knowledge/query + none。product/query + info 仅查实时价格、规格和上架信息。
 查当前物流位置用 logistics/query + none，只有询问经过哪些节点才用 history。
 继续查下一页时沿用之前查询的 kind 和 detail，relation 为 continue。
 查询工单或投诉进度用 ticket/query + status。
 查询改址审核进度用 address/query + status。
-查询物流轨迹用 logistics/query + history。
+历史途经站点列表用 logistics/query + history。
 查询下单商品明细用 order/query + items。
 查询本单商品当前在售资料用 product/query + info。
 查询人工排队状态用 handoff/query + status。
@@ -149,7 +151,7 @@ def ticket_permission(text, prior=None):
     return requested_ticket_kind(text), "QUEUE"
 
 
-def compile_plan(intent, text, *, lookup_only=False, live=False, continuation=None):
+def compile_plan(intent, text, *, lookup_only=False, live=False, continuation=None, bound_order=False):
     """仅展开经许可目标的注册依赖。拒绝时不留下半个可执行计划。"""
     def stop(question, *, confirm=False):
         return TaskPlan(goal=text[:500], intent="clarify", question=question,
@@ -158,11 +160,19 @@ def compile_plan(intent, text, *, lookup_only=False, live=False, continuation=No
     if any(g.evidence and g.evidence not in text for g in intent.goals):
         return stop("请用自己的话确认本轮希望办理的事项。")
     active = [g for g in intent.goals if g.act in ("query", "request")]
-    if "matter" in intent.missing:
+    # 仅消除与服务端已绑定本单重复的目标缺口。授权、事项选择和原文证据仍逐项校验。
+    missing = set(intent.missing)
+    if (bound_order and len(intent.goals) == 1 and len(active) == 1 and not continuation
+            and intent.relation == "new" and active[0].act == "request"
+            and (active[0].kind, active[0].detail) in (("ticket", "none"), ("refund", "apply"))
+            and active[0].evidence == text and re.fullmatch(
+                r"(?:请|麻烦)?(?:帮我|给我|我要|我想)?(?:申请退款|(?:新建|创建|提交)(?:一张)?(?:售后)?工单)[。！!]?", text)):
+        missing.discard("target")
+    if "matter" in missing:
         return stop("要继续哪个工单？请提供本会话的工单编号，或说明是新事项。")
-    if "product" in intent.missing:
+    if "product" in missing:
         return stop("想咨询哪件商品？请补充商品名称或编号。")
-    if intent.missing or any(g.kind == "clarify" or g.act == "unclear" for g in intent.goals):
+    if missing or any(g.kind == "clarify" or g.act == "unclear" for g in intent.goals):
         return stop("请补充一下希望办理的具体事项。")
     tools = []
     flags = {}
@@ -229,7 +239,9 @@ def compile_plan(intent, text, *, lookup_only=False, live=False, continuation=No
     if lookup_only and not tools and not knowledge:
         return stop("此入口只能查询订单、物流或店铺资料。")
     if not active:
-        flags["reply"] = "好的，本次未办理新操作。"
+        flags["reply"] = ("很抱歉让你有这样的体验。方便说说哪里让你不满意吗？"
+                          if all(g.kind == "general" and g.act == "mention" for g in intent.goals)
+                          else "好的，本次未办理新操作。")
     if len(REGISTRY.expand(tools)) > 6:
         return stop("请先选择希望优先处理的事项。")
     steps = [PlanStep(tool=name) for name in REGISTRY.expand(tools)]

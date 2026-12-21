@@ -55,6 +55,7 @@ def build_interpret_node(adapter, store):
             {"kind": g.kind, "act": g.act, "condition": g.condition} for g in intent.goals]},
             summary="已解析本轮语义目标"))
         plan, flags = compile_plan(intent, text, lookup_only=order_lookup_only.get(),
+                                   bound_order=bool(state.get("order_id")),
                                    live=os.getenv("AFTER_SALES_AUTH_MODE") == "sa-token", continuation=prior)
         tools = [step.tool for step in plan.steps]
         if any(name in tools for name in ("refund_preview", "create_ticket")) and any(

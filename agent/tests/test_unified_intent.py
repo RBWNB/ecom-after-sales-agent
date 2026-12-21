@@ -198,3 +198,25 @@ class UnifiedIntentTests(unittest.IsolatedAsyncioTestCase):
                 model="qwen4-max", max_output_tokens=1536, max_retries=0, http_async_client=client)
             result = await understand(adapter, [HumanMessage(content="转人工")])
             self.assertEqual(result.goals[0].kind, "handoff")
+
+    async def test_bound_order_does_not_skip_permission_or_confirmation(self):
+        from after_sales_agent.tools.intent import TurnIntent, compile_plan
+        for text, kind, detail, steps in (
+            ("请给我创建工单", "ticket", "none", ["query_order", "create_ticket"]),
+            ("帮我申请退款", "refund", "apply", ["query_order", "query_logistics", "refund_preview"]),
+        ):
+            goal = dict(kind=kind, act="request", detail=detail, evidence=text)
+            intent = TurnIntent(goals=[goal], missing=["target"])
+            plan, _ = compile_plan(intent, text, live=True, bound_order=True)
+            self.assertEqual([s.tool for s in plan.steps], steps)
+            for missing, bound, raw in ((["target"], False, text), (["authorization"], True, text),
+                                        (["target", "matter"], True, text), (["target"], True, "另一单" + text),
+                                        ([], True, "客服说" + text), ([], True, "我只是问问")):
+                plan, _ = compile_plan(TurnIntent(goals=[goal], missing=missing), raw, live=True, bound_order=bound)
+                self.assertFalse(plan.steps, raw)
+
+    async def test_service_feedback_does_not_create_ticket(self):
+        self.plan({"kind": "general", "act": "mention"})
+        result = await self.ask("你们服务太差了")
+        self.assertFalse(result["required_business_tools"])
+        self.assertFalse(self.java.requests)

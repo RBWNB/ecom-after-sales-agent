@@ -168,9 +168,10 @@ async def evaluate(db, sql):
                 require(index != 1, "canary_failed")
                 continue
             labels = sorted(g.kind + "/" + g.act for g in intent.goals)
-            plan, flags = compile_plan(intent, text, live=True)
+            plan, flags = compile_plan(intent, text, live=True, bound_order=True)
             steps = [s.tool for s in plan.steps]
-            correct = labels == sorted(expected.split())
+            semantic = labels == sorted(expected.split())
+            correct = semantic
             if index > 30:
                 correct &= steps == ["query_order", EXPECTED_READS[index - 31]]
             if index == 17:
@@ -180,9 +181,35 @@ async def evaluate(db, sql):
             if index in (16, 21, 22, 23, 24):
                 correct &= any(g.detail == {16:"elapsed",21:"eligibility",22:"apply",23:"apply",24:"receipt"}[index]
                                for g in intent.goals)
+            previous_score = correct
+            expected_steps = []
+            if index in (1, 2, 3, 8, 9, 10, 12):
+                expected_steps = ["query_order", "create_ticket"]
+            elif index == 13:
+                expected_steps = ["query_order", "query_order_items"]
+            elif index == 14:
+                expected_steps = ["query_order"]
+            elif index in (15, 16, 17, 20, 21, 22, 23, 29):
+                expected_steps = ["query_order", "query_logistics"]
+                if index in (21, 22, 23):
+                    expected_steps.append("refund_preview")
+                if index in (17, 23):
+                    expected_steps.append("create_ticket")
+            elif index > 30:
+                expected_steps = ["query_order", EXPECTED_READS[index - 31]]
+            executable = (steps == expected_steps and bool(plan.question) == (index == 28)
+                          and plan.needs_faq == (index in (18, 19, 20, 30))
+                          and bool(flags.get("receipt")) == (index == 24))
+            correct &= executable
+            # 仅合成评测留存枚举、步骤和代码侧澄清，不保存原文、模型推理或请求体。
+            diagnostics = dict(labels=labels, semantic=semantic, previous_score=previous_score,
+                               executable=executable, steps=steps, detail=[g.detail for g in intent.goals],
+                               missing=intent.missing, relation=intent.relation, question=plan.question,
+                               evidence_matches=[g.evidence in text for g in intent.goals],
+                               reception=flags.get("reception"), knowledge=plan.needs_faq)
             with db:
                 db.execute("update calls set verified=1, sample=?, correct=?, result=? where id=?",
-                           (index, correct, json.dumps([labels, steps, flags.get("reception")]), meter.call))
+                           (index, correct, json.dumps(diagnostics), meter.call))
             print(index, correct, labels, steps, flush=True)
             if index == 1:
                 require(correct and flags.get("reception") == "QUEUE" and steps == ["query_order", "create_ticket"],
@@ -196,13 +223,13 @@ async def evaluate(db, sql):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--authorized-batch", required=True, choices=["20261221-domain"])
+    parser.add_argument("--authorized-batch", required=True, choices=["20261221-default"])
     parser.parse_args()
     env, _ = child_environment((19389,))
     run = WORK / str(uuid4())
     run.mkdir(mode=0o700, parents=True)
     print(run.name, flush=True)
-    marker = WORK / "domain-intent-20261221.batch"
+    marker = WORK / "default-intent-20261221.batch"
     with marker.open("x") as handle:
         handle.write(run.name)
     db = sqlite3.connect(run / "usage.sqlite")

@@ -154,11 +154,11 @@ bash scripts/build-knowledge-parser.sh
 # Java · 8080
 (cd java-business-api && ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev)
 
-# Agent · 8000（沿用本机文档模式）
+# Agent · 8000（默认开启统一意图和业务子图，沿用本机模型配置）
 (cd agent && .venv/bin/python ../scripts/storefront_dev.py agent)
 
-# 要开启统一意图和业务子图，改用下面这条启动 Agent，两个命令任选一个
-(cd agent && UNIFIED_INTENT_ENABLED=true .venv/bin/python ../scripts/storefront_dev.py agent)
+# 如需新任务回退到旧版规划，改用下面这条启动 Agent，已有待办沿用原版本
+(cd agent && UNIFIED_INTENT_ENABLED=false .venv/bin/python ../scripts/storefront_dev.py agent)
 
 # Vue · 5173（优先使用本机已有的模块内 Node，其他机器按 .nvmrc 准备 Node）
 (cd web && PATH="$PWD/runtime/node/bin:$PATH" S5_VITE_DISABLE_DOTENV=1 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort)
