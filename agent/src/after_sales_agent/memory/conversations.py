@@ -294,7 +294,7 @@ class Conversations:
                                           legacy=True, has_evidence=bool(values.get("faq_evidence")))
             graph_id = graph_version(values, continuing, version_id)
             semantic_id = (values.get("semantic_version", 2) if continuing else
-                           5 if graph_id == 2 and os.getenv("RECEPTION_INTENT_ENABLED") == "true" else
+                           5 if graph_id == 2 and os.getenv("RECEPTION_INTENT_ENABLED", "true") == "true" else
                            4 if graph_id == 2 and os.getenv("ACTION_INTENT_ENABLED") == "true" else
                            3 if graph_id == 2 and os.getenv("SEMANTIC_AUTHORIZATION_ENABLED") == "true" else 2)
             if semantic_id not in SUPPORTED or semantic_id in GRANT_VERSIONS and (version_id != 2 or graph_id != 2):

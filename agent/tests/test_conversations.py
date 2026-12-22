@@ -146,7 +146,8 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.saver_context = None
         self.service = None
         # 原有会话夹具覆盖旧版规划及历史 checkpoint 回退，默认入口另行验证。
-        legacy = patch.dict("os.environ", UNIFIED_INTENT_ENABLED="false")
+        legacy = patch.dict("os.environ", UNIFIED_INTENT_ENABLED="false", RECEPTION_INTENT_ENABLED="false",
+                            ACTION_INTENT_ENABLED="false", SEMANTIC_AUTHORIZATION_ENABLED="false")
         legacy.start()
         self.addCleanup(legacy.stop)
         await self.open()
@@ -210,12 +211,15 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ):
             os.environ.pop("UNIFIED_INTENT_ENABLED", None)
             os.environ.pop("DOMAIN_SUBGRAPHS_ENABLED", None)
+            os.environ.pop("RECEPTION_INTENT_ENABLED", None)
             for text, last in (("请给我创建工单", "create_ticket"), ("帮我申请退款", "refund_preview")):
                 thread = await self.create()
                 await self.chat(thread, text)
                 state = (await self.graph.aget_state(self.service.config(thread))).values
                 self.assertEqual((state["intent_version"], state["graph_version"]), (2, 2))
+                self.assertEqual(state["semantic_version"], 5)
                 self.assertEqual(state["task_plan"]["steps"][-1]["tool"], last)
+                self.assertTrue(state["semantic_grants"])
             self.assertEqual(len(self.java.matters), 1)
             self.assertTrue(state["pending_approval"])
             self.assertFalse(self.java.refunds)
@@ -251,7 +255,7 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.java.matters)
         await self.close()
         await self.open()
-        with patch.dict("os.environ", ACTION_INTENT_ENABLED="false"), \
+        with patch.dict("os.environ", RECEPTION_INTENT_ENABLED="true", ACTION_INTENT_ENABLED="false"), \
              patch.object(MockModelAdapter, "plan", new_callable=AsyncMock, return_value=answer), \
              patch("after_sales_agent.services.handoffs.HandoffClient.request", new_callable=AsyncMock, return_value={}):
             with self.assertRaises(VersionConflict):
@@ -376,6 +380,47 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("goal_outcomes", str(await self.detail(thread)))
         self.assertEqual(self.java.count("/orders/query"), 2)
         self.assertEqual(self.java.count("/tickets"), 2)
+
+    @patch.dict("os.environ", AFTER_SALES_AUTH_MODE="sa-token")
+    async def test_default_reception_mock_routes(self):
+        import os
+        with patch.dict(os.environ), patch("after_sales_agent.services.handoffs.HandoffClient.request",
+                                           new_callable=AsyncMock, return_value={"status": "WAITING"}):
+            for key in ("UNIFIED_INTENT_ENABLED", "DOMAIN_SUBGRAPHS_ENABLED", "RECEPTION_INTENT_ENABLED"):
+                os.environ.pop(key, None)
+            for text, expected in (("怎么转人工", None), ("不要转人工", None),
+                                   ("我想要转人工", ("人工协助", "QUEUE")),
+                                   ("我要投诉", ("投诉", "QUEUE")),
+                                   ("不要转人工，我要投诉", ("投诉", "REGISTER_ONLY"))):
+                thread = await self.create()
+                await self.chat(thread, text)
+                state = (await self.graph.aget_state(self.service.config(thread))).values
+                self.assertEqual(state["semantic_version"], 5)
+                writes = [(body["issue_type"], body["reception"]) for path, body in self.java.requests
+                          if path.endswith("/tickets") and body["agent_thread_id"] == thread]
+                self.assertEqual(writes, [expected] if expected else [])
+
+    async def test_default_upgrade_keeps_pending_v2_and_allows_rollback(self):
+        import os
+        thread = await self.create()
+        with patch.dict(os.environ, UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true"):
+            await self.chat(thread, "请帮忙")
+            detail = await self.detail(thread)
+            await self.close()
+            await self.open()
+            os.environ.pop("RECEPTION_INTENT_ENABLED")
+            await self.chat(thread, "查询订单", question_id=detail["question"]["question_id"],
+                            version=detail["session"]["state_version"])
+            state = (await self.graph.aget_state(self.service.config(thread))).values
+            self.assertEqual(state["semantic_version"], 2)
+            for options, expected in (({}, 5), ({"RECEPTION_INTENT_ENABLED": "false"}, 2),
+                                      ({"DOMAIN_SUBGRAPHS_ENABLED": "false"}, 2),
+                                      ({"ACTION_INTENT_ENABLED": "true"}, 5)):
+                with patch.dict(os.environ, options):
+                    await self.chat(thread, "查询订单")
+                    state = (await self.graph.aget_state(self.service.config(thread))).values
+                    self.assertEqual(state["semantic_version"], expected)
+                    self.assertEqual(state["required_business_tools"], ["query_order"])
 
     async def test_semantic_checkpoint_scope_and_rollback(self):
         thread = await self.create()

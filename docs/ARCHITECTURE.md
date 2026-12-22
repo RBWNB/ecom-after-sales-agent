@@ -6,15 +6,17 @@
 
 C130 统一入口按本轮最终有效目标编译，口语授权在规划和派发时复核。短答接待授权绑定当前待答问题，冲突计划拒绝执行，校验失败使用脱敏诊断码。[原题及新题结果](SPOKEN_RETEST.md)
 
-C133 引入独立的 `SEMANTIC_AUTHORIZATION_ENABLED`，默认 false。打开并保留统一意图和业务子图后，新任务使用 semantic_version=3，intent_version 和 graph_version 仍为 2。待答和恢复沿用检查点，关闭开关只影响新任务。模型一次理解请求、否定、来源、对象及条件。Python 校验证据和目标组合，将预检与建单步骤绑定到私有检查点，派发前复核身份、任务、对象、回执及未决操作。模型失败不在同轮降级到旧授权正则。Java 继续控制业务事实和事务，退款提交仍须显式确认。详见[设计](SEMANTIC_AUTHORIZATION_PLAN.md)和[验收记录](SEMANTIC_AUTHORIZATION_REPORT.md)。
+C133 引入独立的 `SEMANTIC_AUTHORIZATION_ENABLED`，默认 false。关闭第五、第四版，打开此开关并保留统一意图和业务子图后，新任务使用 semantic_version=3，intent_version 和 graph_version 仍为 2。待答和恢复沿用检查点，关闭开关只影响新任务。模型一次理解请求、否定、来源、对象及条件。Python 校验证据和目标组合，将预检与建单步骤绑定到私有检查点，派发前复核身份、任务、对象、回执及未决操作。模型失败不在同轮降级到旧授权正则。Java 继续控制业务事实和事务，退款提交仍须显式确认。详见[设计](SEMANTIC_AUTHORIZATION_PLAN.md)和[验收记录](SEMANTIC_AUTHORIZATION_REPORT.md)。
 
-C135 已实施[规范动作方案](SEMANTIC_OPTIMIZATION_PLAN.md)。统一意图和业务子图均开启时，ACTION_INTENT_ENABLED=true 让新任务使用 semantic_version=4，优先于第三版开关。两者默认均关闭，已有任务按检查点恢复。第四版沿用父图和现有工具，模型一次输出动作，Python 映射旧标签、独立编译读取，按动作校验证据、待答及依赖。Java 工单协议仍为 2。已观察到遗漏拒绝接待导致计划排队，禁止将试验结果视为上线通过，见[第四版报告](ACTION_INTENT_REPORT.md)。
+C135 已实施[规范动作方案](SEMANTIC_OPTIMIZATION_PLAN.md)。统一意图和业务子图均开启且第五版关闭时，ACTION_INTENT_ENABLED=true 让新任务使用 semantic_version=4，优先于第三版开关。两者默认均关闭，已有任务按检查点恢复。第四版沿用父图和现有工具，模型一次输出动作，Python 映射旧标签、独立编译读取，按动作校验证据、待答及依赖。Java 工单协议仍为 2。已观察到遗漏拒绝接待导致计划排队，禁止将试验结果视为上线通过，见[第四版报告](ACTION_INTENT_REPORT.md)。
 
-C138 已实施[接待方式与条件分支方案](RECEPTION_CONDITION_PLAN.md)。统一意图和业务子图开启时，RECEPTION_INTENT_ENABLED=true 让新任务优先使用 semantic_version=5。默认关闭，保留原任务版本。模型一次选择普通投诉、投诉并接人、仅登记或接待待定。接待待定时须绑定原问题并明确选择。Python 保留合法独立读取，检查拒绝作用范围、条件依赖、重复登记与业务冲突，派发前核对授权中的共同目标、证据和回执。未增加工具或改变 Java 写入契约。仍有误建单计划，见[第五版报告](RECEPTION_INTENT_REPORT.md)。
+C138 已实施[接待方式与条件分支方案](RECEPTION_CONDITION_PLAN.md)。统一意图和业务子图开启时，RECEPTION_INTENT_ENABLED=true 让新任务优先使用 semantic_version=5。C138 实施时默认关闭，C148 起默认开启。保留原任务版本。模型一次选择普通投诉、投诉并接人、仅登记或接待待定。接待待定时须绑定原问题并明确选择。Python 保留合法独立读取，检查拒绝作用范围、条件依赖、重复登记与业务冲突，派发前核对授权中的共同目标、证据和回执。未增加工具或改变 Java 写入契约。仍有误建单计划，见[第五版报告](RECEPTION_INTENT_REPORT.md)。
 
 C144 已在第五版实施[目标覆盖及授权保护](INTENT_GOAL_COVERAGE_PLAN.md)。上轮核验工单进度后，独立普通建单先绑定事项选择。政策和本单资格并列时需要可分离的本轮证据。直接目标、前置依赖和回执分开核对，私有 goal_outcomes 记录可验证的答复覆盖。未改变 Java 协议、旧版任务和默认开关。D78 存在普通工单误判为投诉的风险，见[专项结果](INTENT_GOAL_COVERAGE_REPORT.md)。
 
 C146 在第五版提示中先区分普通工单与明确投诉，再决定投诉接待方式。沿用原图、动作协议、Java 权限和默认配置。[九题复测](TICKET_KIND_RETEST.md)已验证 D78，保留前批错分和停测记录。
+
+2026-12-23 · C148 [会话入口](../agent/src/after_sales_agent/memory/conversations.py)和[店铺启动器](../scripts/storefront_dev.py)均默认 RECEPTION_INTENT_ENABLED=true。新任务在统一意图与业务子图开启时选 semantic_version=5，图和意图版本仍为 2。关闭第五版后按第四、第三、第二版顺序选择。已有待答或待审批任务沿用检查点。关闭 UNIFIED_INTENT_ENABLED 才切回旧规划。模型失败不在同轮回退。历史评测出现过误建单和投诉接待偏差，本次仅验证离线流程，没有重测完整真实模型准确率。[启动及回退](../README.md)
 
 Java 启动模式与数据源见[配置速查表](JAVA_CONFIGURATION.md)。内存演示不创建 JDBC 数据源。业务与持久化验证共用 `mysql.yml`，`dev` 只从本机配置取得开发库连接，跳过演示连接段。
 

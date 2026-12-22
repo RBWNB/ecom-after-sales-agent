@@ -154,17 +154,17 @@ bash scripts/build-knowledge-parser.sh
 # Java · 8080
 (cd java-business-api && ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev)
 
-# Agent · 8000（默认开启统一意图和业务子图，沿用本机模型配置）
+# Agent · 8000（默认开启统一意图、业务子图和第五版语义，沿用本机模型配置）
 (cd agent && .venv/bin/python ../scripts/storefront_dev.py agent)
 
-# 第五版投诉接待与条件分支仅供隔离验证（默认关闭，仍有误建单计划）
-(cd agent && RECEPTION_INTENT_ENABLED=true .venv/bin/python ../scripts/storefront_dev.py agent)
+# 回退到此前默认的第二版统一意图，保留业务子图
+(cd agent && RECEPTION_INTENT_ENABLED=false ACTION_INTENT_ENABLED=false SEMANTIC_AUTHORIZATION_ENABLED=false .venv/bin/python ../scripts/storefront_dev.py agent)
 
 # 第四版规范动作协议仅供隔离验证（默认关闭，已发现错误排队计划）
-(cd agent && ACTION_INTENT_ENABLED=true .venv/bin/python ../scripts/storefront_dev.py agent)
+(cd agent && RECEPTION_INTENT_ENABLED=false ACTION_INTENT_ENABLED=true .venv/bin/python ../scripts/storefront_dev.py agent)
 
 # 试用第三版授权语义（默认关闭，需保持统一意图和业务子图开启）
-(cd agent && SEMANTIC_AUTHORIZATION_ENABLED=true .venv/bin/python ../scripts/storefront_dev.py agent)
+(cd agent && RECEPTION_INTENT_ENABLED=false ACTION_INTENT_ENABLED=false SEMANTIC_AUTHORIZATION_ENABLED=true .venv/bin/python ../scripts/storefront_dev.py agent)
 
 # 如需新任务回退到旧版规划，改用下面这条启动 Agent，已有待办沿用原版本
 (cd agent && UNIFIED_INTENT_ENABLED=false .venv/bin/python ../scripts/storefront_dev.py agent)
@@ -172,6 +172,8 @@ bash scripts/build-knowledge-parser.sh
 # Vue · 5173（优先使用本机已有的模块内 Node，其他机器按 .nvmrc 准备 Node）
 (cd web && PATH="$PWD/runtime/node/bin:$PATH" S5_VITE_DISABLE_DOTENV=1 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort)
 ```
+
+以上 Agent 命令任选一条。修改环境变量后重启 Agent，新任务按第五、第四、第三、第二版的优先顺序选择。默认情况下仅设置 `RECEPTION_INTENT_ENABLED=false` 即可回到第二版。已有待答和待确认任务按原检查点恢复。模型出错不会在同一轮自动切换旧版。默认切换仅做离线回归，[验证范围与已知风险](docs/ARCHITECTURE.md)见架构基线。
 
 | 用途 | 本地位置 |
 | --- | --- |
