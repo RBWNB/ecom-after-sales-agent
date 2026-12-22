@@ -235,6 +235,36 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
     async def test_semantic_unknown(self):
         await self.test_unknown_write_survives_restart_and_new_turn_cannot_reissue_preview_or_key()
 
+    @patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",
+                ACTION_INTENT_ENABLED="true", AFTER_SALES_AUTH_MODE="sa-token")
+    async def test_action_reply_once_across_restart(self):
+        from unittest.mock import AsyncMock
+        from after_sales_agent.tools.actions import ActionIntent
+        from test_actions import goal
+        thread = await self.create()
+        question = ActionIntent(relation="new", goals=[goal("HANDOFF_UNCLEAR", evidence="有人吗")])
+        answer = ActionIntent(relation="continue", goals=[goal("HANDOFF_NOW", evidence="好", source="bound_reply")])
+        with patch.object(MockModelAdapter, "plan", new_callable=AsyncMock, return_value=question):
+            await self.chat(thread, "有人吗")
+        before = await self.detail(thread)
+        binding = dict(question_id=before["question"]["question_id"], version=before["session"]["state_version"])
+        self.assertFalse(self.java.matters)
+        await self.close()
+        await self.open()
+        with patch.dict("os.environ", ACTION_INTENT_ENABLED="false"), \
+             patch.object(MockModelAdapter, "plan", new_callable=AsyncMock, return_value=answer), \
+             patch("after_sales_agent.services.handoffs.HandoffClient.request", new_callable=AsyncMock, return_value={}):
+            with self.assertRaises(VersionConflict):
+                await self.chat(thread, "好", **dict(binding, question_id="stale"))
+            await self.chat(thread, "好", **binding)
+            state = (await self.graph.aget_state(self.service.config(thread))).values
+            self.assertEqual(state["semantic_version"], 4)
+            self.assertEqual(len(self.java.matters), 1)
+            with self.assertRaises(VersionConflict):
+                await self.chat(thread, "好", **binding)
+            self.assertEqual(self.java.count("/tickets"), 1)
+            self.assertNotIn("semantic_grants", str(await self.detail(thread)))
+
     async def test_semantic_checkpoint_scope_and_rollback(self):
         thread = await self.create()
         with patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",

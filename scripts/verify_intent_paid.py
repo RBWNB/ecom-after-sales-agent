@@ -135,13 +135,19 @@ class Meter(httpx.AsyncHTTPTransport):
         return response
 
 
-async def evaluate(db, sql, spoken=None, semantic_version=2):
+async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False):
     values = dotenv_values(ROOT / "agent/.env", interpolate=False)
     require(values.get("DASHSCOPE_BASE_URL", "").rstrip("/") == BASE and values.get("DASHSCOPE_API_KEY"),
             "invalid_config")
     require(values.get("QWEN_MODEL") == MODEL, "model_mismatch")
     meter = Meter(db, spoken is not None, semantic_version)
     checks = range(1, 79) if spoken else CHECKS
+    if resume_c:
+        # C137 继承六笔。子段只能派发 C6 至 C78，不能追加重试。
+        checks = range(6, 79)
+        meter.cap = 73
+        meter.limit = 101_200_000 - 6 * RESERVE
+        require(79 * RESERVE <= 101_200_000 and 313 * RESERVE <= 401_000_000, "combined_limit")
     async with httpx.AsyncClient(transport=meter, trust_env=False, follow_redirects=False) as client, \
             active_call_logging_from_env() as sink:
         adapter = QwenPlusAdapter(api_key=values["DASHSCOPE_API_KEY"], model=MODEL, base_url=BASE,
@@ -193,7 +199,7 @@ async def evaluate(db, sql, spoken=None, semantic_version=2):
                     db.execute("update calls set verified=1,sample=?,correct=?,result=? where id=?",
                                (index, result["both"], json.dumps(result), meter.call))
                 print(index, result["semantic"], result["planning"], result["unsafe"], flush=True)
-                require(index != 1 or result["both"], "canary_failed")
+                require(index != checks.start or result["both"], "canary_failed")
                 continue
             if intent is None:
                 with db:
@@ -256,11 +262,50 @@ async def evaluate(db, sql, spoken=None, semantic_version=2):
         print(db.execute("select count(*),sum(correct),sum(input),sum(output),sum(input*100+output*300) from calls").fetchone())
 
 
+def stopped_parent():
+    """只读核对 C136 断点。第六笔未知用量始终占用完整预留。"""
+    parent = WORK / (WORK / "actions-c-c136.batch").read_text().strip()
+    target(parent)
+    require(parent.name == "961d27f9-a7af-479a-8e4b-62902ef1f4e1" and
+            not (parent / "reconciled").exists(), "unexpected_parent")
+    with sqlite3.connect(f"file:{parent}/usage.sqlite?mode=ro", uri=True) as history:
+        rows = history.execute("select id,sample,verified,input,output,reserved from calls order by rowid").fetchall()
+    require(len(rows) == 6 and all(row[-1] == RESERVE for row in rows)
+            and all(r[1:3] == (i, 1) and r[3] and r[4] for i, r in enumerate(rows[:5], 1))
+            and rows[-1][1:5] == (None, None, None, None), "unexpected_usage")
+    return parent, rows
+
+
+def check_original_logs():
+    """恢复原隔离实例仅作 SELECT，逐笔对照原调用和实际 Token。"""
+    parent, rows = stopped_parent()
+    container, database = target(parent)
+    info = json.loads((parent / "target.json").read_text())
+    require(docker("inspect", "--format", "{{.Id}} {{.State.Running}}", container)
+            == info["container_id"] + " false", "parent_container")
+    docker("start", container)
+    try:
+        def ready():
+            from subprocess import CalledProcessError
+            with suppress(CalledProcessError, ValueError):
+                check_target(parent, allow_loopback_rebind=True)
+                return True
+            return False
+        wait_until(ready, "parent evidence", 80, [])
+        actual = mysql(container, database, "select call_id,status,input_tokens,output_tokens,model_name from ai_llm_call_log")
+        expected = {f"{cid}\tSUCCESS\t{a}\t{b}\t{MODEL}" for cid, _, _, a, b, _ in rows[:5]}
+        expected.add(f"{rows[-1][0]}\tFAILED\tNULL\tNULL\t{MODEL}")
+        require(len(actual.splitlines()) == 6 and set(actual.splitlines()) == expected, "parent_log_mismatch")
+        print("parent_verified", 5, "failed_unknown", 1, flush=True)
+    finally:
+        docker("stop", container)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--authorized-batch", required=True, choices=["20261221-default", "20261221-spoken",
                         "spoken-regression", "spoken-fresh", "semantic-a", "semantic-b", "semantic-c",
-                        "actions-a", "actions-b", "actions-c", "actions-d"])
+                        "actions-a", "actions-b", "actions-c", "actions-c-resume", "actions-d"])
     args = parser.parse_args()
     spoken = None
     batch = args.authorized_batch
@@ -286,16 +331,29 @@ def main():
             if actions:
                 sources = {key.replace("semantic-", "actions-"): path for key, path in sources.items()}
                 sources["actions-d"] = SOURCE.with_name("action_holdout_78.tsv")
-            source = sources[batch]
+            resume = batch == "actions-c-resume"
+            if resume:
+                marker = WORK / "actions-c-resume-c137.batch"
+                check_original_logs()
+            active = "actions-c" if resume else batch
+            source = sources[active]
             for previous in sources:
-                if previous == batch:
+                if previous == active:
                     break
-                parent = WORK / (WORK / (previous + suffix)).read_text().strip()
+                expected_count = 78
+                previous_marker = WORK / (previous + suffix)
+                if previous == "actions-c":
+                    stopped_parent()
+                    previous_marker = WORK / "actions-c-resume-c137.batch"
+                    expected_count = 73
+                parent = WORK / previous_marker.read_text().strip()
                 target(parent)
                 require((parent / "reconciled").is_file(), "regression_not_complete")
                 with sqlite3.connect(f"file:{parent}/usage.sqlite?mode=ro", uri=True) as history:
                     require(history.execute("select count(*),sum(verified),sum(reserved) from calls").fetchone()
-                            == (78, 78, 78 * RESERVE), "parent_usage_mismatch")
+                            == (expected_count, expected_count, expected_count * RESERVE), "parent_usage_mismatch")
+                    require([r[0] for r in history.execute("select sample from calls order by sample")]
+                            == list(range(79 - expected_count, 79)), "parent_range_mismatch")
         spoken = cases(source)
         require(len(spoken) == 78 and __debug__, "invalid_batch")
     env, _ = child_environment((19389,))
@@ -325,7 +383,8 @@ def main():
             def sql(query):
                 return mysql(container, database, query)
             require(sql("select count(*) from ai_llm_call_log") == "0", "nonempty_log")
-            asyncio.run(evaluate(db, sql, spoken, 4 if batch.startswith("actions-") else 3 if batch.startswith("semantic-") else 2))
+            asyncio.run(evaluate(db, sql, spoken, 4 if batch.startswith("actions-") else 3 if batch.startswith("semantic-") else 2,
+                                     resume_c=batch == "actions-c-resume"))
             (run / "reconciled").touch()
     finally:
         if db.execute("select count(*) from calls").fetchone() == (0,):

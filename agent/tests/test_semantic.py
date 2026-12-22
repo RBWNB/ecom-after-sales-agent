@@ -107,8 +107,9 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_action_condition(self):
         await self.check_condition(4)
+        await self.check_condition(4, unverified=True)
 
-    async def check_condition(self, version):
+    async def check_condition(self, version, unverified=False):
         from unittest.mock import AsyncMock
         from langchain_core.messages import HumanMessage
         from langgraph.checkpoint.memory import MemorySaver
@@ -131,7 +132,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                 from after_sales_agent.tools.actions import ActionIntent
                 from test_actions import goal
                 intent = ActionIntent(relation="new", goals=[goal("LOGISTICS", evidence=text),
-                    goal("HANDOFF_NOW", condition="lookup_failed", depends_on=0, evidence=text)])
+                    goal("HANDOFF_NOW", condition="lookup_failed", depends_on=0, evidence="" if unverified else text)])
             adapter = MockModelAdapter()
             adapter.plan = AsyncMock(return_value=intent)
             graph = build_graph(adapter, MemorySaver(), faq_retriever=EmptyRetriever(), business_client_factory=java.client)
@@ -140,7 +141,9 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                 result = await graph.ainvoke(dict(messages=[HumanMessage(content=text)], planning_query=text,
                     semantic_version=version, graph_version=2, intent_version=2, user_id="demo-user", thread_id=code,
                     turn_id="first", task_id="first", order_id=ORDER), {"configurable": {"thread_id": code}})
-            self.assertEqual(len(java.matters), int(code == "service_unavailable"), (code, result.get("final_answer")))
+            if unverified:
+                self.assertEqual(bool(result.get("pending_question")), code == "service_unavailable")
+            self.assertEqual(len(java.matters), int(not unverified and code == "service_unavailable"), (code, result.get("final_answer")))
             self.assertNotIn("semantic_grants", str(result["events"]))
 
     async def test_restart_approval_without_replanning(self):
