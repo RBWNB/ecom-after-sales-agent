@@ -82,6 +82,41 @@ class ReceptionTests(TestCase):
             else:
                 self.assertFalse(f["approved"])
 
+    def test_bound_condition_receipts(self):
+        """测试夹具只允许本轮确切步骤的最终失败回执触发派发。"""
+        from copy import deepcopy
+        from langchain_core.messages import HumanMessage, ToolMessage
+        from after_sales_agent.tools.grants import issue, permits, operation_id_for
+        from after_sales_agent.tools.reception import ReceptionIntent
+
+        goals = [goal("LOGISTICS"), goal("HANDOFF_NOW", condition="lookup_failed", depends_on=0),
+                 goal("HANDOFF_DECLINE", condition="lookup_succeeded", depends_on=0)]
+        intent = ReceptionIntent(relation="new", goals=goals)
+        _, flags = self.compile(*goals)
+        state = dict(intent_flags=flags, turn_intent=intent.model_dump(), semantic_version=5,
+                     user_id="u", thread_id="s", task_id="t", turn_id="r", order_id="o",
+                     planning_query="本轮", graph_version=2, intent_version=2,
+                     required_business_tools=["create_ticket"], matter_binding=dict(matter_action="create", matter_id="m"))
+        step = operation_id_for(state, "create_ticket")
+        state.update(semantic_grants=issue(state, intent), tool_call_queue=[dict(name="create_ticket", id=step)])
+        payload = dict(user_id="u", agent_thread_id="s", order_id="o", issue_type="人工协助", reception="QUEUE",
+                       intent_version=2, turn_id="r", idempotency_key="s:r:ticket", **state["matter_binding"])
+        order = ToolMessage(name="query_order", tool_call_id=operation_id_for(state, "query_order"),
+                            content='{"ok":true,"order_id":"o"}')
+        failed = ToolMessage(name="query_logistics", tool_call_id=operation_id_for(state, "query_logistics"),
+                             content='{"ok":false,"error":"service_unavailable"}')
+        user = HumanMessage(content="本轮")
+        state["messages"] = [user, order, failed]
+        self.assertTrue(permits(state, "create_ticket", payload))
+        for messages in ([user, order], [failed, user, order],
+                         [user, order, failed.model_copy(update={"tool_call_id": "wrong"})],
+                         [user, order, failed, failed.model_copy(update={"content": '{"ok":true}'})]):
+            self.assertFalse(permits(dict(state, messages=messages), "create_ticket", payload))
+        for index, key, changed in ((1, "depends_on", None), (2, "condition", "always"), (2, "source", "quoted")):
+            altered = deepcopy(state)
+            altered["turn_intent"]["goals"][index][key] = changed
+            self.assertFalse(permits(altered, "create_ticket", payload))
+
     def test_scoped_choice(self):
         plan, f = self.compile(goal("COMPLAINT_RECEPTION_UNCLEAR"))
         self.assertTrue(plan.question and f["reception_choice"])
