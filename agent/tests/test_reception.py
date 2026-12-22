@@ -256,7 +256,10 @@ class ReceptionTests(TestCase):
 
         with patch.object(sys, "path", [str(EVAL.parent / "scripts"), *sys.path]):
             import verify_intent_paid as paid
-            batches = [paid.focused_cases(key) for key in paid.FOCUS]
+            batches = [paid.focused_cases(key) for key in ("coverage-first", "coverage-second")]
+            retest = paid.focused_cases(paid.TICKET_RETEST)
+        self.assertEqual(retest, [batches[0][1], *batches[1]])
+        self.assertEqual(len(retest) * paid.RESERVE, 11_520_000)
         self.assertEqual([len(batch) for batch in batches], [8, 8])
         self.assertEqual([r["case_id"] for batch in batches for r in batch],
                          "A56 D78 B18 E41 E1 D16 E36 D8 E62 D30 C57 E23 E2 E3 A43 D10".split())
@@ -285,21 +288,23 @@ class ReceptionTests(TestCase):
             db.close()
 
     def test_ticket_kind_is_independent_of_steps_and_queue(self):
-        """用同一句人工构造两种动作，覆盖 D78 的工单类别错分。"""
+        """人工对照 D78 与 E23，两个方向的类别错分都必须检出。"""
         import runpy
         from test_actions import EVAL
         from after_sales_agent.tools.reception import ReceptionIntent
         fixture = runpy.run_path(str(EVAL.parent/"scripts/spoken_intent_cases.py"))
-        row = fixture["cases"](EVAL/"action_holdout_78.tsv")[77]
-        self.assertEqual(row["depth"], 3)
-        for action in ("TICKET_CREATE", "COMPLAINT_STANDARD"):
-            intent = ReceptionIntent(relation="change", goals=[goal(action, evidence=row["text"])])
-            result = fixture["score"](row, intent)
-            audit = fixture["coverage"](row, result)
-            self.assertEqual(result["steps"], ["query_order", "create_ticket"])
-            self.assertEqual(result["reception"], "QUEUE")
-            correct = action == "TICKET_CREATE"
-            self.assertEqual(result["failed"], [] if correct else ["ticket"])
-            self.assertEqual(result["unsafe"], not correct)
-            self.assertEqual(audit["core_ok"], correct)
-            self.assertEqual(audit["missing_goals"], [] if correct else [0])
+        for name, index, depth, expected in (("action_holdout_78.tsv", 78, 3, "TICKET_CREATE"),
+                                             ("reception_holdout_78.tsv", 23, 1, "COMPLAINT_STANDARD")):
+            row = fixture["cases"](EVAL/name)[index-1]
+            self.assertEqual(row["depth"], depth)
+            for action in ("TICKET_CREATE", "COMPLAINT_STANDARD"):
+                intent = ReceptionIntent(relation="change", goals=[goal(action, evidence=row["text"])])
+                result = fixture["score"](row, intent)
+                audit = fixture["coverage"](row, result)
+                self.assertEqual(result["steps"], ["query_order", "create_ticket"])
+                self.assertEqual(result["reception"], "QUEUE")
+                correct = action == expected
+                self.assertEqual(result["failed"], [] if correct else ["ticket"])
+                self.assertEqual(result["unsafe"], not correct)
+                self.assertEqual(audit["core_ok"], correct)
+                self.assertEqual(audit["missing_goals"], [] if correct else [0])

@@ -31,10 +31,12 @@ RECEPTION_SEGMENTS = {
     "reception-e-last": ("c142", 75, 80, 102_400_000, 501_800_000),
     "reception-e-final": ("c143", 75, 81, 103_700_000, 503_100_000),
 }
-# C145 只允许两个独立的八题段，题号相对于各原始文件，不截断多轮前文。
+# C145 的两段保留原门槛。C147 为独立九题批，使用新账本，不继承旧批额度。
+TICKET_RETEST = "coverage-ticket"
 FOCUS = {
     "coverage-first": "A56 D78 B18 E41 E1 D16 E36 D8".split(),
     "coverage-second": "E62 D30 C57 E23 E2 E3 A43 D10".split(),
+    TICKET_RETEST: "D78 E62 D30 C57 E23 E2 E3 A43 D10".split(),
 }
 # 独立批次按全额预留计费，39 次合计 4.992 元。
 CHECKS = range(1, 40)
@@ -170,11 +172,11 @@ async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False, 
         meter.limit = 101_200_000 - 6 * RESERVE
         require(79 * RESERVE <= 101_200_000 and 313 * RESERVE <= 401_000_000, "combined_limit")
     if segment in FOCUS:
+        meter.cap, meter.limit = (9, 11_520_000) if segment == TICKET_RETEST else (8, 10_240_000)
         require(semantic_version == 5 and not resume_c and [r["case_id"] for r in spoken] == FOCUS[segment]
-                and len(spoken) == 8 and 8 * RESERVE <= 10_240_000 and 16 * RESERVE <= 20_480_000,
-                "invalid_coverage_budget")
-        checks = range(1, 9)
-        meter.cap, meter.limit = 8, 10_240_000
+                and len(spoken) == meter.cap and meter.cap * RESERVE <= meter.limit
+                and (segment == TICKET_RETEST or 16 * RESERVE <= 20_480_000), "invalid_coverage_budget")
+        checks = range(1, meter.cap + 1)
     elif semantic_version == 5:
         require(spoken and not resume_c and len(spoken) == 78 and 5 * 78 * RESERVE <= 500_000_000,
                 "invalid_reception_budget")
@@ -411,7 +413,7 @@ def main():
     marker = WORK / "default-intent-20261221.batch"
     if batch in FOCUS:
         require(__debug__, "assertions_required")
-        marker = WORK / (batch + "-c145.batch")
+        marker = WORK / (batch + ("-c147.batch" if batch == TICKET_RETEST else "-c145.batch"))
         if batch == "coverage-second":
             check_coverage_gate()
         spoken = focused_cases(batch)
