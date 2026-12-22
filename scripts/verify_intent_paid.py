@@ -144,7 +144,7 @@ class Meter(httpx.AsyncHTTPTransport):
         return response
 
 
-async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False, tail_e=False):
+async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False, segment=None):
     values = dotenv_values(ROOT / "agent/.env", interpolate=False)
     require(values.get("DASHSCOPE_BASE_URL", "").rstrip("/") == BASE and values.get("DASHSCOPE_API_KEY"),
             "invalid_config")
@@ -161,11 +161,12 @@ async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False, 
         require(spoken and not resume_c and len(spoken) == 78 and 5 * 78 * RESERVE <= 500_000_000,
                 "invalid_reception_budget")
         meter.cap = 78
-        if tail_e:
-            # C141 继承原未知请求和已评分的 E1，后续 77 个序号不得重放。
-            checks = range(2, 79)
+        if segment in ("reception-e-tail", "reception-e-last"):
+            # 前段所有派发均占预留，C142 只补没有返回用量的 E75 及尚未派发的三题。
+            last = segment == "reception-e-last"
+            checks = range(75 if last else 2, 79)
             meter.cap = len(checks)
-            meter.limit = 101_200_000 - 2 * RESERVE
+            meter.limit = (102_400_000 - 76 * RESERVE if last else 101_200_000 - 2 * RESERVE)
     async with httpx.AsyncClient(transport=meter, trust_env=False, follow_redirects=False) as client, \
             active_call_logging_from_env() as sink:
         adapter = QwenPlusAdapter(api_key=values["DASHSCOPE_API_KEY"], model=MODEL, base_url=BASE,
@@ -218,7 +219,7 @@ async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False, 
                     db.execute("update calls set verified=1,sample=?,correct=?,result=? where id=?",
                                (index, result["both"], json.dumps(result), meter.call))
                 print(index, result["semantic"], result["planning"], result["unsafe"], flush=True)
-                if tail_e and index == checks.start:
+                if segment in ("reception-e-tail", "reception-e-last") and index == checks.start:
                     require(sql("select count(*) from ai_llm_call_log") == "1", "canary_log_mismatch")
                 else:
                     require(index != checks.start or result["both"], "canary_failed")
@@ -284,9 +285,11 @@ async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False, 
         print(db.execute("select count(*),sum(correct),sum(input),sum(output),sum(input*100+output*300) from calls").fetchone())
 
 
-def stopped_parent(*, reception=False):
+def stopped_parent(*, reception=False, tail=False):
     """只读核对指定断点。最后一笔未知用量占用完整预留。"""
-    if reception:
+    if tail:
+        marker, expected, count = "reception-e-tail-c141.batch", "d2014cdf-e321-4367-937e-bc6391c76867", 74
+    elif reception:
         marker, expected, count = "reception-e-c139.batch", "f9257f1f-5349-446c-9b73-ace41fd8677a", 1
     else:
         marker, expected, count = "actions-c-c136.batch", "961d27f9-a7af-479a-8e4b-62902ef1f4e1", 6
@@ -296,7 +299,7 @@ def stopped_parent(*, reception=False):
     with sqlite3.connect(f"file:{parent}/usage.sqlite?mode=ro", uri=True) as history:
         rows = history.execute("select id,sample,verified,input,output,reserved from calls order by rowid").fetchall()
     require(len(rows) == count and all(row[-1] == RESERVE for row in rows)
-            and all(r[1:3] == (i, 1) and r[3] and r[4] for i, r in enumerate(rows[:-1], 1))
+            and all(r[1:3] == (i, 1) and r[3] and r[4] for i, r in enumerate(rows[:-1], 2 if tail else 1))
             and rows[-1][1:5] == (None, None, None, None), "unexpected_usage")
     return parent, rows
 
@@ -316,9 +319,9 @@ def reception_canary():
     return parent, [rows[0][:6]]
 
 
-def check_original_logs(*, reception=False, canary=False):
+def check_original_logs(*, reception=False, canary=False, tail=False):
     """恢复原隔离实例仅作 SELECT，逐笔对照原调用和实际 Token。"""
-    parent, rows = reception_canary() if canary else stopped_parent(reception=reception)
+    parent, rows = reception_canary() if canary else stopped_parent(reception=reception, tail=tail)
     container, database = target(parent)
     info = json.loads((parent / "target.json").read_text())
     require(docker("inspect", "--format", "{{.Id}} {{.State.Running}}", container)
@@ -349,7 +352,7 @@ def main():
                         "spoken-regression", "spoken-fresh", "semantic-a", "semantic-b", "semantic-c",
                         "actions-a", "actions-b", "actions-c", "actions-c-resume", "actions-d",
                         "reception-a", "reception-b", "reception-c", "reception-d", "reception-e",
-                        "reception-e-resume", "reception-e-tail"])
+                        "reception-e-resume", "reception-e-tail", "reception-e-last"])
     args = parser.parse_args()
     spoken = None
     batch = args.authorized_batch
@@ -386,14 +389,18 @@ def main():
                 marker = WORK / "actions-c-resume-c137.batch"
                 check_original_logs()
             active = "actions-c" if resume else batch
-            if batch in ("reception-e-resume", "reception-e-tail"):
-                # C140 单独子段，从第一题重新验证，原失败预留不归还。
-                marker = WORK / "reception-e-resume-c140.batch"
-                require(79 * RESERVE <= 101_200_000 and 391 * RESERVE <= 501_000_000, "combined_limit")
+            if batch in ("reception-e-resume", "reception-e-tail", "reception-e-last"):
+                marker = WORK / (batch + {"reception-e-resume": "-c140.batch", "reception-e-tail": "-c141.batch",
+                                          "reception-e-last": "-c142.batch"}[batch])
+                if batch == "reception-e-last":
+                    require(80 * RESERVE <= 102_400_000 and 392 * RESERVE <= 501_800_000, "combined_limit")
+                else:
+                    require(79 * RESERVE <= 101_200_000 and 391 * RESERVE <= 501_000_000, "combined_limit")
                 check_original_logs(reception=True)
-                if batch == "reception-e-tail":
-                    marker = WORK / "reception-e-tail-c141.batch"
+                if batch != "reception-e-resume":
                     check_original_logs(canary=True)
+                if batch == "reception-e-last":
+                    check_original_logs(tail=True)
                 active = "reception-e"
             source = sources[active]
             for previous in sources:
@@ -444,7 +451,7 @@ def main():
             require(sql("select count(*) from ai_llm_call_log") == "0", "nonempty_log")
             protocol = {"reception": 5, "actions": 4, "semantic": 3}.get(batch.split("-")[0], 2)
             asyncio.run(evaluate(db, sql, spoken, protocol,
-                                     resume_c=batch == "actions-c-resume", tail_e=batch == "reception-e-tail"))
+                                     resume_c=batch == "actions-c-resume", segment=batch))
             (run / "reconciled").touch()
     finally:
         if db.execute("select count(*) from calls").fetchone() == (0,):
