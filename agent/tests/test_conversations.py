@@ -265,6 +265,38 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.java.count("/tickets"), 1)
             self.assertNotIn("semantic_grants", str(await self.detail(thread)))
 
+    @patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",
+                RECEPTION_INTENT_ENABLED="true", AFTER_SALES_AUTH_MODE="sa-token")
+    async def test_reception_reply_once_after_restart(self):
+        from unittest.mock import AsyncMock
+        from after_sales_agent.tools.reception import ReceptionIntent
+        from test_actions import goal
+        thread = await self.create()
+        text = "我要投诉，接不接人我没决定"
+        unsure = ReceptionIntent(relation="new", goals=[goal("COMPLAINT_RECEPTION_UNCLEAR", evidence=text)])
+        only = ReceptionIntent(relation="continue", goals=[
+            goal("COMPLAINT_ONLY", source="bound_reply", evidence="只登记")])
+        with patch.object(MockModelAdapter, "plan", new_callable=AsyncMock, return_value=unsure):
+            await self.chat(thread, text)
+        before = await self.detail(thread)
+        binding = dict(question_id=before["question"]["question_id"], version=before["session"]["state_version"])
+        self.assertFalse(self.java.matters)
+        await self.close()
+        await self.open()
+        with patch.dict("os.environ", RECEPTION_INTENT_ENABLED="false"), \
+             patch.object(MockModelAdapter, "plan", new_callable=AsyncMock, return_value=only):
+            with self.assertRaises(VersionConflict):
+                await self.chat(thread, "只登记", **dict(binding, question_id="stale"))
+            await self.chat(thread, "只登记", **binding)
+            state = (await self.graph.aget_state(self.service.config(thread))).values
+            self.assertEqual(state["semantic_version"], 5)
+            requests = [body for path, body in self.java.requests if path.endswith("/tickets")]
+            self.assertEqual([r["reception"] for r in requests], ["REGISTER_ONLY"])
+            self.assertEqual(requests[0]["customer_goal"], text)
+            with self.assertRaises(VersionConflict):
+                await self.chat(thread, "只登记", **binding)
+            self.assertEqual(self.java.count("/tickets"), 1)
+
     async def test_semantic_checkpoint_scope_and_rollback(self):
         thread = await self.create()
         with patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",

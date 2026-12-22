@@ -108,6 +108,8 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def test_action_condition(self):
         await self.check_condition(4)
         await self.check_condition(4, unverified=True)
+        await self.check_condition(5)
+        await self.check_condition(5, unverified=True)
 
     async def check_condition(self, version, unverified=False):
         from unittest.mock import AsyncMock
@@ -128,10 +130,12 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
 
             java.post = post
             intent, text = fixture(19)
-            if version == 4:
+            if version in (4, 5):
                 from after_sales_agent.tools.actions import ActionIntent
+                from after_sales_agent.tools.reception import ReceptionIntent
+                schema = ReceptionIntent if version == 5 else ActionIntent
                 from test_actions import goal
-                intent = ActionIntent(relation="new", goals=[goal("LOGISTICS", evidence=text),
+                intent = schema(relation="new", goals=[goal("LOGISTICS", evidence=text),
                     goal("HANDOFF_NOW", condition="lookup_failed", depends_on=0, evidence="" if unverified else text)])
             adapter = MockModelAdapter()
             adapter.plan = AsyncMock(return_value=intent)
@@ -151,6 +155,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
             for action in ("confirm", "cancel"):
                 await self.check_resume(action, 3)
                 await self.check_resume(action, 4)
+                await self.check_resume(action, 5)
 
     async def check_resume(self, action, version):
         from langchain_core.messages import HumanMessage
@@ -167,11 +172,13 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
         java = FakeJava()
         adapter = MockModelAdapter()
         intent, text = fixture(22)
-        if version == 4:
+        if version in (4, 5):
             from after_sales_agent.tools.actions import ActionIntent
+            from after_sales_agent.tools.reception import ReceptionIntent
+            schema = ReceptionIntent if version == 5 else ActionIntent
             from test_actions import goal
-            intent = ActionIntent(relation="new", goals=[goal("REFUND_APPLY", evidence=text),
-                                                        goal("COMPLAINT_FILE", evidence=text)])
+            intent = schema(relation="new", goals=[goal("REFUND_APPLY", evidence=text),
+                                                        goal("COMPLAINT_STANDARD" if version == 5 else "COMPLAINT_FILE", evidence=text)])
         adapter.plan = AsyncMock(return_value=intent)
         cfg = {"configurable": {"thread_id": "restart"}}
         with TemporaryDirectory() as root:

@@ -94,3 +94,28 @@ class ReceptionTests(TestCase):
         self.assertFalse(f["approved"])
         _, f = self.compile(goal("COMPLAINT_ONLY", source="bound_reply", matter_relation="new"), prior=previous)
         self.assertEqual(f["reception"], "REGISTER_ONLY")
+
+    def test_all_legacy_targets(self):
+        import runpy
+        from test_actions import EVAL
+        from after_sales_agent.tools.reception import ACTIONS, ReceptionIntent
+        score = runpy.run_path(str(EVAL.parent/"scripts/spoken_intent_cases.py"))["score"]
+        inverse = {v: k for k, v in ACTIONS.items()}
+        for name in HISTORY:
+            for index, r in enumerate(rows(name), 1):
+                with self.subTest(name=name, row=index):
+                    goals = []
+                    for label in r["goals"].split():
+                        key, _, ref = label.partition("?")
+                        if key == "handoff/decline" and "register" in r["plan"]:
+                            continue
+                        action = inverse[key]
+                        if key == "complaint/request":
+                            action = "COMPLAINT_ONLY" if "register" in r["plan"] else "COMPLAINT_STANDARD"
+                        condition = ("lookup_failed" if ref else "unsupported"
+                                     if r["plan"] == "clarify" and "/request" in key else "always")
+                        goals.append(goal(action, evidence=r["text"], condition=condition,
+                                          depends_on=int(ref) if ref else None))
+                    r.update(prior=None, depth=1)
+                    result = score(r, ReceptionIntent(relation="new", goals=goals))
+                    self.assertTrue(result["both"] and result["binding_ok"] and result["mode_ok"], result["failed"])

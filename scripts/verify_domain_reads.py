@@ -10,6 +10,28 @@ from run_s6_smoke import ROOT, child_environment, docker, mysql, wait_until
 from s6_eval_fixtures import WORK, check_target, provision_mysql, target
 
 
+def verify_reception(client, headers, sql):
+    """仅在临时库验证登记、排队、已有等待和同键重放。"""
+    def counts():
+        return sql("select (select count(*) from ticket_main),"
+                   "(select count(*) from handoff_session where status='WAITING'),"
+                   "(select count(*) from handoff_ticket)")
+    assert counts() == "0\t0\t0"
+    for mode, expected in (("REGISTER_ONLY", "1\t0\t0"), ("QUEUE", "2\t1\t1"),
+                           ("REGISTER_ONLY", "3\t1\t1")):
+        body = dict(user_id="demo-user", order_id="OD20261015001", agent_thread_id="fixture",
+                    issue_type="投诉", customer_goal="合成投诉", turn_id=str(uuid4()),
+                    matter_id=str(uuid4()), matter_action="create", idempotency_key=str(uuid4()),
+                    intent_version=2, reception=mode, context_snapshot=dict(
+                        schema_version=2, facts=[], completed_actions=["核对订单"],
+                        unresolved_issues=["合成投诉"], next_action="核实"))
+        for _ in range(2):
+            response = client.post("/internal/tools/tickets", json=body, headers=headers)
+            assert response.status_code == 200 and response.json()["ok"], response.status_code
+            assert counts() == expected, counts()
+    print("reception and replay ok")
+
+
 def main():
     if not __debug__:
         raise RuntimeError("assertions_required")
@@ -58,6 +80,7 @@ def main():
                 body["user_id"] = "other"
                 assert client.post(path, json=body, headers=headers).json()["ok"] is False
                 print(name, "ok")
+            verify_reception(client, headers, lambda query: mysql(container, database, query))
     finally:
         if (run / "target.json").exists():
             docker("stop", target(run)[0])

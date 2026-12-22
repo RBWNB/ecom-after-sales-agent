@@ -126,7 +126,8 @@ class Meter(httpx.AsyncHTTPTransport):
             try:
                 from after_sales_agent.tools.semantic import SemanticIntent
                 from after_sales_agent.tools.actions import ActionIntent
-                schema = {2: TurnIntent, 3: SemanticIntent, 4: ActionIntent}[self.semantic_version]
+                from after_sales_agent.tools.reception import ReceptionIntent
+                schema = {2: TurnIntent, 3: SemanticIntent, 4: ActionIntent, 5: ReceptionIntent}[self.semantic_version]
                 schema.model_validate_json(choices[0]["message"]["content"])
             except ValidationError as exc:
                 allowed = {"goals", "action", "source", "condition", "target", "evidence", "target_hint",
@@ -156,6 +157,10 @@ async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False):
         meter.cap = 73
         meter.limit = 101_200_000 - 6 * RESERVE
         require(79 * RESERVE <= 101_200_000 and 313 * RESERVE <= 401_000_000, "combined_limit")
+    if semantic_version == 5:
+        require(spoken and not resume_c and len(spoken) == 78 and 5 * 78 * RESERVE <= 500_000_000,
+                "invalid_reception_budget")
+        meter.cap = 78
     async with httpx.AsyncClient(transport=meter, trust_env=False, follow_redirects=False) as client, \
             active_call_logging_from_env() as sink:
         adapter = QwenPlusAdapter(api_key=values["DASHSCOPE_API_KEY"], model=MODEL, base_url=BASE,
@@ -314,7 +319,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--authorized-batch", required=True, choices=["20261221-default", "20261221-spoken",
                         "spoken-regression", "spoken-fresh", "semantic-a", "semantic-b", "semantic-c",
-                        "actions-a", "actions-b", "actions-c", "actions-c-resume", "actions-d"])
+                        "actions-a", "actions-b", "actions-c", "actions-c-resume", "actions-d",
+                        "reception-a", "reception-b", "reception-c", "reception-d", "reception-e"])
     args = parser.parse_args()
     spoken = None
     batch = args.authorized_batch
@@ -331,15 +337,21 @@ def main():
             target(parent)
             require((parent / "reconciled").exists(), "regression_not_complete")
             source = SOURCE.with_name("spoken_fresh_78.tsv")
-        if batch.startswith(("semantic-", "actions-")):
+        if batch.startswith(("semantic-", "actions-", "reception-")):
             actions = batch.startswith("actions-")
             suffix = "-c136.batch" if actions else "-c134.batch"
+            if batch.startswith("reception-"):
+                suffix = "-c139.batch"
             marker = WORK / (batch + suffix)
             sources = {"semantic-a": SOURCE, "semantic-b": SOURCE.with_name("spoken_fresh_78.tsv"),
                        "semantic-c": SOURCE.with_name("semantic_holdout_78.tsv")}
             if actions:
                 sources = {key.replace("semantic-", "actions-"): path for key, path in sources.items()}
                 sources["actions-d"] = SOURCE.with_name("action_holdout_78.tsv")
+            if batch.startswith("reception-"):
+                sources = {key.replace("semantic-", "reception-"): path for key, path in sources.items()}
+                sources["reception-d"] = SOURCE.with_name("action_holdout_78.tsv")
+                sources["reception-e"] = SOURCE.with_name("reception_holdout_78.tsv")
             resume = batch == "actions-c-resume"
             if resume:
                 marker = WORK / "actions-c-resume-c137.batch"
@@ -392,7 +404,8 @@ def main():
             def sql(query):
                 return mysql(container, database, query)
             require(sql("select count(*) from ai_llm_call_log") == "0", "nonempty_log")
-            asyncio.run(evaluate(db, sql, spoken, 4 if batch.startswith("actions-") else 3 if batch.startswith("semantic-") else 2,
+            protocol = {"reception": 5, "actions": 4, "semantic": 3}.get(batch.split("-")[0], 2)
+            asyncio.run(evaluate(db, sql, spoken, protocol,
                                      resume_c=batch == "actions-c-resume"))
             (run / "reconciled").touch()
     finally:
