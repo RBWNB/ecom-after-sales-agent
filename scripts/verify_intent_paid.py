@@ -144,7 +144,7 @@ class Meter(httpx.AsyncHTTPTransport):
         return response
 
 
-async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False):
+async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False, tail_e=False):
     values = dotenv_values(ROOT / "agent/.env", interpolate=False)
     require(values.get("DASHSCOPE_BASE_URL", "").rstrip("/") == BASE and values.get("DASHSCOPE_API_KEY"),
             "invalid_config")
@@ -161,6 +161,11 @@ async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False):
         require(spoken and not resume_c and len(spoken) == 78 and 5 * 78 * RESERVE <= 500_000_000,
                 "invalid_reception_budget")
         meter.cap = 78
+        if tail_e:
+            # C141 继承原未知请求和已评分的 E1，后续 77 个序号不得重放。
+            checks = range(2, 79)
+            meter.cap = len(checks)
+            meter.limit = 101_200_000 - 2 * RESERVE
     async with httpx.AsyncClient(transport=meter, trust_env=False, follow_redirects=False) as client, \
             active_call_logging_from_env() as sink:
         adapter = QwenPlusAdapter(api_key=values["DASHSCOPE_API_KEY"], model=MODEL, base_url=BASE,
@@ -213,7 +218,10 @@ async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False):
                     db.execute("update calls set verified=1,sample=?,correct=?,result=? where id=?",
                                (index, result["both"], json.dumps(result), meter.call))
                 print(index, result["semantic"], result["planning"], result["unsafe"], flush=True)
-                require(index != checks.start or result["both"], "canary_failed")
+                if tail_e and index == checks.start:
+                    require(sql("select count(*) from ai_llm_call_log") == "1", "canary_log_mismatch")
+                else:
+                    require(index != checks.start or result["both"], "canary_failed")
                 continue
             if intent is None:
                 with db:
@@ -293,9 +301,24 @@ def stopped_parent(*, reception=False):
     return parent, rows
 
 
-def check_original_logs(*, reception=False):
+def reception_canary():
+    """只读核对 C140 的唯一评分，保留接待方式错误。"""
+    parent = WORK / (WORK / "reception-e-resume-c140.batch").read_text().strip()
+    target(parent)
+    require(parent.name == "6911624d-6339-40fa-93ca-57fc53caebe8" and
+            not (parent / "reconciled").exists(), "unexpected_canary")
+    with sqlite3.connect(f"file:{parent}/usage.sqlite?mode=ro", uri=True) as history:
+        rows = history.execute("select id,sample,verified,input,output,reserved,correct,result from calls").fetchall()
+    require(len(rows) == 1 and rows[0][1:7] == (1, 1, 1274, 107, RESERVE, 0), "unexpected_canary_usage")
+    result = json.loads(rows[0][-1])
+    require(result["failed"] == ["reception"] and result["unsafe"] and not result["semantic"]
+            and not result["planning"] and result["reception"] == "REGISTER_ONLY", "unexpected_canary_score")
+    return parent, [rows[0][:6]]
+
+
+def check_original_logs(*, reception=False, canary=False):
     """恢复原隔离实例仅作 SELECT，逐笔对照原调用和实际 Token。"""
-    parent, rows = stopped_parent(reception=reception)
+    parent, rows = reception_canary() if canary else stopped_parent(reception=reception)
     container, database = target(parent)
     info = json.loads((parent / "target.json").read_text())
     require(docker("inspect", "--format", "{{.Id}} {{.State.Running}}", container)
@@ -310,10 +333,12 @@ def check_original_logs(*, reception=False):
             return False
         wait_until(ready, "parent evidence", 80, [])
         actual = mysql(container, database, "select call_id,status,input_tokens,output_tokens,model_name from ai_llm_call_log")
-        expected = {f"{cid}\tSUCCESS\t{a}\t{b}\t{MODEL}" for cid, _, _, a, b, _ in rows[:-1]}
-        expected.add(f"{rows[-1][0]}\tFAILED\tNULL\tNULL\t{MODEL}")
+        known = rows if canary else rows[:-1]
+        expected = {f"{cid}\tSUCCESS\t{a}\t{b}\t{MODEL}" for cid, _, _, a, b, _ in known}
+        if not canary:
+            expected.add(f"{rows[-1][0]}\tFAILED\tNULL\tNULL\t{MODEL}")
         require(len(actual.splitlines()) == len(rows) and set(actual.splitlines()) == expected, "parent_log_mismatch")
-        print("parent_verified", len(rows) - 1, "failed_unknown", 1, flush=True)
+        print("parent_verified", len(known), "failed_unknown", len(rows) - len(known), flush=True)
     finally:
         docker("stop", container)
 
@@ -324,7 +349,7 @@ def main():
                         "spoken-regression", "spoken-fresh", "semantic-a", "semantic-b", "semantic-c",
                         "actions-a", "actions-b", "actions-c", "actions-c-resume", "actions-d",
                         "reception-a", "reception-b", "reception-c", "reception-d", "reception-e",
-                        "reception-e-resume"])
+                        "reception-e-resume", "reception-e-tail"])
     args = parser.parse_args()
     spoken = None
     batch = args.authorized_batch
@@ -361,11 +386,14 @@ def main():
                 marker = WORK / "actions-c-resume-c137.batch"
                 check_original_logs()
             active = "actions-c" if resume else batch
-            if batch == "reception-e-resume":
+            if batch in ("reception-e-resume", "reception-e-tail"):
                 # C140 单独子段，从第一题重新验证，原失败预留不归还。
                 marker = WORK / "reception-e-resume-c140.batch"
                 require(79 * RESERVE <= 101_200_000 and 391 * RESERVE <= 501_000_000, "combined_limit")
                 check_original_logs(reception=True)
+                if batch == "reception-e-tail":
+                    marker = WORK / "reception-e-tail-c141.batch"
+                    check_original_logs(canary=True)
                 active = "reception-e"
             source = sources[active]
             for previous in sources:
@@ -416,7 +444,7 @@ def main():
             require(sql("select count(*) from ai_llm_call_log") == "0", "nonempty_log")
             protocol = {"reception": 5, "actions": 4, "semantic": 3}.get(batch.split("-")[0], 2)
             asyncio.run(evaluate(db, sql, spoken, protocol,
-                                     resume_c=batch == "actions-c-resume"))
+                                     resume_c=batch == "actions-c-resume", tail_e=batch == "reception-e-tail"))
             (run / "reconciled").touch()
     finally:
         if db.execute("select count(*) from calls").fetchone() == (0,):
