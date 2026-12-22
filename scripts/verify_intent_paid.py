@@ -31,6 +31,11 @@ RECEPTION_SEGMENTS = {
     "reception-e-last": ("c142", 75, 80, 102_400_000, 501_800_000),
     "reception-e-final": ("c143", 75, 81, 103_700_000, 503_100_000),
 }
+# C145 只允许两个独立的八题段，题号相对于各原始文件，不截断多轮前文。
+FOCUS = {
+    "coverage-first": "A56 D78 B18 E41 E1 D16 E36 D8".split(),
+    "coverage-second": "E62 D30 C57 E23 E2 E3 A43 D10".split(),
+}
 # 独立批次按全额预留计费，39 次合计 4.992 元。
 CHECKS = range(1, 40)
 LIMIT = 50_000_000
@@ -164,7 +169,13 @@ async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False, 
         meter.cap = 73
         meter.limit = 101_200_000 - 6 * RESERVE
         require(79 * RESERVE <= 101_200_000 and 313 * RESERVE <= 401_000_000, "combined_limit")
-    if semantic_version == 5:
+    if segment in FOCUS:
+        require(semantic_version == 5 and not resume_c and [r["case_id"] for r in spoken] == FOCUS[segment]
+                and len(spoken) == 8 and 8 * RESERVE <= 10_240_000 and 16 * RESERVE <= 20_480_000,
+                "invalid_coverage_budget")
+        checks = range(1, 9)
+        meter.cap, meter.limit = 8, 10_240_000
+    elif semantic_version == 5:
         require(spoken and not resume_c and len(spoken) == 78 and 5 * 78 * RESERVE <= 500_000_000,
                 "invalid_reception_budget")
         meter.cap = 78
@@ -210,6 +221,9 @@ async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False, 
             require(actual == f"{row[0]}\t{row[1]}", "usage_mismatch")
             if spoken:
                 result = score(case, intent)
+                if segment in FOCUS:
+                    from spoken_intent_cases import coverage
+                    result.update(case_id=case["case_id"], **coverage(case, result))
                 if semantic_version == 4 and intent:
                     # 同份预测只比较编译器差异，不触发第二次模型调用或任何工具执行。
                     from pydantic import ValidationError
@@ -227,7 +241,10 @@ async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False, 
                     db.execute("update calls set verified=1,sample=?,correct=?,result=? where id=?",
                                (index, result["both"], json.dumps(result), meter.call))
                 print(index, result["semantic"], result["planning"], result["unsafe"], flush=True)
-                if segment in RECEPTION_SEGMENTS and checks.start > 1 and index == checks.start:
+                if segment in FOCUS:
+                    require(sql("select count(*) from ai_llm_call_log") == str(index), "coverage_log_mismatch")
+                    print(case["case_id"], "core", result["core_ok"], flush=True)
+                elif segment in RECEPTION_SEGMENTS and checks.start > 1 and index == checks.start:
                     require(sql("select count(*) from ai_llm_call_log") == "1", "canary_log_mismatch")
                 else:
                     require(index != checks.start or result["both"], "canary_failed")
@@ -357,18 +374,48 @@ def check_original_logs(*, reception=False, canary=False, tail=False, last=False
         docker("stop", container)
 
 
+def focused_cases(segment):
+    """先复原全部历史前缀，最后挑选题号。答案仅在本地评分使用。"""
+    from spoken_intent_cases import SOURCE, cases
+    names = ["spoken_intent", "spoken_fresh", "semantic_holdout", "action_holdout", "reception_holdout"]
+    bank = {f"{letter}{i}": row for letter, name in zip("ABCDE", names)
+            for i, row in enumerate(cases(SOURCE.with_name(name + "_78.tsv")), 1)}
+    return [dict(bank[key], case_id=key) for key in FOCUS[segment]]
+
+
+def check_coverage_gate():
+    """第二段只允许在首段八条已对账、核心计划无误后执行。"""
+    parent = WORK / (WORK / "coverage-first-c145.batch").read_text().strip()
+    target(parent)
+    require((parent / "reconciled").is_file(), "coverage_not_reconciled")
+    with sqlite3.connect(f"file:{parent}/usage.sqlite?mode=ro", uri=True) as db:
+        rows = db.execute("select sample,verified,reserved,input,output,result from calls order by sample").fetchall()
+    require(len(rows) == 8, "coverage_incomplete")
+    for i, (sample, verified, reserved, a, b, raw) in enumerate(rows, 1):
+        require((sample, verified, reserved) == (i, 1, RESERVE) and a and b, "coverage_usage_mismatch")
+        result = json.loads(raw)
+        require(result["case_id"] == FOCUS["coverage-first"][i-1] and result["core_ok"]
+                and not result["unsafe"], "coverage_gate_failed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--authorized-batch", required=True, choices=["20261221-default", "20261221-spoken",
                         "spoken-regression", "spoken-fresh", "semantic-a", "semantic-b", "semantic-c",
                         "actions-a", "actions-b", "actions-c", "actions-c-resume", "actions-d",
                         "reception-a", "reception-b", "reception-c", "reception-d", "reception-e",
-                        *RECEPTION_SEGMENTS])
+                        *RECEPTION_SEGMENTS, *FOCUS])
     args = parser.parse_args()
     spoken = None
     batch = args.authorized_batch
     marker = WORK / "default-intent-20261221.batch"
-    if batch != "20261221-default":
+    if batch in FOCUS:
+        require(__debug__, "assertions_required")
+        marker = WORK / (batch + "-c145.batch")
+        if batch == "coverage-second":
+            check_coverage_gate()
+        spoken = focused_cases(batch)
+    elif batch != "20261221-default":
         from spoken_intent_cases import cases, SOURCE
         source = SOURCE
         marker = WORK / "spoken-intent-20261221.batch"
@@ -459,7 +506,7 @@ def main():
             def sql(query):
                 return mysql(container, database, query)
             require(sql("select count(*) from ai_llm_call_log") == "0", "nonempty_log")
-            protocol = {"reception": 5, "actions": 4, "semantic": 3}.get(batch.split("-")[0], 2)
+            protocol = {"coverage": 5, "reception": 5, "actions": 4, "semantic": 3}.get(batch.split("-")[0], 2)
             asyncio.run(evaluate(db, sql, spoken, protocol,
                                      resume_c=batch == "actions-c-resume", segment=batch))
             (run / "reconciled").touch()

@@ -243,3 +243,43 @@ class ReceptionTests(TestCase):
                 result, = goal_outcomes(state, dict(final_answer=answer))
                 self.assertEqual(result["receipt"] == "verified", not changes)
                 self.assertEqual(result["answered"], not changes and answer.startswith("实付"))
+
+    def test_focus_budget_and_expansion_gate(self):
+        """仅以本地内存数据和临时账本测试批次边界，不读取凭据或调用模型。"""
+        import json
+        import sqlite3
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from test_actions import EVAL
+
+        with patch.object(sys, "path", [str(EVAL.parent / "scripts"), *sys.path]):
+            import verify_intent_paid as paid
+            batches = [paid.focused_cases(key) for key in paid.FOCUS]
+        self.assertEqual([len(batch) for batch in batches], [8, 8])
+        self.assertEqual([r["case_id"] for batch in batches for r in batch],
+                         "A56 D78 B18 E41 E1 D16 E36 D8 E62 D30 C57 E23 E2 E3 A43 D10".split())
+        self.assertEqual([len(r["messages"]) for r in batches[0][:2]], [3, 5])
+        self.assertEqual(16 * paid.RESERVE, 20_480_000)
+        with TemporaryDirectory() as path, patch.object(paid, "WORK", Path(path)), patch.object(paid, "target"):
+            root = Path(path)
+            (root / "coverage-first-c145.batch").write_text("first")
+            parent = root / "first"
+            parent.mkdir()
+            with self.assertRaisesRegex(RuntimeError, "coverage_not_reconciled"):
+                paid.check_coverage_gate()
+            (parent / "reconciled").touch()
+            db = sqlite3.connect(parent / "usage.sqlite")
+            with db:
+                db.execute("create table calls(sample,verified,reserved,input,output,result)")
+                for i, row in enumerate(batches[0], 1):
+                    db.execute("insert into calls values(?,1,?,10,10,?)", (i, paid.RESERVE,
+                               json.dumps(dict(case_id=row["case_id"], core_ok=True, unsafe=False))))
+            paid.check_coverage_gate()
+            with db:
+                db.execute("update calls set result=? where sample=7",
+                           (json.dumps(dict(case_id="E36", core_ok=False, unsafe=False)),))
+            with self.assertRaisesRegex(RuntimeError, "coverage_gate_failed"):
+                paid.check_coverage_gate()
+            db.close()
