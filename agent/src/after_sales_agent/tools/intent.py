@@ -226,6 +226,11 @@ def ticket_permission(text, prior=None):
 
 def compile_plan(intent, text, *, lookup_only=False, live=False, continuation=None, bound_order=False):
     """仅展开经许可目标的注册依赖。拒绝时不留下半个可执行计划。"""
+    from .reception import ReceptionIntent
+    if isinstance(intent, ReceptionIntent):
+        from .reception_plan import compile_reception
+        return compile_reception(intent, text, lookup_only=lookup_only, live=live,
+                                 continuation=continuation, bound_order=bound_order)
     from .actions import ActionIntent
     if isinstance(intent, ActionIntent):
         from .action_plan import compile_actions

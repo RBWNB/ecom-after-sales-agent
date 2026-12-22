@@ -1,6 +1,6 @@
 """第五版顾客语义。投诉方式互斥，模型无权指定业务参数。"""
 from typing import ClassVar, Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .actions import ActionGoal, LABELS
 
@@ -34,6 +34,14 @@ class ReceptionIntent(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     goals: list[ReceptionGoal] = Field(min_length=1, max_length=4)
     relation: Literal["new", "supplement", "change", "continue"]
+
+    @model_validator(mode="after")
+    def validate_links(self):
+        # 结构级不可信引用整轮拒绝；合法下标的条件组合交由局部校验。
+        for i, g in enumerate(self.goals):
+            if g.depends_on is not None and g.depends_on >= i:
+                raise ValueError("invalid_condition")
+        return self
 
     @property
     def missing(self):

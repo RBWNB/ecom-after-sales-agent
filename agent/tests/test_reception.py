@@ -31,3 +31,23 @@ class ReceptionTests(TestCase):
         for bad in (goal("COMPLAINT_FILE"), goal("COMPLAINT_STANDARD", reception="QUEUE")):
             with self.assertRaises(ValidationError):
                 ReceptionIntent(relation="new", goals=[bad])
+
+    def compile(self, *goals, prior=None, text="本轮"):
+        from after_sales_agent.tools.intent import compile_plan
+        from after_sales_agent.tools.reception import ReceptionIntent
+        return compile_plan(ReceptionIntent(relation="new", goals=list(goals)), text,
+                            live=True, bound_order=True, continuation=prior)
+
+    def test_conditional_refusal(self):
+        from pydantic import ValidationError
+        for action, condition, ref in (("HANDOFF_DECLINE", "lookup_failed", 0),
+                                       ("HANDOFF_DECLINE", "always", None),
+                                       ("HANDOFF_NOW", "lookup_succeeded", 0),
+                                       ("HANDOFF_NOW", "always", 0),
+                                       ("HANDOFF_NOW", "lookup_failed", None)):
+            plan, flags = self.compile(goal("LOGISTICS"), goal(action, condition=condition, depends_on=ref))
+            self.assertEqual([s.tool for s in plan.steps], ["query_order", "query_logistics"])
+            self.assertFalse(flags.get("ask_on_failure") or flags["approved"])
+        for ref in (-1, 1, 2):
+            with self.assertRaises(ValidationError):
+                self.compile(goal("LOGISTICS"), goal("HANDOFF_NOW", condition="lookup_failed", depends_on=ref))
