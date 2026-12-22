@@ -14,6 +14,8 @@ C138 已实施[接待方式与条件分支方案](RECEPTION_CONDITION_PLAN.md)�
 
 C144 已在第五版实施[目标覆盖及授权保护](INTENT_GOAL_COVERAGE_PLAN.md)。上轮核验工单进度后，独立普通建单先绑定事项选择。政策和本单资格并列时需要可分离的本轮证据。直接目标、前置依赖和回执分开核对，私有 goal_outcomes 记录可验证的答复覆盖。未改变 Java 协议、旧版任务和默认开关。D78 存在普通工单误判为投诉的风险，见[专项结果](INTENT_GOAL_COVERAGE_REPORT.md)。
 
+C146 在第五版提示中先区分普通工单与明确投诉，再决定投诉接待方式。沿用原图、动作协议、Java 权限和默认配置。[九题复测](TICKET_KIND_RETEST.md)已验证 D78，保留前批错分和停测记录。
+
 Java 启动模式与数据源见[配置速查表](JAVA_CONFIGURATION.md)。内存演示不创建 JDBC 数据源。业务与持久化验证共用 `mysql.yml`，`dev` 只从本机配置取得开发库连接，跳过演示连接段。
 
 正式实施根目录现为 `ecom-after-sales-agent`；S1按源文件摘要一致迁入，S2/S3增量开发；依赖锁和V1—V4保持原基线，S3追加V5。S1环境入口和历史复现证据见[S1报告](S1_REPORT.md)。
