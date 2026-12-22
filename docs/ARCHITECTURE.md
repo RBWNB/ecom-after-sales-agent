@@ -10,6 +10,8 @@ C133 引入独立的 `SEMANTIC_AUTHORIZATION_ENABLED`，默认 false。打开并
 
 C135 已实施[规范动作方案](SEMANTIC_OPTIMIZATION_PLAN.md)。统一意图和业务子图均开启时，ACTION_INTENT_ENABLED=true 让新任务使用 semantic_version=4，优先于第三版开关。两者默认均关闭，已有任务按检查点恢复。第四版沿用父图和现有工具，模型一次输出动作，Python 映射旧标签、独立编译读取，按动作校验证据、待答及依赖。Java 工单协议仍为 2。已观察到遗漏拒绝接待导致计划排队，禁止将试验结果视为上线通过，见[第四版报告](ACTION_INTENT_REPORT.md)。
 
+U21 [接待方式与条件分支优化建议](RECEPTION_CONDITION_PLAN.md)仅供评审。第四版仍默认关闭，未变更运行协议。
+
 Java 启动模式与数据源见[配置速查表](JAVA_CONFIGURATION.md)。内存演示不创建 JDBC 数据源。业务与持久化验证共用 `mysql.yml`，`dev` 只从本机配置取得开发库连接，跳过演示连接段。
 
 正式实施根目录现为 `ecom-after-sales-agent`；S1按源文件摘要一致迁入，S2/S3增量开发；依赖锁和V1—V4保持原基线，S3追加V5。S1环境入口和历史复现证据见[S1报告](S1_REPORT.md)。
