@@ -218,3 +218,17 @@ class ReceptionTests(TestCase):
                                     prior=dict(kind="ticket_matter", action="TICKET_CREATE",
                                                question_id="scope", reception="QUEUE"))
             self.assertFalse(flags["approved"])
+
+    def test_reception_choices_and_unresolved_conflicts(self):
+        for action, mode in (("COMPLAINT_STANDARD", "QUEUE"), ("COMPLAINT_ONLY", "REGISTER_ONLY"),
+                             ("COMPLAINT_WITH_HANDOFF", "QUEUE")):
+            plan, flags = self.compile(goal(action), goal("TICKET_CREATE"))
+            self.assertEqual(flags["reception"], mode)
+            self.assertEqual([s.tool for s in plan.steps].count("create_ticket"), 1)
+        for contradictory in (("COMPLAINT_WITH_HANDOFF", "HANDOFF_DECLINE"),
+                              ("COMPLAINT_ONLY", "HANDOFF_NOW"),
+                              ("COMPLAINT_STANDARD", "COMPLAINT_ONLY")):
+            plan, flags = self.compile(goal("ORDER"), *map(goal, contradictory))
+            self.assertFalse(flags["approved"])
+            self.assertEqual([s.tool for s in plan.steps], ["query_order"])
+            self.assertTrue(flags["deferred_question"])
