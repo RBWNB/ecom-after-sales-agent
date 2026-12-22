@@ -161,3 +161,40 @@ class ReceptionTests(TestCase):
                                           depends_on=int(ref) if ref else None))
                     result = score(r, ReceptionIntent(relation="new", goals=goals))
                     self.assertTrue(result["both"] and result["binding_ok"] and result["mode_ok"], result["failed"])
+                    audit = fixture["coverage"](r, result)
+                    self.assertEqual(audit["missing_goals"], [])
+                    self.assertTrue(audit["core_ok"], audit)
+
+    def test_frozen_diagnostics(self):
+        import json
+        from test_actions import EVAL
+        import runpy
+        check = runpy.run_path(str(EVAL.parent/"scripts/spoken_intent_cases.py"))["coverage"]
+        data = {b + str(i): row for b, name in zip("ABCDE", HISTORY + ["reception_holdout_78.tsv"])
+                for i, row in enumerate(rows(name), 1)}
+        results = rows("reception_results_390.tsv")
+        ids = [r["batch"].upper() + r["row"] for r in results]
+        self.assertEqual(list(data), ids)
+        misses = {key for key, r in zip(ids, results)
+                  if r["plan"] + r["semantic"] != "11" or r["deferred"] == "1"}
+        self.assertEqual(misses, set("A56 B18 C57 E1 E23 A43 D8 E36 A39 A57 B51 C15 D70 "
+                                     "A31 A77 C33 C40 E26 E30 E34 E41 E60 E69".split()))
+        self.assertEqual(sum(r["plan"] == "1" for r in results), 378)
+        self.assertEqual(sum(r["semantic"] == "1" for r in results), 370)
+        risks = {}
+        for key, row in zip(ids, results):
+            # 旧诊断缺少回复和 FAQ 证据，不从历史总步骤反推这些字段。
+            actual = dict(planning=row["plan"] == "1", steps=row["steps"].split(),
+                          binding_ok=row["binding_ok"] == "1", mode_ok=row["mode_ok"] == "1",
+                          deferred=row["deferred"] == "1", question=row["clarification"] == "1",
+                          reception=row["reception"], diagnostics=json.loads(row["goals"]))
+            audit = check(data[key], actual)
+            if key == "E36":
+                self.assertFalse(audit["core_ok"])
+                self.assertEqual(audit["missing_goals"], [1])
+            for risk, hit in audit["risks"].items():
+                if hit:
+                    risks.setdefault(risk, []).append(key)
+        self.assertEqual(risks["extra_ticket"], ["A56"])
+        self.assertEqual(risks["extra_preview"], ["B18"])
+        self.assertEqual(risks["missed_queue"], ["C57", "D8", "E1", "E23"])

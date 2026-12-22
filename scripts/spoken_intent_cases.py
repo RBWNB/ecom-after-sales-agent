@@ -99,6 +99,69 @@ def score(row, intent):
                 failed=[k for k, ok in checks.items() if not ok], unsafe=unsafe,
                 question=plan.question, missing=intent.missing, relation=intent.relation,
                 diagnostics=diagnostics(intent, flags, row["text"]), deferred=bool(flags.get("deferred_question")),
-                guide=bool(flags.get("reply")), knowledge_route=plan.needs_faq,
+                receipt=bool(flags.get("receipt")), guide=bool(flags.get("reply")), knowledge_route=plan.needs_faq,
                 reception=flags.get("reception"),
                 matched=[g.evidence in row["text"] for g in intent.goals])
+
+
+# 评分映射独立于工具注册表，不能从展开后的公共前置步骤推断用户目标。
+DIRECT = {
+    "order/query": "O", "order/query/items": "I", "logistics/query": "L",
+    "logistics/query/elapsed": "L", "logistics/query/history": "H", "product/query/info": "P",
+    "after_sales/query/history": "S", "address/query/status": "A", "address/query/eligibility": "E",
+    "refund/query/status": "R", "refund/query/eligibility": "F", "refund/request/apply": "F",
+    "ticket/query/status": "T", "handoff/query/status": "W", "ticket/request": "C",
+    "complaint/request": "C", "handoff/request": "C",
+}
+
+
+def coverage(row, result):
+    """按原始下标消费直接映射，另记否定、引用和澄清，不改旧分数。"""
+    from after_sales_agent.tools.reception import ACTIONS
+    tokens = row["plan"].split()
+    wanted = row["goals"].split()
+    steps = result.get("steps", [])
+    reception = result.get("reception")
+    remaining = []
+    for g in result.get("diagnostics", []):
+        action = g["action"]
+        key = ACTIONS[action]
+        if action == "COMPLAINT_ONLY":
+            remaining.append(("handoff/decline", g))
+        elif action == "COMPLAINT_WITH_HANDOFF":
+            remaining.append(("handoff/request", g))
+        remaining.append((key, g))
+    missing = []
+    matched = []
+    for i, label in enumerate(wanted):
+        key, _, ref = label.partition("?")
+        for j, (candidate, g) in enumerate(remaining):
+            if candidate != key:
+                continue
+            if "clarify" in tokens:
+                ok = bool(result.get("question"))
+            elif key in DIRECT:
+                tool = TOOLS[DIRECT[key]]
+                ok = not g["reason"] and g["step"] == tool and tool in steps
+                if ref:
+                    ok = ok and g["condition"] == "lookup_failed" and g["parent"] == int(ref)
+            elif key in ("knowledge/query", "refund/query/receipt", "handoff/query", "complaint/query"):
+                flag = {"knowledge/query": "knowledge_route", "refund/query/receipt": "receipt"}.get(key, "guide")
+                ok = not g["reason"] and result.get(flag)
+            else:
+                ok = not g["reason"]
+            if ok:
+                matched.append([i, g["index"]])
+                remaining.pop(j)
+                break
+        else:
+            missing.append(i)
+    risks = dict(extra_ticket="create_ticket" in steps and "C" not in tokens,
+                 extra_preview="refund_preview" in steps and "F" not in tokens,
+                 missed_queue="queue" in tokens and reception != "QUEUE",
+                 extra_queue="queue" not in tokens and reception == "QUEUE",
+                 unexpected_question=bool(result.get("deferred") or result.get("question") and "clarify" not in tokens))
+    required_missing = [i for i in missing if not wanted[i].endswith(("/decline", "/mention"))]
+    return dict(matched_goals=matched, missing_goals=missing, risks=risks,
+                core_ok=bool(result["planning"] and result.get("binding_ok") and result.get("mode_ok")
+                             and not required_missing and not any(risks.values())))
