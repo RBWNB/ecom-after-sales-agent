@@ -297,6 +297,54 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
                 await self.chat(thread, "只登记", **binding)
             self.assertEqual(self.java.count("/tickets"), 1)
 
+    @patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",
+                RECEPTION_INTENT_ENABLED="true", AFTER_SALES_AUTH_MODE="sa-token")
+    async def test_ticket_read_requires_scoped_choice(self):
+        from unittest.mock import AsyncMock
+        from after_sales_agent.tools.reception import ReceptionIntent
+        from test_actions import goal
+        original = self.java.post
+
+        async def post(path, payload):
+            if path.endswith("query_ticket_status"):
+                return Response(dict(ok=True, summary="工单处理中"))
+            return await original(path, payload)
+
+        self.java.post = post
+        for mode in ("decline", "new", "same"):
+            thread = await self.create()
+            check = "原单进度"
+            text = "别再开一张了" if mode == "decline" else "开个单，顺便查物流"
+            query = ReceptionIntent(relation="new", goals=[goal("TICKET_STATUS", evidence=check)])
+            # 故意注入错误正向预测，验证真实组图在许可签发前就停止。
+            goals = [goal("TICKET_CREATE", evidence=text)]
+            if mode != "decline":
+                goals.append(goal("LOGISTICS", evidence=text))
+            proposal = ReceptionIntent(relation="new", goals=goals)
+            with patch.object(MockModelAdapter, "plan", new_callable=AsyncMock, side_effect=[query, proposal]):
+                await self.chat(thread, check)
+                await self.chat(thread, text)
+            state = (await self.graph.aget_state(self.service.config(thread))).values
+            self.assertFalse(state["semantic_grants"])
+            self.assertEqual(state["pending_question"]["kind"], "ticket_matter")
+            self.assertEqual(state["required_business_tools"], [] if mode == "decline" else ["query_order", "query_logistics"])
+            detail = await self.detail(thread)
+            binding = dict(question_id=detail["question"]["question_id"], version=detail["session"]["state_version"])
+            before = self.java.count("/tickets")
+            reply = {"decline": "不办理", "new": "另开一张", "same": "继续原单"}[mode]
+            choice = (goal("TICKET_DECLINE", evidence=reply) if mode == "decline" else
+                      goal("TICKET_CREATE", source="bound_reply", matter_relation=mode, evidence=reply))
+            with patch.object(MockModelAdapter, "plan", new_callable=AsyncMock,
+                              return_value=ReceptionIntent(relation="continue", goals=[choice])), patch(
+                    "after_sales_agent.services.handoffs.HandoffClient.request", new_callable=AsyncMock, return_value={}):
+                with self.assertRaises(VersionConflict):
+                    await self.chat(thread, reply, **dict(binding, question_id="stale"))
+                await self.chat(thread, reply, **binding)
+                with self.assertRaises(VersionConflict):
+                    await self.chat(thread, reply, **binding)
+            # same 没有本会话 Java 候选时只能再询问，不能创建。
+            self.assertEqual(self.java.count("/tickets"), before + int(mode == "new"))
+
     async def test_semantic_checkpoint_scope_and_rollback(self):
         thread = await self.create()
         with patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",

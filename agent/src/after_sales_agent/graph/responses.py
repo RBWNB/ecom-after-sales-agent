@@ -273,6 +273,8 @@ def build_responses_nodes(adapter):
             kind = "complaint_reception" if state["intent_flags"].get("reception_choice") else "clarification"
             question = dict(kind=kind, prompt=prompt, question_id=str(uuid.uuid4()),
                             goal=_planning_query(state)[:500])
+            if state["intent_flags"].get("ticket_choice"):
+                question.update(kind="ticket_matter", action="TICKET_CREATE", ticket_kind="人工协助", reception="QUEUE")
             result.update(pending_question=question, task_status="WAITING_USER",
                           final_answer=result["final_answer"] + "\n" + prompt)
             result["messages"].append(AIMessage(content=prompt))

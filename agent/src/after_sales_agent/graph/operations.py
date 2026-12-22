@@ -333,6 +333,12 @@ def build_operations_nodes(call_java, session_store):
             if state.get("semantic_version") in GRANT_VERSIONS:
                 from .ticket_matters import resolve_read
                 result = resolve_read(name, result, state["intent_flags"].get(name + "_hint", ""))
+            if name == "query_ticket_status" and state.get("semantic_version") == 5:
+                order = _current_turn_tool_results(state["messages"]).get("query_order", {})
+                if (order.get("ok") is True and order.get("order_id") == state["order_id"]
+                        and not order.get("outcome_unknown") and not result.get("outcome_unknown")):
+                    execution_updates["ticket_read_scope"] = [
+                        state[k] for k in ("user_id", "thread_id", "order_id", "turn_id")]
             cursor = result.get("next_cursor")
             if cursor:
                 execution_updates["read_page"] = dict(name=name, cursor=cursor, owner=state["user_id"], order=state["order_id"])

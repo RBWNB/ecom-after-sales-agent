@@ -198,3 +198,23 @@ class ReceptionTests(TestCase):
         self.assertEqual(risks["extra_ticket"], ["A56"])
         self.assertEqual(risks["extra_preview"], ["B18"])
         self.assertEqual(risks["missed_queue"], ["C57", "D8", "E1", "E23"])
+
+    def test_policy_does_not_imply_eligibility(self):
+        text = "查物流，店规能退吗，我这单能退吗"
+        for policy, personal, allowed in (("店规能退吗", "我这单能退吗", True),
+                                          (text, text, False), ("店规能退吗", "能退吗", False),
+                                          ("", text, False), ("店规能退吗", "其他", False)):
+            plan, flags = self.compile(goal("LOGISTICS"), goal("KNOWLEDGE", evidence=policy),
+                                       goal("REFUND_ELIGIBILITY", evidence=personal), text=text)
+            self.assertTrue(plan.needs_faq)
+            self.assertEqual([s.tool for s in plan.steps], ["query_order", "query_logistics"]
+                             + (["refund_preview"] if allowed else []))
+            self.assertEqual(bool(flags["approved"]), allowed)
+            self.assertEqual(bool(flags.get("deferred_question")), not allowed)
+
+    def test_ticket_choice_requires_binding(self):
+        for source, relation in (("self", "new"), ("bound_reply", "unspecified")):
+            _, flags = self.compile(goal("TICKET_CREATE", source=source, matter_relation=relation),
+                                    prior=dict(kind="ticket_matter", action="TICKET_CREATE",
+                                               question_id="scope", reception="QUEUE"))
+            self.assertFalse(flags["approved"])

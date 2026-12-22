@@ -299,7 +299,10 @@ class Conversations:
                            3 if graph_id == 2 and os.getenv("SEMANTIC_AUTHORIZATION_ENABLED") == "true" else 2)
             if semantic_id not in SUPPORTED or semantic_id in GRANT_VERSIONS and (version_id != 2 or graph_id != 2):
                 raise VersionConflict()
-            graph_input = {"semantic_version": semantic_id, "semantic_grants": {}, "schema_version": 2, "messages": Overwrite([*history, HumanMessage(content=message)]),
+            scope = [owner, thread_id, order, values.get("turn_id")]
+            recent = (semantic_id == 5 and all(scope) and values.get("ticket_read_scope") == scope)
+            graph_input = {"ticket_read_scope": scope if recent else [],
+                "semantic_version": semantic_id, "semantic_grants": {}, "schema_version": 2, "messages": Overwrite([*history, HumanMessage(content=message)]),
                 "events": Overwrite([]), "user_id": owner, "order_id": order, "thread_id": thread_id,
                 "turn_id": turn_id, "task_id": task_id, "task_goal": question.get("goal", query) if continuing else query,
                 "graph_version": graph_id, "intent_version": version_id, "turn_intent": {}, "intent_flags": {},

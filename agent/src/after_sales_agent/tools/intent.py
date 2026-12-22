@@ -224,12 +224,14 @@ def ticket_permission(text, prior=None):
     return requested_ticket_kind(text), "QUEUE"
 
 
-def compile_plan(intent, text, *, lookup_only=False, live=False, continuation=None, bound_order=False):
+def compile_plan(intent, text, *, lookup_only=False, live=False, continuation=None, bound_order=False,
+                 recent_ticket_read=False):
     """仅展开经许可目标的注册依赖。拒绝时不留下半个可执行计划。"""
     from .reception import ReceptionIntent
     if isinstance(intent, ReceptionIntent):
         from .reception_plan import compile_reception
         return compile_reception(intent, text, lookup_only=lookup_only, live=live,
+                                 recent_ticket_read=recent_ticket_read,
                                  continuation=continuation, bound_order=bound_order)
     from .actions import ActionIntent
     if isinstance(intent, ActionIntent):

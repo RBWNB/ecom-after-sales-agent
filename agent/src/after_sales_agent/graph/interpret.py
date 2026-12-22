@@ -36,7 +36,7 @@ def build_interpret_node(adapter, store):
         text = _planning_query(state)
         prior = state.get("prior_question")
         events = []
-        updates = dict(semantic_grants={}, read_page={}, events=events, pending_question=None, final_answer="", intent_flags={}, turn_intent={},
+        updates = dict(semantic_grants={}, ticket_read_scope=[], read_page={}, events=events, pending_question=None, final_answer="", intent_flags={}, turn_intent={},
                        required_business_tools=[], business_check_required=False, business_check_status="not_required",
                        business_facts={}, task_plan={}, user_requested_human=False, tool_call_queue=[],
                        planner_adjustments=1, faq_query_required=False, faq_support_status="not_checked",
@@ -45,6 +45,8 @@ def build_interpret_node(adapter, store):
         def finish(answer, kind=None):
             if kind:
                 question = dict(question_id=str(uuid4()), kind=kind, goal=text[:500], prompt=answer)
+                if kind == "ticket_matter":
+                    question.update(action="TICKET_CREATE", ticket_kind="人工协助", reception="QUEUE")
                 updates["pending_question"] = question
                 events.append(_event("clarification_required", **question))
             events.append(_event("assistant_message", content=answer, citations=[]))
@@ -67,6 +69,7 @@ def build_interpret_node(adapter, store):
             summary="已解析本轮语义目标"))
         plan, flags = compile_plan(intent, text, lookup_only=order_lookup_only.get(),
                                    bound_order=bool(state.get("order_id")),
+                                   recent_ticket_read=bool(state.get("ticket_read_scope")),
                                    live=os.getenv("AFTER_SALES_AUTH_MODE") == "sa-token", continuation=prior)
         tools = [step.tool for step in plan.steps]
         if any(name in tools for name in ("refund_preview", "create_ticket")) and any(
@@ -105,6 +108,8 @@ def build_interpret_node(adapter, store):
                         and goal.target == "current_order" and state.get("order_id")
                         and os.getenv("AFTER_SALES_AUTH_MODE") == "sa-token"):
                     return finish("需要我现在为你申请人工接待吗？", "human_authorization")
+            if flags.get("ticket_choice"):
+                return finish(plan.question, "ticket_matter")
             if flags.get("reception_choice"):
                 return finish(plan.question, "complaint_reception")
             return finish(plan.question, "human_authorization" if plan.missing_fields else "clarification")

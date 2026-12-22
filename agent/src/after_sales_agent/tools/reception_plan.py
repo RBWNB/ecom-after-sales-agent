@@ -23,24 +23,56 @@ def complementary(request, refusal):
             and request.depends_on is not None and refusal.depends_on == request.depends_on)
 
 
-def compile_reception(intent, text, *, lookup_only, live, continuation, bound_order):
+def separate_evidence(text, first, second):
+    """两项在本轮各有唯一、非重叠的摘录时才允许同时处理政策和个案。"""
+    a, b = first.strip(), second.strip()
+    if not a or not b or text.count(a) != 1 or text.count(b) != 1:
+        return False
+    return text.index(a) + len(a) <= text.index(b) or text.index(b) + len(b) <= text.index(a)
+
+
+def compile_reception(intent, text, *, lookup_only, live, continuation, bound_order, recent_ticket_read=False):
     prior = continuation or {}
     blocked = validate_goals(intent, text, prior)
     check_conditions(intent.goals, blocked)
     flags = dict(approved={}, blocked=blocked, goal_tools={})
     compile_reads(intent, blocked, flags, bound_order, lookup_only, live)
+    policy = [g for g in intent.goals if g.action == "KNOWLEDGE"]
+    for i, goal in enumerate(intent.goals):
+        if (goal.action == "REFUND_ELIGIBILITY" and str(i) not in blocked
+                and any(not separate_evidence(text, p.evidence, goal.evidence) for p in policy)):
+            blocked[str(i)] = "eligibility_scope_unclear"
     bind_actions(intent, text, flags, prior, live, bound_order, lookup_only, refunds_only=True)
     bind_ticket(intent.goals, flags, text, prior, live, bound_order, lookup_only)
+    # 在展开依赖、签发授权之前移除尚待选择的普通建单，保留独立读取。
+    if (recent_ticket_read and flags.get("ticket_action") == "TICKET_CREATE"
+            and not (prior.get("kind") == "ticket_matter" and prior.get("action") == "TICKET_CREATE")):
+        for index in flags["approved"].pop("create_ticket"):
+            blocked[str(index)] = "ticket_choice_required"
+            flags["goal_tools"].pop(str(index), None)
+        for key in ("ticket_action", "ticket_kind", "reception", "handoff", "matter_relation", "matter_hint"):
+            flags.pop(key, None)
+        flags["ticket_choice"] = True
     plan, flags = merge(intent, text, flags)
-    if flags.get("reception_choice"):
+    prompt = None
+    if flags.get("ticket_choice"):
+        prompt = "要继续处理原工单、另开一张，还是不办理？"
+    elif flags.get("reception_choice"):
+        prompt = CHOICE
+    elif set(blocked.values()) == {"eligibility_scope_unclear"} and not plan.question:
+        prompt = "还需要核对这笔订单的模拟退款资格吗？"
+    if prompt:
         if plan.question:
-            plan.question = CHOICE
+            plan.question = prompt
         else:
-            flags["deferred_question"] = CHOICE
+            flags["deferred_question"] = prompt
     return plan, flags
 
 
 def ticket_error(g, text, prior, live, bound_order, lookup_only):
+    if (prior.get("kind") == "ticket_matter" and prior.get("action") == "TICKET_CREATE"
+            and g.action == "TICKET_CREATE" and g.source != "bound_reply"):
+        return "choice_required"
     if prior.get("kind") == "complaint_reception" and g.kind == "complaint":
         if (not prior.get("question_id") or g.condition != "always" or g.source != "bound_reply"
                 or g.action not in ("COMPLAINT_ONLY", "COMPLAINT_WITH_HANDOFF")):
