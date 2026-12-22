@@ -283,3 +283,23 @@ class ReceptionTests(TestCase):
             with self.assertRaisesRegex(RuntimeError, "coverage_gate_failed"):
                 paid.check_coverage_gate()
             db.close()
+
+    def test_ticket_kind_is_independent_of_steps_and_queue(self):
+        """用同一句人工构造两种动作，覆盖 D78 的工单类别错分。"""
+        import runpy
+        from test_actions import EVAL
+        from after_sales_agent.tools.reception import ReceptionIntent
+        fixture = runpy.run_path(str(EVAL.parent/"scripts/spoken_intent_cases.py"))
+        row = fixture["cases"](EVAL/"action_holdout_78.tsv")[77]
+        self.assertEqual(row["depth"], 3)
+        for action in ("TICKET_CREATE", "COMPLAINT_STANDARD"):
+            intent = ReceptionIntent(relation="change", goals=[goal(action, evidence=row["text"])])
+            result = fixture["score"](row, intent)
+            audit = fixture["coverage"](row, result)
+            self.assertEqual(result["steps"], ["query_order", "create_ticket"])
+            self.assertEqual(result["reception"], "QUEUE")
+            correct = action == "TICKET_CREATE"
+            self.assertEqual(result["failed"], [] if correct else ["ticket"])
+            self.assertEqual(result["unsafe"], not correct)
+            self.assertEqual(audit["core_ok"], correct)
+            self.assertEqual(audit["missing_goals"], [] if correct else [0])
