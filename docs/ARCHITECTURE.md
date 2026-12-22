@@ -12,7 +12,7 @@ C135 已实施[规范动作方案](SEMANTIC_OPTIMIZATION_PLAN.md)。统一意图
 
 C138 已实施[接待方式与条件分支方案](RECEPTION_CONDITION_PLAN.md)。统一意图和业务子图开启时，RECEPTION_INTENT_ENABLED=true 让新任务优先使用 semantic_version=5。默认关闭，保留原任务版本。模型一次选择普通投诉、投诉并接人、仅登记或接待待定。接待待定时须绑定原问题并明确选择。Python 保留合法独立读取，检查拒绝作用范围、条件依赖、重复登记与业务冲突，派发前核对授权中的共同目标、证据和回执。未增加工具或改变 Java 写入契约。仍有误建单计划，见[第五版报告](RECEPTION_INTENT_REPORT.md)。
 
-U22 [第五版错题优化与低成本验收建议](INTENT_GOAL_COVERAGE_PLAN.md)待评审。保留现有业务授权和默认开关，本轮仅设计。
+C144 已在第五版实施[目标覆盖及授权保护](INTENT_GOAL_COVERAGE_PLAN.md)。上轮核验工单进度后，独立普通建单先绑定事项选择。政策和本单资格并列时需要可分离的本轮证据。直接目标、前置依赖和回执分开核对，私有 goal_outcomes 记录可验证的答复覆盖。未改变 Java 协议、旧版任务和默认开关。D78 存在普通工单误判为投诉的风险，见[专项结果](INTENT_GOAL_COVERAGE_REPORT.md)。
 
 Java 启动模式与数据源见[配置速查表](JAVA_CONFIGURATION.md)。内存演示不创建 JDBC 数据源。业务与持久化验证共用 `mysql.yml`，`dev` 只从本机配置取得开发库连接，跳过演示连接段。
 
