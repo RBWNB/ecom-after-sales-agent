@@ -8,7 +8,7 @@ C130 统一入口按本轮最终有效目标编译，口语授权在规划和派
 
 C133 引入独立的 `SEMANTIC_AUTHORIZATION_ENABLED`，默认 false。打开并保留统一意图和业务子图后，新任务使用 semantic_version=3，intent_version 和 graph_version 仍为 2。待答和恢复沿用检查点，关闭开关只影响新任务。模型一次理解请求、否定、来源、对象及条件。Python 校验证据和目标组合，将预检与建单步骤绑定到私有检查点，派发前复核身份、任务、对象、回执及未决操作。模型失败不在同轮降级到旧授权正则。Java 继续控制业务事实和事务，退款提交仍须显式确认。详见[设计](SEMANTIC_AUTHORIZATION_PLAN.md)和[验收记录](SEMANTIC_AUTHORIZATION_REPORT.md)。
 
-U20 [三批回归分析和优化建议](SEMANTIC_OPTIMIZATION_PLAN.md)待评审，当前运行协议与默认开关不变。
+C135 已实施[规范动作方案](SEMANTIC_OPTIMIZATION_PLAN.md)。统一意图和业务子图均开启时，ACTION_INTENT_ENABLED=true 让新任务使用 semantic_version=4，优先于第三版开关。两者默认均关闭，已有任务按检查点恢复。第四版沿用父图和现有工具，模型一次输出动作，Python 映射旧标签、独立编译读取，按动作校验证据、待答及依赖。Java 工单协议仍为 2。已观察到遗漏拒绝接待导致计划排队，禁止将试验结果视为上线通过，见[第四版报告](ACTION_INTENT_REPORT.md)。
 
 Java 启动模式与数据源见[配置速查表](JAVA_CONFIGURATION.md)。内存演示不创建 JDBC 数据源。业务与持久化验证共用 `mysql.yml`，`dev` 只从本机配置取得开发库连接，跳过演示连接段。
 

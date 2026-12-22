@@ -157,6 +157,9 @@ bash scripts/build-knowledge-parser.sh
 # Agent · 8000（默认开启统一意图和业务子图，沿用本机模型配置）
 (cd agent && .venv/bin/python ../scripts/storefront_dev.py agent)
 
+# 第四版规范动作协议仅供隔离验证（默认关闭，已发现错误排队计划）
+(cd agent && ACTION_INTENT_ENABLED=true .venv/bin/python ../scripts/storefront_dev.py agent)
+
 # 试用第三版授权语义（默认关闭，需保持统一意图和业务子图开启）
 (cd agent && SEMANTIC_AUTHORIZATION_ENABLED=true .venv/bin/python ../scripts/storefront_dev.py agent)
 
