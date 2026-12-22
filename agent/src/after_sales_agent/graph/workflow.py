@@ -41,13 +41,14 @@ from .operations import build_operations_nodes
 from .interpret import build_interpret_node
 from .planning import build_planning_nodes
 from .refunds import build_refunds_nodes
-from .responses import build_responses_nodes
+from .responses import append_deferred, build_responses_nodes
 from .state import AgentState
 from .turn import (
     _current_turn_messages,
     _current_turn_tool_results,
     _planning_query,
     deterministic_answer,
+    goal_outcomes,
 )
 
 
@@ -102,7 +103,12 @@ def build_graph(
                 # original Java receipts as well as this node's new messages.
                 effective["messages"] = [*state.get("messages", []), *delta.get("messages", [])] if isinstance(delta.get("messages", []), list) else state.get("messages", [])
                 summary = deterministic_answer(effective) if _current_turn_tool_results(effective["messages"]) else ""
-                return await guard_policy_answer(effective, delta, getattr(retriever, "revalidate", None), summary)
+                result = await guard_policy_answer(effective, delta, getattr(retriever, "revalidate", None), summary)
+                if effective.get("semantic_version") == 5 and result.get("final_answer"):
+                    if name == "agent":
+                        result = append_deferred(state, result)
+                    result["goal_outcomes"] = goal_outcomes(effective, result)
+                return result
 
         return run
 

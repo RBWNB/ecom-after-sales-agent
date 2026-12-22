@@ -36,7 +36,7 @@ def build_interpret_node(adapter, store):
         text = _planning_query(state)
         prior = state.get("prior_question")
         events = []
-        updates = dict(semantic_grants={}, ticket_read_scope=[], read_page={}, events=events, pending_question=None, final_answer="", intent_flags={}, turn_intent={},
+        updates = dict(goal_outcomes=[], semantic_grants={}, ticket_read_scope=[], read_page={}, events=events, pending_question=None, final_answer="", intent_flags={}, turn_intent={},
                        required_business_tools=[], business_check_required=False, business_check_status="not_required",
                        business_facts={}, task_plan={}, user_requested_human=False, tool_call_queue=[],
                        planner_adjustments=1, faq_query_required=False, faq_support_status="not_checked",

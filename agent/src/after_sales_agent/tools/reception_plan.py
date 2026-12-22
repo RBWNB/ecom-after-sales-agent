@@ -31,6 +31,20 @@ def separate_evidence(text, first, second):
     return text.index(a) + len(a) <= text.index(b) or text.index(b) + len(b) <= text.index(a)
 
 
+def goal_routes(goals, flags):
+    """只从直接目标取路由，注册表补出的依赖不能证明覆盖。"""
+    special = {"KNOWLEDGE": "faq", "REFUND_RECEIPT": "receipt", "HANDOFF_GUIDE": "guide",
+               "COMPLAINT_GUIDE": "guide", "GENERAL": "general"}
+    for i, goal in enumerate(goals):
+        key = str(i)
+        if key in flags["blocked"]:
+            yield "clarify"
+        elif key in flags["goal_tools"]:
+            yield flags["goal_tools"][key]
+        else:
+            yield special.get(goal.action, goal.act)
+
+
 def compile_reception(intent, text, *, lookup_only, live, continuation, bound_order, recent_ticket_read=False):
     prior = continuation or {}
     blocked = validate_goals(intent, text, prior)
@@ -53,7 +67,10 @@ def compile_reception(intent, text, *, lookup_only, live, continuation, bound_or
         for key in ("ticket_action", "ticket_kind", "reception", "handoff", "matter_relation", "matter_hint"):
             flags.pop(key, None)
         flags["ticket_choice"] = True
+    routes = list(goal_routes(intent.goals, flags))
     plan, flags = merge(intent, text, flags)
+    flags["goal_routes"] = ["clarify" if str(i) in flags["blocked"] else route
+                            for i, route in enumerate(routes)]
     prompt = None
     if flags.get("ticket_choice"):
         prompt = "要继续处理原工单、另开一张，还是不办理？"
@@ -61,6 +78,13 @@ def compile_reception(intent, text, *, lookup_only, live, continuation, bound_or
         prompt = CHOICE
     elif set(blocked.values()) == {"eligibility_scope_unclear"} and not plan.question:
         prompt = "还需要核对这笔订单的模拟退款资格吗？"
+    elif blocked and not flags.get("ask_on_failure") and "step_budget" not in blocked.values():
+        labels = {"ORDER": "订单信息", "REFUND_STATUS": "退款进度", "TICKET_STATUS": "工单进度",
+                  "HANDOFF_NOW": "人工接待", "TICKET_CREATE": "工单办理",
+                  "REFUND_ELIGIBILITY": "退款资格", "REFUND_APPLY": "退款申请"}
+        unresolved = list(dict.fromkeys(labels.get(intent.goals[int(i)].action) for i in blocked))
+        if all(unresolved):
+            prompt = "请补充说明" + "、".join(unresolved) + "对应的具体事项和对象。"
     if prompt:
         if plan.question:
             plan.question = prompt

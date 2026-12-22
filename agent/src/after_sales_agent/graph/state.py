@@ -18,6 +18,7 @@ class AgentState(TypedDict, total=False):
     semantic_grants: dict[str, Any]
     intent_version: int
     turn_intent: dict[str, Any]
+    goal_outcomes: list[dict[str, Any]]  # 私有逐目标核验，未知答复覆盖保留空值。
     intent_flags: dict[str, Any]
     prior_question: dict[str, Any] | None
     schema_version: int

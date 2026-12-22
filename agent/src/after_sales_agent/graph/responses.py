@@ -266,20 +266,27 @@ def build_responses_nodes(adapter):
 
     async def respond(state):
         result = await agent_node(state)
-        prompt = state.get("intent_flags", {}).get("deferred_question")
-        if (prompt and result.get("final_answer") and not result.get("tool_call_queue")
-                and not result.get("pending_question") and not state.get("pending_approval")
-                and result.get("task_status") != "WRITE_OUTCOME_UNKNOWN"):
-            kind = "complaint_reception" if state["intent_flags"].get("reception_choice") else "clarification"
-            question = dict(kind=kind, prompt=prompt, question_id=str(uuid.uuid4()),
-                            goal=_planning_query(state)[:500])
-            if state["intent_flags"].get("ticket_choice"):
-                question.update(kind="ticket_matter", action="TICKET_CREATE", ticket_kind="人工协助", reception="QUEUE")
-            result.update(pending_question=question, task_status="WAITING_USER",
-                          final_answer=result["final_answer"] + "\n" + prompt)
-            result["messages"].append(AIMessage(content=prompt))
-            result["events"].extend([_event("clarification_required", **question),
-                                     _event("assistant_message", content=prompt, citations=[])])
-        return result
+        if state.get("semantic_version") == 5:
+            return result
+        return append_deferred(state, result)
 
     return store_chat_node, respond
+
+
+def append_deferred(state, result):
+    """第五版在发布核验后附加服务端问题，防止工单回执覆盖追问。"""
+    prompt = state.get("intent_flags", {}).get("deferred_question")
+    if (prompt and result.get("final_answer") and not result.get("tool_call_queue")
+            and not result.get("pending_question") and not state.get("pending_approval")
+            and result.get("task_status") != "WRITE_OUTCOME_UNKNOWN"):
+        kind = "complaint_reception" if state["intent_flags"].get("reception_choice") else "clarification"
+        question = dict(kind=kind, prompt=prompt, question_id=str(uuid.uuid4()),
+                        goal=_planning_query(state)[:500])
+        if state["intent_flags"].get("ticket_choice"):
+            question.update(kind="ticket_matter", action="TICKET_CREATE", ticket_kind="人工协助", reception="QUEUE")
+        result.update(pending_question=question, task_status="WAITING_USER",
+                      final_answer=result["final_answer"] + "\n" + prompt)
+        result["messages"].append(AIMessage(content=prompt))
+        result["events"].extend([_event("clarification_required", **question),
+                                 _event("assistant_message", content=prompt, citations=[])])
+    return result

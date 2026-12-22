@@ -345,6 +345,38 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
             # same 没有本会话 Java 候选时只能再询问，不能创建。
             self.assertEqual(self.java.count("/tickets"), before + int(mode == "new"))
 
+    @patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",
+                RECEPTION_INTENT_ENABLED="true", AFTER_SALES_AUTH_MODE="sa-token")
+    async def test_direct_order_and_handoff_coverage(self):
+        from unittest.mock import AsyncMock
+        from after_sales_agent.tools.reception import ReceptionIntent
+        from test_actions import goal
+        for target in ("current_order", "other"):
+            thread = await self.create()
+            text = "先不投诉，看看我付了多少，再接真人"
+            intent = ReceptionIntent(relation="change", goals=[
+                goal("COMPLAINT_DECLINE", evidence=text), goal("ORDER", evidence=text, target=target),
+                goal("HANDOFF_NOW", evidence=text)])
+            with patch.object(MockModelAdapter, "plan", new_callable=AsyncMock, return_value=intent), patch(
+                    "after_sales_agent.services.handoffs.HandoffClient.request", new_callable=AsyncMock,
+                    return_value={"status": "WAITING"}):
+                await self.chat(thread, text)
+            state = (await self.graph.aget_state(self.service.config(thread))).values
+            self.assertEqual([s["tool"] for s in state["task_plan"]["steps"]], ["query_order", "create_ticket"])
+            direct = target == "current_order"
+            self.assertEqual("实付金额 ¥199.00" in state["final_answer"], direct)
+            self.assertIn("正在排队", state["final_answer"])
+            self.assertEqual(bool(state["pending_question"]), not direct)
+            order, ticket = state["goal_outcomes"][1:]
+            self.assertEqual(order["route"], "query_order" if direct else "clarify")
+            self.assertEqual(order["receipt"], "verified" if direct else None)
+            self.assertTrue(order["answered"] and ticket["answered"])
+            if not direct:
+                self.assertIn("订单信息", state["final_answer"])
+            self.assertNotIn("goal_outcomes", str(await self.detail(thread)))
+        self.assertEqual(self.java.count("/orders/query"), 2)
+        self.assertEqual(self.java.count("/tickets"), 2)
+
     async def test_semantic_checkpoint_scope_and_rollback(self):
         thread = await self.create()
         with patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",

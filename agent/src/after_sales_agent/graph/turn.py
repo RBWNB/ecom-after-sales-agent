@@ -187,18 +187,77 @@ def _unselected_ticket_question(query: str, state: AgentState, operations) -> st
     return prompt
 
 
+def goal_outcomes(state, result):
+    """把直接步骤与核验过的本轮业务回执、最终摘要分别对照。无可靠证据时不推断成功。"""
+    flags = state.get("intent_flags", {})
+    facts = state.get("business_facts", {})
+    answer = result["final_answer"]
+    records = []
+    for i, route in enumerate(flags.get("goal_routes", [])):
+        record = dict(index=i, route=route, receipt=None, answered=None)
+        records.append(record)
+        if route == "clarify":
+            record["answered"] = bool(result.get("pending_question"))
+        elif route == "guide":
+            record["answered"] = bool(flags.get("reply") and flags["reply"] in answer)
+        elif route == "faq":
+            record["receipt"] = result.get("faq_support_status", state.get("faq_support_status"))
+        elif route in flags.get("goal_tools", {}).values():
+            fact = facts.get(route, {})
+            if route == "create_ticket" and flags.get("depends_on") and facts.get("query_logistics", {}).get("ok"):
+                record["receipt"] = "not_triggered"
+                continue
+            ok = fact.get("ok") is True and not fact.get("outcome_unknown")
+            if route == "query_order":
+                ok = ok and bool(verified_payment(state, fact))
+            if route == "create_ticket":
+                ok = ok and has_current_ticket_receipt(state)
+            record["receipt"] = "verified" if ok else "unverified"
+            record["answered"] = False
+            if ok:
+                summary = verified_payment(state, fact) if route == "query_order" else _result_summary(route, fact)
+                record["answered"] = bool(summary and summary in answer)
+    return records
+
+
+def verified_payment(state, order):
+    """只认可绑定订单的已核验实付字段。"""
+    amount = order.get("paid_amount")
+    if (not state.get("order_id") or order.get("order_id") != state["order_id"]
+            or order.get("ok") is not True or order.get("outcome_unknown")
+            or type(amount) not in (int, float) or not Decimal(str(amount)).is_finite()):
+        return ""
+    return f"实付金额 ¥{Decimal(str(amount)):.2f}"
+
+
 def deterministic_answer(state: AgentState) -> str:
     facts = _current_turn_tool_results(state.get("messages", []))
     if any(item.get("outcome_unknown") for item in facts.values()):
         return "该操作结果尚未确认，需要核查；不会自动重复提交。"
+    routes = state.get("intent_flags", {}).get("goal_routes", [])
+    if state.get("semantic_version") == 5 and routes and "query_order" in facts and "create_ticket" in facts:
+        direct = "query_order" in routes
+        order = state.get("business_facts", {}).get("query_order", {})
+        if not direct:
+            # 仅用于建单核验时，不把前置订单读取当成实付查询答复。
+            facts.pop("query_order")
+        elif not verified_payment(state, order):
+            facts["query_order"] = {"ok": False, "message": "未能核实本单实付金额。"}
+        else:
+            facts["query_order"] = order
     if has_current_ticket_receipt(state):
         failed_labels = {"query_order": "订单核验未能完成", "query_logistics": "物流核验未能完成",
                          "refund_preview": "退款核验未能完成"}
         separator = "\n" if facts.get("submit_refund", {}).get("ok") else "；"
-        return separator.join(
-            f"{failed_labels[name]}：{_result_summary(name, item)}"
-            if name in failed_labels and not item.get("ok", True) else _result_summary(name, item)
-            for name, item in facts.items())
+        lines = []
+        for name, item in facts.items():
+            if name in failed_labels and not item.get("ok", True):
+                lines.append(f"{failed_labels[name]}：{_result_summary(name, item)}")
+            elif name == "query_order" and routes and state.get("semantic_version") == 5:
+                lines.append(verified_payment(state, item))
+            else:
+                lines.append(_result_summary(name, item))
+        return separator.join(lines)
     for name in ("submit_refund", "cancel_refund"):
         if name in facts:
             from after_sales_agent.tools.tool_registry import READ_NAMES

@@ -232,3 +232,14 @@ class ReceptionTests(TestCase):
             self.assertFalse(flags["approved"])
             self.assertEqual([s.tool for s in plan.steps], ["query_order"])
             self.assertTrue(flags["deferred_question"])
+
+    def test_payment_requires_a_matching_receipt_and_answer(self):
+        from after_sales_agent.graph.turn import goal_outcomes
+        state = dict(order_id="o", intent_flags=dict(goal_routes=["query_order"], goal_tools={"0": "query_order"}))
+        order = dict(order_id="o", paid_amount=12.5, ok=True)
+        for changes in (dict(order_id="other"), dict(paid_amount=None), dict(outcome_unknown=True), dict(ok=False), {}):
+            state["business_facts"] = {"query_order": {**order, **changes}}
+            for answer in ("已接待", "实付金额 ¥12.50"):
+                result, = goal_outcomes(state, dict(final_answer=answer))
+                self.assertEqual(result["receipt"] == "verified", not changes)
+                self.assertEqual(result["answered"], not changes and answer.startswith("实付"))
