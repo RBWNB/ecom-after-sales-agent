@@ -276,23 +276,26 @@ async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False):
         print(db.execute("select count(*),sum(correct),sum(input),sum(output),sum(input*100+output*300) from calls").fetchone())
 
 
-def stopped_parent():
-    """只读核对 C136 断点。第六笔未知用量始终占用完整预留。"""
-    parent = WORK / (WORK / "actions-c-c136.batch").read_text().strip()
+def stopped_parent(*, reception=False):
+    """只读核对指定断点。最后一笔未知用量占用完整预留。"""
+    if reception:
+        marker, expected, count = "reception-e-c139.batch", "f9257f1f-5349-446c-9b73-ace41fd8677a", 1
+    else:
+        marker, expected, count = "actions-c-c136.batch", "961d27f9-a7af-479a-8e4b-62902ef1f4e1", 6
+    parent = WORK / (WORK / marker).read_text().strip()
     target(parent)
-    require(parent.name == "961d27f9-a7af-479a-8e4b-62902ef1f4e1" and
-            not (parent / "reconciled").exists(), "unexpected_parent")
+    require(parent.name == expected and not (parent / "reconciled").exists(), "unexpected_parent")
     with sqlite3.connect(f"file:{parent}/usage.sqlite?mode=ro", uri=True) as history:
         rows = history.execute("select id,sample,verified,input,output,reserved from calls order by rowid").fetchall()
-    require(len(rows) == 6 and all(row[-1] == RESERVE for row in rows)
-            and all(r[1:3] == (i, 1) and r[3] and r[4] for i, r in enumerate(rows[:5], 1))
+    require(len(rows) == count and all(row[-1] == RESERVE for row in rows)
+            and all(r[1:3] == (i, 1) and r[3] and r[4] for i, r in enumerate(rows[:-1], 1))
             and rows[-1][1:5] == (None, None, None, None), "unexpected_usage")
     return parent, rows
 
 
-def check_original_logs():
+def check_original_logs(*, reception=False):
     """恢复原隔离实例仅作 SELECT，逐笔对照原调用和实际 Token。"""
-    parent, rows = stopped_parent()
+    parent, rows = stopped_parent(reception=reception)
     container, database = target(parent)
     info = json.loads((parent / "target.json").read_text())
     require(docker("inspect", "--format", "{{.Id}} {{.State.Running}}", container)
@@ -307,10 +310,10 @@ def check_original_logs():
             return False
         wait_until(ready, "parent evidence", 80, [])
         actual = mysql(container, database, "select call_id,status,input_tokens,output_tokens,model_name from ai_llm_call_log")
-        expected = {f"{cid}\tSUCCESS\t{a}\t{b}\t{MODEL}" for cid, _, _, a, b, _ in rows[:5]}
+        expected = {f"{cid}\tSUCCESS\t{a}\t{b}\t{MODEL}" for cid, _, _, a, b, _ in rows[:-1]}
         expected.add(f"{rows[-1][0]}\tFAILED\tNULL\tNULL\t{MODEL}")
-        require(len(actual.splitlines()) == 6 and set(actual.splitlines()) == expected, "parent_log_mismatch")
-        print("parent_verified", 5, "failed_unknown", 1, flush=True)
+        require(len(actual.splitlines()) == len(rows) and set(actual.splitlines()) == expected, "parent_log_mismatch")
+        print("parent_verified", len(rows) - 1, "failed_unknown", 1, flush=True)
     finally:
         docker("stop", container)
 
@@ -320,7 +323,8 @@ def main():
     parser.add_argument("--authorized-batch", required=True, choices=["20261221-default", "20261221-spoken",
                         "spoken-regression", "spoken-fresh", "semantic-a", "semantic-b", "semantic-c",
                         "actions-a", "actions-b", "actions-c", "actions-c-resume", "actions-d",
-                        "reception-a", "reception-b", "reception-c", "reception-d", "reception-e"])
+                        "reception-a", "reception-b", "reception-c", "reception-d", "reception-e",
+                        "reception-e-resume"])
     args = parser.parse_args()
     spoken = None
     batch = args.authorized_batch
@@ -357,6 +361,12 @@ def main():
                 marker = WORK / "actions-c-resume-c137.batch"
                 check_original_logs()
             active = "actions-c" if resume else batch
+            if batch == "reception-e-resume":
+                # C140 单独子段，从第一题重新验证，原失败预留不归还。
+                marker = WORK / "reception-e-resume-c140.batch"
+                require(79 * RESERVE <= 101_200_000 and 391 * RESERVE <= 501_000_000, "combined_limit")
+                check_original_logs(reception=True)
+                active = "reception-e"
             source = sources[active]
             for previous in sources:
                 if previous == active:
