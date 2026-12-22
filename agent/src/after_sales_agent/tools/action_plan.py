@@ -140,7 +140,7 @@ def authorization_error(g, text, prior, live, bound_order, lookup_only):
     return None
 
 
-def bind_actions(intent, text, flags, prior, live, bound_order, lookup_only):
+def bind_actions(intent, text, flags, prior, live, bound_order, lookup_only, *, refunds_only=False):
     """单独核验写入范围；同类冲突、否定及错误依赖不可签发许可。"""
     goals = intent.goals
     blocked, tools = flags["blocked"], flags["goal_tools"]
@@ -156,6 +156,8 @@ def bind_actions(intent, text, flags, prior, live, bound_order, lookup_only):
             continue
         error = authorization_error(g, text, prior, live, bound_order, lookup_only)
         ticket = g.kind != "refund"
+        if ticket and refunds_only:
+            continue
         name = "create_ticket" if ticket else "refund_preview"
         group = {"ticket", "complaint", "handoff"} if ticket else {"refund"}
         if any(j != i and other.kind in group and (other.act in ("request", "unclear")

@@ -1,5 +1,6 @@
 """本轮消息、操作身份、业务回执与回答摘要。"""
 from __future__ import annotations
+from after_sales_agent.tools.protocols import GRANT_VERSIONS
 
 import json
 from decimal import Decimal
@@ -75,7 +76,7 @@ def _ticket_summary(state: AgentState, order_id: str | None) -> dict[str, Any]:
         ),
         "售后问题需要人工跟进",
     )
-    semantic = state.get("semantic_version") in (3, 4)
+    semantic = state.get("semantic_version") in GRANT_VERSIONS
     if (state.get("intent_flags", {}).get("matter_relation") == "new" if semantic else names_new_matter(user_request)):
         refund, submitted_refund = {}, {}
     if ((any(g.get("source") == "bound_reply" for g in state["turn_intent"]["goals"])

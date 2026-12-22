@@ -1,4 +1,5 @@
 """统一顾客自然语言入口，模型理解与实际派发分离。"""
+from after_sales_agent.tools.protocols import GRANT_VERSIONS
 import json
 import os
 from uuid import uuid4
@@ -21,7 +22,7 @@ async def understand(adapter, messages, summary=None, question=None, semantic_ve
     from after_sales_agent.tools.actions import ActionIntent
     from after_sales_agent.tools.reception import ReceptionIntent
     schema = {2: TurnIntent, 3: SemanticIntent, 4: ActionIntent, 5: ReceptionIntent}[semantic_version]
-    if semantic_version in (3, 4, 5):
+    if semantic_version in GRANT_VERSIONS:
         context[0].content += " 已绑定订单" if bound_order else " 未绑定订单"
     token = intent_protocol.set(semantic_version)
     try:
@@ -82,7 +83,7 @@ def build_interpret_node(adapter, store):
             from after_sales_agent.tools.execution import operation_id_for
             for step in updates["task_plan"]["steps"]:
                 step["step_id"] = operation_id_for(state, step["tool"])
-        if state.get("semantic_version") in (3, 4) and flags.get("approved"):
+        if state.get("semantic_version") in GRANT_VERSIONS and flags.get("approved"):
             from after_sales_agent.tools.grants import issue
             updates["planning_query"] = text
             updates["semantic_grants"] = issue({**state, **updates}, intent)
@@ -104,6 +105,8 @@ def build_interpret_node(adapter, store):
                         and goal.target == "current_order" and state.get("order_id")
                         and os.getenv("AFTER_SALES_AUTH_MODE") == "sa-token"):
                     return finish("需要我现在为你申请人工接待吗？", "human_authorization")
+            if flags.get("reception_choice"):
+                return finish(plan.question, "complaint_reception")
             return finish(plan.question, "human_authorization" if plan.missing_fields else "clarification")
         if flags.get("receipt"):
             saved = await store.list_operations(state["thread_id"]) if store else state.get("private_operations", {}).values()

@@ -151,6 +151,7 @@ def run_agent():
         AFTER_SALES_INTERNAL_TOKEN=settings()["internal_token"],
         AGENT_MODEL_PROVIDER=model_provider,
         DOMAIN_SUBGRAPHS_ENABLED=os.getenv("DOMAIN_SUBGRAPHS_ENABLED", "true"),
+        RECEPTION_INTENT_ENABLED=os.getenv("RECEPTION_INTENT_ENABLED", "false"),
         ACTION_INTENT_ENABLED=os.getenv("ACTION_INTENT_ENABLED", "false"),
         SEMANTIC_AUTHORIZATION_ENABLED=os.getenv("SEMANTIC_AUTHORIZATION_ENABLED", "false"),
         UNIFIED_INTENT_ENABLED=os.getenv("UNIFIED_INTENT_ENABLED", "true"),

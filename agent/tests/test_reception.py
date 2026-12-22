@@ -51,3 +51,46 @@ class ReceptionTests(TestCase):
         for ref in (-1, 1, 2):
             with self.assertRaises(ValidationError):
                 self.compile(goal("LOGISTICS"), goal("HANDOFF_NOW", condition="lookup_failed", depends_on=ref))
+
+    def test_reception_and_conflicts(self):
+        for action, expected in (("COMPLAINT_STANDARD", "QUEUE"), ("COMPLAINT_WITH_HANDOFF", "QUEUE"),
+                                 ("COMPLAINT_ONLY", "REGISTER_ONLY")):
+            plan, f = self.compile(goal(action))
+            self.assertEqual(f["reception"], expected)
+            self.assertEqual([s.tool for s in plan.steps], ["query_order", "create_ticket"])
+        _, f = self.compile(goal("COMPLAINT_DECLINE"), goal("HANDOFF_NOW"))
+        self.assertEqual((f["ticket_kind"], f["reception"]), ("人工协助", "QUEUE"))
+        plan, f = self.compile(goal("TICKET_CREATE"), goal("ORDER_ITEMS"), goal("COMPLAINT_ONLY"))
+        self.assertEqual(f["approved"]["create_ticket"], [2, 0])
+        self.assertEqual([s.tool for s in plan.steps], ["query_order", "query_order_items", "create_ticket"])
+        self.assertEqual(f["reception"], "REGISTER_ONLY")
+        for pair in [(goal("TICKET_CREATE", matter_relation="new"), goal("COMPLAINT_ONLY")),
+                     (goal("HANDOFF_NOW"), goal("COMPLAINT_ONLY")),
+                     (goal("TICKET_DECLINE"), goal("HANDOFF_NOW")),
+                     (goal("COMPLAINT_STANDARD"), goal("HANDOFF_DECLINE")),
+                     (goal("COMPLAINT_ONLY", target="other"), goal("ORDER"))]:
+            _, flags = self.compile(*pair)
+            self.assertFalse(flags["approved"])
+
+    def test_complementary(self):
+        yes = goal("HANDOFF_NOW", condition="lookup_failed", depends_on=0)
+        for branch in ("always", "lookup_failed", "lookup_succeeded"):
+            no = goal("HANDOFF_DECLINE", condition=branch, depends_on=None if branch == "always" else 0)
+            _, f = self.compile(goal("LOGISTICS"), yes, no)
+            if branch == "lookup_succeeded":
+                self.assertEqual(f["approved"]["create_ticket"], [1, 2])
+            else:
+                self.assertFalse(f["approved"])
+
+    def test_scoped_choice(self):
+        plan, f = self.compile(goal("COMPLAINT_RECEPTION_UNCLEAR"))
+        self.assertTrue(plan.question and f["reception_choice"])
+        prior = dict(kind="complaint_reception", question_id="id")
+        for name in ("COMPLAINT_STANDARD", "HANDOFF_NOW", "COMPLAINT_ONLY", "COMPLAINT_WITH_HANDOFF"):
+            _, f = self.compile(goal(name, source="bound_reply"), prior=prior)
+            self.assertEqual(bool(f["approved"]), name in ("COMPLAINT_ONLY", "COMPLAINT_WITH_HANDOFF"))
+        previous = dict(kind="ticket_matter", action="COMPLAINT_ONLY", question_id="matter", reception="REGISTER_ONLY")
+        _, f = self.compile(goal("COMPLAINT_STANDARD", matter_relation="same"), prior=previous)
+        self.assertFalse(f["approved"])
+        _, f = self.compile(goal("COMPLAINT_ONLY", source="bound_reply", matter_relation="new"), prior=previous)
+        self.assertEqual(f["reception"], "REGISTER_ONLY")

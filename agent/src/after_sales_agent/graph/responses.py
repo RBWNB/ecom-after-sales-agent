@@ -270,7 +270,8 @@ def build_responses_nodes(adapter):
         if (prompt and result.get("final_answer") and not result.get("tool_call_queue")
                 and not result.get("pending_question") and not state.get("pending_approval")
                 and result.get("task_status") != "WRITE_OUTCOME_UNKNOWN"):
-            question = dict(kind="clarification", prompt=prompt, question_id=str(uuid.uuid4()),
+            kind = "complaint_reception" if state["intent_flags"].get("reception_choice") else "clarification"
+            question = dict(kind=kind, prompt=prompt, question_id=str(uuid.uuid4()),
                             goal=_planning_query(state)[:500])
             result.update(pending_question=question, task_status="WAITING_USER",
                           final_answer=result["final_answer"] + "\n" + prompt)

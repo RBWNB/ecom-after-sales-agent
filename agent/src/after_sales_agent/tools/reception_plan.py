@@ -1,5 +1,6 @@
 """第五版只合并兼容的业务效果，拒绝不能推导出其他分支获准。"""
-from .action_plan import validate_goals, compile_reads, merge
+from .action_plan import validate_goals, compile_reads, merge, bind_actions, authorization_error
+from .reception import COMPLAINTS, CHOICE
 
 
 def check_conditions(goals, blocked):
@@ -28,7 +29,112 @@ def compile_reception(intent, text, *, lookup_only, live, continuation, bound_or
     check_conditions(intent.goals, blocked)
     flags = dict(approved={}, blocked=blocked, goal_tools={})
     compile_reads(intent, blocked, flags, bound_order, lookup_only, live)
-    for i, g in enumerate(intent.goals):
-        if g.act == "request" or g.action == "REFUND_ELIGIBILITY":
-            blocked.setdefault(str(i), "authorization_required")
-    return merge(intent, text, flags)
+    bind_actions(intent, text, flags, prior, live, bound_order, lookup_only, refunds_only=True)
+    bind_ticket(intent.goals, flags, text, prior, live, bound_order, lookup_only)
+    plan, flags = merge(intent, text, flags)
+    if flags.get("reception_choice"):
+        if plan.question:
+            plan.question = CHOICE
+        else:
+            flags["deferred_question"] = CHOICE
+    return plan, flags
+
+
+def ticket_error(g, text, prior, live, bound_order, lookup_only):
+    if prior.get("kind") == "complaint_reception" and g.kind == "complaint":
+        if (not prior.get("question_id") or g.condition != "always" or g.source != "bound_reply"
+                or g.action not in ("COMPLAINT_ONLY", "COMPLAINT_WITH_HANDOFF")):
+            return "choice_required"
+        # 只在已绑定的接待方式追问中接受明示选项，仍须通过原文和对象校验。
+        return authorization_error(g.model_copy(update={"source": "self"}), text, {}, live, bound_order, lookup_only)
+    if prior.get("kind") == "ticket_matter" and prior.get("reception") == "REGISTER_ONLY":
+        if g.action != "COMPLAINT_ONLY":
+            return "reception_conflict"
+    return authorization_error(g, text, prior, live, bound_order, lookup_only)
+
+
+def same_registration(first, second):
+    """仅合并同一证据、同一对象、未要求另开的登记动作。"""
+    return (first.source == second.source == "self" and first.evidence == second.evidence
+            and first.target == second.target and first.target_hint == second.target_hint
+            and first.matter_relation == second.matter_relation == "unspecified"
+            and first.condition == second.condition == "always")
+
+
+def bind_ticket(goals, flags, text, prior, live, bound_order, lookup_only):
+    blocked, tools = flags["blocked"], flags["goal_tools"]
+    writes = [i for i,g in enumerate(goals) if g.act == "request" and g.kind != "refund"]
+    actions = {g.action for g in goals}
+    unsure = [g for g in goals if g.action == "COMPLAINT_RECEPTION_UNCLEAR"]
+    if (len(unsure) == 1 and not writes and not lookup_only and live and bound_order
+            and unsure[0].source == "self" and unsure[0].condition == "always"
+            and unsure[0].target == "current_order" and unsure[0].depends_on is None
+            and unsure[0].matter_relation == "unspecified"
+            and not actions.intersection({"HANDOFF_DECLINE", "COMPLAINT_DECLINE", "TICKET_DECLINE"})
+            and not authorization_error(unsure[0], text, prior, live, bound_order, lookup_only)):
+        flags["reception_choice"] = True
+    if not writes:
+        return
+
+    def reject(code):
+        for j in writes:
+            blocked.setdefault(str(j), code)
+
+    for j in writes:
+        g = goals[j]
+        if g.source == "bound_reply" and prior.get("kind") == "complaint_reception":
+            if blocked.get(str(j)) == "unbound_reply":
+                del blocked[str(j)]
+        reason = blocked.get(str(j)) or ticket_error(g, text, prior, live, bound_order, lookup_only)
+        if reason:
+            if (reason in ("evidence_missing", "evidence_mismatch") and len(writes) == 1
+                    and g.condition == "lookup_failed" and tools.get(str(g.depends_on)) == "query_logistics"
+                    and actions <= {"ORDER", "LOGISTICS", "HANDOFF_NOW"} and live and g.source == "self"
+                    and g.target == "current_order"):
+                flags["ask_on_failure"] = True
+            blocked[str(j)] = reason
+            return reject("related_action_blocked")
+
+    # 工单只有一个写键。先选择业务目的，再决定是否允许共用。
+    index = next((j for j in writes if goals[j].action in COMPLAINTS), writes[0])
+    request = goals[index]
+    complaint = request.action in COMPLAINTS
+    if len(writes) > 1:
+        if not complaint or len(writes) != 2:
+            return reject("multiple_writes")
+        second = goals[next(j for j in writes if j != index)]
+        if (second.action not in ("TICKET_CREATE", "HANDOFF_NOW") or not same_registration(request, second)
+                or second.action == "HANDOFF_NOW" and request.action == "COMPLAINT_ONLY"):
+            return reject("matter_conflict")
+
+    if (unsure or "TICKET_DECLINE" in actions or "HANDOFF_UNCLEAR" in actions
+            or complaint and actions.intersection({"COMPLAINT_DECLINE", "COMPLAINT_GUIDE"})
+            or not complaint and "HANDOFF_GUIDE" in actions):
+        return reject("action_conflict")
+    if request.condition == "lookup_failed":
+        if tools.get(str(request.depends_on)) != "query_logistics":
+            return reject("dependency_blocked")
+    contributors = [index] + [j for j in writes if j != index]
+    for j, refusal in enumerate(goals):
+        if refusal.action != "HANDOFF_DECLINE":
+            continue
+        if (str(j) in blocked or refusal.source != "self" or refusal.target != "current_order"
+                or not refusal.evidence.strip() or refusal.evidence not in text):
+            return reject("decline_scope")
+        if not (request.action == "COMPLAINT_ONLY" and refusal.condition == "always"
+                or complementary(request, refusal)):
+            return reject("reception_conflict")
+        contributors.append(j)
+
+    reception = COMPLAINTS[request.action] if complaint else "QUEUE"
+    if (request.source == "bound_reply" and prior.get("kind") == "ticket_matter"
+            and prior.get("reception") != reception):
+        return reject("reception_conflict")
+    flags.update(ticket_kind="投诉" if complaint else "人工协助", reception=reception, live=live,
+                 handoff=request.action == "HANDOFF_NOW", matter_relation=request.matter_relation,
+                 matter_hint=request.target_hint, ticket_action=request.action)
+    if request.condition == "lookup_failed":
+        flags.update(depends_on="query_logistics", dependency_index=request.depends_on)
+    flags["approved"]["create_ticket"] = contributors
+    for j in writes:
+        tools[str(j)] = "create_ticket"

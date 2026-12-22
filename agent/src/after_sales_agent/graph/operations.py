@@ -1,5 +1,6 @@
 """业务前置核验与工具执行。"""
 from __future__ import annotations
+from after_sales_agent.tools.protocols import GRANT_VERSIONS
 
 import json
 import os
@@ -253,7 +254,7 @@ def build_operations_nodes(call_java, session_store):
                 current_text = next((str(item.content) for item in reversed(state.get("messages", []))
                                      if isinstance(item, HumanMessage)), "")
                 context = {"ok": True, "matters": []}
-                semantic = state.get("semantic_version") in (3, 4)
+                semantic = state.get("semantic_version") in GRANT_VERSIONS
                 if ticket_kind and ((has_previous or flags["matter_relation"] == "same")
                                     if semantic else needs_context(current_text, has_previous)):
                     context, execution_updates, context_timing = await traced_execute(
@@ -284,7 +285,9 @@ def build_operations_nodes(call_java, session_store):
                                 thread_id=state["thread_id"], has_previous=False)
                     if selection is None:
                         question = {"question_id": str(uuid.uuid4()), "prompt": prompt,
-                                    "goal": _planning_query(state), "kind": "ticket_matter",
+                                    "goal": (state.get("task_goal") if state.get("semantic_version") == 5
+                                             and (state.get("prior_question") or {}).get("kind") == "complaint_reception"
+                                             else _planning_query(state)), "kind": "ticket_matter",
                                     "ticket_kind": ticket_kind}
                         if unified:
                             question["reception"] = flags["reception"]
@@ -327,7 +330,7 @@ def build_operations_nodes(call_java, session_store):
                     REGISTRY.get(name), args, state=state, call=call_java, store=session_store)
 
         if name in READ_NAMES and result.get("ok"):
-            if state.get("semantic_version") in (3, 4):
+            if state.get("semantic_version") in GRANT_VERSIONS:
                 from .ticket_matters import resolve_read
                 result = resolve_read(name, result, state["intent_flags"].get(name + "_hint", ""))
             cursor = result.get("next_cursor")

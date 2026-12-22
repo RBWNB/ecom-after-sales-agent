@@ -1,4 +1,5 @@
 """仅在私有检查点保存一次理解产生的步骤绑定。"""
+from after_sales_agent.tools.protocols import ACTION_VERSIONS
 import hashlib
 import json
 
@@ -9,7 +10,7 @@ from .execution import operation_id_for
 
 def binding(state, name):
     flags = state["intent_flags"]
-    return dict(scope=[state[k] for k in ("user_id", "thread_id", "order_id", "task_id", "turn_id")],
+    record = dict(scope=[state[k] for k in ("user_id", "thread_id", "order_id", "task_id", "turn_id")],
                 question=(state.get("prior_question") or {}).get("question_id"),
                 action=name, step=operation_id_for(state, name),
                 goals=list(flags["approved"][name]), kind=flags.get("ticket_kind"), reception=flags.get("reception"),
@@ -17,6 +18,13 @@ def binding(state, name):
                 requires=flags.get("depends_on"), order_step=operation_id_for(state, "query_order"),
                 logistics_step=operation_id_for(state, "query_logistics"),
                 digest=hashlib.sha256(state["planning_query"].encode()).hexdigest())
+
+    if state.get("semantic_version") == 5:
+        goals = state["turn_intent"]["goals"]
+        record.update(version=5, dependency=flags.get("dependency_index"),
+                      contributors=[[goals[i][k] for k in ("action", "source", "target", "condition", "depends_on",
+                                                           "matter_relation", "target_hint")] for i in record["goals"]])
+    return record
 
 
 def issue(state, intent):
@@ -37,7 +45,7 @@ def permits(state, tool, payload):
     name = "create_ticket" if tool == "ticket_context" else tool
     try:
         expected = binding(state, name)
-        if state.get("semantic_version") == 4 and expected["requires"]:
+        if state.get("semantic_version") in ACTION_VERSIONS and expected["requires"]:
             flags = state["intent_flags"]
             index = flags["dependency_index"]
             if (flags["goal_tools"][str(index)] != "query_logistics"
