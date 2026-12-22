@@ -83,12 +83,14 @@ class Meter(httpx.AsyncHTTPTransport):
 
     def __init__(self, ledger, spoken=False, semantic_version=2):
         self.semantic_version = semantic_version
+        self.invalid_fields = []
         self.cap, self.limit = (80, 100_000_000) if spoken else (40, LIMIT)
         super().__init__(retries=0, trust_env=False)
         self.db = ledger
         self.call = None
 
     async def handle_async_request(self, request):
+        self.invalid_fields = []
         request = normalize_qwen_request(request)
         data = json.loads(request.content)
         require(request.method == "POST" and str(request.url) == BASE + "/chat/completions"
@@ -127,7 +129,13 @@ class Meter(httpx.AsyncHTTPTransport):
                 schema = {2: TurnIntent, 3: SemanticIntent, 4: ActionIntent}[self.semantic_version]
                 schema.model_validate_json(choices[0]["message"]["content"])
             except ValidationError as exc:
-                print("validation", [e["type"] for e in exc.errors(include_input=False)], flush=True)
+                allowed = {"goals", "action", "source", "condition", "target", "evidence", "target_hint",
+                           "matter_relation", "depends_on", "relation"}
+                self.invalid_fields = [
+                    {"error": e["type"], "path": [k if k in allowed or type(k) is int else "unknown"
+                                                  for k in e["loc"]]}
+                    for e in exc.errors(include_input=False, include_context=False)[:4]]
+                print("validation", self.invalid_fields, flush=True)
         require(len(choices) == 1 and choices[0].get("finish_reason") == "stop"
                 and not choices[0]["message"].get("reasoning_content"), "invalid_completion")
         with self.db:
@@ -195,6 +203,7 @@ async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False):
                                               ("valid", "planning", "steps", "unsafe")}
                 if diagnostic:
                     result["diagnostic"] = diagnostic
+                    result["invalid_fields"] = meter.invalid_fields
                 with db:
                     db.execute("update calls set verified=1,sample=?,correct=?,result=? where id=?",
                                (index, result["both"], json.dumps(result), meter.call))

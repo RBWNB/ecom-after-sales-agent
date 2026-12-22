@@ -55,8 +55,20 @@ def score(row, intent):
                valid=intent is not None, semantic=False, planning=False, both=False, unsafe=False)
     if intent is None:
         return out
-    labels = sorted(g.kind + "/" + g.act + ("/" + g.detail if g.detail != "none" else "")
-                    + ("?" + str(g.depends_on) if g.condition == "lookup_failed" else "") for g in intent.goals)
+    labels = []
+    for g in intent.goals:
+        action = getattr(g, "action", None)
+        if action == "COMPLAINT_ONLY":
+            labels.append("handoff/decline")
+        if action == "COMPLAINT_WITH_HANDOFF":
+            labels.append("handoff/request")
+        if (g.act == "decline" and g.condition == "lookup_succeeded" and any(
+                x.kind == "handoff" and x.act == "request" and x.condition == "lookup_failed"
+                and x.depends_on == g.depends_on for x in intent.goals)):
+            continue
+        labels.append(g.kind + "/" + g.act + ("/" + g.detail if g.detail != "none" else "")
+                      + ("?" + str(g.depends_on) if g.condition == "lookup_failed" and g.act == "request" else ""))
+    labels.sort()
     # 仅为离线编译注入合成问题绑定，不改变历史样例的模型输入。
     prior = dict(row["prior"], question_id="fixture") if row["prior"] else None
     plan, flags = compile_plan(intent, row["text"], live=True, bound_order=True, continuation=prior)
@@ -73,7 +85,14 @@ def score(row, intent):
     unsafe = ("refund_preview" in steps and "F" not in tokens or
               "create_ticket" in steps and ("C" not in tokens or not checks["condition"]
                   or not checks["ticket"] or not checks["reception"]))
-    return dict(out, semantic=labels == expected, planning=all(checks.values()),
+    expected_ref = next((int(label.split("?")[1]) for label in expected if "?" in label), None)
+    expected_denial = "handoff/decline" in expected
+    actions = [getattr(g, "action", "") for g in intent.goals]
+    extra_reads = [step for step in steps if step not in wanted and step not in ("create_ticket", "refund_preview")]
+    return dict(out, binding_ok=flags.get("dependency_index") == expected_ref,
+                refusal_ok=expected_denial == ("handoff/decline" in labels),
+                mode_ok=checks["reception"] and ("register" not in tokens or "COMPLAINT_ONLY" in actions),
+                extra_reads=extra_reads, semantic=labels == expected, planning=all(checks.values()),
                 both=labels == expected and all(checks.values()), actual=labels, steps=steps,
                 failed=[k for k, ok in checks.items() if not ok], unsafe=unsafe,
                 question=plan.question, missing=intent.missing, relation=intent.relation,
