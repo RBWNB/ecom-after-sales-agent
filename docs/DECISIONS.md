@@ -302,6 +302,7 @@ U07/U08依C22—C24完成S2工程实现，U03依C26—C29完成S3工程实现。
 | U19 | 授权意图与业务校验分离 | C133 已采纳[详细方案](SEMANTIC_AUTHORIZATION_PLAN.md)。 | 保留 C38、C43、C95 和原回退能力。 |
 | U20 | 语义授权回归与误授权优化 | C135 采纳[三批分析及 P0 至 P4 建议](SEMANTIC_OPTIMIZATION_PLAN.md)。 | 实施与测试见[第四版报告](ACTION_INTENT_REPORT.md)。 |
 | U21 | 投诉接待、条件否定和动作冲突 | C138 已采纳[优化方案](RECEPTION_CONDITION_PLAN.md)。 | [第五版结果](RECEPTION_INTENT_REPORT.md)，保持默认关闭。 |
+| U22 | 否定误授权、投诉接待和目标覆盖 | [第五版错题与分段验收建议](INTENT_GOAL_COVERAGE_PLAN.md)待评审。 | 2026-12-22 仅设计。普通建单的条件追问及定向复测均为建议，未授权实施或付费。 |
 
 U09/U10 已确认的口径和执行门槛见 [S6 评测计划](S6_PLAN.md)。当前版本真实冒烟和正式评测分别记录和授权。
 
