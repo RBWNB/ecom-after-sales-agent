@@ -19,8 +19,9 @@ async def understand(adapter, messages, summary=None, question=None, semantic_ve
     context = build_model_context(prompt, messages, summary=summary)
     from after_sales_agent.tools.semantic import SemanticIntent
     from after_sales_agent.tools.actions import ActionIntent
-    schema = {2: TurnIntent, 3: SemanticIntent, 4: ActionIntent}[semantic_version]
-    if semantic_version in (3, 4):
+    from after_sales_agent.tools.reception import ReceptionIntent
+    schema = {2: TurnIntent, 3: SemanticIntent, 4: ActionIntent, 5: ReceptionIntent}[semantic_version]
+    if semantic_version in (3, 4, 5):
         context[0].content += " 已绑定订单" if bound_order else " 未绑定订单"
     token = intent_protocol.set(semantic_version)
     try:

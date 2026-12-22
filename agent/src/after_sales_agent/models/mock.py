@@ -27,12 +27,16 @@ class MockModelAdapter:
 
     async def plan(self, messages: list[BaseMessage], feedback: str | None = None) -> TaskPlan | TurnIntent:
         query = next((str(item.content) for item in reversed(messages) if isinstance(item, HumanMessage)), "")
-        if intent_protocol.get() == 4:
+        if intent_protocol.get() in (4, 5):
             from after_sales_agent.tools.actions import ActionIntent
             # 仅测试固定入口，不模拟口语泛化。
             action = {"我要投诉": "COMPLAINT_FILE", "我要申请退款": "REFUND_APPLY",
                       "转人工": "HANDOFF_NOW", "查询物流": "LOGISTICS"}.get(query, "GENERAL")
-            return ActionIntent(relation="new", goals=[dict(action=action, source="self",
+            from after_sales_agent.tools.reception import ReceptionIntent
+            schema = ReceptionIntent if intent_protocol.get() == 5 else ActionIntent
+            if schema is ReceptionIntent and action == "COMPLAINT_FILE":
+                action = "COMPLAINT_STANDARD"
+            return schema(relation="new", goals=[dict(action=action, source="self",
                 condition="always", depends_on=None, target="current_order", target_hint="",
                 matter_relation="unspecified", evidence=query[:500])])
         if intent_protocol.get() == 3:

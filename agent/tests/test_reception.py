@@ -18,3 +18,16 @@ class ReceptionTests(TestCase):
         self.assertEqual(sum("ifL" in r["plan"] for r in cases), 18)
         self.assertEqual(sum("register" in r["plan"] for r in cases), 12)
         self.assertEqual(sum("queue complaint" in r["plan"] for r in cases), 15)
+
+    def test_closed_schema(self):
+        from pydantic import ValidationError
+        from after_sales_agent.tools.intent import strict_format
+        from after_sales_agent.tools.reception import ReceptionIntent, COMPLAINTS
+        schema = strict_format(ReceptionIntent)
+        self.assertNotIn("$ref", str(schema))
+        for choice in COMPLAINTS:
+            obj = ReceptionIntent(relation="new", goals=[goal(choice)])
+            self.assertEqual(obj.goals[0].kind, "complaint")
+        for bad in (goal("COMPLAINT_FILE"), goal("COMPLAINT_STANDARD", reception="QUEUE")):
+            with self.assertRaises(ValidationError):
+                ReceptionIntent(relation="new", goals=[bad])

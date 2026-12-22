@@ -1,5 +1,5 @@
 """第四版语义协议。动作枚举表达最终意愿，不携带工具参数或授权凭据。"""
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -34,6 +34,7 @@ ORDER查订单、实付或付款时间，ORDER_ITEMS查购买的款式、数量�
 class ActionGoal(BaseModel):
     """一个最终业务动作，兼容评分标签仅由服务端派生。"""
     model_config = ConfigDict(extra="forbid", strict=True)
+    labels: ClassVar[dict[str, str]] = LABELS
     action: Literal[*LABELS]
     source: Literal["self", "bound_reply", "reported", "quoted", "hypothetical", "unclear"]
     target: Literal["current_order", "order_product", "visible_ticket", "previous_selection", "other", "unknown"]
@@ -45,15 +46,15 @@ class ActionGoal(BaseModel):
 
     @property
     def kind(self):
-        return LABELS[self.action].split("/")[0]
+        return self.labels[self.action].split("/")[0]
 
     @property
     def act(self):
-        return LABELS[self.action].split("/")[1]
+        return self.labels[self.action].split("/")[1]
 
     @property
     def detail(self):
-        return (LABELS[self.action].split("/") + ["none"])[2]
+        return (self.labels[self.action].split("/") + ["none"])[2]
 
 
 class ActionIntent(BaseModel):

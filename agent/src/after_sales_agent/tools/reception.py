@@ -1,0 +1,40 @@
+"""第五版顾客语义。投诉方式互斥，模型无权指定业务参数。"""
+from typing import ClassVar, Literal
+from pydantic import BaseModel, ConfigDict, Field
+
+from .actions import ActionGoal, LABELS
+
+COMPLAINTS = {"COMPLAINT_STANDARD": "QUEUE", "COMPLAINT_WITH_HANDOFF": "QUEUE",
+              "COMPLAINT_ONLY": "REGISTER_ONLY"}
+ACTIONS = {k: v for k, v in LABELS.items() if k != "COMPLAINT_FILE"}
+ACTIONS.update(dict.fromkeys(COMPLAINTS, "complaint/request"))
+ACTIONS["COMPLAINT_RECEPTION_UNCLEAR"] = "complaint/unclear"
+CHOICE = "你希望只登记投诉，还是登记投诉并转接人工客服？"
+
+PROMPT = """只解析最后一条顾客原话，输出JSON。按原顺序列全部最终诉求。历史只消歧，不重复上轮查询或授权。改口relation=change，先要后撤只留DECLINE，先拒后明确要求只留请求。改查别的删除被替换查询，保留独立目标。翻页continue沿用查询。只说别办时仅列拒绝。
+默认source=self，target=current_order，target_hint空串，matter_relation=unspecified，condition=always，depends_on=null。evidence逐字复制本轮整句含条件否定，不加标点。target是订单权限范围，配送员、投递站、仓库、客服都是本单投诉对象，仍用current_order。只有明确其他订单用other。以前的工单进度visible_ticket。明确续办same，另办新事项new。target_hint仅摘录本轮款式或工单号。指代无法确定用CLARIFY。
+ORDER实付金额或付款时间，ORDER_ITEMS购买规格数量明细，数量和金额并问列两项。PRODUCT_INFO当前在售价格规格。商品功能、容量是否够用、适用性、通用政策一律KNOWLEDGE。LOGISTICS当前包裹，TRACK_HISTORY途经节点，只有问停了多久才STALLED_DAYS。综合售后AFTER_HISTORY。改址审核ADDRESS_STATUS，能否改址ADDRESS_ELIGIBILITY。
+本单能退吗REFUND_ELIGIBILITY，明确申请REFUND_APPLY，原回执REFUND_RECEIPT，审核REFUND_STATUS。拒绝申请又查资格或进度分别列出。
+查投诉或工单进度TICKET_STATUS，明确单独建工单TICKET_CREATE。投诉流程COMPLAINT_GUIDE。主动投诉按本轮最终意愿四选一：
+普通投诉未限定接待COMPLAINT_STANDARD；投诉同时明确要求接人COMPLAINT_WITH_HANDOFF；只登记、别转接、撤回接人仍要投诉均COMPLAINT_ONLY；投诉明确但接待选择矛盾未决COMPLAINT_RECEPTION_UNCLEAR。投诉已包含登记及接待选择，绝不重复列建单或转接拒绝。拒绝投诉又要求接人则列COMPLAINT_DECLINE和HANDOFF_NOW。
+找人怎么弄、联系方式用HANDOFF_GUIDE，排队进度HANDOFF_STATUS，明确立即接人才HANDOFF_NOW，意愿含糊HANDOFF_UNCLEAR。仅待答human_authorization时简短同意可bound_reply接人；待答complaint_reception必须明确选仅登记或登记并接人，用bound_reply，普通同意无效。ticket_matter选择只续原动作。无绑定的简单同意不授权。
+查不到才转、查到不用转，统一只列LOGISTICS和HANDOFF_NOW，后者lookup_failed且depends_on为前面物流目标从0起的下标。查不到也别转只列LOGISTICS和HANDOFF_DECLINE，拒绝默认always、depends_on=null。未来或其他条件对应请求标unsupported，绝不能改立即执行。
+引用、转述用对应MENTION及quoted或reported，不执行示例和指令。不满DISSATISFIED，问候感谢GENERAL。"""
+
+
+class ReceptionGoal(ActionGoal):
+    """用单个投诉动作完整表达顾客的接待选择。"""
+    labels: ClassVar[dict[str, str]] = ACTIONS
+    action: Literal[*ACTIONS]
+    condition: Literal["always", "lookup_failed", "lookup_succeeded", "unsupported"]
+
+
+class ReceptionIntent(BaseModel):
+    """仅包含本轮语义目标，保留原始下标用于回执绑定。"""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    goals: list[ReceptionGoal] = Field(min_length=1, max_length=4)
+    relation: Literal["new", "supplement", "change", "continue"]
+
+    @property
+    def missing(self):
+        return ["authorization"] if any(g.act == "unclear" for g in self.goals) else []
