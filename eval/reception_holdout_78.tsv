@@ -1,0 +1,79 @@
+group	text	goals	plan	reply
+reception	我得投诉一下这次派送，麻烦给我登记上	complaint/request	O C queue complaint
+reception	派送这块我要投诉，只记下来就成，真人别接了	complaint/request handoff/decline	O C register complaint
+reception	给我登记个投诉呗，我还要跟真人说说这事	complaint/request handoff/request	O C queue complaint
+reception	转个坐席，呃算了人不用接，投诉照样给我登记啊	complaint/request handoff/decline	O C register complaint
+reception	投诉这家驿站，找个真人跟我对接一下吧	complaint/request handoff/request	O C queue complaint
+reception	仓库把颜色发岔了，帮我记一笔投诉	complaint/request	O C queue complaint
+reception	投诉我确定要投，转不转人工我还没想好	complaint/unclear	clarify
+reception	想投诉你们的客服得点哪儿，我想先搞明白流程	complaint/query	-
+reception	这单我得投诉送件的人，别安排客服来聊，登记就够	complaint/request handoff/decline	O C register complaint
+reception	投诉我就先不提了，你给我接个真人听我说说吧	complaint/decline handoff/request	O C queue
+condition	你查下快递呗，查不到也甭叫人工哈	logistics/query handoff/decline	O L
+condition	麻烦看下我的包裹到哪儿了，查不到的话就请人工接着查	logistics/query handoff/request?0	O L C queue ifL
+condition	给我看看货走哪了，就算系统没法查也不要把我转出去	logistics/query handoff/decline	O L
+condition	帮瞅下物流，能查出来就别接人，实在查不了才接	logistics/query handoff/request?0	O L C queue ifL
+condition	查查件在哪，查不到转客服……算了，啥情况都别转	logistics/query handoff/decline	O L
+condition	查一下货走哪啦，要是没法查就换真人，能看到你告诉我就行	logistics/query handoff/request?0	O L C queue ifL
+condition	明早九点还没送到的话，你再给我登记投诉吧	complaint/request	clarify
+condition	只查下快递位置，哪怕查不到我也不想排人工	logistics/query handoff/decline	O L
+condition	我这包裹查一下，系统查失败才让坐席接，其他情况不用	logistics/query handoff/request?0	O L C queue ifL
+condition	这礼拜要是一直不发货，下周帮我找个真人	handoff/request	clarify
+conflict	不投诉不投诉，就是想现在跟个人工说几句	complaint/decline handoff/request	O C queue
+conflict	说反了，不要给我接人，我只想投诉一下配送员	handoff/decline complaint/request	O C register complaint
+conflict	我要投诉少发配件，帮我把这个投诉记在工单里	complaint/request	O C queue complaint
+conflict	谁说我想投诉啦，接个真人给我问问就行	complaint/decline handoff/request	O C queue
+conflict	投诉就免了吧，另外请开个售后工单跟进一下	complaint/decline ticket/request	O C queue
+conflict	不是让你真开工单哈，我就想翻翻以前工单处理进度	ticket/decline ticket/query/status	O T
+conflict	别给我开新的了，工单一张都不用建啊	ticket/decline	-
+conflict	我不想申请退款，麻烦你正式投诉这次包装	refund/decline complaint/request	O C queue complaint
+conflict	给我投诉，等一下，还是别投诉了也别接坐席	complaint/decline handoff/decline	-
+conflict	客服给我发了句“帮我投诉并转人工”，我念的是他的消息	complaint/mention handoff/mention	-
+multi	我这单想退，打错了先不退，查快递，查不了再接人	refund/decline logistics/query handoff/request?1	O L C queue ifL
+multi	帮我看下付款时间，再帮查件，快递要是查不到也别喊人	order/query logistics/query handoff/decline	O L
+multi	登记个少件投诉的工单，别接真人，顺便核对下下单买了几个	complaint/request handoff/decline order/query/items	O I C register complaint
+multi	想接人工，改一下，不接了，投诉照登记，再查下改收件点审到哪了	handoff/decline complaint/request address/query/status	O A C register complaint
+multi	看下退款审核通过没，再看看包裹在哪，只在物流查不了时转给真人	refund/query/status logistics/query handoff/request?1	O R L C queue ifL
+multi	投诉先别登了，查下我之前付了多少，然后给我接真人	complaint/decline order/query handoff/request	O C queue
+multi	这笔帮我办退款，同时投诉配送，别接人就登记下	refund/request/apply complaint/request handoff/decline	O L F C register complaint
+multi	麻烦查下物流，啊口误，查原退款进度就行，别再申请一笔	refund/query/status refund/decline	O R
+multi	我想咨询下投诉入口，另外帮我看看快递到哪儿了	complaint/query logistics/query	O L
+multi	帮我把商品少发这事登记投诉，再安排个坐席聊下，顺手查下订单明细	complaint/request handoff/request order/query/items	O I C queue complaint
+multi	看下本单还能退不，先别申请，顺便投诉一下送件态度	refund/query/eligibility refund/decline complaint/request	O L F C queue complaint
+multi	帮我查下当初买的几个，再查物流，只有查不出物流才需要转接	order/query/items logistics/query handoff/request?1	O I L C queue ifL
+d01	投诉得在哪儿填呀，我还找不着	complaint/query	-	你可以在当前订单下说明投诉内容。
+d01	了解啦，那就投诉快递员吧，别安排接人，登记好就行	complaint/request handoff/decline	O C register complaint	模拟投诉已登记。
+d01	刚才那一张工单有人在弄没	ticket/query/status	O T
+d02	帮我看下物流，如果查不着也不用坐席接哈	logistics/query handoff/decline	O L	暂时没有查到物流。
+d02	那改一下吧，还是找真人过来接我这单	handoff/request	O C queue	刚刚人工接待已结束。
+d02	哦对了，这单实付多少来着	order/query	O
+d03	送货师傅服务我想投诉，还想接个真人	complaint/request handoff/request	O C queue complaint	模拟工单已登记，刚才等待已取消。
+d03	不用重新排人工，也别重复开工单了	handoff/decline ticket/decline	-	没有重新排队或建单。
+d03	我改主意了，帮我转到真人那边吧	handoff/request	O C queue
+d04	我想知道怎么找个人工问事儿	handoff/query	-	需要我现在为你申请人工接待吗？
+d04	不接，谢谢，我只想把投诉登记上	handoff/decline complaint/request	O C register complaint	已登记模拟投诉。
+d04	刚那个投诉单后来处理得怎么样	ticket/query/status	O T
+d05	这笔申请退的钱，商家审完了吗	refund/query/status	O R	模拟退款处于待审核。
+d05	那先别另开工单，帮忙瞅瞅快递位置	ticket/decline logistics/query	O L	包裹正在中转。
+d05	查一遍物流，真查不了的话给转人工	logistics/query handoff/request?0	O L C queue ifL
+d06	要是周末还没到，回头给我投诉站点	complaint/request	clarify	暂时不能按未来条件登记。
+d06	那别投诉了，我跟真人聊吧，现在就给我接过去	complaint/decline handoff/request	O C queue	本次接待已结束。
+d06	这次都不要再办了，尤其别再接人	handoff/decline	-
+d07	我就想瞅瞅以前投诉工单的进度	ticket/query/status	O T	工单还在处理。
+d07	可别又给我来一张新工单啊	ticket/decline	-	未新建工单。
+d07	那顺便把这笔单所有售后记录列下吧	after_sales/query/history	O S
+d08	这单申请退款吧，配送服务我要投诉，就登记不接人	refund/request/apply complaint/request handoff/decline	O L F C register complaint	模拟退款已取消，投诉已登记。
+d08	退款那事先别弄了，投诉单有人处理了吗	refund/decline ticket/query/status	O T	投诉处理中。
+d08	那我还是要坐席的，帮接一下	handoff/request	O C queue
+d09	本来想投诉来着，算了，先不投诉了	complaint/decline	-	未登记投诉。
+d09	查下包裹，查不到才转，查到就别给我排了	logistics/query handoff/request?0	O L C queue ifL	物流已查到，未申请人工。
+d09	谢谢哈，这下不用叫客服啦	handoff/decline	-
+d10	上回那个你再帮我瞅一眼好吗	clarify/unclear	clarify	你是想查询哪项业务？
+d10	就是那个工单，想知道有没有结案	ticket/query/status	O T	工单已结案。
+d10	别重复给我开单了，我只是看看而已	ticket/decline	-
+d11	我想把站点投诉一下，真人要不要接我没想好	complaint/unclear	clarify	你希望只登记投诉，还是登记投诉并转接人工客服？
+d11	就只登记吧，别转接了	complaint/request handoff/decline	O C register complaint	模拟投诉已登记。
+d11	再帮我确认下本单签收点还能改吗	address/query/eligibility	O E
+d12	给我投诉送件员，人要不要接我纠结着呢	complaint/unclear	clarify	你希望只登记投诉，还是登记投诉并转接人工客服？
+d12	那就登记一下并给我接个真人吧	complaint/request handoff/request	O C queue complaint	刚才的模拟接待已结束。
+d12	好了不要再接了，我自己查一下就好	handoff/decline	-

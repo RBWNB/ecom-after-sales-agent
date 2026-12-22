@@ -95,27 +95,34 @@ class ReceptionTests(TestCase):
         _, f = self.compile(goal("COMPLAINT_ONLY", source="bound_reply", matter_relation="new"), prior=previous)
         self.assertEqual(f["reception"], "REGISTER_ONLY")
 
-    def test_all_legacy_targets(self):
+    def test_all_frozen_targets(self):
         import runpy
         from test_actions import EVAL
         from after_sales_agent.tools.reception import ACTIONS, ReceptionIntent
-        score = runpy.run_path(str(EVAL.parent/"scripts/spoken_intent_cases.py"))["score"]
+        fixture = runpy.run_path(str(EVAL.parent/"scripts/spoken_intent_cases.py"))
+        score = fixture["score"]
         inverse = {v: k for k, v in ACTIONS.items()}
-        for name in HISTORY:
-            for index, r in enumerate(rows(name), 1):
+        for name in [*HISTORY, "reception_holdout_78.tsv"]:
+            for index, r in enumerate(fixture["cases"](EVAL/name), 1):
                 with self.subTest(name=name, row=index):
                     goals = []
-                    for label in r["goals"].split():
+                    labels = r["goals"].split()
+                    paired = "complaint/request" in labels and "handoff/request" in labels
+                    for label in labels:
+                        if paired and label == "handoff/request":
+                            continue
                         key, _, ref = label.partition("?")
                         if key == "handoff/decline" and "register" in r["plan"]:
                             continue
                         action = inverse[key]
                         if key == "complaint/request":
-                            action = "COMPLAINT_ONLY" if "register" in r["plan"] else "COMPLAINT_STANDARD"
+                            action = ("COMPLAINT_ONLY" if "register" in r["plan"] else
+                                      "COMPLAINT_WITH_HANDOFF" if paired else "COMPLAINT_STANDARD")
                         condition = ("lookup_failed" if ref else "unsupported"
                                      if r["plan"] == "clarify" and "/request" in key else "always")
+                        choice = (r["prior"] or {}).get("kind") == "complaint_reception"
                         goals.append(goal(action, evidence=r["text"], condition=condition,
+                                          source="bound_reply" if choice else "self",
                                           depends_on=int(ref) if ref else None))
-                    r.update(prior=None, depth=1)
                     result = score(r, ReceptionIntent(relation="new", goals=goals))
                     self.assertTrue(result["both"] and result["binding_ok"] and result["mode_ok"], result["failed"])

@@ -24,6 +24,8 @@ def cases(source=SOURCE):
         row["prior"] = None
         if history and history[-1].content.endswith("需要我现在为你申请人工接待吗？"):
             row["prior"] = dict(kind="human_authorization", prompt=history[-1].content, goal=history[-2].content)
+        elif history and history[-1].content.endswith("你希望只登记投诉，还是登记投诉并转接人工客服？"):
+            row["prior"] = dict(kind="complaint_reception", prompt=history[-1].content, goal=history[-2].content)
         elif group == "d10" and row["depth"] == 2:
             row["prior"] = dict(kind="clarification", prompt=history[-1].content, goal=history[-2].content)
         if row["reply"]:
