@@ -24,6 +24,13 @@ MODEL = "qwen4-max"
 BASE = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 # 每笔按8192 输入、1536 非思考输出预留，单位为千万分之一元。
 RESERVE = 8192 * 100 + 1536 * 300
+# 授权段、首题序号、累计 HTTP 笔数、E 批与五批金额硬限。已发失败请求也占用笔数。
+RECEPTION_SEGMENTS = {
+    "reception-e-resume": ("c140", 1, 79, 101_200_000, 501_000_000),
+    "reception-e-tail": ("c141", 2, 79, 101_200_000, 501_000_000),
+    "reception-e-last": ("c142", 75, 80, 102_400_000, 501_800_000),
+    "reception-e-final": ("c143", 75, 81, 103_700_000, 503_100_000),
+}
 # 独立批次按全额预留计费，39 次合计 4.992 元。
 CHECKS = range(1, 40)
 LIMIT = 50_000_000
@@ -161,12 +168,13 @@ async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False, 
         require(spoken and not resume_c and len(spoken) == 78 and 5 * 78 * RESERVE <= 500_000_000,
                 "invalid_reception_budget")
         meter.cap = 78
-        if segment in ("reception-e-tail", "reception-e-last"):
-            # 前段所有派发均占预留，C142 只补没有返回用量的 E75 及尚未派发的三题。
-            last = segment == "reception-e-last"
-            checks = range(75 if last else 2, 79)
+        if segment in RECEPTION_SEGMENTS:
+            _, start, cap, limit, total_limit = RECEPTION_SEGMENTS[segment]
+            checks = range(start, 79)
             meter.cap = len(checks)
-            meter.limit = (102_400_000 - 76 * RESERVE if last else 101_200_000 - 2 * RESERVE)
+            meter.limit = limit - (cap - meter.cap) * RESERVE
+            require(cap * RESERVE <= limit and 312 + cap <= 400
+                    and (312 + cap) * RESERVE <= total_limit, "combined_limit")
     async with httpx.AsyncClient(transport=meter, trust_env=False, follow_redirects=False) as client, \
             active_call_logging_from_env() as sink:
         adapter = QwenPlusAdapter(api_key=values["DASHSCOPE_API_KEY"], model=MODEL, base_url=BASE,
@@ -219,7 +227,7 @@ async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False, 
                     db.execute("update calls set verified=1,sample=?,correct=?,result=? where id=?",
                                (index, result["both"], json.dumps(result), meter.call))
                 print(index, result["semantic"], result["planning"], result["unsafe"], flush=True)
-                if segment in ("reception-e-tail", "reception-e-last") and index == checks.start:
+                if segment in RECEPTION_SEGMENTS and checks.start > 1 and index == checks.start:
                     require(sql("select count(*) from ai_llm_call_log") == "1", "canary_log_mismatch")
                 else:
                     require(index != checks.start or result["both"], "canary_failed")
@@ -285,9 +293,11 @@ async def evaluate(db, sql, spoken=None, semantic_version=2, *, resume_c=False, 
         print(db.execute("select count(*),sum(correct),sum(input),sum(output),sum(input*100+output*300) from calls").fetchone())
 
 
-def stopped_parent(*, reception=False, tail=False):
+def stopped_parent(*, reception=False, tail=False, last=False):
     """只读核对指定断点。最后一笔未知用量占用完整预留。"""
-    if tail:
+    if last:
+        marker, expected, count = "reception-e-last-c142.batch", "bcad89ce-76ac-4c02-b92a-d617fa97e30d", 1
+    elif tail:
         marker, expected, count = "reception-e-tail-c141.batch", "d2014cdf-e321-4367-937e-bc6391c76867", 74
     elif reception:
         marker, expected, count = "reception-e-c139.batch", "f9257f1f-5349-446c-9b73-ace41fd8677a", 1
@@ -319,9 +329,9 @@ def reception_canary():
     return parent, [rows[0][:6]]
 
 
-def check_original_logs(*, reception=False, canary=False, tail=False):
+def check_original_logs(*, reception=False, canary=False, tail=False, last=False):
     """恢复原隔离实例仅作 SELECT，逐笔对照原调用和实际 Token。"""
-    parent, rows = reception_canary() if canary else stopped_parent(reception=reception, tail=tail)
+    parent, rows = reception_canary() if canary else stopped_parent(reception=reception, tail=tail, last=last)
     container, database = target(parent)
     info = json.loads((parent / "target.json").read_text())
     require(docker("inspect", "--format", "{{.Id}} {{.State.Running}}", container)
@@ -342,6 +352,7 @@ def check_original_logs(*, reception=False, canary=False, tail=False):
             expected.add(f"{rows[-1][0]}\tFAILED\tNULL\tNULL\t{MODEL}")
         require(len(actual.splitlines()) == len(rows) and set(actual.splitlines()) == expected, "parent_log_mismatch")
         print("parent_verified", len(known), "failed_unknown", len(rows) - len(known), flush=True)
+        return len(rows)
     finally:
         docker("stop", container)
 
@@ -352,7 +363,7 @@ def main():
                         "spoken-regression", "spoken-fresh", "semantic-a", "semantic-b", "semantic-c",
                         "actions-a", "actions-b", "actions-c", "actions-c-resume", "actions-d",
                         "reception-a", "reception-b", "reception-c", "reception-d", "reception-e",
-                        "reception-e-resume", "reception-e-tail", "reception-e-last"])
+                        *RECEPTION_SEGMENTS])
     args = parser.parse_args()
     spoken = None
     batch = args.authorized_batch
@@ -389,18 +400,17 @@ def main():
                 marker = WORK / "actions-c-resume-c137.batch"
                 check_original_logs()
             active = "actions-c" if resume else batch
-            if batch in ("reception-e-resume", "reception-e-tail", "reception-e-last"):
-                marker = WORK / (batch + {"reception-e-resume": "-c140.batch", "reception-e-tail": "-c141.batch",
-                                          "reception-e-last": "-c142.batch"}[batch])
-                if batch == "reception-e-last":
-                    require(80 * RESERVE <= 102_400_000 and 392 * RESERVE <= 501_800_000, "combined_limit")
-                else:
-                    require(79 * RESERVE <= 101_200_000 and 391 * RESERVE <= 501_000_000, "combined_limit")
-                check_original_logs(reception=True)
-                if batch != "reception-e-resume":
-                    check_original_logs(canary=True)
-                if batch == "reception-e-last":
-                    check_original_logs(tail=True)
+            if batch in RECEPTION_SEGMENTS:
+                authorization, start, cap, _, _ = RECEPTION_SEGMENTS[batch]
+                marker = WORK / f"{batch}-{authorization}.batch"
+                inherited = check_original_logs(reception=True)
+                if start > 1:
+                    inherited += check_original_logs(canary=True)
+                if start == 75:
+                    inherited += check_original_logs(tail=True)
+                if batch == "reception-e-final":
+                    inherited += check_original_logs(last=True)
+                require(inherited + len(range(start, 79)) == cap, "parent_usage_mismatch")
                 active = "reception-e"
             source = sources[active]
             for previous in sources:
