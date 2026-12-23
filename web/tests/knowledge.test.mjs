@@ -63,3 +63,9 @@ test('knowledge_answer retains bound source cards without exposing private knowl
   assert.equal('text' in result.citations[0], false)
   assert.equal(JSON.stringify(result).includes('private'), false)
 })
+
+test('an unresolved embedding call requires reconciliation before retry', async () => {
+  const { knowledgeFailure } = await import('../src/knowledgeTransport.js')
+  assert.match(knowledgeFailure({ safe_error_code: 'INDEX_USAGE_UNKNOWN' }), /核对用量/)
+  assert.doesNotMatch(knowledgeFailure({ confirmed_at: 'now' }), /长句/)
+})

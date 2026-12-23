@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, nextTick } 
 import ShopFaqs from './ShopFaqs.vue'
 import FaqMaintenance from './FaqMaintenance.vue'
 import { portalFetch } from './portalTransport.js'
-import { createKnowledgeTransport, knowledgeMetadata, knowledgeStates, validateKnowledgeFile } from './knowledgeTransport.js'
+import { createKnowledgeTransport, knowledgeFailure, knowledgeMetadata, knowledgeStates, validateKnowledgeFile } from './knowledgeTransport.js'
 
 const props = defineProps({shop:String, staff:Boolean, documentsEnabled:{type:Boolean,default:undefined}})
 const api = createKnowledgeTransport(portalFetch, props.staff ? '/api/staff/knowledge/' + encodeURIComponent(props.shop) : undefined)
@@ -198,7 +198,7 @@ onBeforeUnmount(() => { disposed = true; controller.abort(); clearInterval(timer
               <div><dt>资料性质</dt><dd>{{ selected.metadata.synthetic ? '演示资料' : '非演示资料' }}</dd></div>
             </dl>
             <p class="knowledge-status-line" role="status"><span class="knowledge-state" :class="stateTone(selected)">{{ selected.deleted ? '已失效' : shortStates[selected.state] || selected.state }}</span><span>{{ selected.deleted ? '已失效' : knowledgeStates[selected.state] }} · {{ selected.file_format.toUpperCase() }}</span></p>
-            <p v-if="selected.state === 'FAILED'" class="conversation-notice warning-notice" role="status">{{ selected.confirmed_at ? '索引未完成，当前版本尚未发布。请检查是否存在过长句子或表格行，可重试索引或上传修正版本；已有发布版继续保留。' : '解析未完成。请核对文件是否含可提取文字、表格结构是否清晰，可重试原任务或上传修正版本。' }}</p>
+            <p v-if="selected.state === 'FAILED'" class="conversation-notice warning-notice" role="status">{{ knowledgeFailure(selected) }}</p>
             <p v-if="selected.safe_error_code" class="card-note">处理代码：{{ selected.safe_error_code }}</p>
             <p v-if="selected.cleanup_state" class="card-note">索引清理：{{ ({ PENDING: '等待清理', RUNNING: '正在清理', READY: '已完成', FAILED: '清理失败，可重试；资料仍已失效' })[selected.cleanup_state] }}</p>
             <button v-if="selected.cleanup_state === 'FAILED'" class="quiet-button" type="button" :disabled="busy || detailLoading" @click="retry">重试清理</button>

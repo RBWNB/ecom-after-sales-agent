@@ -184,6 +184,12 @@ async def index_source(request: IndexRequest):
             _builder=KnowledgeIndexBuilder(os.environ['KNOWLEDGE_INDEX_PATH'],os.environ['KNOWLEDGE_INDEX_COLLECTION'],
                 authority,os.environ['KNOWLEDGE_TOKENIZER_PATH'],embedder=store_target,target=store_target)
         return await _builder.run(request)
+    except RuntimeError as exc:
+        if str(exc) == 'STORE_RAG_USAGE_UNKNOWN':
+            raise HTTPException(424, 'INDEX_USAGE_UNKNOWN') from None
+        if str(exc) == 'STORE_RAG_BUDGET_UNAVAILABLE':
+            raise HTTPException(429, 'INDEX_BUDGET_EXHAUSTED') from None
+        raise HTTPException(503, 'KNOWLEDGE_INDEX_CONFIRMATION_PENDING') from None
     except ValueError:
         raise HTTPException(409,'KNOWLEDGE_INDEX_REJECTED') from None
     except Exception:

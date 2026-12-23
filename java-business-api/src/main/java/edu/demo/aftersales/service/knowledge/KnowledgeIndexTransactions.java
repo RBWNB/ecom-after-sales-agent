@@ -119,11 +119,15 @@ public class KnowledgeIndexTransactions {
     }
     @Transactional
     public void fail(Map<String,Object> claim,boolean permanent) {
+        fail(claim,permanent,0);
+    }
+    @Transactional
+    public void fail(Map<String,Object> claim,boolean permanent,int status) {
         var version=sources.version((String)claim.get("version_id"));lock((String)version.get("document_id"));
         var task=matching(claim);if (task==null) return;
         version=sources.currentVersion((String)claim.get("version_id"));
         boolean exhausted=permanent || ((Number)task.get("attempts")).intValue()>=3;
-        String code=permanent?"INDEX_REJECTED":"INDEX_CONFIRMATION_PENDING";
+        String code=status==424?"INDEX_USAGE_UNKNOWN":status==429?"INDEX_BUDGET_EXHAUSTED":permanent?"INDEX_REJECTED":"INDEX_CONFIRMATION_PENDING";
         jdbc.update("UPDATE knowledge_task SET state=?,safe_error_code=?,lease_token=NULL,lease_until=NULL,updated_at=? WHERE task_id=?",exhausted?"FAILED":"PENDING",code,now(),task.get("task_id"));
         if ("INDEX".equals(claim.get("kind")) && version.get("deleted_at")==null && !"RETIRED".equals(version.get("state"))) jdbc.update("UPDATE knowledge_version SET state=? WHERE version_id=?",exhausted?"FAILED":"INDEX_PENDING",claim.get("version_id"));
     }

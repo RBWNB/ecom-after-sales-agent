@@ -62,7 +62,9 @@ class StoreLiveTarget:
             used, unknown, count = db.execute(
                 "select coalesce(sum(amount),0),count(case when state='unknown' then 1 end),count(*) from calls"
             ).fetchone()
-            if unknown or used + held > self.limit or (self.joint and count >= 12) or (self.development and count >= 1000):
+            if unknown:
+                raise RuntimeError('STORE_RAG_USAGE_UNKNOWN')
+            if used + held > self.limit or (self.joint and count >= 12) or (self.development and count >= 1000):
                 raise RuntimeError('STORE_RAG_BUDGET_UNAVAILABLE')
             call = db.execute("insert into calls(kind,amount,state) values(?,?,'reserved')",(kind,held)).lastrowid
             db.commit()
@@ -101,6 +103,8 @@ class StoreLiveTarget:
                     self.loop.call_soon_threadsafe(partial(timer.finish, error=exc))
                 db.execute("update calls set state='unknown' where id=?",(call,))
                 db.commit()
+                if self.development and isinstance(exc, Exception):
+                    raise RuntimeError('STORE_RAG_USAGE_UNKNOWN') from None
                 raise
 
     def vector(self,text,kind):

@@ -105,3 +105,7 @@ Markdown 供人阅读，分块直接读取结构化块。这样表格转义、�
 **接口与并发。** 现有 [Vue 表单](../web/src/KnowledgeLibrary.vue)和 [Java 校验](../java-business-api/src/main/java/edu/demo/aftersales/service/knowledge/KnowledgeContent.java)均在上传时要求完整字段，[确认接口](../java-business-api/src/main/java/edu/demo/aftersales/service/knowledge/KnowledgeService.java)按快照摘要确认。建议新增草稿上传契约并兼容旧客户端。最终确认时由 Java 在同一事务校验权限、版本、快照摘要和草稿修订号，校验并冻结最终元数据，再排队索引。重复确认同一内容只受理一次，旧页面提交被拒绝。建议生成只填未编辑字段，人工清空也视为编辑。重新识别先显示差异，由管理员逐项采纳。模型无发布或索引权限。
 
 **验收。** 覆盖截图样例、无编号通用政策、否定和排除条款、多商品别名冲突、跨店编号、模型失败、延迟返回、手动清空、重复确认及旧版本回写。核对已发布版本仅使用最终确认值。未实现，未调用模型。
+
+## 10. C150 索引恢复（2026-12-23）
+
+按原 Java 暂存清单核对 112 个子块、107 个已写入、5 个缺失缓存。受限补齐后按调用 ID 对账 5 条成功日志，调用 139 个输入 Token，按项目冻结单价逐次向上取整合计 ¥0.000070。经 Java 原重试事务建立双索引并核对 READY。原 107 的 unknown 证据保留在本机 usage_reconciliation，calls 状态 capped_unknown 仍全额计入 4096 微元，供应商实际扣费未知。没有自动解除其他未知项的权限。新的未知和预算不足分别传递稳定错误码并停止无效重试，前端不再笼统提示句长。Python 知识库 192 项、前端知识库 8 项通过，Java 知识库 4 项通过、22 项集成跳过。运行中的旧进程需重启以使用新错误提示。

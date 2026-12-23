@@ -42,3 +42,14 @@ export function createKnowledgeTransport(fetchImpl, base = '/api/admin/knowledge
     remove: (id, signal) => request(`/documents/${encodeURIComponent(id)}`, { method: 'DELETE', signal }),
   }
 }
+
+export function knowledgeFailure(item) {
+  const messages = {
+    INDEX_USAGE_UNKNOWN: '向量服务调用结果未知，索引已暂停。请管理员核对用量后再重试，无需重复上传。',
+    INDEX_BUDGET_EXHAUSTED: '向量服务额度不足，请管理员核对预算后重试原版本。',
+    INDEX_REJECTED: '索引校验未通过，请核对长句、表格行及索引配置。',
+  }
+  return messages[item.safe_error_code] || (item.confirmed_at
+    ? '索引结果尚未确认，当前版本未发布。请先检查向量服务和调用账本，已有发布版继续保留。'
+    : '解析未完成，请核对文件文字层和解析服务配置。')
+}

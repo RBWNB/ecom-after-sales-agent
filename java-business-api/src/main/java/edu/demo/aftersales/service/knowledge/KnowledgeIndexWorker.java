@@ -44,7 +44,7 @@ public class KnowledgeIndexWorker {
                 tx.stage(claim,call(claim,"PREPARE"));
                 tx.acknowledge(claim,call(claim,"BUILD"));
             } else tx.acknowledge(claim,call(claim,"DELETE"));
-        } catch (WebClientResponseException failure) { tx.fail(claim,failure.getStatusCode().is4xxClientError()); }
+        } catch (WebClientResponseException failure) { tx.fail(claim,failure.getStatusCode().is4xxClientError(),failure.getStatusCode().value()); }
         catch (IllegalArgumentException failure) { tx.fail(claim,true); }
         catch (RuntimeException failure) { tx.fail(claim,false); }
         return true;
