@@ -1,5 +1,7 @@
 package edu.demo.aftersales.service.knowledge;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
@@ -45,6 +47,24 @@ public class KnowledgeScopes {
     public <T> T search(String owner,String order,Supplier<T> task) {
         if (!shops) return task.get();
         return settings.withScope(orderScope(owner,order),task);
+    }
+
+    /** 仅认证订单检索附带商品信息。保留下单时的名称，也识别同店其他商品以免套用当前订单。 */
+    @Transactional(readOnly = true)
+    public Map<String, Object> catalog(String owner, String order, Supplier<Map<String, Object>> load) {
+        if (!shops) return load.get();
+        String scope = orderScope(owner, order);
+        var result = new HashMap<>(settings.withScope(scope, load));
+        String shop = scope.substring("shop:".length());
+        var items = jdbc.queryForList("""
+                SELECT p.product_id, o.item_name AS name
+                FROM order_main o JOIN shop_product p ON p.product_id=o.product_id AND p.shop_id=o.shop_id
+                WHERE o.customer_id=? AND o.order_id=? AND o.shop_id=?
+                """, owner, order, shop);
+        result.put("shop_products", jdbc.queryForList(
+                "SELECT product_id, name FROM shop_product WHERE shop_id=?", shop));
+        if (items.size() == 1) result.put("order_product", items.getFirst());
+        return result;
     }
 
     public <T> T version(String id,Supplier<T> task) {

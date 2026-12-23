@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import time
+import unicodedata
 
 from after_sales_agent.rag.chroma_client import open_chroma
 from after_sales_agent.rag.documents.encoding import load_local_encoding
@@ -44,13 +45,69 @@ def rrf(lanes, limit=60):
     return [records[key] for key in sorted(scores,key=lambda k:(-scores[k],k))[:limit]]
 
 
+def _shop_products(query, catalog, products, materials, aliases):
+    """只用 Java 本轮返回的店铺商品与订单快照。冲突时不将候选并集用于检索。"""
+    order = catalog.get('order_product')
+    current = order['product_id'] if order else None
+    names = {}
+    for item in [*catalog['shop_products'], *([order] if order else [])]:
+        products.add(item['product_id'])
+        names.setdefault(item['name'], set()).add(item['product_id'])
+    for alias, ids in aliases.items():
+        names.setdefault(alias, set()).update(ids)
+
+    text = unicodedata.normalize('NFKC', query).casefold()
+    def matches(value):
+        value = unicodedata.normalize('NFKC', value).casefold()
+        pattern = r'\s*'.join(map(re.escape, value.split()))
+        if not pattern:
+            return []
+        left = r'(?<![a-z0-9_.-])' if value[0].isascii() else ''
+        right = r'(?![a-z0-9_.-])' if value[-1].isascii() else ''
+        return [m.span() for m in re.finditer(left + pattern + right, text)]
+
+    explicit = {pid for pid in products if matches(pid)}
+    chosen = {mid for mid in materials if matches(mid)}
+    # 全称可能包含另一个商品的短名，优先保留最长的完整命中。
+    hits = [(span, ids) for name, ids in names.items() if ids for span in matches(name)]
+    groups = [ids for (a, b), ids in hits
+              if not any(c <= a and b <= d and (a, b) != (c, d) for (c, d), _ in hits)]
+    candidates = set.intersection(*groups) if groups else set()
+    if explicit:
+        candidates = explicit & candidates if groups else explicit
+    # 型号可属于已识别的商品全称，其他未知编号不能触发订单兜底。
+    codes = re.finditer(r'(?<![a-z0-9_.-])[a-z]+[a-z0-9_.-]*[0-9][a-z0-9_.-]*(?![a-z0-9_.-])', text)
+    known = {v.casefold() for v in products | materials}
+    unknown = any(m.group() not in known and not any(a <= m.start() and m.end() <= b
+                  for (a, b), _ in hits) for m in codes)
+    conflict = (unknown or len(explicit) > 1 or (bool(groups) and len(candidates) != 1)
+                or (current and candidates and current not in candidates))
+    if conflict:
+        return set(), chosen, True, True
+    mentioned = bool(candidates or chosen)
+    if not candidates and current and not chosen:
+        candidates = {current}
+    return candidates, chosen, False, mentioned
+
+
 def resolve_entities(query,catalog,previous=None):
-    """Resolve explicit IDs/metadata aliases only; never select a product by vector proximity."""
+    """Resolve explicit references and verified order context without vector-based identity guesses."""
     products,materials=set(),set();aliases={}
     for item in catalog['items']:
         meta=item['metadata'];products.update(meta['product_refs']);materials.update(meta['material_refs'])
         for alias in meta['aliases']:
             aliases.setdefault(alias,set()).update(meta['product_refs'])
+    terms=[*catalog.get('intent_terms',[]),*catalog.get('synonyms',{}),
+           *(word for words in catalog.get('synonyms',{}).values() for word in words)]
+    if 'shop_products' in catalog:
+        selected, chosen, conflict, known = _shop_products(query, catalog, products, materials, aliases)
+        intended = known or any(term.casefold() in query.casefold() for term in terms if term)
+        question = ''
+        if conflict:
+            question = '商品信息有冲突或无法唯一识别，请核对当前订单并提供商品编号。'
+        elif not selected and not chosen and re.search(r'这[件款个种]|那[件款个种]|它', query):
+            question = '请提供要查询的具体商品或材料编号，或能唯一识别它的名称。'
+        return dict(intended=intended, products=sorted(selected), materials=sorted(chosen), question=question)
     def mentioned(value):
         return bool(re.search(r'(?<![A-Za-z0-9_.-])'+re.escape(value)+r'(?![A-Za-z0-9_.-])',query,re.I))
     selected={p for p in products if mentioned(p)};chosen_materials={m for m in materials if mentioned(m)}
@@ -60,8 +117,6 @@ def resolve_entities(query,catalog,previous=None):
             candidates=ids & selected if selected else ids
             if len(candidates)>1: ambiguous=True
             elif candidates: selected.update(candidates)
-    terms=[*catalog.get('intent_terms',[]),*catalog.get('synonyms',{}),
-           *(word for words in catalog.get('synonyms',{}).values() for word in words)]
     known=bool(selected or chosen_materials or any(mentioned(a) for a in aliases))
     intended=known or any(term.casefold() in query.casefold() for term in terms if term)
     known_codes={p.casefold() for p in products|materials}

@@ -46,6 +46,66 @@ class FakeAuthority:
         return result
 
 
+class OrderProductTest(unittest.IsolatedAsyncioTestCase):
+    """合成订单目录用于验证商品范围，不调用外部模型。"""
+
+    def setUp(self):
+        self.catalog = dict(
+            order_product=dict(product_id='A17', name='林间 LED 阅读台灯'),
+            shop_products=[dict(product_id='A17', name='新版阅读灯 X2'),
+                           dict(product_id='B18', name='旅行灯')],
+            items=[dict(metadata=dict(product_refs=[pid], material_refs=[], aliases=aliases))
+                   for pid, aliases in [('A17', ['林间灯', '小灯']), ('B18', ['露营灯', '小灯'])]],
+            intent_terms=['说明书'])
+
+    def test_order_snapshot_current_name_alias_id_and_implicit_reference(self):
+        for text in ['林间 LED 阅读台灯', '林间led阅读台灯', '新版阅读灯 X2', '林间灯',
+                     'a17', '小灯 A17', '这个灯', '它', '怎么启动阅读计时？']:
+            with self.subTest(text=text):
+                result = resolve_entities(text, self.catalog, {'products': ['B18']})
+                self.assertEqual(result['products'], ['A17'])
+                self.assertFalse(result['question'])
+        self.assertFalse(resolve_entities('你好', self.catalog)['intended'])
+
+    def test_conflicts_never_use_order_as_tie_breaker(self):
+        for text in ['旅行灯', '露营灯', 'B18', '小灯', 'A170', 'A17 B18', 'A17 旅行灯',
+                     '林间灯和露营灯', 'A17 和 C99', '林间灯 B18']:
+            with self.subTest(text=text):
+                result = resolve_entities(text, self.catalog)
+                self.assertTrue(result['question'])
+                self.assertEqual(result['products'], [])
+        self.catalog['shop_products'].append(dict(product_id='C19', name='林间 LED 阅读台灯'))
+        self.assertTrue(resolve_entities('林间 LED 阅读台灯', self.catalog)['question'])
+
+    async def test_clarification_replaces_conflicting_product_but_retains_question(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from langchain_core.messages import HumanMessage
+        from after_sales_agent.graph.documents import build_document_node
+
+        authority = SimpleNamespace(catalog=AsyncMock(return_value=self.catalog))
+        search = AsyncMock(return_value=dict(sources=[], tokens=0, omitted=False))
+        library = SimpleNamespace(authority=authority, search=search)
+        node = build_document_node(None, library, library)
+        original = '旅行灯的说明书里怎么开启计时？'
+        first = await node(dict(intent_version=2, knowledge_query=original))
+        self.assertEqual(first['task_status'], 'WAITING_USER')
+        search.assert_not_awaited()
+        query = f'原诉求：{original}。用户补充：A17'
+        second = await node(dict(intent_version=2, knowledge_query=query,
+                                 prior_question=first['pending_question'], messages=[HumanMessage(content='A17')]))
+        self.assertEqual(second['knowledge_entities']['products'], ['A17'])
+        search.assert_awaited_once()
+        self.assertEqual(search.await_args.args[0], query)
+        self.assertEqual(search.await_args.args[2]['products'], ['A17'])
+
+    def test_missing_order_product_never_guesses_from_shop(self):
+        del self.catalog['order_product']
+        self.assertTrue(resolve_entities('这个灯的说明书', self.catalog)['question'])
+        self.assertEqual(resolve_entities('旅行灯', self.catalog)['products'], ['B18'])
+        self.assertEqual(resolve_entities('阅读计时', self.catalog)['products'], [])
+
+
 class KnowledgeRetrievalTest(unittest.IsolatedAsyncioTestCase):
     """Check ranking/authority sequence and actual persistence, not Fake vector semantic relevance."""
     async def asyncSetUp(self):

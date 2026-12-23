@@ -20,6 +20,7 @@ from after_sales_agent.tools.execution import (
 from .events import _event, publish_progress
 from .state import AgentState
 from .turn import (
+    _current_turn_messages,
     _planning_query,
 )
 
@@ -37,7 +38,13 @@ def build_document_node(adapter, knowledge_retriever, shop_documents):
                      and getattr(getattr(library, "target", None), "development", False) is True)
         async def retrieve():
             catalog=await library.authority.catalog()
-            entities=resolve_entities(query,catalog,state.get("knowledge_entities"))
+            # 澄清后只用本轮回复重新确定商品，保留原问题用于检索。
+            entity_query = query
+            if 'shop_products' in catalog and (state.get("prior_question") or {}).get("kind") == "knowledge_entity":
+                turn = _current_turn_messages(state.get("messages", []))
+                if turn and query.startswith("原诉求：") and query.endswith("用户补充：" + str(turn[0].content)):
+                    entity_query = str(turn[0].content)
+            entities=resolve_entities(entity_query,catalog,state.get("knowledge_entities"))
             intended = unified or entities['intended'] or (shop_documents is not None and library is shop_documents and business.faq_query_required)
             if not intended and not (live_docs and catalog['items'] and not mixed):
                 return None,entities
