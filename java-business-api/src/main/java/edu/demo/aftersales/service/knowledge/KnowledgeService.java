@@ -33,7 +33,7 @@ public class KnowledgeService {
     }
     public Map<String,Object> upload(String doc,String actor,JsonNode input,String filename,byte[] bytes) {
         return mutation(actor,"UPLOAD_KNOWLEDGE",doc,()->{
-            JsonNode metadata=content.metadata(input); String format=content.format(filename,bytes);
+            String format=content.format(filename,bytes); JsonNode metadata=content.uploadMetadata(input,format);
             String hash=KnowledgeContent.hash(bytes);
             String digest=KnowledgeContent.hash(content.encode(java.util.Arrays.asList(doc,metadata,hash,format)));
             Map<String,Object> previous=tx.replay(actor,metadata.path("request_id").asText(),digest);
@@ -56,9 +56,10 @@ public class KnowledgeService {
     }
     public Map<String,Object> confirm(String id,JsonNode input,String actor) {
         return mutation(actor,"CONFIRM_KNOWLEDGE",id,()->{
-            if (input==null || input.size()!=2 || !input.path("confirmed").isBoolean() || !input.path("confirmed").booleanValue()
+            if (input==null || input.size()!=(input.has("metadata")?3:2) || !input.path("confirmed").isBoolean() || !input.path("confirmed").booleanValue()
                     || !input.path("snapshot_hash").asText().matches("[a-f0-9]{64}")) throw new IllegalArgumentException("请核对解析结果并确认原快照");
-            return project(tx.confirm(id,input.path("snapshot_hash").asText(),actor));
+            JsonNode edits=input.has("metadata")?content.metadata(input.path("metadata")):null;
+            return project(tx.confirm(id,input.path("snapshot_hash").asText(),actor,edits));
         });
     }
     public Map<String,Object> retry(String id,String actor) { return mutation(actor,"RETRY_KNOWLEDGE",id,()->project(tx.retry(id,actor))); }

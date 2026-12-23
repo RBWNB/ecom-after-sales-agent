@@ -77,7 +77,7 @@
 
 C99 采纳[店铺文档知识库方案](KNOWLEDGE_RAG_PROPOSAL.md)，C100 确认禁网 Linux 解析。登录模式按开关启用管理员导入、父子分块整版发布、混合召回、来源卡和受控多跳。K5 已有无付费工程验收及真实小批证据，最终裁决和局限见[报告第 15 节](KNOWLEDGE_RAG_REPORT.md#15-c115修复验证与三题真实回归2026-12-06)。
 
-2026-12-23 核对 FAQ 与文档向量均配置余弦距离。新增[分块前文档清洗计划](RAG_DOCUMENT_CLEANING_PLAN.md)，已完成 Docling、MinerU 与 pdfplumber 的[离线 P0 对照](RAG_P0_REPORT.md)，工具选型、Markdown 预览、图表处理、新版快照及上传后 LLM 预填与人工确认方案均待确认，现有导入流程不变。
+2026-12-23 核对 FAQ 与文档向量均配置余弦距离。新增[分块前文档清洗计划](RAG_DOCUMENT_CLEANING_PLAN.md)，已完成 Docling、MinerU 与 pdfplumber 的[离线 P0 对照](RAG_P0_REPORT.md)，C151 接入 MinerU 精准解析、Qwen 建议和人工确认，兼容 v1 快照。真实验证仅覆盖一份合成 PDF，Qwen 使用模拟响应。
 
 **明确不做的 MVP 范围**：完整商品/营销/支付/仓储/发货平台、真实资金退款、真实物流接口、复杂坐席排班。退货、换货、运费与保修目前是 FAQ 或人工核查主题，未确认单独开发完整业务流水。
 

@@ -130,4 +130,55 @@ class MysqlKnowledgeImportTest {
         assertThat(service.detail(id).get("snapshot")).isNull();
         tx.fail(id,(String)claim.get("lease_token"),true);
     }
+    @Test void draftRequiresExplicitReviewedFieldsAndOnlyQueuesOnce() throws Exception {
+        String request=UUID.randomUUID().toString();
+        JsonNode draft=json.valueToTree(Map.of("request_id",request,"draft",true,"title","a.txt","assist",true,"mineru",false));
+        var row=service.upload(null,actor(),draft,"a.txt","A17".getBytes());
+        documents.add((String)row.get("document_id"));
+        String id=(String)row.get("version_id");
+        var claim=tx.claim();
+        var hint=Map.of("ordinal",0,"quote","A17","field","title","value","A17");
+        assertThat(tx.parsed(id,(String)claim.get("lease_token"),json.valueToTree(Map.of(
+                "snapshot",snapshot(),"suggestions",List.of(hint),"image_pages",List.of())))).isTrue();
+        var preview=service.detail(id);
+        assertThat(((JsonNode)preview.get("metadata")).path("suggestions")).hasSize(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM knowledge_chunk WHERE version_id=?",Integer.class,id)).isZero();
+        var confirm=json.createObjectNode().put("confirmed",true).put("snapshot_hash",(String)preview.get("snapshot_hash"));
+        assertThatThrownBy(()->service.confirm(id,confirm,actor())).isInstanceOf(IllegalArgumentException.class);
+        confirm.set("metadata",metadata(request));
+        assertThat(service.confirm(id,confirm,actor()).get("state")).isEqualTo("INDEX_PENDING");
+        assertThat(service.confirm(id,confirm,actor()).get("metadata")).isEqualTo(metadata(request));
+        confirm.withObject("/metadata").put("title","不同内容");
+        assertThatThrownBy(()->service.confirm(id,confirm,actor())).isInstanceOf(IllegalStateException.class);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM knowledge_task WHERE version_id=? AND kind='INDEX'",Integer.class,id)).isOne();
+    }
+
+    @Autowired KnowledgeSettings settings;
+
+    @Test @org.springframework.transaction.annotation.Transactional
+    void foreignProductIsNotPrefilledAndCannotBeConfirmed() {
+        jdbc.update("INSERT INTO shop_info(shop_id,display_name) VALUES('review-shop','模拟店铺')");
+        jdbc.update("INSERT INTO shop_product(product_id,shop_id,name,variant,description,photo_key,price,updated_at) VALUES('LOCAL17','review-shop','台灯','','资料','fixture',1,UTC_TIMESTAMP())");
+        settings.withScope("shop:review-shop",()->{
+            String request=UUID.randomUUID().toString();
+            JsonNode draft=json.valueToTree(Map.of("request_id",request,"draft",true,"title","a.pdf","assist",true,"mineru",true));
+            var row=service.upload(null,actor(),draft,"a.pdf","%PDF-1".getBytes());
+            String id=(String)row.get("version_id");
+            var claim=tx.claim();
+            var hints=List.of("LOCAL17","FOREIGN17").stream().map(value->Map.of(
+                "ordinal",0,"field","product_refs","value",value,"quote",value)).toList();
+            var block=Map.of("text","LOCAL17 FOREIGN17","ordinal",0,"kind","paragraph","heading_path",List.of(),"locator",Map.of("page",1));
+            var snapshot=Map.of("schema_version",1,"parser_version","parser-v1","blocks",List.of(block));
+            tx.parsed(id,(String)claim.get("lease_token"),json.valueToTree(Map.of("snapshot",snapshot,"suggestions",hints)));
+            var preview=service.detail(id);
+            var suggestions=((JsonNode)preview.get("metadata")).path("suggestions");
+            assertThat(suggestions.get(0).path("matched").booleanValue()).isTrue();
+            assertThat(suggestions.get(1).path("matched").booleanValue()).isFalse();
+            var confirm=json.createObjectNode().put("confirmed",true).put("snapshot_hash",(String)preview.get("snapshot_hash"));
+            confirm.set("metadata",metadata(request));
+            confirm.withObject("/metadata").putArray("product_refs").add("FOREIGN17");
+            assertThatThrownBy(()->service.confirm(id,confirm,actor())).isInstanceOf(IllegalArgumentException.class);
+            return null;
+        });
+    }
 }

@@ -296,9 +296,11 @@ MYSQL_ENV_FILE="$PWD/.env.mysql.verify" ./scripts/verify-mysql-persistence.sh
 
 店铺开发默认打开文档管理、索引发布和按订单所属店铺检索；其他部署须单独配置。首次变更配置后重启 Java 与 Agent，坐席重新登录以刷新权限信息。
 
-1. 坐席进入「本店语料 → 文档资料」，上传 TXT、Markdown、DOCX 或文字型 PDF，核对解析预览后确认发布。
+1. 坐席进入「本店语料 → 文档资料」，上传 TXT、Markdown、DOCX 或文字型 PDF。新页面默认勾选 PDF 云端解析和 Qwen 预填。前者将原件发送到 MinerU，后者将正文片段发送到百炼。仅处理允许外发的资料。离线使用请取消两项，使用本地解析镜像和人工填写。核对预览、商品编号、资料性质和字段建议后，勾选确认并点击“确认并建立索引”。
 2. 状态变为「已发布」后，顾客在同店订单会话中询问文档中的具体内容，例如「耳机怎么保养？」，展开来源卡查看原文。空库不会自动导入演示政策。
 3. 离线模式使用 BM25 和隔离测试向量，须词项命中才展示摘录；真实模式使用语义向量和 BM25 混合检索，引用逐字匹配并在返回前复核。两种模式都不开启多跳，切换模式不会自动重建旧索引。
+
+开发环境使用真实文档模式时，店铺启动器从 `agent/.env` 读取 `MINERU_TOKEN`，Qwen 沿用 `DASHSCOPE_API_KEY` 和 `QWEN_MODEL`。配置变化后按上方方式重启 Agent，升级本次接口需同步重启 Java 并刷新页面。Token 不放在前端。MinerU 缺少凭据不会自动改用本地。Qwen 无建议、超时或不可用时仍可手填。确认前页面中的修改未持久化。若提示向量用量未知，先对账，勿重复上传或清空账本。详见[实施记录](docs/RAG_DOCUMENT_CLEANING_PLAN.md)。
 
 本地原件、离线索引与真实索引分别位于 `java-business-api/runtime/dev/storage/knowledge/`、`agent/runtime/dev/knowledge-index/`、`agent/runtime/dev/knowledge-live/`。文档名、分类和商品编号等元数据应与实际资料一致。模式细节与验收边界见[知识库实施记录](docs/KNOWLEDGE_RAG_REPORT.md)。
 

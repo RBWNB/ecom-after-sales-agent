@@ -1,6 +1,7 @@
 package edu.demo.aftersales.service.knowledge;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -44,7 +45,7 @@ public class KnowledgeTransactions {
     }
     public List<Map<String,Object>> list(int offset,int limit) {
         if (offset<0 || limit<1 || limit>100) throw new IllegalArgumentException("分页无效");
-        return jdbc.queryForList("SELECT v.version_id,v.document_id,d.title,v.state,v.created_at,d.deleted_at,d.current_version_id,(SELECT state FROM knowledge_task WHERE version_id=v.version_id AND kind='DELETE') AS cleanup_state FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE d.scope_id=? ORDER BY v.created_at DESC,v.version_id DESC LIMIT ? OFFSET ?",settings.scope(),limit,offset);
+        return jdbc.queryForList("SELECT v.version_id,v.document_id,JSON_UNQUOTE(JSON_EXTRACT(v.metadata_json,'$.title')) AS title,v.state,v.created_at,d.deleted_at,d.current_version_id,(SELECT state FROM knowledge_task WHERE version_id=v.version_id AND kind='DELETE') AS cleanup_state FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE d.scope_id=? ORDER BY v.created_at DESC,v.version_id DESC LIMIT ? OFFSET ?",settings.scope(),limit,offset);
     }
     @Transactional
     public Map<String,Object> create(String document,String actor,JsonNode metadata,String digest,String key,String hash,int bytes,String format) {
@@ -75,7 +76,7 @@ public class KnowledgeTransactions {
             jdbc.update("UPDATE knowledge_version SET state='FAILED' WHERE version_id=?",row.get("version_id")); return null;
         }
         String lease=UUID.randomUUID().toString();
-        jdbc.update("UPDATE knowledge_task SET state='RUNNING',attempts=attempts+1,lease_token=?,lease_until=?,updated_at=? WHERE task_id=?",lease,now.plusSeconds(90),now,row.get("task_id"));
+        jdbc.update("UPDATE knowledge_task SET state='RUNNING',attempts=attempts+1,lease_token=?,lease_until=?,updated_at=? WHERE task_id=?",lease,now.plusSeconds(180),now,row.get("task_id"));
         jdbc.update("UPDATE knowledge_version SET state='PARSING' WHERE version_id=?",row.get("version_id"));
         var result=new java.util.HashMap<>(version((String)row.get("version_id"))); result.put("lease_token",lease); return result;
     }
@@ -84,6 +85,28 @@ public class KnowledgeTransactions {
         Map<String,Object> row=version(id); requireDocument((String)row.get("document_id"));
         var tasks=jdbc.queryForList("SELECT * FROM knowledge_task WHERE version_id=? AND kind='PARSE' AND state='RUNNING' AND lease_token=? FOR UPDATE",id,lease);
         if (tasks.isEmpty() || !"PARSING".equals(row.get("state"))) return false;
+        ObjectNode metadata=(ObjectNode)content.readMetadata(row.get("metadata_json"));
+        if (metadata.path("draft").asBoolean()) {
+            JsonNode parsed=result.path("snapshot");
+            content.snapshot(parsed);
+            var suggestions=metadata.putArray("suggestions");
+            for (JsonNode item:result.path("suggestions")) {
+                String field=item.path("field").asText(), value=item.path("value").asText(), quote=item.path("quote").asText();
+                int ordinal=item.path("ordinal").asInt(-1);
+                if (suggestions.size()>=64 || !List.of("title","category","product_refs","material_refs","aliases","synthetic").contains(field)
+                        || value.isBlank() || value.length()>120 || quote.isBlank() || quote.length()>120
+                        || !parsed.path("blocks").path(ordinal).path("text").asText().contains(quote)
+                        || !List.of("category","synthetic").contains(field) && !quote.contains(value)) continue;
+                boolean matched=!"product_refs".equals(field) || localProduct(value);
+                suggestions.addObject().put("field",field).put("value",value).put("ordinal",ordinal)
+                        .put("quote",quote).put("matched",matched);
+            }
+            var pages=metadata.putArray("image_pages");
+            for (JsonNode page:result.path("image_pages"))
+                if (page.isInt() && page.asInt()>0 && page.asInt()<=200 && pages.size()<200) pages.add(page.asInt());
+            jdbc.update("UPDATE knowledge_version SET metadata_json=? WHERE version_id=?",content.encode(metadata),id);
+            result=parsed;
+        }
         String snapshot=content.snapshot(result);
         jdbc.update("UPDATE knowledge_version SET state='AWAITING_CONFIRMATION',snapshot_json=?,snapshot_hash=? WHERE version_id=? AND snapshot_json IS NULL",snapshot,KnowledgeContent.hash(snapshot),id);
         jdbc.update("UPDATE knowledge_task SET state='READY',safe_error_code=NULL,lease_token=NULL,lease_until=NULL,updated_at=? WHERE task_id=?",now(),tasks.getFirst().get("task_id"));
@@ -100,15 +123,40 @@ public class KnowledgeTransactions {
         jdbc.update("UPDATE knowledge_task SET state=?,safe_error_code=?,lease_token=NULL,lease_until=NULL,updated_at=? WHERE task_id=?",exhausted?"FAILED":"PENDING",permanent?"PARSE_REJECTED":"PARSE_CONFIRMATION_PENDING",now(),tasks.getFirst().get("task_id"));
         jdbc.update("UPDATE knowledge_version SET state=? WHERE version_id=?",exhausted?"FAILED":"PARSE_PENDING",id);
     }
+    private boolean localProduct(String product) {
+        String scope=settings.scope();
+        return scope.startsWith("shop:") && !jdbc.queryForList(
+                "SELECT product_id FROM shop_product WHERE shop_id=? AND BINARY product_id=? FOR SHARE",
+                String.class,scope.substring(5),product).isEmpty();
+    }
     @Transactional
     public Map<String,Object> confirm(String id,String hash,String actor) {
+        return confirm(id,hash,actor,null);
+    }
+    @Transactional
+    public Map<String,Object> confirm(String id,String hash,String actor,JsonNode edits) {
         var row=version(id);requireDocument((String)row.get("document_id"));
-        row=version(id);
+        row=currentVersion(id);
         if (!hash.equals(row.get("snapshot_hash"))) throw new IllegalStateException("快照已变化");
-        if (row.get("confirmed_at")!=null) return row;
+        var stored=content.readMetadata(row.get("metadata_json"));
+        if (row.get("confirmed_at")!=null) {
+            if (edits!=null && !stored.equals(edits)) throw new IllegalStateException("该版本已由其他操作确认");
+            return row;
+        }
+        if (stored.path("draft").asBoolean() != (edits!=null)) throw new IllegalArgumentException("须确认对应版本的资料");
+        if (edits!=null) {
+            if (!stored.path("request_id").equals(edits.path("request_id"))) throw new IllegalStateException("草稿已变化");
+            if (settings.scope().startsWith("shop:")) {
+                for (JsonNode product:edits.path("product_refs"))
+                    if (!localProduct(product.asText())) throw new IllegalArgumentException("请核对本店商品编号");
+            }
+            if (edits.path("product_refs").size()>1 && !edits.path("aliases").isEmpty())
+                throw new IllegalArgumentException("多商品资料不共用别名");
+            jdbc.update("UPDATE knowledge_version SET metadata_json=? WHERE version_id=?",content.encode(edits),id);
+        }
         if (!"AWAITING_CONFIRMATION".equals(row.get("state"))) throw new IllegalStateException("尚不可确认");
         jdbc.update("UPDATE knowledge_version SET state='INDEX_PENDING',confirmed_at=? WHERE version_id=?",now(),id);
-        task(id,"INDEX",now());audit(id,actor,"CONFIRM_KNOWLEDGE",now());return version(id);
+        task(id,"INDEX",now());audit(id,actor,"CONFIRM_KNOWLEDGE",now());return currentVersion(id);
     }
     @Transactional
     public Map<String,Object> retry(String id,String actor) {

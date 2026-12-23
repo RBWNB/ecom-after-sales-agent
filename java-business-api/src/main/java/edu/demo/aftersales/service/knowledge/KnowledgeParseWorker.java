@@ -16,7 +16,7 @@ import reactor.core.scheduler.Scheduler;
  * @author FlnyXx
  * @version 1.0
  * @date 2026/12/05
- * @Description 在专用阻塞线程领取持久解析任务并经认证调用本地Python，解析不产生模型调用。
+ * @Description 在专用阻塞线程领取持久解析任务并经认证调用本地Python，仅草稿按授权启用外部解析和字段建议。
  */
 @Component
 @Profile("business-mysql")
@@ -43,7 +43,7 @@ public class KnowledgeParseWorker {
         try {
             JsonNode result=agent.post().uri("/internal/admin/knowledge/parse")
                 .bodyValue(Map.of("version_id",id,"file_hash",source.get("file_hash")))
-                .retrieve().bodyToMono(JsonNode.class).block(Duration.ofSeconds(45));
+                .retrieve().bodyToMono(JsonNode.class).block(Duration.ofSeconds(155));
             tx.parsed(id,lease,result);
         } catch (WebClientResponseException failure) { tx.fail(id,lease,failure.getStatusCode().is4xxClientError()); }
         catch (IllegalArgumentException failure) { tx.fail(id,lease,true); }

@@ -31,6 +31,24 @@ public class KnowledgeContent {
         if (extension.equals("docx") && (data.length<4 || data[0]!='P' || data[1]!='K')) throw new IllegalArgumentException("DOCX 文件头无效");
         return extension;
     }
+    /** 上传意图由服务端补齐临时显示值，草稿不能走旧的仅快照确认路径。 */
+    public JsonNode uploadMetadata(JsonNode input,String format) {
+        if (input==null || !input.path("draft").asBoolean(false)) return metadata(input);
+        if (input.size()!=5 || !input.path("draft").isBoolean() || !input.path("assist").isBoolean()
+                || !input.path("mineru").isBoolean() || input.path("mineru").asBoolean() && !"pdf".equals(format))
+            throw new IllegalArgumentException("无效草稿");
+        ObjectNode draft=json.createObjectNode();
+        draft.put("request_id",text(input,"request_id",128,true));
+        draft.put("title",text(input,"title",200,true)).put("category","待填写").put("synthetic",true);
+        for(String key:List.of("product_refs","material_refs","aliases")) draft.putArray(key);
+        metadata(draft);
+        return draft.put("draft",true).put("assist",input.path("assist").booleanValue())
+                .put("mineru",input.path("mineru").booleanValue()).putNull("synthetic");
+    }
+    public JsonNode readMetadata(Object raw) {
+        try { return json.readTree((String)raw); }
+        catch(java.io.IOException e) { throw new IllegalStateException("元数据不可读"); }
+    }
     public JsonNode metadata(JsonNode input) {
         Set<String> fields=Set.of("request_id","title","category","product_refs","material_refs","aliases","synthetic");
         if (input==null || !input.isObject()) throw new IllegalArgumentException("缺少文档元数据");

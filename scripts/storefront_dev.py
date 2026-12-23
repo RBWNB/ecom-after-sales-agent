@@ -121,7 +121,10 @@ def live_settings():
         raise SystemExit("店铺真实文档索引要求 text-embedding-v4 / 1024")
     if values["DASHSCOPE_EMBEDDING_URL"].rstrip("/") != "https://dashscope.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding":
         raise SystemExit("店铺文档索引需要 DashScope 北京区 Embedding 地址")
-    return {key: values[key] for key in ["AGENT_MODEL_PROVIDER", *required]}
+    env = {key: values[key] for key in ["AGENT_MODEL_PROVIDER", *required]}
+    if values.get("MINERU_TOKEN"):
+        env["MINERU_TOKEN"] = values["MINERU_TOKEN"]
+    return env
 
 
 def configure_knowledge(live):

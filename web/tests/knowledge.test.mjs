@@ -69,3 +69,25 @@ test('an unresolved embedding call requires reconciliation before retry', async 
   assert.match(knowledgeFailure({ safe_error_code: 'INDEX_USAGE_UNKNOWN' }), /核对用量/)
   assert.doesNotMatch(knowledgeFailure({ confirmed_at: 'now' }), /长句/)
 })
+
+test('review excludes foreign products, preserves uncertainty and sends only reviewed fields', async () => {
+  const { reviewFields, previewMarkdown } = await import('../src/knowledgeTransport.js')
+  const item = { version_id: 'doc', snapshot_hash: 'digest', metadata: { title: 'a.pdf', suggestions: [
+    { field: 'product_refs', value: 'foreign', matched: false },
+    { field: 'category', value: '灯具', matched: true },
+  ] }, snapshot: { blocks: [{ text: '商品 | 期限\n台灯 | 7天', kind: 'table_row' }] } }
+  const form = reviewFields(item)
+  assert.equal(form.synthetic, null)
+  assert.equal(form.products, '')
+  assert.match(previewMarkdown(item.snapshot), /--- \| ---/)
+  const api = createKnowledgeTransport(async (_, opts) => {
+    const payload = JSON.parse(opts.body)
+    assert.equal(payload.metadata.title, '人工改名')
+    assert.equal(payload.metadata.synthetic, false)
+    assert.equal(payload.metadata.category, '灯具')
+    assert.equal(payload.snapshot_hash, 'digest')
+    assert.equal('suggestions' in payload.metadata, false)
+    return new Response('{}')
+  })
+  await api.confirm(item, undefined, knowledgeMetadata({ ...form, title:'人工改名', synthetic:false }, 'id'))
+})

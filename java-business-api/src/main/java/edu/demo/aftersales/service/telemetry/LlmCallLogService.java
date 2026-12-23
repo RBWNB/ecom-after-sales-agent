@@ -37,7 +37,7 @@ public class LlmCallLogService {
     private static final Pattern CODE_PATTERN = Pattern.compile("[A-Z][A-Z0-9_]{0,63}");
     private static final Pattern IDENTIFIER_PATTERN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.:/-]*");
     private static final Set<String> CALL_TYPES = Set.of(
-            "AGENT_CHAT", "EVIDENCE_CHECK", "QUERY_EMBEDDING", "INDEX_EMBEDDING");
+            "AGENT_CHAT", "DOCUMENT_METADATA", "EVIDENCE_CHECK", "QUERY_EMBEDDING", "INDEX_EMBEDDING");
     private static final Set<String> STATUSES = Set.of("SUCCESS", "FAILED");
 
     private final AiLlmCallLogMapper mapper;

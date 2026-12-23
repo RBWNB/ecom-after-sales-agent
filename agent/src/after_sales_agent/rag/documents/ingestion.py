@@ -1,4 +1,4 @@
-"""Authenticated local document parsing, isolated from all model and embedding adapters."""
+"""Authenticated parsing and opt-in metadata suggestions before human confirmation."""
 from __future__ import annotations
 
 import asyncio
@@ -118,7 +118,37 @@ async def parse_source(request: ParseRequest):
     if hashlib.sha256(data).hexdigest() != request.file_hash:
         raise HTTPException(409, "FILE_HASH_MISMATCH")
     try:
-        return await parser.parse(bytes(data), source["file_format"])
+        meta = source.get("metadata", {})
+        if not meta.get("draft"):
+            return await parser.parse(bytes(data), source["file_format"])
+        if source.get("state") != "PARSING":
+            raise HTTPException(409, "STALE_PARSE")
+        pictures = []
+        if meta.get("mineru"):
+            from .mineru import parse_pdf
+            if source["file_format"] != "pdf" or not os.getenv("MINERU_TOKEN"):
+                raise HTTPException(424, "MINERU_DISABLED")
+            try:
+                async with parser.slots:
+                    snapshot, pictures = await parse_pdf(request.version_id, bytes(data), parser.limits,
+                                                         Path(os.environ["KNOWLEDGE_INDEX_PATH"]), os.environ["MINERU_TOKEN"])
+            except Exception:
+                raise HTTPException(422, "MINERU_FAILED") from None
+        else:
+            snapshot = await parser.parse(bytes(data), source["file_format"])
+        suggestions = []
+        if meta.get("assist"):
+            from .prefill import suggest
+            # Recheck the version after potentially slow cloud polling before another disclosure.
+            async with java_client(base_url=base, timeout=10) as client:
+                current = await client.get(f"/internal/knowledge/versions/{request.version_id}/source")
+                current.raise_for_status()
+                latest = current.json()
+            if (latest["deleted"] or latest["state"] != "PARSING" or latest["file_hash"] != request.file_hash
+                    or not latest["metadata"].get("assist")):
+                raise HTTPException(409, "STALE_PARSE")
+            suggestions = await suggest(snapshot, request.version_id)
+        return {"snapshot": snapshot, "suggestions": suggestions, "image_pages": pictures}
     except TimeoutError:
         raise HTTPException(422, "PARSE_TIMEOUT") from None
     except (ValueError, OSError):

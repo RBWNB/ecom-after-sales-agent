@@ -37,7 +37,7 @@ export function createKnowledgeTransport(fetchImpl, base = '/api/admin/knowledge
       data.append('file', file)
       return request(documentId ? `/documents/${encodeURIComponent(documentId)}/versions` : '/documents', { method: 'POST', body: data, signal })
     },
-    confirm: (item, signal) => request(`/versions/${encodeURIComponent(item.version_id)}/confirm`, { method: 'POST', ...json({ confirmed: true, snapshot_hash: item.snapshot_hash }), signal }),
+    confirm: (item, signal, metadata) => request(`/versions/${encodeURIComponent(item.version_id)}/confirm`, { method: 'POST', ...json({ confirmed: true, snapshot_hash: item.snapshot_hash, metadata }), signal }),
     retry: (id, signal) => request(`/versions/${encodeURIComponent(id)}/retry`, { method: 'POST', signal }),
     remove: (id, signal) => request(`/documents/${encodeURIComponent(id)}`, { method: 'DELETE', signal }),
   }
@@ -49,7 +49,34 @@ export function knowledgeFailure(item) {
     INDEX_BUDGET_EXHAUSTED: '向量服务额度不足，请管理员核对预算后重试原版本。',
     INDEX_REJECTED: '索引校验未通过，请核对长句、表格行及索引配置。',
   }
+  if (!item.confirmed_at && item.metadata?.mineru) {
+    return '云端解析未完成，请核对 MinerU 配置、文件文字层和表格结构。重试会查询原批次，不会重新提交原件。'
+  }
   return messages[item.safe_error_code] || (item.confirmed_at
     ? '索引结果尚未确认，当前版本未发布。请先检查向量服务和调用账本，已有发布版继续保留。'
     : '解析未完成，请核对文件文字层和解析服务配置。')
+}
+
+// A new selection seeds the editable fields once. Polls never overwrite staff edits.
+export function reviewFields(item) {
+  const meta = item.metadata
+  const hints = meta.suggestions || []
+  const values = key => [...new Set(hints.filter(h => h.field === key && h.matched).map(h => h.value))]
+  const products = values('product_refs')
+  const demo = hints.some(h => h.field === 'synthetic') ||
+    item.snapshot.blocks.some(b => /虚构演示|演示资料|模拟资料/.test(b.text))
+  return {
+    title: values('title')[0] || meta.title, category: values('category')[0] || '',
+    products: products.join('，'), materials: values('material_refs').join('，'),
+    aliases: products.length > 1 ? '' : values('aliases').join('，'),
+    synthetic: demo ? true : null, demo,
+  }
+}
+
+export function previewMarkdown(snapshot) {
+  return snapshot.blocks.map(b => {
+    if (b.kind !== 'table_row') return b.text
+    const [head, ...body] = b.text.split('\n')
+    return [head, head.split('|').map(() => '---').join(' | '), ...body].join('\n')
+  }).join('\n\n')
 }
