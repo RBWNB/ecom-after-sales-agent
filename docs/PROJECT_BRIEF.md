@@ -118,7 +118,7 @@ C96 在登录模式的管理员工作台增加日志中心，支持查询登录�
 | 已确认需求、待决项和历史方案替换 | [决策记录](DECISIONS.md) |
 | 实现、接口与数据流 | [架构基线](ARCHITECTURE.md) |
 | 新商家、新坐席和带图商品的全流程测试 | [新店集成测试计划](NEW_SHOP_INTEGRATION_PLAN.md) · [订单、退款及离线 RAG 测试报告](NEW_SHOP_INTEGRATION_REPORT.md) |
-| 新店真实 RAG 缺失答案专项 | [题单与费用预估](NEW_SHOP_RAG_LIVE_PLAN.md)（建议稿，未授权、未执行） |
+| 新店真实 RAG 缺失答案专项 | [题单与费用预估](NEW_SHOP_RAG_LIVE_PLAN.md) · [浏览器联测和真实模型结果](NEW_SHOP_RAG_LIVE_REPORT.md) |
 | 本机启动、部署验证、备份与恢复 | [README](../README.md) · [S7 操作手册](S7_RUNBOOK.md) · [S7 部署证据](S7_REPORT.md) |
 | S1–S5 计划、验收及 S2/S3 小规模真实联调 | [阶段计划与各阶段入口](../PLANS.md) · [真实联调报告](S2_S3_LIVE_REPORT.md#10-最终独立复核与本次结论2026-11-05) · [L2 离线修复](L2_REFUND_GUARD_FIX_PLAN.md) |
 | 正式 S6、登录版小批和早期 FAQ 评测 | [S6 正式记录](S6_FORMAL_REPORT.md) · [S6 后续记录](S6_S06_FOLLOWUP.md) · [登录版小批](S6_POST_V1_REVIEW_PLAN.md) · [FAQ 校准与保留集](../outputs/FAQ-RAG证据核验校准与保留集评测-v1.md) |
