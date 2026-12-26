@@ -10,6 +10,7 @@ export default defineConfig({
         portal: fileURLToPath(new URL('./index.html', import.meta.url)),
         customer: fileURLToPath(new URL('./customer/index.html', import.meta.url)),
         customerPrototype: fileURLToPath(new URL('./prototype/customer/index.html', import.meta.url)),
+        echoPrototype: fileURLToPath(new URL('./prototype/echo/index.html', import.meta.url)),
         logsPrototype: fileURLToPath(new URL('./prototype/logs/index.html', import.meta.url)),
         staffPrototype: fileURLToPath(new URL('./prototype/staff/index.html', import.meta.url)),
       },

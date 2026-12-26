@@ -284,6 +284,8 @@ Agent 复用当前模型适配器及调用日志，不提供工具，受控评�
 
 保留原主题切换与原生 dialog 的焦点、键盘行为。浏览器缺少离散属性过渡支持时，弹窗直接关闭。系统开启减少动态效果时停用新增动效。界面状态和业务请求均无需等待动画结束。构建后可设置 `S6_PLAYWRIGHT_MODULE` 指向本地 Playwright 模块，运行 `node scripts/verify_motion.cjs`，通过本机 Chrome 和离线接口数据验证关键交互。
 
+[有应动效预览](../web/prototype/echo/Preview.vue)是独立的候选方案。运行 Web 开发服务器后访问 `/prototype/echo/`，从「我的」体验六个页面。沿用 Vue 3，使用 CSS 和 Web Animations API，不读取正式账户、主题或会话。购物车、余额和聊天仅在内存里演示，刷新即重置。预览参数不改变上述正式端基线。
+
 ## 6. 存储、物理表及事务
 
 ### 三类存储
