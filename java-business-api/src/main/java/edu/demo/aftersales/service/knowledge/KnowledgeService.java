@@ -28,8 +28,10 @@ public class KnowledgeService {
     private final FailedBusinessAudit audit;
     private final KnowledgeParentCache cache;
     private final KnowledgeSettings settings;
+    private final KnowledgeIndexSettings index;
     private final KnowledgeSearchSettings search;
-    public KnowledgeService(KnowledgeTransactions tx,KnowledgeFiles files,KnowledgeContent content,ObjectMapper json,FailedBusinessAudit audit,KnowledgeParentCache cache,KnowledgeSettings settings,KnowledgeSearchSettings search) {
+    public KnowledgeService(KnowledgeTransactions tx,KnowledgeFiles files,KnowledgeContent content,ObjectMapper json,FailedBusinessAudit audit,KnowledgeParentCache cache,KnowledgeSettings settings,KnowledgeSearchSettings search,KnowledgeIndexSettings index) {
+        this.index=index;
         this.search=search;
         this.tx=tx;this.files=files;this.content=content;this.json=json;this.audit=audit;this.cache=cache;this.settings=settings;
     }
@@ -64,6 +66,17 @@ public class KnowledgeService {
             return project(tx.confirm(id,input.path("snapshot_hash").asText(),actor,edits));
         });
     }
+    public Map<String,Object> control(String id,JsonNode input,String actor) {
+        String action=input.path("action").asText();
+        var revision=input.path("revision");
+        if (!Set.of("STOP","START","QA_ON","QA_OFF","REINDEX").contains(action)
+                || input.size()!=2 || !revision.isIntegralNumber() || !revision.canConvertToInt() || revision.intValue()<0)
+            throw new IllegalArgumentException("版本操作无效");
+        return mutation(actor,action+"_KNOWLEDGE",id,()->{
+            if ("QA_ON".equals(action) && !search.enabled) throw new IllegalStateException("服务未开启检索");
+            return project(tx.control(id,actor,action,revision.intValue(),index));
+        });
+    }
     public Map<String,Object> retry(String id,String actor) { return mutation(actor,"RETRY_KNOWLEDGE",id,()->project(tx.retry(id,actor))); }
     public void delete(String id,String actor) { mutation(actor,"DELETE_KNOWLEDGE",id,()->{tx.delete(id,actor);
         try {tx.versionIds(id).forEach(version->cache.evict(settings.scope(),version));}
@@ -87,6 +100,13 @@ public class KnowledgeService {
         } catch (java.io.IOException invalid) { throw new IllegalStateException("权威快照不可读",invalid); }
         // Task errors are safe codes; file keys and leases are never public projections.
         result.put("index_published","READY".equals(row.get("state")) && row.get("deleted_at")==null && row.get("version_id").equals(row.get("current_version_id")));
+        result.put("stopped",row.get("stopped"));
+        result.put("qa_enabled",row.get("qa_enabled"));
+        result.put("control_revision",row.get("control_revision"));
+        result.put("index_generation",row.get("index_generation"));
+        boolean compatible=index.fingerprint.equals(row.get("index_target"));
+        result.put("target_matches",compatible);
+        result.put("can_reindex",index.enabled && compatible);
         result.put("effective",false); // READY仅描述索引；回答许可由独立开关与每轮来源/语义门禁决定。
         result.put("test_only",true);
         return result;

@@ -1022,3 +1022,14 @@ CREATE TABLE order_logistics_event (
     FOREIGN KEY(order_id) REFERENCES order_main(order_id)
 ) ENGINE=InnoDB;
 -- @end
+-- @migration portal V27__knowledge_version_controls.sql
+ALTER TABLE knowledge_version
+    ADD COLUMN stopped BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN qa_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN control_revision INT NOT NULL DEFAULT 0,
+    ADD COLUMN index_generation INT NOT NULL DEFAULT 0,
+    ADD COLUMN published_at DATETIME(6),
+    ADD COLUMN controlled_at DATETIME(6);
+UPDATE knowledge_version v JOIN knowledge_task t ON t.version_id=v.version_id
+    SET v.published_at=t.updated_at WHERE t.kind='INDEX' AND t.state='READY';
+-- @end

@@ -63,6 +63,7 @@ public class KnowledgeIndexTransactions {
         result.put("deleted",version.get("deleted_at")!=null);result.put("confirmed",version.get("confirmed_at")!=null);
         result.put("snapshot_hash",version.get("snapshot_hash"));result.put("snapshot",read(version.get("snapshot_json")));
         result.put("fingerprint",task.get("target_fingerprint"));result.put("lease_token",task.get("lease_token"));
+        result.put("index_generation",version.get("index_generation"));
         result.put("task_state",task.get("state"));result.put("manifest_hash",task.get("manifest_hash"));result.put("chunks",chunks(id));return result;
     }
     @Transactional
@@ -93,6 +94,8 @@ public class KnowledgeIndexTransactions {
                     || !(document.get("deleted_at")!=null || "RETIRED".equals(version.get("state")))) throw new IllegalArgumentException("清理回执无效");
         } else {
             if (document.get("deleted_at")!=null || !"INDEXING".equals(version.get("state"))) return false;
+            if (receipt.path("index_generation").asInt(0)!=((Number)version.get("index_generation")).intValue())
+                throw new IllegalArgumentException("索引代次不匹配");
             var blocks=chunks(id);String hash=manifests.validate(id,read(version.get("snapshot_json")),blocks);
             JsonNode children=manifests.children(blocks);
             if (!hash.equals(task.get("manifest_hash")) || !hash.equals(receipt.path("manifest_hash").asText())
@@ -111,7 +114,7 @@ public class KnowledgeIndexTransactions {
                 String oldTarget=jdbc.queryForObject("SELECT target_fingerprint FROM knowledge_task WHERE version_id=? AND kind='INDEX'",String.class,current);
                 cleanup(current,oldTarget);
             }
-            jdbc.update("UPDATE knowledge_version SET state='READY' WHERE version_id=?",id);
+            jdbc.update("UPDATE knowledge_version SET state='READY',published_at=COALESCE(published_at,?) WHERE version_id=?",now(),id);
             jdbc.update("UPDATE knowledge_document SET current_version_id=? WHERE document_id=?",id,version.get("document_id"));
         }
         jdbc.update("UPDATE knowledge_task SET state='READY',safe_error_code=NULL,lease_token=NULL,lease_until=NULL,updated_at=? WHERE task_id=?",now(),task.get("task_id"));

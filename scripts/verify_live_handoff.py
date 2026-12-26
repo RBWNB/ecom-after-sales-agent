@@ -100,7 +100,7 @@ def main():
         with ExitStack() as stack:
             servers = stack.enter_context(ExitStack())
             start(servers, "java", settings)
-            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "26"
+            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "27"
             assert sql("SELECT concat(review_source,':',review_status) FROM refund_application") == "LEGACY:NEEDS_INFO"
             tables = sql("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()")
             assert set(tables.split()) == {

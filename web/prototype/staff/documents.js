@@ -11,7 +11,7 @@ export function createDocumentDemo() {
     }))
     const row={
       version_id,document_id,title,category,created_at,state,file_format,
-      index_published:state==='READY',snapshot_hash:version_id.replaceAll('-','').repeat(2),
+      answering:false,index_published:state==='READY',snapshot_hash:version_id.replaceAll('-','').repeat(2),
       snapshot:{blocks},block_count:blocks.length,aliases:category?['随行杯']:[],
       metadata:{title,category,synthetic:true,product_refs:category?['MC-CUP-01']:[],material_refs:category?['不锈钢']:[],draft:!category},
     }
@@ -29,7 +29,7 @@ export function createDocumentDemo() {
         Object.assign(previous,{state:'RETIRED',index_published:false,answering:false})
       }
     }
-    Object.assign(row,{state:'READY',updated_at:stamp,published_at:stamp,index_published:true,answering:false})
+    Object.assign(row,{state:'READY',updated_at:stamp,published_at:row.published_at||stamp,index_published:true})
   }
   function schedule(row) {
     Object.assign(row,{state:'INDEX_PENDING',index_published:false,confirmed_at:now(),confirmed_by:'木川坐席'})
@@ -65,7 +65,7 @@ export function createDocumentDemo() {
         return structuredClone(next)
       }
       row.stopped=action==='停用'
-      row.answering=action==='开启检索与回答'
+      if (action==='开启检索与回答' || action==='关闭检索与回答') row.answering=action==='开启检索与回答'
       row.updated_at=now()
       return structuredClone(row)
     },

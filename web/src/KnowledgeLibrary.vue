@@ -44,7 +44,7 @@ watch([cloud, assist], () => { requestId = crypto.randomUUID() })
 const canUpload = computed(() => file.value && !busy.value && !detailLoading.value)
 function openVersion(item) {
   if (item.deleted || item.version_id !== selected.value?.version_id) cancelVersion()
-  if (item.state !== selected.value?.state || item.version_id !== selected.value?.version_id || item.deleted) {
+  if (item.control_revision !== selected.value?.control_revision || item.state !== selected.value?.state || item.version_id !== selected.value?.version_id || item.deleted) {
     moreOpen.value = false
     pending.value = ''
     notice.value = ''
@@ -206,6 +206,7 @@ const filters = [
 ].map(([value,label])=>({value,label}))
 function status(row) {
   if (row.deleted_at || row.deleted) return '已删除'
+  if (row.state==='RETIRED') return '已退役'
   if (stateTone(row)==='retired') return '已停用'
   return shortStates[row.state]
 }
@@ -221,7 +222,26 @@ const visible = computed(()=>items.value.filter(row=>{
 const versions = computed(()=>items.value.filter(row=>row.document_id===selected.value?.document_id))
 const current = computed(()=>selected.value && visible.value.some(row=>row.version_id===selected.value.version_id))
 const published = computed(()=>selected.value?.index_published && !selected.value.stopped)
-const answering = computed(()=>published.value && (props.demoApi ? selected.value.answering : capabilities.value?.search && capabilities.value?.answer))
+const controls = computed(()=>!!props.demoApi || Number.isInteger(selected.value?.control_revision))
+const permitted = computed(()=>props.demoApi ? selected.value?.answering : selected.value?.qa_enabled)
+const answering = computed(()=>published.value && (props.demoApi ? permitted.value :
+  selected.value.target_matches!==false && (!controls.value || permitted.value) && capabilities.value?.search && capabilities.value?.answer))
+const qaStatus = computed(()=>{
+  if (!published.value || !(props.demoApi || capabilities.value)) return ''
+  if (answering.value) return '　›　问答已开启'
+  if (permitted.value && capabilities.value?.search && selected.value.target_matches) return '　›　仅检索已开启'
+  return '　›　问答未开启'
+})
+const operations = { 停用:'STOP', 启用:'START', 重新索引:'REINDEX', 开启检索与回答:'QA_ON', 关闭检索与回答:'QA_OFF' }
+const warnings = {
+  删除文档:'整份文档及所有版本都将失效，无法撤销。',
+  重新解析:props.demoApi?'将创建新的待核对版本。':'请重新选择原件，将创建新版本。',
+  重新索引:props.demoApi?'演示重建期间将暂停引用，完成后恢复原配置。':'重建期间将暂停引用。会重新生成全部向量和关键词索引，云端向量服务可能产生费用。',
+  停用:'本版将从检索、问答和欢迎推荐中移除，保留原有配置。',
+  启用:'恢复此版本，沿用停用前的问答配置。',
+  开启检索与回答:'允许小应检索本版资料并按服务配置引用，内容可能展示给本店顾客。',
+  关闭检索与回答:'本版资料将退出顾客检索与问答，保留已发布索引。',
+}
 const stage = computed(()=>{
   if (file.value || documentId.value || !current.value) return 0
   if (stateTone(selected.value)==='retired') return -1
@@ -231,13 +251,17 @@ const stage = computed(()=>{
 const guidance = computed(()=>{
   const row = selected.value
   if (row.deleted) return '所有版本已失效，不再参与新检索。'
-  if (row.stopped || row.state==='RETIRED') return '此版本已停用，仅保留历史记录。'
+  if (row.state==='READY' && row.stopped) return '已暂停引用，可在更多操作中重新启用。'
+  if (row.state==='RETIRED') return '此版本已停用，仅保留历史记录。'
   if (row.state==='FAILED') return knowledgeFailure(row)
   if (row.state==='AWAITING_CONFIRMATION') return '请核对资料与正文。确认发布后将建立索引，完成后自动发布。'
+  if (row.index_generation && ['INDEX_PENDING','INDEXING'].includes(row.state)) return '正在重建索引，完成后自动恢复原配置。'
   if (!published.value) return row.state==='READY'?'该版本不是当前发布版。':knowledgeStates[row.state]
   if (props.demoApi) return answering.value?'已开启检索与回答。':'索引已就绪，可开启检索与回答。'
   if (!capabilities.value) return '索引已发布。当前服务未返回检索与回答配置，请联系管理员核对。'
   const {search,answer}=capabilities.value
+  if (row.target_matches===false) return '索引目标与当前服务不一致，请联系管理员核对。'
+  if (controls.value && !permitted.value) return search?'本版尚未授权检索。开启后按服务配置提供问答。':'服务未开放检索，请联系管理员。'
   return '服务配置 · 检索'+(search?'已开启':'已关闭')+'，回答'+(answer?'已开启':'已关闭')+
     (answering.value?'。小应按问题相关性引用资料。':'。请联系管理员配置服务开关。')
 })
@@ -274,12 +298,12 @@ async function perform() {
   if (!action || !current.value) return
   pending.value=''
   if (action==='删除文档') { await remove(); return }
-  if (!props.demoApi) {
-    if (action==='重新解析') replaceVersion()
-    return
-  }
+  if (!props.demoApi && action==='重新解析') { replaceVersion(); return }
   await act(async()=>{
-    openVersion(await api.change(selected.value.version_id,action))
+    const result = props.demoApi ? await api.change(selected.value.version_id,action)
+      : await api.control(selected.value,operations[action],controller.signal)
+    if (disposed) return
+    openVersion(result)
     resetFilters()
     await refresh()
   })
@@ -369,19 +393,20 @@ async function perform() {
               <div class="line"><h2 ref="detailHeading" tabindex="-1">{{ selected.metadata.title }}</h2>
                 <button v-if="!selected.deleted" aria-label="更多操作" :aria-expanded="moreOpen" @click="moreOpen=!moreOpen;pending=''"><MoreFilled/></button>
               </div>
+              <p v-if="error" class="banner failed">{{ error }}</p>
               <fieldset :disabled="busy||detailLoading">
                 <div v-if="moreOpen" class="actions">
-                  <button v-if="demoApi && selected.index_published" @click="requestAction(selected.stopped?'启用':'停用')">{{ selected.stopped?'启用':'停用' }}</button>
-                  <button v-if="demoApi && published" @click="requestAction('重新索引')">重新索引</button>
+                  <button v-if="controls && selected.index_published" @click="requestAction(selected.stopped?'启用':'停用')">{{ selected.stopped?'启用':'停用' }}</button>
+                  <button v-if="published && (demoApi || selected.can_reindex)" @click="requestAction('重新索引')">重新索引</button>
                   <button v-if="selected.state!=='RETIRED'" @click="requestAction('重新解析')">重新解析</button>
                   <button class="danger" @click="requestAction('删除文档')">删除文档</button>
                 </div>
                 <div v-if="pending" class="banner" :class="{failed:pending==='删除文档'}" role="alert">
-                  {{ pending==='删除文档'?'整份文档及所有版本都将失效，无法撤销。':pending==='重新解析'&&!demoApi?'请重新选择原件，将创建新版本。':'确认'+pending+'此版本？' }}
+                  {{ warnings[pending] }}
                   <div class="actions"><button @click="pending=''">取消</button><button class="primary-button" @click="perform">确认{{ pending }}</button></div>
                 </div>
                 <div class="banner" :class="published && !answering ? 'busy' : stateTone(selected)" role="status">
-                  <strong>{{ selected.snapshot?'已解析　›　':'' }}{{ status(selected) }}{{ published && (demoApi||capabilities)?(answering?'　›　问答已开启':'　›　问答未开启'):'' }}</strong>
+                  <strong>{{ selected.snapshot?'已解析　›　':'' }}{{ status(selected) }}{{ qaStatus }}</strong>
                   <div>{{ guidance }}</div>
                   <small v-if="selected.safe_error_code">{{ selected.safe_error_code }}</small>
                   <div v-if="selected.cleanup_state">索引清理 · {{ ({PENDING:'等待清理',RUNNING:'正在清理',READY:'已完成',FAILED:'清理失败，可重试'})[selected.cleanup_state] }}</div>
@@ -390,7 +415,8 @@ async function perform() {
                   <button v-if="selected.cleanup_state==='FAILED'" @click="retry">重试清理</button>
                   <template v-if="!selected.deleted && selected.state!=='RETIRED'">
                     <button v-if="selected.state==='FAILED'" class="primary-button" @click="retry">{{ selected.confirmed_at?'重试索引':'重试解析' }}</button>
-                    <button v-if="demoApi && published" :class="{'primary-button':!answering}" @click="requestAction(answering?'关闭检索与回答':'开启检索与回答')">{{ answering?'关闭':'开启' }}检索与回答</button>
+                    <button v-if="controls && published && (demoApi || permitted || (capabilities?.search && selected.target_matches))"
+                      :class="{'primary-button':!permitted}" @click="requestAction(permitted?'关闭检索与回答':'开启检索与回答')">{{ permitted?'关闭':'开启' }}检索与回答</button>
                     <button v-if="!review" @click="replaceVersion">上传新版本</button>
                   </template>
                 </div>

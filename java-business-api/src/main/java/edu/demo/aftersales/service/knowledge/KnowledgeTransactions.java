@@ -34,7 +34,7 @@ public class KnowledgeTransactions {
     /** 调用者先持有文档锁；当前读避免重复读旧快照覆盖已提交墓碑或退役状态。 */
     Map<String,Object> currentVersion(String id) { return readVersion(id,true); }
     private Map<String,Object> readVersion(String id,boolean current) {
-        var rows=jdbc.queryForList("SELECT v.*,d.deleted_at,d.scope_id,d.current_version_id,(SELECT safe_error_code FROM knowledge_task WHERE version_id=v.version_id AND kind=CASE WHEN v.state='RETIRED' THEN 'DELETE' WHEN v.confirmed_at IS NOT NULL THEN 'INDEX' ELSE 'PARSE' END) AS safe_error_code,(SELECT state FROM knowledge_task WHERE version_id=v.version_id AND kind='DELETE') AS cleanup_state FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE v.version_id=? AND d.scope_id=?" + (current?" FOR UPDATE":""),id,settings.scope());
+        var rows=jdbc.queryForList("SELECT v.*,(SELECT target_fingerprint FROM knowledge_task WHERE version_id=v.version_id AND kind='INDEX') AS index_target,d.deleted_at,d.scope_id,d.current_version_id,(SELECT safe_error_code FROM knowledge_task WHERE version_id=v.version_id AND kind=CASE WHEN v.state='RETIRED' THEN 'DELETE' WHEN v.confirmed_at IS NOT NULL THEN 'INDEX' ELSE 'PARSE' END) AS safe_error_code,(SELECT state FROM knowledge_task WHERE version_id=v.version_id AND kind='DELETE') AS cleanup_state FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE v.version_id=? AND d.scope_id=?" + (current?" FOR UPDATE":""),id,settings.scope());
         if (rows.isEmpty()) throw new NoSuchElementException(); return rows.getFirst();
     }
     public Map<String,Object> replay(String actor,String request,String digest) {
@@ -46,13 +46,13 @@ public class KnowledgeTransactions {
     public List<Map<String,Object>> list(int offset,int limit) {
         if (offset<0 || limit<1 || limit>100) throw new IllegalArgumentException("分页无效");
         return jdbc.queryForList("""
-                SELECT v.version_id,v.document_id,v.file_format,v.state,v.created_at,d.deleted_at,d.current_version_id,
+                SELECT v.version_id,v.document_id,v.file_format,v.state,v.stopped,v.qa_enabled,v.created_at,d.deleted_at,d.current_version_id,
                        JSON_UNQUOTE(JSON_EXTRACT(v.metadata_json,'$.title')) AS title,
                        JSON_UNQUOTE(JSON_EXTRACT(v.metadata_json,'$.category')) AS category,
                        JSON_UNQUOTE(JSON_EXTRACT(v.metadata_json,'$.aliases')) AS aliases_json,
                        JSON_LENGTH(v.snapshot_json,'$.blocks') AS block_count,
-                       (SELECT MAX(updated_at) FROM knowledge_task WHERE version_id=v.version_id) AS updated_at,
-                       (SELECT updated_at FROM knowledge_task WHERE version_id=v.version_id AND kind='INDEX' AND state='READY') AS published_at,
+                       GREATEST(COALESCE(v.controlled_at,v.created_at),(SELECT MAX(updated_at) FROM knowledge_task WHERE version_id=v.version_id)) AS updated_at,
+                       v.published_at,
                        (SELECT a.display_name FROM log_operation o JOIN user_account a ON a.account_id=o.actor_id
                         WHERE o.biz_id=v.version_id AND o.biz_type='KNOWLEDGE_DOCUMENT' AND o.operation_type='CONFIRM_KNOWLEDGE'
                           AND o.result='SUCCESS' ORDER BY o.created_at DESC LIMIT 1) AS confirmed_by,
@@ -70,8 +70,9 @@ public class KnowledgeTransactions {
             jdbc.update("INSERT INTO knowledge_document(document_id,scope_id,title,created_at) VALUES(?,?,?,?)",document,settings.scope(),metadata.path("title").asText(),now);
         } else requireDocument(document);
         String version=UUID.randomUUID().toString();
-        jdbc.update("INSERT INTO knowledge_version(version_id,document_id,actor_id,request_id,request_hash,metadata_json,file_key,file_hash,file_bytes,file_format,state,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-            version,document,actor,metadata.path("request_id").asText(),digest,content.encode(metadata),key,hash,bytes,format,"PARSE_PENDING",now);
+        jdbc.update("INSERT INTO knowledge_version(version_id,document_id,actor_id,request_id,request_hash,metadata_json,file_key,file_hash,file_bytes,file_format,state,created_at,qa_enabled) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            version,document,actor,metadata.path("request_id").asText(),digest,content.encode(metadata),key,hash,bytes,format,"PARSE_PENDING",now,
+            !(settings.scope().startsWith("shop:") && metadata.path("draft").asBoolean()));
         task(version,"PARSE",now); audit(version,actor,"UPLOAD_KNOWLEDGE",now);
         return version(version);
     }
@@ -171,6 +172,42 @@ public class KnowledgeTransactions {
         if (!"AWAITING_CONFIRMATION".equals(row.get("state"))) throw new IllegalStateException("尚不可确认");
         jdbc.update("UPDATE knowledge_version SET state='INDEX_PENDING',confirmed_at=? WHERE version_id=?",now(),id);
         task(id,"INDEX",now());audit(id,actor,"CONFIRM_KNOWLEDGE",now());return currentVersion(id);
+    }
+    /** 只操作当前发布版。文档锁串行化发布、删除和控制，修订号防止重复提交触发二次重建。 */
+    @Transactional
+    public Map<String,Object> control(String id,String actor,String action,int revision,KnowledgeIndexSettings index) {
+        requireDocument((String)version(id).get("document_id"));
+        var row=currentVersion(id);
+        if (!id.equals(row.get("current_version_id")) || !"READY".equals(row.get("state"))
+                || row.get("confirmed_at")==null || ((Number)row.get("control_revision")).intValue()!=revision)
+            throw new IllegalStateException("版本已变化，请刷新");
+        boolean stopped=Boolean.TRUE.equals(row.get("stopped"));
+        switch (action) {
+            case "STOP","START" -> {
+                boolean stop="STOP".equals(action);
+                if (stopped==stop) throw new IllegalStateException("启停状态已变化");
+                jdbc.update("UPDATE knowledge_version SET stopped=? WHERE version_id=?",stop,id);
+            }
+            case "QA_ON","QA_OFF" -> {
+                boolean enable="QA_ON".equals(action);
+                if (stopped || enable==Boolean.TRUE.equals(row.get("qa_enabled"))
+                        || (enable && !index.fingerprint.equals(row.get("index_target"))))
+                    throw new IllegalStateException("版本或索引目标已变化");
+                jdbc.update("UPDATE knowledge_version SET qa_enabled=? WHERE version_id=?",enable,id);
+            }
+            case "REINDEX" -> {
+                if (stopped || !index.enabled || jdbc.update("""
+                        UPDATE knowledge_task SET state='PENDING',attempts=0,lease_token=NULL,lease_until=NULL,
+                            safe_error_code=NULL,updated_at=?
+                        WHERE version_id=? AND kind='INDEX' AND state='READY' AND target_fingerprint=? AND manifest_hash IS NOT NULL
+                        """,now(),id,index.fingerprint)!=1) throw new IllegalStateException("当前无法重建索引");
+                jdbc.update("UPDATE knowledge_version SET state='INDEX_PENDING',index_generation=index_generation+1 WHERE version_id=?",id);
+            }
+            default -> throw new IllegalArgumentException("未知版本操作");
+        }
+        jdbc.update("UPDATE knowledge_version SET control_revision=control_revision+1,controlled_at=? WHERE version_id=?",now(),id);
+        audit(id,actor,action+"_KNOWLEDGE",now());
+        return currentVersion(id);
     }
     @Transactional
     public Map<String,Object> retry(String id,String actor) {

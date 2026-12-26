@@ -30,7 +30,7 @@ public class KnowledgeSearchAuthority {
             KnowledgeIndexSettings index,KnowledgeSearchSettings search,KnowledgeParentCache cache) {
         this.jdbc=jdbc;this.json=json;this.content=content;this.library=library;this.index=index;this.search=search;this.cache=cache;
     }
-    private static final String CURRENT=" FROM knowledge_document d JOIN knowledge_version v ON v.version_id=d.current_version_id JOIN knowledge_task t ON t.version_id=v.version_id AND t.kind='INDEX' WHERE d.scope_id=? AND d.deleted_at IS NULL AND v.state='READY' AND v.confirmed_at IS NOT NULL AND t.state='READY' AND t.manifest_hash IS NOT NULL AND t.target_fingerprint=?";
+    private static final String CURRENT=" FROM knowledge_document d JOIN knowledge_version v ON v.version_id=d.current_version_id JOIN knowledge_task t ON t.version_id=v.version_id AND t.kind='INDEX' WHERE d.scope_id=? AND d.deleted_at IS NULL AND v.state='READY' AND NOT v.stopped AND v.qa_enabled AND v.confirmed_at IS NOT NULL AND t.state='READY' AND t.manifest_hash IS NOT NULL AND t.target_fingerprint=?";
     public Map<String,Object> catalog() {
         var rows=jdbc.queryForList("SELECT d.document_id,v.version_id,v.metadata_json,t.target_fingerprint,t.manifest_hash"+CURRENT+" ORDER BY d.document_id LIMIT 1001",library.scope(),index.fingerprint);
         if (rows.size()>1000) throw new IllegalStateException("知识目录超过本轮上限");

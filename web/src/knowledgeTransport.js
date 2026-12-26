@@ -38,6 +38,9 @@ export function createKnowledgeTransport(fetchImpl, base = '/api/admin/knowledge
       return request(documentId ? `/documents/${encodeURIComponent(documentId)}/versions` : '/documents', { method: 'POST', body: data, signal })
     },
     confirm: (item, signal, metadata) => request(`/versions/${encodeURIComponent(item.version_id)}/confirm`, { method: 'POST', ...json({ confirmed: true, snapshot_hash: item.snapshot_hash, metadata }), signal }),
+    control: (item, action, signal) => request(`/versions/${encodeURIComponent(item.version_id)}/control`, {
+      method:'POST', ...json({action, revision:item.control_revision}), signal,
+    }),
     retry: (id, signal) => request(`/versions/${encodeURIComponent(id)}/retry`, { method: 'POST', signal }),
     remove: (id, signal) => request(`/documents/${encodeURIComponent(id)}`, { method: 'DELETE', signal }),
   }

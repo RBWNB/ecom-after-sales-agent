@@ -72,7 +72,7 @@ public class ShopWelcome {
                     JOIN knowledge_version v ON v.version_id=d.current_version_id AND v.document_id=d.document_id
                     JOIN knowledge_task t ON t.version_id=v.version_id AND t.kind='INDEX'
                     JOIN knowledge_chunk c ON c.version_id=v.version_id AND c.parent_id IS NULL
-                    WHERE d.scope_id=? AND d.deleted_at IS NULL AND v.state='READY' AND v.confirmed_at IS NOT NULL
+                    WHERE d.scope_id=? AND d.deleted_at IS NULL AND v.state='READY' AND NOT v.stopped AND v.qa_enabled AND v.confirmed_at IS NOT NULL
                       AND t.state='READY' AND t.manifest_hash IS NOT NULL AND t.target_fingerprint=?
                       AND JSON_LENGTH(v.metadata_json,'$.product_refs')=0
                       AND JSON_LENGTH(v.metadata_json,'$.material_refs')=0

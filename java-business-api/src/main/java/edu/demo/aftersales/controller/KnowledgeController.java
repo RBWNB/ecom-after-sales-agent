@@ -58,6 +58,11 @@ public class KnowledgeController {
     public Mono<Map<String,Object>> confirm(@PathVariable(required=false) String shop,@PathVariable String id,@RequestBody JsonNode input,@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
         return Mono.fromCallable(()->scopes.seat(actor.id(),shop,()->service.confirm(id,input,actor.id()))).subscribeOn(scheduler);
     }
+    @PostMapping("/versions/{id}/control")
+    public Mono<Map<String,Object>> control(@PathVariable(required=false) String shop,@PathVariable String id,
+            @RequestBody JsonNode input,@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
+        return Mono.fromCallable(()->scopes.seat(actor.id(),shop,()->service.control(id,input,actor.id()))).subscribeOn(scheduler);
+    }
     @PostMapping("/versions/{id}/retry")
     public Mono<Map<String,Object>> retry(@PathVariable(required=false) String shop,@PathVariable String id,@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
         return Mono.fromCallable(()->scopes.seat(actor.id(),shop,()->service.retry(id,actor.id()))).subscribeOn(scheduler);

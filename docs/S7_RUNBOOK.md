@@ -166,3 +166,9 @@ PYTHONPATH=agent/src:agent/tests agent/.venv/bin/python scripts/verify_s7_infras
 ```
 
 参照[日志中心交付说明](ADMIN_LOG_CENTER_REPORT.md)查看管理员日志。已有真实模型配置时，设置 `AI_CALL_LOG_ENABLED=true` 可采集供应商返回的用量。Mock 演练仍可查运行时间与结果。
+
+### 坐席文档版本控制
+
+先更新并重启 Agent，再用现有启动配置重启 Java 加载 V27。等两者都更新后再重建，旧 Agent 不会返回重建代次。登录坐席进入「本店语料 → 文档资料」，在当前发布版设置检索问答许可。若全局能力未开启，按页面提示检查服务配置。更多操作中可停用、启用和重新索引。重建时该版暂不可检索，云端模式会重新计费，按项目授权范围操作。
+
+本地验证可在已配置 Chrome 和 Playwright 的环境运行 `PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py --documents`。加 `CHECK_DOCUMENTS_VITE=5173` 时，商品与文档验收页面使用已运行的本机 5173，独立 Chrome 上下文将业务请求转向隔离环境，使用本地测试向量。

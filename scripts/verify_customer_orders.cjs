@@ -216,7 +216,21 @@ async function verifyRefund(browser) {
 }
 async function verifyProducts(browser) {
   const staff = await browser.newPage({viewport:{width:390,height:844}})
-  await staff.goto(base)
+  // 可选复用日常 Vite 页面。只在独立浏览器上下文中转发到隔离验收后端，禁止访问日常业务数据。
+  if (process.env.CHECK_LOCAL_DOCUMENTS==='1' && process.env.CHECK_DOCUMENTS_VITE==='5173') {
+    const isolated=new URL(base)
+    assert.equal(isolated.hostname,'127.0.0.1')
+    assert.notEqual(isolated.port,'5173')
+    await staff.route('**/api/**', async route=>{
+      const url=new URL(route.request().url())
+      url.host=isolated.host
+      const response=await route.fetch({url:url.href,maxRedirects:0})
+      await route.fulfill({response})
+    })
+    await staff.routeWebSocket('**/api/**',ws=>ws.close())
+    await staff.goto('http://127.0.0.1:5173/')
+    console.log('文档验收使用 5173 页面与隔离业务服务')
+  } else await staff.goto(base)
   await staff.locator('[name=username]').fill('muchuan-one')
   await staff.locator('[name=password]').fill(process.env.STORE_STAFF_PASSWORD)
   await staff.getByRole('button',{name:'登录',exact:true}).click()
@@ -249,9 +263,31 @@ async function verifyProducts(browser) {
     assert.ok(await button('发布版本').isDisabled())
     await docs.getByRole('checkbox').check()
     await button('发布版本').click()
-    await docs.locator('.banner').filter({hasText:'服务配置'}).waitFor({timeout:75000})
+    await button('开启检索与回答').waitFor({timeout:75000})
+    async function change(action,more=false) {
+      if (more) await button('更多操作').click()
+      await button(action).click()
+      const [response] = await Promise.all([
+        staff.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/control')),
+        button('确认'+action).click(),
+      ])
+      assert.equal(response.status(),200)
+      return response.json()
+    }
+    assert.equal((await change('开启检索与回答')).qa_enabled,true)
+    await docs.locator('.banner').filter({hasText:'问答已开启'}).waitFor()
+    await staff.getByRole('button',{name:'刷新列表'}).click()
+    await button('关闭检索与回答').waitFor()
+    assert.equal((await change('停用',true)).stopped,true)
+    assert.equal((await change('启用',true)).stopped,false)
+    assert.equal((await change('重新索引',true)).index_generation,1)
+    await button('关闭检索与回答').waitFor({timeout:75000})
+    await docs.locator('.detail').evaluate(el=>el.scrollIntoView({block:'start'}))
+    await staff.screenshot({path:'store-documents-enabled.png',animations:'disabled'})
+    assert.equal((await change('关闭检索与回答')).qa_enabled,false)
+    await button('开启检索与回答').waitFor()
     await docs.locator('.history').filter({hasText:'确认人'}).waitFor()
-    await staff.screenshot({path:'store-documents.png'})
+    await staff.screenshot({path:'store-documents.png',animations:'disabled'})
     await button('更多操作').click()
     await button('删除文档').click()
     await button('确认删除文档').click()

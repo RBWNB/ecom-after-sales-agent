@@ -111,20 +111,22 @@ class KnowledgeIndexBuilder:
                 raise ValueError('KNOWLEDGE_MANIFEST_MISMATCH')
             children=[row for row in chunks if row['parent_id'] is not None]
             expected=sorted([{'chunk_id':row['chunk_id'],'text_hash':row['text_hash']} for row in children],key=lambda x:x['chunk_id'])
+            # 重建跨代重新嵌入，同代租约重试可复用已核验的向量。
+            generation=source.get('index_generation',0)
             def build():
                 collection=self._vectors()
                 existing=collection.get(where={'version_id':request.version_id},include=['metadatas','embeddings'])
                 found={identifier:(metadata,vector) for identifier,metadata,vector in zip(existing['ids'],existing['metadatas'],existing['embeddings'])}
                 for row in children:
                     old=found.get(row['chunk_id'])
-                    if (old and old[0].get('text_hash')==row['text_hash'] and old[0].get('manifest_hash')==manifest
+                    if (old and old[0].get('index_generation',0)==generation and old[0].get('text_hash')==row['text_hash'] and old[0].get('manifest_hash')==manifest
                             and old[0].get('index_fingerprint')==self.fingerprint and len(old[1])==1024
                             and all(math.isfinite(float(v)) for v in old[1])):
                         continue
                     vectors=self.embedder.embed([row['text']])
                     collection.upsert(ids=[row['chunk_id']],embeddings=vectors,
                         metadatas=[{'version_id':request.version_id,'parent_id':row['parent_id'],
-                            'text_hash':row['text_hash'],'manifest_hash':manifest,'index_fingerprint':self.fingerprint}])
+                            'index_generation':generation,'text_hash':row['text_hash'],'manifest_hash':manifest,'index_fingerprint':self.fingerprint}])
                     self.fault('vector_written')
                 extras=set(existing['ids'])-{x['chunk_id'] for x in expected}
                 if extras: collection.delete(ids=sorted(extras))
@@ -141,7 +143,7 @@ class KnowledgeIndexBuilder:
                 actual=collection.get(where={'version_id':request.version_id},include=['metadatas','embeddings'])
                 actual_pairs=[]
                 for identifier,metadata,vector in zip(actual['ids'],actual['metadatas'],actual['embeddings']):
-                    if (metadata.get('manifest_hash')!=manifest or metadata.get('index_fingerprint')!=self.fingerprint
+                    if (metadata.get('index_generation',0)!=generation or metadata.get('manifest_hash')!=manifest or metadata.get('index_fingerprint')!=self.fingerprint
                             or len(vector)!=1024 or not all(math.isfinite(float(v)) for v in vector)):
                         raise ValueError('KNOWLEDGE_VECTOR_MANIFEST_INVALID')
                     actual_pairs.append({'chunk_id':identifier,'text_hash':metadata['text_hash']})
@@ -151,7 +153,7 @@ class KnowledgeIndexBuilder:
                         or saved['index']!=lexical or lexical['sources']!=expected):
                     raise ValueError('KNOWLEDGE_DUAL_MANIFEST_MISMATCH')
                 return {'version_id':request.version_id,'fingerprint':self.fingerprint,'manifest_hash':manifest,
-                    'snapshot_hash':source['snapshot_hash'],'vector_sources':actual_pairs,'lexical_sources':lexical['sources']}
+                    'index_generation':generation,'snapshot_hash':source['snapshot_hash'],'vector_sources':actual_pairs,'lexical_sources':lexical['sources']}
             receipt=await blocking_write(build)
             await self.checked(request)
             return receipt

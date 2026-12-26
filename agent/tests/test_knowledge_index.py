@@ -61,6 +61,16 @@ class KnowledgeIndexTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn('a17',saved['index']['postings'])
         self.assertEqual(self.embedding.calls,2)
 
+    async def test_manual_rebuild_reembeds_once_per_generation(self):
+        before=await self.builder.run(self.request('BUILD'))
+        self.source['index_generation']=1
+        rebuilt=await self.builder.run(self.request('BUILD'))
+        self.assertEqual(rebuilt['index_generation'],1)
+        self.assertEqual(rebuilt['manifest_hash'],before['manifest_hash'])
+        self.assertEqual(self.embedding.calls,4)
+        self.assertEqual(await self.new_builder().run(self.request('BUILD')),rebuilt)
+        self.assertEqual(self.embedding.calls,4)
+
     async def test_partial_vector_write_then_restart_resumes_without_reembedding_existing(self):
         def fault(stage):
             if stage=='vector_written': raise RuntimeError('simulated interruption')

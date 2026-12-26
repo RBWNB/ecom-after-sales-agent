@@ -90,6 +90,25 @@ def verify_shop_documents(staff, lin, zhou, live=False, *, publish_only=False):
         return
     def search(actor, order):
         return actor.post("/api/customer/orders/"+order+"/documents/search",json={"message":"维护政策"})
+    version_path = base+"qinghe/versions/"+a["version_id"]
+    def control(actor, action, revision):
+        return actor.post(version_path+"/control",json={"action":action,"revision":revision})
+    assert control(other,"STOP",0).status_code == 403
+    assert control(peer,"STOP",0).raise_for_status().json()["stopped"]
+    assert not search(lin,"QH12050318").raise_for_status().json()["sources"]
+    assert search(zhou,"MC12010999").raise_for_status().json()["sources"]
+    assert control(peer,"REINDEX",1).status_code == 409
+    assert not control(seat,"START",1).raise_for_status().json()["stopped"]
+    assert search(lin,"QH12050318").raise_for_status().json()["sources"]
+    assert not control(peer,"QA_OFF",2).raise_for_status().json()["qa_enabled"]
+    assert not search(lin,"QH12050318").raise_for_status().json()["sources"]
+    assert control(seat,"QA_ON",3).raise_for_status().json()["qa_enabled"]
+    rebuilt=control(peer,"REINDEX",4).raise_for_status().json()
+    assert rebuilt["state"]=="INDEX_PENDING" and rebuilt["index_generation"]==1
+    wait_until(lambda:seat.get(version_path).raise_for_status().json()["state"]=="READY","主动重建索引",75,[])
+    assert control(seat,"REINDEX",4).status_code == 409
+    assert seat.get(version_path).raise_for_status().json()["control_revision"]==5
+    print("版本启停、问答来源隔离、重建代次与重复提交验证通过。",flush=True)
     for buyer, order, row, expected in ((lin,"QH12050318",a,"蓝色"),(zhou,"MC12010999",b,"绿色")):
         cards = search(buyer,order).raise_for_status().json()["sources"]
         assert cards and all(c["version_id"]==row["version_id"] and expected in c["quote"] for c in cards), cards
@@ -105,6 +124,7 @@ def verify_shop_documents(staff, lin, zhou, live=False, *, publish_only=False):
     assert search(zhou,"QH12050318").status_code == 404
     peer.delete(base+"qinghe/documents/"+a["document_id"]).raise_for_status()
     assert not search(lin,"QH12050318").raise_for_status().json()["sources"]
+    assert control(peer,"START",5).status_code==409
     print("两店上传、发布、隔离检索、引用及删除复核通过。",flush=True)
 
 
@@ -421,14 +441,17 @@ def main():
             if args.oss_media_env:
                 attachment_env.update(oss_only_settings(args.oss_media_env))
                 attachment_env.update(PORTAL_MEDIA_STORAGE="oss", PORTAL_MEDIA_SMOKE_RUN=run.name)
+            # 店铺文档节点读取 Java 目录的回答能力，Agent 同名环境变量用于非店铺的旧图。
+            document_settings = {"KNOWLEDGE_ANSWER_ENABLED":"true"} if args.documents and not (
+                args.live_shop_rag or args.joint_shop_rag or args.resume_joint_shop_rag) else {}
             proc = stack.enter_context(launch(run / "java.log", ["java", "-jar", str(jar)], {
-                **base, **guard, **attachment_env, "AFTER_SALES_ADMIN_PASSWORD": admin_password, "AFTER_SALES_CUSTOMER_ORDERS_ENABLED": "true",
+                **base, **guard, **attachment_env, **document_settings, "AFTER_SALES_ADMIN_PASSWORD": admin_password, "AFTER_SALES_CUSTOMER_ORDERS_ENABLED": "true",
                 "SPRING_PROFILES_ACTIVE": "business-mysql", "SERVER_PORT": str(ports[0]), "PYTHON_AGENT_URL": agent,
                 "MYSQL_USER": target["user"], "MYSQL_PASSWORD": target["password"],
                 "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             }, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "26"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "27"
             if not resume:
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
@@ -606,7 +629,8 @@ def main():
             assert muchuan.patch(product_path,json=payload).status_code == 204
             assert muchuan.patch(product_path,json=payload).status_code == 409
             subprocess.run([*browser_command,"products"],check=True,cwd=run,
-                           env={**browser_env,"CHECK_LOCAL_DOCUMENTS":"1" if args.documents and not (args.live_shop_rag or args.joint_shop_rag or args.resume_joint_shop_rag) else "0",
+                           env={**browser_env,"CHECK_DOCUMENTS_VITE":os.environ.get("CHECK_DOCUMENTS_VITE",""),
+                                "CHECK_LOCAL_DOCUMENTS":"1" if args.documents and not (args.live_shop_rag or args.joint_shop_rag or args.resume_joint_shop_rag) else "0",
                                 "STORE_STAFF_PASSWORD":passwords["muchuan-one"]})
             if args.documents:
                 verify_shop_documents(staff,lin,zhou,args.live_shop_rag)
@@ -688,7 +712,7 @@ def main():
                 print("两端照片、跨店隔离、重试与清理验收通过。",flush=True)
             if not any(live_modes) and not args.attachments:
                 verify_cart(lin, zhou, qinghe, sql, browser_command, browser_env, run)
-            print("V25、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            print("V27、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve and not args.live_shop_rag:
                 # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
                 sql("""SET @demo_order=concat('O',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16)));

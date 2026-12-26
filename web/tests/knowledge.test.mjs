@@ -91,3 +91,14 @@ test('review excludes foreign products, preserves uncertainty and sends only rev
   })
   await api.confirm(item, undefined, knowledgeMetadata({ ...form, title:'人工改名', synthetic:false }, 'id'))
 })
+
+test('version controls send only the action and the revision observed on this version', async () => {
+  const api=createKnowledgeTransport(async (path,options)=>{
+    assert.equal(path,'/api/staff/knowledge/muchuan/versions/v-1/control')
+    assert.equal(options.method,'POST')
+    assert.deepEqual(JSON.parse(options.body),{action:'REINDEX',revision:4})
+    return new Response('{}',{status:409})
+  },'/api/staff/knowledge/muchuan')
+  await assert.rejects(api.control({version_id:'v-1',control_revision:4,scope_id:'other'},'REINDEX'),
+    error=>error.status===409)
+})
