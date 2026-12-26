@@ -28,7 +28,9 @@ public class KnowledgeService {
     private final FailedBusinessAudit audit;
     private final KnowledgeParentCache cache;
     private final KnowledgeSettings settings;
-    public KnowledgeService(KnowledgeTransactions tx,KnowledgeFiles files,KnowledgeContent content,ObjectMapper json,FailedBusinessAudit audit,KnowledgeParentCache cache,KnowledgeSettings settings) {
+    private final KnowledgeSearchSettings search;
+    public KnowledgeService(KnowledgeTransactions tx,KnowledgeFiles files,KnowledgeContent content,ObjectMapper json,FailedBusinessAudit audit,KnowledgeParentCache cache,KnowledgeSettings settings,KnowledgeSearchSettings search) {
+        this.search=search;
         this.tx=tx;this.files=files;this.content=content;this.json=json;this.audit=audit;this.cache=cache;this.settings=settings;
     }
     public Map<String,Object> upload(String doc,String actor,JsonNode input,String filename,byte[] bytes) {
@@ -50,9 +52,9 @@ public class KnowledgeService {
     public Map<String,Object> list(int offset,int limit) {
         return Map.of("items",tx.list(offset,limit).stream().map(row->{
             var item=new java.util.LinkedHashMap<>(row);
-            for (String key:java.util.List.of("created_at","deleted_at")) item.put(key,utc(row.get(key)));
+            for (String key:java.util.List.of("created_at","deleted_at","updated_at","published_at")) item.put(key,utc(row.get(key)));
             return item;
-        }).toList(),"enabled",true);
+        }).toList(),"enabled",true,"capabilities",Map.of("search",search.enabled,"answer",search.answerEnabled));
     }
     public Map<String,Object> confirm(String id,JsonNode input,String actor) {
         return mutation(actor,"CONFIRM_KNOWLEDGE",id,()->{

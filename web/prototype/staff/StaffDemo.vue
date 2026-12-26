@@ -1,10 +1,14 @@
 <script setup>
 import { computed, ref } from 'vue'
+import KnowledgeLibrary from '../../src/KnowledgeLibrary.vue'
+import { createDocumentDemo } from './documents.js'
 import StaffBar from '../../src/staff/StaffBar.vue'
 import StaffInbox from '../../src/staff/StaffInbox.vue'
 
 // 独立答辩样例，不初始化登录、WebSocket、退款或工单写入。
 const profile = { display_name:'木川坐席', shop_mode:true }
+const documents = ref(location.hash==='#documents')
+const demoApi = createDocumentDemo()
 const active = ref(location.hash === '#active')
 const detail = ref(active.value)
 const draft = ref('')
@@ -43,17 +47,23 @@ function send(text) {
   draft.value = ''
 }
 function show(id) {
-  if (id==='inbox') { detail.value=active.value; return }
+  if (id==='inbox' || id==='knowledge') {
+    documents.value=id==='knowledge'
+    detail.value=active.value
+    history.replaceState(null,'',documents.value?'#documents':active.value?'#active':'#waiting')
+    return
+  }
   title.value = {ticket:'关联工单',review:'退款审核',address:'改址审核',knowledge:'本店语料',products:'本店商品',details:'会话详情'}[id]
   dialog.value.showModal()
 }
 </script>
 <template>
-  <main class="page-shell staff-shell staff-inbox">
-    <StaffBar :profile="profile" online :rooms="rooms" tab="inbox" demo @change="show">
-      <button class="quiet-button" @click="toggle(!active)">{{ active?'重置演示':'演示接入' }}</button>
+  <main class="page-shell staff-shell" :class="{'staff-inbox':!documents}">
+    <StaffBar :profile="profile" online :rooms="rooms" :tab="documents?'knowledge':'inbox'" demo @change="show">
+      <button v-if="!documents" class="quiet-button" @click="toggle(!active)">{{ active?'重置演示':'演示接入' }}</button>
     </StaffBar>
-    <StaffInbox :rooms="rooms" :active-id="active?'demo':''" :mobile-detail="detail" v-model:draft="draft"
+    <KnowledgeLibrary v-if="documents" staff :demo-api="demoApi"/>
+    <StaffInbox v-else :rooms="rooms" :active-id="active?'demo':''" :mobile-detail="detail" v-model:draft="draft"
       :context="context" :messages="[...events,...replies]" online connected shop
       @claim="toggle(true)" @end="toggle(false)" @back="detail=false" @change="show"
       @ticket="show('ticket')" @details="show('details')" @send="send"/>

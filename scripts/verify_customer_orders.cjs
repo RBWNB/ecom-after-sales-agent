@@ -232,6 +232,31 @@ async function verifyProducts(browser) {
   await lamp.click()
   await staff.waitForFunction(() => document.querySelector('.products .details')?.getBoundingClientRect().height > 90)
   await staff.screenshot({path:'store-products-mobile.png'})
+  if (process.env.CHECK_LOCAL_DOCUMENTS === '1') {
+    await staff.setViewportSize({width:823,height:828})
+    const button = name => staff.getByRole('button',{name,exact:true})
+    await button('本店语料').click()
+    await button('文档资料').click()
+    const docs = staff.getByLabel('店铺文档资料')
+    await docs.locator('input[type=file]').setInputFiles({
+      name:'check.txt', mimeType:'text/plain', buffer:Buffer.from('演示资料。请核对说明书。'),
+    })
+    assert.equal(await docs.getByRole('switch').isChecked(),false)
+    await button('上传并解析').click()
+    await docs.getByLabel('类别',{exact:true}).fill('使用说明')
+    await button('分块预览').click()
+    await docs.locator('.knowledge-preview').getByText(/请核对说明书/).waitFor()
+    assert.ok(await button('发布版本').isDisabled())
+    await docs.getByRole('checkbox').check()
+    await button('发布版本').click()
+    await docs.locator('.banner').filter({hasText:'服务配置'}).waitFor({timeout:75000})
+    await docs.locator('.history').filter({hasText:'确认人'}).waitFor()
+    await staff.screenshot({path:'store-documents.png'})
+    await button('更多操作').click()
+    await button('删除文档').click()
+    await button('确认删除文档').click()
+    await docs.locator('.banner').filter({hasText:'所有版本已失效'}).waitFor()
+  }
 }
 async function verifyJoint(browser) {
   const lin = await browser.newPage({viewport:{width:1097,height:828}})

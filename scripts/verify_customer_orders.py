@@ -55,6 +55,11 @@ def verify_shop_documents(staff, lin, zhou, live=False, *, publish_only=False):
         item = actor.get(detail).raise_for_status().json()
         actor.post(detail+"/confirm",json={"confirmed":True,"snapshot_hash":item["snapshot_hash"]}).raise_for_status()
         wait_until(lambda:state("READY"),"文档发布",75,[])
+        page = actor.get(path+"/documents").raise_for_status().json()
+        version = next(v for v in page["items"] if v["version_id"] == row["version_id"])
+        assert version["category"] == "演示" and version["block_count"] == len(item["snapshot"]["blocks"])
+        assert version["published_at"] and version["confirmed_by"] and version["updated_at"]
+        assert set(page["capabilities"]) == {"search", "answer"}
         return row
     seat, peer, other = [a for a,_ in staff]
     a = publish(seat,"qinghe","维护政策：青禾演示商品请使用蓝色清洁布。")
@@ -601,7 +606,8 @@ def main():
             assert muchuan.patch(product_path,json=payload).status_code == 204
             assert muchuan.patch(product_path,json=payload).status_code == 409
             subprocess.run([*browser_command,"products"],check=True,cwd=run,
-                           env={**browser_env,"STORE_STAFF_PASSWORD":passwords["muchuan-one"]})
+                           env={**browser_env,"CHECK_LOCAL_DOCUMENTS":"1" if args.documents and not (args.live_shop_rag or args.joint_shop_rag or args.resume_joint_shop_rag) else "0",
+                                "STORE_STAFF_PASSWORD":passwords["muchuan-one"]})
             if args.documents:
                 verify_shop_documents(staff,lin,zhou,args.live_shop_rag)
             key = str(uuid4())

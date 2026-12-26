@@ -45,7 +45,21 @@ public class KnowledgeTransactions {
     }
     public List<Map<String,Object>> list(int offset,int limit) {
         if (offset<0 || limit<1 || limit>100) throw new IllegalArgumentException("分页无效");
-        return jdbc.queryForList("SELECT v.version_id,v.document_id,JSON_UNQUOTE(JSON_EXTRACT(v.metadata_json,'$.title')) AS title,v.state,v.created_at,d.deleted_at,d.current_version_id,(SELECT state FROM knowledge_task WHERE version_id=v.version_id AND kind='DELETE') AS cleanup_state FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id WHERE d.scope_id=? ORDER BY v.created_at DESC,v.version_id DESC LIMIT ? OFFSET ?",settings.scope(),limit,offset);
+        return jdbc.queryForList("""
+                SELECT v.version_id,v.document_id,v.file_format,v.state,v.created_at,d.deleted_at,d.current_version_id,
+                       JSON_UNQUOTE(JSON_EXTRACT(v.metadata_json,'$.title')) AS title,
+                       JSON_UNQUOTE(JSON_EXTRACT(v.metadata_json,'$.category')) AS category,
+                       JSON_UNQUOTE(JSON_EXTRACT(v.metadata_json,'$.aliases')) AS aliases_json,
+                       JSON_LENGTH(v.snapshot_json,'$.blocks') AS block_count,
+                       (SELECT MAX(updated_at) FROM knowledge_task WHERE version_id=v.version_id) AS updated_at,
+                       (SELECT updated_at FROM knowledge_task WHERE version_id=v.version_id AND kind='INDEX' AND state='READY') AS published_at,
+                       (SELECT a.display_name FROM log_operation o JOIN user_account a ON a.account_id=o.actor_id
+                        WHERE o.biz_id=v.version_id AND o.biz_type='KNOWLEDGE_DOCUMENT' AND o.operation_type='CONFIRM_KNOWLEDGE'
+                          AND o.result='SUCCESS' ORDER BY o.created_at DESC LIMIT 1) AS confirmed_by,
+                       (SELECT state FROM knowledge_task WHERE version_id=v.version_id AND kind='DELETE') AS cleanup_state
+                FROM knowledge_version v JOIN knowledge_document d ON d.document_id=v.document_id
+                WHERE d.scope_id=? ORDER BY v.created_at DESC,v.version_id DESC LIMIT ? OFFSET ?
+                """,settings.scope(),limit,offset);
     }
     @Transactional
     public Map<String,Object> create(String document,String actor,JsonNode metadata,String digest,String key,String hash,int bytes,String format) {
