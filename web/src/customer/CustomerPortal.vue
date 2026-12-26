@@ -2,9 +2,11 @@
 import { serviceGuide } from './serviceGuide.js'
 import { vGlide, vAmount } from '../motion.js'
 import ThemeToggle from '../ThemeToggle.vue'
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
-import { ArrowRight, Shop, ShoppingCart, Box, ChatDotRound, SwitchButton, User } from '@element-plus/icons-vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue'
+import { ArrowRight, Shop, ShoppingCart, Box, ChatDotRound, User } from '@element-plus/icons-vue'
 import { portalRequest, SESSION_ENDED } from '../portalTransport.js'
+import CustomerFace from './CustomerFace.vue'
+import CustomerProfile from './CustomerProfile.vue'
 import ShoppingDesk from './ShoppingDesk.vue'
 import OrderDirectory from './OrderDirectory.vue'
 import CustomerOrderChat from './CustomerOrderChat.vue'
@@ -98,13 +100,20 @@ async function refreshHistory() {
   } catch (e) { if (version === listVersion) historyError.value = e.message }
 }
 const returning = ref(false)
+watch(tab, async (next,previous)=>{
+  document.title=(navigation.find(n=>n.id===next)?.label || '顾客服务')+' · 有应售后'
+  if (next==='me' || previous==='me') {
+    await nextTick()
+    window.scrollTo({top:0,behavior:'instant'})
+  }
+}, {immediate:true})
 function route() {
   if (hash.value !== location.hash.slice(1)) notice.value = ''
   returning.value = Boolean(active.value)
   hash.value = location.hash.slice(1)
   if (ready.value) {
     refreshHistory()
-    if (tab.value === 'orders') syncOrders()
+    if (['me','orders'].includes(tab.value)) syncOrders()
     if (['cart', 'mall', 'me'].includes(tab.value)) refreshCart()
   }
 }
@@ -114,9 +123,9 @@ const draft = computed({
   get: () => drafts.value.get(hash.value) || '',
   set: value => value ? drafts.value.set(hash.value, value) : drafts.value.delete(hash.value),
 })
-function ask(order) {
+function ask(order, question) {
   const key = 'chat/' + encodeURIComponent(order.id)
-  if (!drafts.value.has(key)) drafts.value.set(key, serviceGuide(order).prompts[0])
+  if (!drafts.value.has(key)) drafts.value.set(key, question || serviceGuide(order).prompts[0])
   choose(order)
 }
 function choose(order, threadId = '') {
@@ -180,7 +189,7 @@ onBeforeUnmount(() => { clearInterval(timer); window.removeEventListener('hashch
         <img class="brand-icon" src="/project-logo-256.png" alt="">
         <b>有应</b><span class="brand-divider"></span><span class="brand-service">售后服务</span>
       </a>
-      <a v-if="account" href="#me" class="bar-account"><AccountAvatar :id="account.avatar_id" />{{ account.display_name }}</a>
+      <a v-if="account" href="#me" class="bar-account"><AccountAvatar :id="account.avatar_id"><CustomerFace/></AccountAvatar>{{ account.display_name }}</a>
       <ThemeToggle />
     </div>
   </header>
@@ -201,26 +210,15 @@ onBeforeUnmount(() => { clearInterval(timer); window.removeEventListener('hashch
       <section class="list-panel"><button v-for="c in contacts" :key="c.order.shop" class="contact-row" @click="choose(c.order,c.thread_id)"><span class="seal large" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span><span class="row-copy"><strong>{{ c.order.shopName }}</strong><small>{{ c.order.name }} · {{ c.title }}</small></span><ArrowRight /></button>
       <div v-if="!contacts.length && !historyError" class="empty">暂无店铺咨询。<a class="contact" href="#orders">从订单联系店铺</a></div></section>
     </main>
-    <main v-else class="workspace">
-      <div class="page-heading"><h1>我的</h1></div>
-      <section class="list-panel">
-        <div class="profile profile-media">
-          <strong>{{ account.display_name }}</strong>
-          <AccountAvatar v-if="account.media_enabled" :id="account.avatar_id" editable @updated="account.avatar_id = $event" />
-        </div>
-        <div class="profile-link">模拟余额 <strong v-if="cart">¥{{ cart.balance }}</strong>
-          <button v-else class="secondary" @click="refreshCart">重新读取</button>
-        </div>
-        <a class="profile-link" href="#cart"><ShoppingCart />购物车</a>
-        <a class="profile-link" href="#orders"><Box />我的订单</a><a class="profile-link" href="#messages"><ChatDotRound />客服消息</a>
-        <button class="profile-link" @click="logout"><SwitchButton />退出登录</button>
-      </section>
-    </main>
+    <CustomerProfile v-else :account="account" :orders="orders" :history="history" :balance="cart?.balance"
+      :failed="cartFailed" :warning="shippingError || historyError" @retry="load" @refresh="refreshCart"
+      @avatar="account.avatar_id=$event" @ask="ask" @choose="choose" @logout="logout"/>
   </div>
   <nav v-if="ready && !active" class="tabbar" aria-label="手机导航"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" v-amount="cartCount" class="count">{{ cartCount }}</b></a></nav>
 </template>
 
 <style scoped>
+.bar-account :deep(.account-avatar .face) {width:100%;height:100%}
 .count {
   background: var(--accent);
   color: var(--night-action, white);
@@ -230,6 +228,4 @@ onBeforeUnmount(() => { clearInterval(timer); window.removeEventListener('hashch
 }
 .tabbar a { position: relative; min-width: 0; flex: 1; }
 .tabbar .count { position: absolute; top: 0; left: 56%; }
-.profile-link strong { margin-left: auto; color: var(--accent); }
-.profile-media{display:grid;gap:12px}
 </style>

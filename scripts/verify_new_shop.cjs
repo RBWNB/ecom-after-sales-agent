@@ -204,7 +204,7 @@ async function finalView(browser) {
   await page.getByText('模拟退款申请审核通过', { exact: true }).waitFor()
   await shot(page, '11-refunded')
   await page.goto(base + '/customer/#me')
-  await page.locator('.profile-link').filter({ hasText: '模拟余额' }).getByText('¥4870.10').waitFor()
+  await page.locator('.asset').filter({ hasText: '账户余额' }).getByText('¥4870.10').waitFor()
   await shot(page, '12-balance')
 }
 async function main() {

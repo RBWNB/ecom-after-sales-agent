@@ -2,8 +2,9 @@
 import { vGlide } from '../../src/motion.js'
 import ThemeToggle from '../../src/ThemeToggle.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ArrowRight, Box, ChatDotRound, Document, SwitchButton, User } from '@element-plus/icons-vue'
+import { ArrowRight, Box, ChatDotRound, User } from '@element-plus/icons-vue'
 import { orders, shops } from './orders.js'
+import CustomerProfile from '../../src/customer/CustomerProfile.vue'
 import OrderDirectory from '../../src/customer/OrderDirectory.vue'
 import OrderChat from './OrderChat.vue'
 import iconLicense from './icons-LICENSE.txt?url&no-inline'
@@ -43,11 +44,13 @@ const recent = computed(() => {
 })
 function syncRoute() {
   const hash = location.hash.slice(1)
+  if (hash==='me' || route.value==='me') window.scrollTo({top:0,behavior:'instant'})
   route.value = hash === 'exit' || orders.some(order => hash === 'chat/' + order.id) || navigation.some(item => item.id === hash) ? hash : 'orders'
   if (currentOrder.value && !threads[currentOrder.value.id].updated) threads[currentOrder.value.id].updated = Date.now()
   document.title = (currentOrder.value ? shops[currentOrder.value.shop].name : navigation.find(item => item.id === tab.value)?.label || '体验入口') + ' · 有应售后'
   nextTick(() => heading.value?.focus({ preventScroll: true }))
 }
+function exitDemo() { location.hash='exit' }
 function openChat(order) {
   threads[order.id].updated = Date.now()
   location.hash = 'chat/' + order.id
@@ -98,12 +101,12 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', syncRoute))
       <section class="list-panel"><button v-for="order in recent" :key="order.shop" class="contact-row" @click="openChat(order)"><span class="seal large" :class="shops[order.shop].color">{{ shops[order.shop].monogram }}</span><span class="row-copy"><strong>{{ shops[order.shop].name }}</strong><small>{{ lastMessage(order) }}</small></span><time>{{ shortDate(threads[order.id].updated) }}</time><ArrowRight /></button></section>
     </main>
 
-    <main v-else class="workspace"><div class="page-heading"><h1 ref="heading" tabindex="-1">我的</h1></div><section class="list-panel">
-      <div class="profile"><span class="initial">林</span><div><h2>小林</h2><small>模拟顾客账号</small></div></div>
-      <a class="profile-link" href="#orders"><Box />我的订单<ArrowRight /></a><a class="profile-link" href="#messages"><ChatDotRound />客服消息<ArrowRight /></a>
-      <a class="profile-link" :href="iconLicense" target="_blank" rel="noopener"><Document />开源图标许可<ArrowRight /></a>
-      <a class="profile-link" href="#exit"><SwitchButton />退出模拟体验<ArrowRight /></a>
-    </section></main>
+    <CustomerProfile v-else :account="{display_name:'小林'}" :orders="orders"
+      :history="recent.map(o=>({order_id:o.id,title:lastMessage(o)}))" balance="3993.00"
+      :demo="{warranty:['QH12050318','QH12020826'],coupon:'免运费券',ticket:'MC12010462'}"
+      @ask="openChat" @choose="openChat" @logout="exitDemo">
+      <a :href="iconLicense" target="_blank" rel="noopener">开源图标许可</a>
+    </CustomerProfile>
   </div>
 
   <nav v-if="!currentOrder && route !== 'exit'" class="tabbar" aria-label="手机导航"><a v-for="link in navigation" :key="link.id" :href="'#' + link.id" :aria-current="tab === link.id ? 'page' : null"><component :is="link.icon" />{{ link.label }}</a></nav>

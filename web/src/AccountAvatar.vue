@@ -23,12 +23,12 @@ async function refresh() {
 <template>
   <div v-if="editable" class="avatar-editor">
     <span class="account-avatar large">
-      <ManagedImage :src="src" alt="我的头像"><User aria-hidden="true" /></ManagedImage>
+      <ManagedImage :src="src" alt="我的头像"><slot><User aria-hidden="true" /></slot></ManagedImage>
     </span>
     <MediaEditor label="头像" :endpoint="mutation" :removable="!!id" @changed="refresh" />
   </div>
   <span v-else class="account-avatar">
-    <ManagedImage :src="src"><User aria-hidden="true" /></ManagedImage>
+    <ManagedImage :src="src"><slot><User aria-hidden="true" /></slot></ManagedImage>
   </span>
 </template>
 
