@@ -1,0 +1,16 @@
+{"stage": "T01 T02", "product": "P20261226-633D194200F311F2", "image": "dc115b4c-f89a-4168-bd1b-a4b900f58a37"}
+{"stage": "R01", "version": "bf164dc5-a79f-4524-ba93-1a3d4bdb0830", "control": "9d461675-4a49-4f83-9654-1a0efbc79b7a"}
+{"stage": "T03", "balance": "5000.00", "orders": 0, "refunds": 0}
+{"stage": "订单", "order": "O20261226-9D5F7A6C44057D74", "amount": "129.90"}
+{"stage": "T04", "balance": "4870.10", "orders": 1, "refunds": 0}
+{"stage": "R02 R03 R04", "missing_duration_sources": 1}
+{"stage": "T05 R05", "verified_quotes": 1}
+{"stage": "T06", "balance": "4870.10", "orders": 1, "refunds": 0}
+{"stage": "订单", "order": "O20261226-BD2148C0350DE8EF", "amount": "259.80"}
+{"stage": "T07", "balance": "4610.30", "orders": 2, "refunds": 0}
+{"stage": "模拟时间 UTC", "before": "2026-12-26 06:13:27.931537", "after": "2026-12-23 05:13:28.000000"}
+{"stage": "取消", "balance": "4610.30", "orders": 2, "refunds": 0}
+{"stage": "T08", "balance": "4610.30", "orders": 2, "refunds": 1}
+{"stage": "T09 T10", "balance": "4870.10", "orders": 2, "refunds": 1}
+{"stage": "T11", "balance": "4870.10", "orders": 2, "refunds": 1}
+{"stage": "R06"}

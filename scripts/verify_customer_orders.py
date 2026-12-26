@@ -321,6 +321,7 @@ def verify_cart(buyer, other, staff, sql, browser_command, browser_env, run):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--new-shop", action="store_true", help="独立新店、主图、购物、接待、退款和离线商品资料")
     parser.add_argument("--live-shop-rag",action="store_true",help="使用已授权的分店真实 RAG 五元账本")
     parser.add_argument("--documents", action="store_true", help="启用容器解析及本地 Fake 文档向量验收")
     parser.add_argument("--joint-shop-rag", type=UUID, metavar="NEW_RUN", help="独立两元额度的真实 RAG 与售后联合验收")
@@ -336,6 +337,10 @@ def main():
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--base-port", type=int, default=18260)
     args = parser.parse_args()
+    if args.new_shop:
+        if any(value for key, value in vars(args).items() if key not in {"new_shop", "base_port"}):
+            parser.error("新店验收仅允许指定 --base-port，使用本地图片和离线知识库")
+        args.documents = True
     live_modes = (args.serve, args.documents, args.live_shop_rag, args.joint_shop_rag, args.resume_joint_shop_rag)
     if args.unified_intent and (any(live_modes) or args.product_media or args.attachments):
         parser.error("统一意图验收单独运行")
@@ -405,7 +410,7 @@ def main():
                 attachment_env.update(oss_only_settings(args.oss_attachment_env))
                 attachment_env.update(CHAT_ATTACHMENTS_STORAGE="oss",
                                       AFTER_SALES_CHAT_ATTACHMENTS_OBJECT_PREFIX=f"chat-attachments/smoke/{run.name}/")
-            if args.product_media:
+            if args.product_media or args.new_shop:
                 attachment_env.update(PORTAL_MEDIA_ENABLED="true", PORTAL_MEDIA_STORAGE="local",
                                       PORTAL_MEDIA_LOCAL_ROOT=str(run/"media"), AFTER_SALES_PORTAL_MEDIA_CLEANUP_MS="1000")
             if args.oss_media_env:
@@ -451,6 +456,12 @@ def main():
                            "customer_id":owner, "password":passwords[name]}).raise_for_status()
             login(lin, "buyer-lin", passwords["buyer-lin"])
             login(zhou, "buyer-zhou", passwords["buyer-zhou"])
+            if args.new_shop:
+                from verify_new_shop import verify_new_shop
+                assert httpx.get(agent + "/health", trust_env=False).json()["model_provider"] == "mock"
+                assert check_target(run) == (container, database, port)
+                verify_new_shop(run, node, base, web, sql, client, login, admin, admin_password, lin, zhou, passwords)
+                return
             assert [r["order_id"] for r in zhou.get("/api/customer/orders").raise_for_status().json()] == ["MC12010999"]
             orders = lin.get("/api/customer/orders").raise_for_status().json()
             assert len(orders) == 3
