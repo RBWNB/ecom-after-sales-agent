@@ -5,7 +5,7 @@
   display:grid; gap:17px; align-content:start; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere;
 }
 .personal :is(button,a):focus-visible,.personal :deep(.media-actions button:focus-visible) {outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
-.title-row,.exit,.identity,.name,.badge,.totals,.asset span,.menu button,.intro,.item,.actions,.actions>*,dialog header,.entry {display:flex;align-items:center;gap:10px}
+.title-row,.exit,.identity,.name,.badge,.totals,.asset>span,.menu button,.intro,.item,.actions,.actions>*,dialog header,.entry {display:flex;align-items:center;gap:10px}
 .title-row,.identity,dialog header {justify-content:space-between}
 h1 {font-size:28px}
 h2 {font-size:18px;line-height:1.4}
@@ -36,8 +36,8 @@ h2 {font-size:18px;line-height:1.4}
 .totals>*:hover b {color:var(--accent)}
 .assets,.service-grid {display:grid;gap:14px;grid-template-columns:repeat(4,minmax(0,1fr))}
 .asset {text-align:left;position:relative;display:grid;gap:10px;padding:17px 18px;align-content:center}
-.asset span {font-size:14px;color:var(--muted);gap:8px}
-.asset span svg,.menu button svg:first-child {width:31px;height:31px;border-radius:10px;padding:6px;background:var(--bg,var(--rose));color:var(--fg,var(--accent))}
+.asset>span {font-size:14px;color:var(--muted);gap:8px}
+.asset>span svg,.menu button svg:first-child {width:31px;height:31px;border-radius:10px;padding:6px;background:var(--bg,var(--rose));color:var(--fg,var(--accent))}
 .sage {--bg:var(--sage);--fg:var(--leaf)}
 .honey {--bg:var(--cream);--fg:var(--gold)}
 .peach {--bg:var(--night-tint,#fbece2);--fg:var(--night-accent,#ac5432)}
@@ -94,7 +94,7 @@ dialog p {margin-bottom:12px}
   .totals>* {padding:0 12px}
   .asset {padding:14px 10px;gap:8px}
   .assets,.service-grid {gap:10px}
-  .asset span {font-size:13px;gap:4px}
+  .asset>span {font-size:13px;gap:4px}
   .assistant,.menu {padding:16px 13px}
   .intro {padding-left:9px;gap:17px}
   .intro :deep(.mascot) {font-size:44px}
@@ -118,8 +118,8 @@ dialog p {margin-bottom:12px}
   .name h2 {font-size:19px}
   .totals b {font-size:21px}
   .asset strong {font-size:17px}
-  .asset span svg {width:26px;height:26px}
-  .asset span {font-size:12px}
+  .asset>span svg {width:26px;height:26px}
+  .asset>span {font-size:12px}
   .assistant {gap:12px;padding:17px}
   .intro {padding:5px 0 3px 10px;gap:20px}
   .intro p,.menu button {font-size:14px}

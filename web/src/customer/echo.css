@@ -1,0 +1,92 @@
+/* 仅顾客入口加载。日月按钮、配色扩散、气泡与灯笼变身仍由原主题管理。 */
+.customer-app {
+  --yy-ease:cubic-bezier(.22,1,.36,1);
+  --yy-settle:cubic-bezier(.22,1.1,.36,1);
+}
+.echo-toggle {
+  color:var(--muted);font-size:13px;margin-left:12px;padding:0 8px;min-height:42px;
+  white-space:nowrap;flex:none;
+}
+.bar-account {min-width:0}
+.account-name {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html:has(.shopping .catalog) {overscroll-behavior-y:none}
+.echo-logo {position:relative;display:flex}
+.echo-pill {
+  position:absolute;left:0;top:5px;width:20%;height:48px;
+  pointer-events:none;display:grid;place-items:center;
+}
+.echo-pill::before {content:'';width:min(86%,94px);height:100%;border-radius:28px;background:var(--rose)}
+.order-filters {overflow:auto;isolation:isolate}
+.order-filters button {flex:none;white-space:nowrap}
+#app .order-filters .chosen {background:var(--rose);color:var(--accent);border-radius:22px}
+.echo-particle {
+  position:fixed;z-index:12;pointer-events:none;display:grid;place-items:center;
+  border-radius:50%;width:16px;height:16px;margin:-8px;background:radial-gradient(at 33% 25%,#fff9b8,#ffa91c);
+}
+.echo-ring,.echo-wrap {width:120px;height:120px;margin:-60px;border:2px solid #f69b58;background:#ffb04440}
+.echo-wrap {background:#ffc55388;border:none;border-bottom-left-radius:16%}
+.echo-one {width:34px;height:28px;margin:-14px -17px;font-size:14px;font-weight:650;color:#733810}
+.echo-leaving .portrait {view-transition-name:none!important}
+.personal .assistant {position:relative;overflow:hidden;isolation:isolate}
+.personal .assistant::before {
+  content:'';position:absolute;inset:-20%;z-index:-1;pointer-events:none;
+  background:radial-gradient(ellipse closest-side at 25% 37%,#ffcb553f,transparent);
+}
+@media(max-width:420px) {
+  .chat-header .seal.large {display:inline-grid;width:30px;height:30px;font-size:16px}
+  .echo-toggle {margin-left:3px;padding:0 5px}
+  .bar-inner .theme-toggle {margin-left:0}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .echo-pill {transition:transform 310ms var(--yy-settle)}
+  #app .order-filters button[data-glide] {background:none;position:relative;isolation:isolate}
+  #app .order-filters [data-glide]::before {
+    content:'';position:absolute;inset:0;background:var(--rose);pointer-events:none;
+    z-index:-1;border-radius:inherit;transform-origin:left;animation:yy-glide 300ms var(--yy-settle);
+  }
+  .echo-logo {animation:echo-pop .3s var(--yy-ease)}
+  .echo-logo::after {
+    position:absolute;content:'✦';color:#eda832;right:-9px;top:-9px;
+    animation:echo-shine .44s var(--yy-ease) both;
+  }
+  .customer-app .shell > main.conversation {--yy-x:0px;--yy-y:12px}
+  .customer-app .shell > main.workspace {animation:echo-rise .3s var(--yy-ease)}
+  .order-card, .contact-row {
+    animation:echo-rise .3s var(--yy-ease) var(--echo-delay,0ms) backwards;
+  }
+  .order-list .order-card:nth-child(n+9) .service-steps li::before,
+  .order-list .order-card:nth-child(n+9) .service-steps svg {animation:none}
+  .contact-row .seal {animation:echo-breathe 3.6s ease-in-out infinite}
+  .contact-row:active .seal {animation:echo-pop 180ms var(--yy-ease)}
+  .order-card .ask span,.personal .intro .mascot::before {animation:echo-star 3.6s ease-in-out infinite}
+  .order-card .ask span {display:inline-block;color:var(--night-action,#ffdd87)}
+  .order-card .ask:active span {animation:echo-spin .18s var(--yy-ease)}
+  .personal .assistant::before {animation:echo-glow 3.8s ease-in-out infinite}
+  .personal .assistant .portrait {animation:echo-float 3.7s ease-in-out infinite}
+  .personal .assistant {transition:transform .16s var(--yy-ease)}
+  .personal .assistant:has(.ask:active) {transform:scale(.987)}
+  .personal .assistant:has(.ask:active) .portrait {animation:echo-jump .18s var(--yy-ease)}
+  html:not(.theme-switching) .personal .intro .mascot i {animation:echo-blink 3.9s ease-in-out infinite}
+  .journey .shipment .event {animation:echo-rise .28s var(--yy-ease) 80ms backwards}
+  .journey .shipment .itinerary {animation:echo-rise .28s var(--yy-ease) 120ms backwards}
+  @keyframes echo-pop {from{transform:scale(.9)}60%{transform:scale(1.08)}}
+  @keyframes echo-shine {from{opacity:0}40%{opacity:1}to{opacity:0;transform:translateY(-8px)}}
+  @keyframes echo-rise {from{opacity:0;transform:translateY(12px)}}
+  @keyframes echo-spin {to{transform:rotate(360deg)}}
+  @keyframes echo-star {65%,100%{opacity:1}78%{opacity:.4;transform:scale(.72)}90%{transform:scale(1.14)}}
+  @keyframes echo-breathe {50%{transform:scale(1.04)}}
+  @keyframes echo-glow {50%{transform:translateX(12%);opacity:.55}}
+  @keyframes echo-float {50%{transform:translateY(-3px)}}
+  @keyframes echo-jump {60%{transform:translateY(-7px) scale(1.1)}}
+  @keyframes echo-blink {42%,49%{transform:scaleY(1)}46%{transform:scaleY(.1)}}
+}
+html[data-quiet] .customer-app :not(.theme-toggle,.theme-toggle *,html.theme-switching .portrait *),
+html[data-quiet] .customer-app *::before,
+html[data-quiet] .customer-app *::after {
+  animation:none!important;transition:none!important;
+}
+html[data-quiet] #app .rail nav > .active,
+html[data-quiet] #app .order-filters button.chosen {background:var(--rose)}
+@media(prefers-reduced-motion:reduce) {
+  .echo-toggle {display:none}
+}

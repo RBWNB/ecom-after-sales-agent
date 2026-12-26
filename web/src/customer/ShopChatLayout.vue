@@ -1,4 +1,5 @@
 <script setup>
+import { vChatOrigin } from './echo.js'
 import { withWelcome } from './serviceGuide.js'
 import { vArrival, vProduct } from '../motion.js'
 import ThemeToggle from '../ThemeToggle.vue'
@@ -54,7 +55,7 @@ onMounted(() => { title.value?.focus({ preventScroll: true }); if (props.message
 <template>
   <main class="conversation">
     <div class="chat-column">
-      <header class="chat-header"><a href="#messages" class="icon-action back" aria-label="返回客服消息"><ArrowLeft /></a>
+      <header v-chat-origin="order.id" class="chat-header"><a href="#messages" class="icon-action back" aria-label="返回客服消息"><ArrowLeft /></a>
         <Xiaoying v-if="returning" small class="returning" />
         <span v-else class="seal large" :class="shop.color">{{ shop.monogram }}</span>
         <div class="chat-title"><h1 ref="title" tabindex="-1">{{ shop.name }}</h1><small>{{ status }}</small></div>

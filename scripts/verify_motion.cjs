@@ -7,12 +7,15 @@ const orders = ['DELIVERED', 'WAITING_FOR_DELIVERY'].map((status, index) => ({
   order_id:['QH12020826','QH12050318'][index], item_name:['机械键盘','耳机'][index],
   amount:'99.00', paid_date:'2026-12-01', shop_name:'测试店铺', shop_id:'demo',
   photo_key:['keyboard','earbuds'][index], order_status:status,
+  simulated:true, logistics_status:index ? 'IN_TRANSIT' : 'DELIVERED',
+  last_event_summary:index ? '包裹在途中' : '顾客已确认收货',
 }))
 const session = {thread_id:'local-test',status:'IDLE',state_version:1}
 const errors = []
 async function screen(browser, role, mobile = false, reduced = false) {
   const page = await browser.newPage({
     viewport:mobile ? {width:390,height:844} : {width:1320,height:850},
+    hasTouch:mobile,
     reducedMotion:reduced ? 'reduce' : 'no-preference',
   })
   // 记录真实 Web Animation 的启动，避免依赖 CI 截图时机。
@@ -20,9 +23,11 @@ async function screen(browser, role, mobile = false, reduced = false) {
     const animate = Element.prototype.animate
     window.productFlights = 0
     window.addFlights = 0
+    window.avatarFlights = 0
     Element.prototype.animate = function (...args) {
       const animation = animate.apply(this,args)
       if (this.matches('.context-strip img')) window.productFlights++
+      if (this.matches('.chat-header .seal')) window.avatarFlights++
       if (this.matches('.cart-flight')) window.addFlights++
       return animation
     }
@@ -64,7 +69,9 @@ async function screen(browser, role, mobile = false, reduced = false) {
       })),
       '/api/auth/mode':{mode:'sa-token'},
       '/api/auth/me':{id:'test',role,display_name:'青禾坐席一',documents_enabled:false,shop_id:'demo',shop_mode:true,customer_orders_enabled:role==='CUSTOMER'},
-      '/api/customer/orders':orders, '/api/customer/recent':[],
+      '/api/customer/orders':orders, '/api/customer/recent':[
+        {order_id:orders[0].order_id,thread_id:'local-test',title:'物流咨询'},
+      ],
       '/api/agent/sessions':req.method()==='POST' ? session : {items:[session]},
       '/api/agent/sessions/local-test':{session,events:[],messages:[]},
       '/api/refund-forms':{forms:[],reviews:[]}, '/api/handoffs/current':{},
@@ -117,15 +124,58 @@ async function checkCustomer(browser, mobile, reduced) {
     await page.locator('.rail a[href="#me"]').click()
     await checkGlide(page, '.rail a.active[href="#me"]', reduced)
   }
-  await page.locator('.profile').waitFor()
+  await page.locator('.personal').waitFor()
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
   if (reduced) assert.equal(await page.evaluate(()=>document.getAnimations().filter(a=>a.animationName?.startsWith('yy-')).length),0)
+  await page.close()
+}
+async function checkEcho(browser) {
+  const page = await screen(browser,'CUSTOMER',true)
+  const tab = name=>page.locator('.tabbar a[href="#'+name+'"]')
+  await page.locator('.track').first().click()
+  await page.locator('.journey .shipment').waitFor()
+  await page.locator('.track').first().click()
+  await page.locator('.journey .shipment').waitFor({state:'detached'})
+  await tab('messages').click()
+  await page.locator('.contact-row').click()
+  await page.locator('.conversation').waitFor()
+  assert.equal(await page.evaluate(()=>window.avatarFlights),1)
+  await page.getByRole('link',{name:'返回客服消息'}).click()
+  await tab('me').click()
+  await page.locator('.personal').waitFor()
+  assert.equal(await page.locator('.personal .clay strong').textContent(),'¥1000.00')
+  assert.equal(await page.locator('.echo-pill').evaluate(el=>el.style.transform),'translateX(400%)')
+  await page.locator('.masthead .theme-toggle').click()
+  await page.locator('html.dark:not(.theme-switching)').waitFor()
+  assert.equal(await page.locator('.personal .mascot').evaluate(el=>getComputedStyle(el,'::before').content),'""')
+  await page.locator('.echo-toggle').click()
+  await tab('orders').click()
+  await page.locator('.order-list').waitFor()
+  assert.equal(await page.locator('.echo-particle').count(),0)
+  assert.equal(await page.locator('.order-card').first().evaluate(el=>getComputedStyle(el).animationName),'none')
+  await page.locator('.echo-toggle').click()
+  await tab('me').click()
+  await button(page,'问问小应').click()
+  await page.locator('.context-strip').waitFor()
+  assert.equal(await page.locator('.context-strip strong').textContent(),'耳机')
   await page.close()
 }
 async function checkShopping(browser, mobile, reduced) {
   const page = await screen(browser,'CUSTOMER',mobile,reduced)
   const nav = mobile ? '.tabbar' : '.rail'
   await page.locator(nav + ' a[href="#mall"]').click()
+  if (mobile && !reduced) {
+    const touch = await page.context().newCDPSession(page)
+    await page.locator('.catalog').waitFor()
+    const refresh = page.waitForRequest(req => req.url().endsWith('/api/customer/cart') && req.method()==='GET')
+    for (const y of [210,255,310,365,410,0]) {
+      await touch.send('Input.dispatchTouchEvent',{
+        type:y===210?'touchStart':y?'touchMove':'touchEnd', touchPoints:y?[{x:130,y}]:[],
+      })
+    }
+    await refresh
+    await touch.detach()
+  }
   await button(page,'加入购物车 耳机').click()
   await page.getByText('购物车或商品已变化，请重新核对。').waitFor()
   assert.equal(await page.evaluate(()=>window.addFlights),0)
@@ -160,6 +210,7 @@ async function main() {
     await checkCustomer(browser,false,false)
     await checkCustomer(browser,true,false)
     await checkCustomer(browser,false,true)
+    await checkEcho(browser)
     await checkShopping(browser,false,false)
     await checkShopping(browser,true,false)
     await checkShopping(browser,true,true)

@@ -1,6 +1,8 @@
 <script setup>
 import { serviceGuide } from './serviceGuide.js'
 import { vGlide, vAmount } from '../motion.js'
+import { echo, leavePage, rememberChat, setQuiet } from './echo.js'
+import EchoState from './EchoState.vue'
 import ThemeToggle from '../ThemeToggle.vue'
 import { computed, onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue'
 import { ArrowRight, Shop, ShoppingCart, Box, ChatDotRound, User } from '@element-plus/icons-vue'
@@ -24,6 +26,8 @@ const navigation = [
   { id: 'messages', label: '客服消息', icon: ChatDotRound },
   { id: 'me', label: '我的', icon: User },
 ]
+const quiet = ref(false)
+const refreshing = ref(false)
 const cart = ref(null)
 const cartFailed = ref(false)
 const busy = ref(false)
@@ -33,6 +37,7 @@ let requestId = 0
 async function refreshCart() {
   if (busy.value) return
   cartFailed.value = false
+  refreshing.value = true
   const id = ++requestId
   try {
     const data = await portalRequest('/api/customer/cart')
@@ -42,12 +47,15 @@ async function refreshCart() {
       cartFailed.value = true
       cart.value = null
     }
+  } finally {
+    if (id === requestId) refreshing.value = false
   }
 }
 
 async function updateCart(change, onAdded) {
   if (busy.value || !cart.value) return
   busy.value = true
+  refreshing.value = false
   requestId++
   notice.value = ''
   const checkout = Boolean(change.versions)
@@ -100,13 +108,13 @@ async function refreshHistory() {
   } catch (e) { if (version === listVersion) historyError.value = e.message }
 }
 const returning = ref(false)
-watch(tab, async (next,previous)=>{
+watch(tab, next=>{
   document.title=(navigation.find(n=>n.id===next)?.label || '顾客服务')+' · 有应售后'
-  if (next==='me' || previous==='me') {
-    await nextTick()
-    window.scrollTo({top:0,behavior:'instant'})
-  }
 }, {immediate:true})
+watch(hash, async ()=>{
+  await nextTick()
+  window.scrollTo({top:0,behavior:'instant'})
+})
 function route() {
   if (hash.value !== location.hash.slice(1)) notice.value = ''
   returning.value = Boolean(active.value)
@@ -180,41 +188,46 @@ onMounted(() => {
       o.simulated && !o.returned && o.shipment?.logistics_status !== 'DELIVERED')) syncOrders()
   }, 5000)
   window.addEventListener('hashchange', route); window.addEventListener(SESSION_ENDED, signIn); load() })
-onBeforeUnmount(() => { clearInterval(timer); window.removeEventListener('hashchange', route); window.removeEventListener(SESSION_ENDED, signIn) })
+onBeforeUnmount(() => { setQuiet(false); clearInterval(timer); window.removeEventListener('hashchange', route); window.removeEventListener(SESSION_ENDED, signIn) })
 </script>
 <template>
   <header class="masthead">
     <div class="bar-inner">
       <a class="brand" href="#orders">
-        <img class="brand-icon" src="/project-logo-256.png" alt="">
+        <span :key="hash" class="echo-logo"><img class="brand-icon" src="/project-logo-256.png" alt=""></span>
         <b>有应</b><span class="brand-divider"></span><span class="brand-service">售后服务</span>
       </a>
-      <a v-if="account" href="#me" class="bar-account"><AccountAvatar :id="account.avatar_id"><CustomerFace/></AccountAvatar>{{ account.display_name }}</a>
+      <a v-if="account" href="#me" class="bar-account"><AccountAvatar :id="account.avatar_id"><CustomerFace/></AccountAvatar><span class="account-name">{{ account.display_name }}</span></a>
+      <button class="echo-toggle" :aria-pressed="!quiet" aria-label="界面动效" @click="quiet=!quiet;setQuiet(quiet)">动效{{quiet?'关':'开'}}</button>
       <ThemeToggle />
     </div>
   </header>
   <p v-if="error" class="empty" role="alert">{{ error }} <button class="secondary" @click="load">重试</button></p>
-  <p v-if="!ready && !error" class="empty" role="status">正在读取本人订单…</p>
+  <EchoState v-if="!ready && !error" loading/>
   <div v-if="ready" class="shell" :data-returning="returning || undefined" :class="{ 'chat-shell': active }">
-    <aside class="rail"><nav v-glide="tab" aria-label="顾客服务导航"
+    <aside class="rail"><nav v-glide="tab" @click="echo" aria-label="顾客服务导航"
       @animationend="event => { if (event.animationName === 'yy-glide') event.target.removeAttribute('data-glide') }"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :class="{ active: tab === n.id }" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" v-amount="cartCount" class="count">{{ cartCount }}</b></a></nav>
-      <div v-if="contacts.length" class="rail-recents"><h2>最近联系</h2><button v-for="c in contacts" :key="c.order.shop" class="rail-shop" @click="choose(c.order,c.thread_id)"><span class="seal" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span>{{ c.order.shopName }}</button></div>
+      <div v-if="contacts.length" class="rail-recents"><h2>最近联系</h2><button v-for="c in contacts" :key="c.order.shop" class="rail-shop" @click="rememberChat($event.currentTarget,c.order.id); choose(c.order,c.thread_id)"><span class="seal" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span>{{ c.order.shopName }}</button></div>
     </aside>
-    <ShoppingDesk v-if="tab === 'mall' || tab === 'cart'" :tab="tab" :cart="cart" :busy="busy"
+    <Transition :css="false" @leave="leavePage">
+    <ShoppingDesk :refreshing="refreshing" v-if="tab === 'mall' || tab === 'cart'" :tab="tab" :cart="cart" :busy="busy"
       :failed="cartFailed" :photos="photos" :media="account.media_enabled" :notice="notice" @refresh="refreshCart" @update="updateCart" />
     <CustomerOrderChat v-else-if="active" v-model:draft="draft" :key="hash" :shop-mode="account.shop_mode" :order="active" :shop="shops[active.shop]" :shop-orders="orders.filter(o => o.shop === active.shop)" :thread="thread" @choose="choose" @refresh="refreshHistory" />
     <main v-else-if="hash.startsWith('chat/')" class="empty"><h1>未找到本人订单</h1><a class="contact" href="#orders">返回我的订单</a></main>
     <OrderDirectory @ask="ask" v-else-if="tab === 'orders'" :notice="shippingError || notice" @refresh="syncOrders" :orders="orders" :shops="shops" @choose="choose" />
-    <main v-else-if="tab === 'messages'" class="workspace"><div class="page-heading"><h1>客服消息</h1></div>
+    <main key="messages" v-else-if="tab === 'messages'" class="workspace"><div class="page-heading"><h1>客服消息</h1></div>
       <p v-if="historyError" role="alert">{{ historyError }} <button class="secondary" @click="refreshHistory">重新读取</button></p>
-      <section class="list-panel"><button v-for="c in contacts" :key="c.order.shop" class="contact-row" @click="choose(c.order,c.thread_id)"><span class="seal large" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span><span class="row-copy"><strong>{{ c.order.shopName }}</strong><small>{{ c.order.name }} · {{ c.title }}</small></span><ArrowRight /></button>
-      <div v-if="!contacts.length && !historyError" class="empty">暂无店铺咨询。<a class="contact" href="#orders">从订单联系店铺</a></div></section>
+      <section class="list-panel"><button v-for="(c,i) in contacts" :key="c.order.shop" class="contact-row" :style="{'--echo-delay':Math.min(i,6)*40+'ms'}" @click="rememberChat($event.currentTarget,c.order.id); choose(c.order,c.thread_id)"><span class="seal large" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span><span class="row-copy"><strong>{{ c.order.shopName }}</strong><small>{{ c.order.name }} · {{ c.title }}</small></span><ArrowRight /></button>
+      <div v-if="!contacts.length && !historyError" class="empty"><EchoState>这里暂时空空的，问问小应吧</EchoState><a class="contact" href="#orders">从订单联系店铺</a></div></section>
     </main>
     <CustomerProfile v-else :account="account" :orders="orders" :history="history" :balance="cart?.balance"
       :failed="cartFailed" :warning="shippingError || historyError" @retry="load" @refresh="refreshCart"
       @avatar="account.avatar_id=$event" @ask="ask" @choose="choose" @logout="logout"/>
+    </Transition>
   </div>
-  <nav v-if="ready && !active" class="tabbar" aria-label="手机导航"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" v-amount="cartCount" class="count">{{ cartCount }}</b></a></nav>
+  <nav @click="echo" v-if="ready && !active" class="tabbar" aria-label="手机导航">
+    <i aria-hidden="true" class="echo-pill" :style="{transform:'translateX('+navigation.findIndex(n=>n.id===tab)*100+'%)'}"></i>
+    <a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" v-amount="cartCount" class="count">{{ cartCount }}</b></a></nav>
 </template>
 
 <style scoped>

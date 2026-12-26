@@ -5,8 +5,8 @@ const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
 const running = new Map()
 const previous = new WeakMap()
 
-function enabled() {
-  return !reduced.matches && !document.documentElement.classList.contains('theme-switching')
+export function motionEnabled() {
+  return !reduced.matches && !document.documentElement.hasAttribute('data-quiet') && !document.documentElement.classList.contains('theme-switching')
 }
 
 function stop(el) {
@@ -14,7 +14,7 @@ function stop(el) {
   running.delete(el)
 }
 
-function stopAll() {
+export function stopAll() {
   for (const el of running.keys()) stop(el)
 }
 reduced.addEventListener('change', stopAll)
@@ -25,10 +25,12 @@ if (import.meta.hot) import.meta.hot.dispose(() => {
   window.removeEventListener('youying:toggle-theme', stopAll, true)
 })
 
-export function play(el, frames, duration) {
-  if (!enabled() || !el?.animate) return
+export function play(el, frames, duration, options = {}) {
+  if (!motionEnabled() || !el?.animate) return
   stop(el)
-  const animation = el.animate(frames, { duration, easing: 'cubic-bezier(.2,.78,.22,1)' })
+  const easing = document.body.classList.contains('customer-app')
+    ? 'cubic-bezier(.22,1,.36,1)' : 'cubic-bezier(.2,.78,.22,1)'
+  const animation = el.animate(frames, { duration, easing, ...options })
   running.set(el, animation)
   animation.onfinish = animation.oncancel = () => {
     if (running.get(el) === animation) running.delete(el)
@@ -47,7 +49,7 @@ function arrive(el, x, y, duration) {
 let source
 export function rememberProduct(button, orderId) {
   source = null
-  if (!enabled()) return
+  if (!motionEnabled()) return
   const image = button.closest('.order-card')?.querySelector('.order-body img')
   if (!image?.naturalWidth) return
   const box = image.getBoundingClientRect()
@@ -60,7 +62,7 @@ export const vProduct = {
   mounted(el, { value }) {
     const from = source
     source = null
-    if (!enabled() || !from || from.orderId !== value || performance.now() - from.time > 700) return
+    if (!motionEnabled() || !from || from.orderId !== value || performance.now() - from.time > 700) return
     const image = el.querySelector('img')
     if (!image) return
     const to = image.getBoundingClientRect()
@@ -69,9 +71,9 @@ export const vProduct = {
     const x = from.box.left - to.left + (from.box.width - to.width) / 2
     const y = from.box.top - to.top + (from.box.height - to.height) / 2
     play(image, [
-      { translate: x + 'px ' + y + 'px', scale, borderRadius:'5px' },
-      { translate:'0 0', scale:1, borderRadius:'7px' },
-    ], 335)
+      { translate: x + 'px ' + y + 'px', scale },
+      { translate:'0 0', scale:1 },
+    ], 400)
   },
 }
 
@@ -85,7 +87,7 @@ export const vRefresh = {
 
 export const vArrival = {
   updated(el, { value, oldValue, arg }) {
-    if (value !== oldValue + 1 || !enabled()) return
+    if (value !== oldValue + 1 || !motionEnabled()) return
     const rows = el.querySelectorAll(arg === 'room' ? ':scope > li'
       : arg === 'chat' ? ':scope > .line:not(.live-reply)' : ':scope > .message-row')
     const row = rows[rows.length - 1]
@@ -104,14 +106,14 @@ export const vGlide = {
     const old = selection(el)
     if (!old) return
     old.removeAttribute('data-glide')
-    if (enabled()) previous.set(el, { old, box:old.getBoundingClientRect() })
+    if (motionEnabled()) previous.set(el, { old, box:old.getBoundingClientRect() })
   },
   updated(el) {
     const prior = previous.get(el)
     if (!prior) return
     previous.delete(el)
     const next = selection(el)
-    if (!next || next === prior.old || !enabled()) return
+    if (!next || next === prior.old || !motionEnabled()) return
     const box = next.getBoundingClientRect()
     if (!box.width || !prior.box.width) return
     const dx = prior.box.left - box.left
@@ -127,12 +129,12 @@ export const vGlide = {
 // 只显示已确认的新值，增减方向由旧值决定，不插值金额。
 export const vAmount = {
   updated(el, { value, oldValue }) {
-    if (value === oldValue || !enabled()) return
+    if (value === oldValue || !motionEnabled()) return
     play(el, [
       { translate: value > oldValue ? '0 5px' : '0 -5px', opacity: .45, scale: .96 },
       { translate: '0 0', opacity: 1, scale: 1.07, offset: .62 },
       { translate: '0 0', opacity: 1, scale: 1 },
-    ], 230)
+    ], 180)
   },
   beforeUnmount: stop,
 }

@@ -1,6 +1,9 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { ArrowRight, Bell, CircleCheckFilled, Close, Document, Location, Lock, Service, SwitchButton, Tickets, Wallet, Medal, Present, ChatDotRound } from '@element-plus/icons-vue'
+import RollingValue from './RollingValue.vue'
+import { rememberChat } from './echo.js'
+import { vAmount } from '../motion.js'
 import AccountAvatar from '../AccountAvatar.vue'
 import ManagedImage from '../ManagedImage.vue'
 import CustomerFace from './CustomerFace.vue'
@@ -78,15 +81,15 @@ function consult(order) {
         <div class="name"><h2>{{ account.display_name }}</h2><span class="badge"><CircleCheckFilled/>有应用户</span></div>
       </div>
       <div class="totals">
-        <a href="#orders"><b>{{ orders.length }}</b>累计订单</a>
-        <button @click="show('售后进度与工单')"><b>{{ pending.length }}</b>售后进行中</button>
-        <button @click="show('发票与保修卡')"><b>{{ demo?demo.warranty.length:signed.length }}</b>{{ demo?'保修中':'已签收' }}</button>
+        <a href="#orders"><b><RollingValue :value="orders.length"/></b>累计订单</a>
+        <button @click="show('售后进度与工单')"><b><RollingValue :value="pending.length"/></b>售后进行中</button>
+        <button @click="show('发票与保修卡')"><b><RollingValue :value="demo?demo.warranty.length:signed.length"/></b>{{ demo?'保修中':'已签收' }}</button>
       </div>
     </section>
 
     <section class="assets" aria-label="售后资产">
       <button v-for="[label,icon,value,tone] in cards" :key="label" class="panel asset" :class="tone" @click="show(label)">
-        <span><component :is="icon"/>{{ label }}</span><strong>{{ value }}</strong><ArrowRight/>
+        <span><component :is="icon"/>{{ label }}</span><strong v-if="tone==='clay' && balance!=null" v-amount="balance">¥<RollingValue :value="balance"/></strong><strong v-else>{{ value }}</strong><ArrowRight/>
       </button>
     </section>
 
@@ -109,7 +112,7 @@ function consult(order) {
           <span><strong>{{ focusOrder.name }}</strong><small>{{ focusOrder.id===demo?.ticket?'售后处理中':serviceSteps(focusOrder).at(-1) }} · {{ focusOrder.variant || focusOrder.date }}</small></span><ArrowRight/>
         </button>
         <div class="actions">
-          <button v-if="focusOrder" class="ask" @click="$emit('ask',focusOrder,pending.length?prompts['售后进度与工单']:undefined)"><ChatDotRound/>问问小应</button>
+          <button v-if="focusOrder" class="ask" @click="rememberChat($event.currentTarget,focusOrder.id); $emit('ask',focusOrder,pending.length?prompts['售后进度与工单']:undefined)"><ChatDotRound/>问问小应</button>
           <a v-else class="ask" href="#orders">查看订单</a>
           <button @click="show('服务记录')">查看服务记录</button>
         </div>

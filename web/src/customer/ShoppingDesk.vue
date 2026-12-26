@@ -1,11 +1,14 @@
 <script setup>
-import { play, vAmount } from '../motion.js'
+import { center, particle, leavePage } from './echo.js'
+import EchoState from './EchoState.vue'
+import Xiaoying from './Xiaoying.vue'
+import { motionEnabled, play, vAmount } from '../motion.js'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Box, Delete, Minus, Plus, Shop, ShoppingCart } from '@element-plus/icons-vue'
 import ManagedImage from '../ManagedImage.vue'
 
 const props = defineProps({
-  tab: String, cart: Object, photos: Object, media: Boolean, failed: Boolean, busy: Boolean, notice: String,
+  tab: String, refreshing:Boolean, cart: Object, photos: Object, media: Boolean, failed: Boolean, busy: Boolean, notice: String,
 })
 const emit = defineEmits(['update', 'refresh'])
 const selected = ref([])
@@ -46,10 +49,32 @@ function toggle(rows, value) {
 function change(p, quantity) {
   emit('update', { product: p.product_id, quantity })
 }
+const pull = ref(0)
+const pulled = ref(false)
+watch(() => props.refreshing, active => { if (!active) pulled.value=false })
+let startY
+function beginPull(event) {
+  startY = props.tab==='mall' && !props.busy && !props.refreshing && window.scrollY===0 && event.touches.length===1
+    ? event.touches[0].clientY : null
+}
+function drag(event) {
+  if (startY!=null) pull.value = Math.min(84, Math.max(0,(event.touches[0].clientY-startY)/2))
+}
+function release(cancelled=false) {
+  if (!cancelled && pull.value>=48 && props.tab==='mall' && !props.busy && !props.refreshing) {
+    pulled.value=true
+    emit('refresh')
+    nextTick(()=>{ if (!props.refreshing) pulled.value=false })
+  }
+  pull.value = 0
+  startY = null
+}
 const flight = ref(null)
 const added = ref(false)
 let hideTimer
 function clearFeedback() {
+  release(true)
+  pulled.value=false
   clearTimeout(hideTimer)
   added.value = false
   flight.value?.getAnimations?.().forEach(animation => animation.cancel())
@@ -59,43 +84,57 @@ watch(() => props.tab, clearFeedback)
 
 function add(p, button) {
   clearFeedback()
+  play(button,{transform:['scale(.9)','scale(1.08)','scale(1)']},180)
   emit('update', { product: p.product_id, quantity: p.quantity + 1 }, async () => {
-    if (!button.isConnected) return
+    if (!button.isConnected || button.closest('[inert]')) return
     added.value = true
-    hideTimer = setTimeout(() => { added.value = false }, 1600)
+    hideTimer = setTimeout(() => { added.value = false }, 2000)
     await nextTick()
-    if (!flight.value || !button.isConnected) return
+    if (!flight.value || !button.isConnected || button.closest('[inert]')) return
 
-    // 优先飞向可见导航角标。滚动到页面下方且没有可见目标时仅反馈数量。
-    const center = el => {
-      const box = el.getBoundingClientRect()
-      if (box.width && box.top >= 0 && box.bottom <= innerHeight) {
-        return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
-      }
-    }
+    // 目标不可见时只显示加购数量和提示。
+    if (!motionEnabled()) return
+    particle('echo-one',center(button.previousElementSibling),[
+      {transform:'translate(24px,0)',opacity:1},{transform:'translate(30px,-56px)',opacity:0}
+    ],1000,{},'+1')
     const from = center(button)
-    const to = [...document.querySelectorAll('.tabbar .count, .rail .count, .shopping .heading svg')]
+    const to = [...document.querySelectorAll('.tabbar a[href="#cart"] svg, .rail a[href="#cart"] svg, .shopping .heading svg')]
       .map(center).find(Boolean)
     if (!from || !to) return
-    const point = (x, y) => `${x - 13}px ${y - 13}px`
-    play(flight.value, [
-      { translate: point(from.x, from.y), opacity: 1, scale: .82 },
-      { translate: point((from.x + to.x) / 2, Math.max(16, (from.y + to.y) / 2 - 56)), opacity: 1, scale: 1, offset: .5 },
-      { translate: point(to.x, to.y), opacity: 0, scale: .48 },
-    ], 420)
+    const frames = Array.from({length:21},(_,i)=>{
+      const t = i/20
+      const x = (to.x-from.x)*t
+      const y = (to.y-from.y)*t - 4*t*(1-t)*Math.min(96,from.y*.65)
+      return {transform:'translate('+x+'px,'+y+'px) scale('+(1-t*.45)+')', opacity:i===20?0:1}
+    })
+    Object.assign(flight.value.style,{left:from.x+'px',top:from.y+'px'})
+    play(flight.value,frames,380,{easing:'linear'})
+    particle('echo-seed',from,frames,380,{easing:'linear',delay:42,fill:'backwards'})
+    const badge = [...document.querySelectorAll('.rail .count,.tabbar .count')].find(el=>center(el))
+    play(badge,{transform:['scale(1)','scale(1.22)','scale(1)']},180,{delay:360})
   })
 }
 
-// 删除由服务端确认后才收拢，退出中的控件不能再次触发操作。
+// 服务端确认后才移出布局。只测量相邻行的前后位置，补位期间仍可操作。
 function collapse(el, done) {
-  if (el.classList.contains('empty')) return done()
+  if (!motionEnabled() || el.classList.contains('empty')) return done()
+  const next = []
+  for (let row=el.nextElementSibling; row?.matches('.row,.store') && next.length<8; row=row.nextElementSibling) next.push(row)
+  if (el.classList.contains('row')) {
+    for (let store=el.parentElement.nextElementSibling; store?.matches('.store') && next.length<8; store=store.nextElementSibling) next.push(store)
+  }
+  const before = next.map(row=>row.getBoundingClientRect().top)
+  const {top,left,width,height} = el.getBoundingClientRect()
+  const at = center(el.querySelector('.remove'))
   el.inert = true
-  el.style.overflow = 'hidden'
-  const animation = play(el, [
-    { height: el.offsetHeight + 'px', opacity: 1 },
-    { opacity: 0, offset: .65 },
-    { height: '0px', paddingBlock: '0px', borderBlockWidth: '0px', opacity: 0 },
-  ], 210)
+  Object.assign(el.style,{position:'fixed',top:top+'px',left:left+'px',width:width+'px',height:height+'px',
+    pointerEvents:'none',zIndex:1})
+  const offsets = next.map((row,i)=>before[i]-row.getBoundingClientRect().top)
+  next.forEach((row,i)=>play(row,[{transform:'translateY('+offsets[i]+'px)'},{transform:'none'}],280))
+  for (const x of [-42,-19,8]) particle('echo-seed',at,[
+    {opacity:1},{opacity:0,transform:'translate('+x+'px,-40px) scale(.4)'}
+  ],300)
+  const animation = play(el,[{opacity:1},{transform:'translateX(-36px) scale(.91)',opacity:0}],240)
   if (animation) animation.finished.then(done, done)
   else done()
 }
@@ -115,7 +154,9 @@ watch([() => props.cart, () => props.tab], () => {
 </script>
 
 <template>
-  <main class="workspace shopping">
+  <Transition :css="false" @leave="leavePage">
+  <main :key="tab" class="workspace shopping" @touchstart.passive="beginPull" @touchmove.passive="drag"
+    @touchend="release()" @touchcancel="release(true)">
     <div class="heading">
       <h1>{{ tab === 'mall' ? '商城' : '购物车' }}</h1>
       <small v-if="cart">{{ tab === 'mall' ? listed.length + ' 款在售' : items.length + ' 款商品' }}</small>
@@ -123,13 +164,18 @@ watch([() => props.cart, () => props.tab], () => {
       <a v-else href="#cart"><ShoppingCart />购物车</a>
     </div>
     <Teleport to="body">
-      <span v-if="tab === 'mall'" ref="flight" aria-hidden="true" class="cart-flight">+1</span>
-      <p v-if="added" role="status" class="added"><ShoppingCart />已加入购物车</p>
+      <span v-if="tab === 'mall'" ref="flight" aria-hidden="true" class="cart-flight"></span>
+      <p v-if="added" role="status" class="added"><span aria-hidden="true">✦</span>已加入购物车</p>
     </Teleport>
     <p v-if="notice" role="status">{{ notice }}</p>
-    <div v-if="!cart" class="empty">{{ failed ? '商品和余额暂时无法读取' : '正在加载…' }} <button v-if="failed" class="secondary" @click="emit('refresh')">重新读取</button></div>
+    <div v-if="cart && tab==='mall' && (pull || pulled)" class="pull" role="status">
+      <Xiaoying small :style="{transform:motionEnabled()?'scaleY('+(1+pull/160)+')':'none'}"/>
+      {{pulled?'小应正在赶来…':pull>=48?'松开刷新':'下拉刷新'}}
+    </div>
+    <EchoState v-if="!cart && !failed" loading/>
+    <div v-else-if="!cart" class="empty">商品和余额暂时无法读取 <button class="secondary" @click="emit('refresh')">重新读取</button></div>
     <section v-else-if="tab === 'mall'" class="catalog">
-      <article v-for="(p, index) in listed" :style="{ '--delay': Math.min(index, 6) * 32 + 'ms' }" :key="p.product_id">
+      <article v-for="(p, index) in listed" :style="{ '--delay': Math.min(index, 6) * 40 + 'ms' }" :key="p.product_id">
         <ManagedImage :src="source(p)" :fallback="photos[p.photo_key]" :alt="p.name"><Box /></ManagedImage>
         <div class="info">
           <small>{{ p.shop_name }}</small>
@@ -143,11 +189,11 @@ watch([() => props.cart, () => props.tab], () => {
           </button>
         </footer>
       </article>
-      <p v-if="!listed.length">暂无上架商品</p>
+      <EchoState v-if="!listed.length">暂无上架商品</EchoState>
     </section>
     <template v-else>
       <TransitionGroup :css="false" @leave="collapse">
-        <div v-if="!items.length" key="empty-cart" class="empty"><ShoppingCart /><h2>购物车还是空的</h2><a href="#mall" class="contact">去逛商城</a></div>
+        <div v-if="!items.length" key="empty-cart" class="empty"><EchoState><h2>购物车还是空的</h2></EchoState><a href="#mall" class="contact">去逛商城</a></div>
         <section v-for="group in groups" :key="'shop-' + group.id" class="store">
           <label>
             <input type="checkbox" :checked="checked(group.rows)" :disabled="!group.rows.some(p => p.listed)"
@@ -193,6 +239,7 @@ watch([() => props.cart, () => props.tab], () => {
       </footer>
     </dialog>
   </main>
+  </Transition>
 </template>
 
 <style scoped>
@@ -311,22 +358,48 @@ dialog footer { margin-top: 22px; }
   font-weight: 600;
 }
 .cart-flight {
-  top: 0; left: 0; width: 26px; height: 26px; opacity: 0;
-  color: var(--night-action, white); background: var(--accent); font-size: .8rem;
+  margin:-11px;width:22px;height:22px;opacity:0;border-bottom-left-radius:5px;
+  background:radial-gradient(at 33% 25%,#fff9b8,#ffa91c);
 }
-.added {
-  left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom));
-  gap: 8px; padding: 10px 18px; white-space: nowrap;
-  background: var(--ink); color: var(--paper); font-size: .875rem;
-  box-shadow: 0 5px 18px #151c2024;
+.added,.pull {
+  position:fixed;top:calc(78px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+  gap:8px;padding:10px 18px;white-space:nowrap;pointer-events:none;
+  background:#ffe49d;color:#643714;font-size:.875rem;box-shadow:0 5px 18px #151c2024;
 }
-.added svg { width: 18px; }
-@media (prefers-reduced-motion: no-preference) {
+.pull {display:flex;align-items:center;z-index:3;border-radius:24px}
+@media (prefers-reduced-motion:no-preference) {
+  .catalog img {animation:zoom-out 300ms var(--yy-ease) var(--delay) backwards}
+  @keyframes zoom-out {from {transform:scale(1.04)}}
+  .summary .pay.has-selection:enabled {position:relative}
+  .summary .pay.has-selection:enabled::after {
+    content:'';pointer-events:none;position:absolute;inset:0;box-shadow:0 0 16px #fa883b80;
+    border-radius:inherit;animation:halo 3.6s ease-in-out infinite;
+  }
+  @keyframes halo {50% {opacity:.1}}
+  @media(forced-colors:none) {
+    input[type=checkbox] {
+      appearance:none;display:grid;place-content:center;flex:none;border:1.5px solid var(--muted);
+      border-radius:6px;background:var(--paper);
+    }
+    input[type=checkbox]:disabled {opacity:.45}
+    input:checked {background:var(--accent);border-color:var(--accent)}
+    input:checked::after {
+      content:'';width:10px;height:5px;margin-top:-2px;border:solid var(--night-action,white);
+      border-width:0 0 2px 2px;transform:rotate(-45deg);animation:draw-check .16s var(--yy-ease);
+    }
+    @keyframes draw-check {from {transform:rotate(-45deg) scaleX(0)}}
+  }
+  label:has(input) {position:relative}
+  label:has(input:checked)::before {
+    content:'';pointer-events:none;position:absolute;left:-8px;width:36px;height:36px;
+    border-radius:50%;border:2px solid var(--accent);animation:ring 300ms var(--yy-ease) both;
+  }
+  @keyframes ring {from {transform:scale(.4)} to {opacity:0}}
   .catalog article { animation: reveal 260ms var(--yy-ease) var(--delay) backwards; }
-  .added { animation: reveal var(--yy-content) var(--yy-ease), dismiss 180ms 1420ms ease-in forwards; }
+  .added { animation: reveal var(--yy-content) var(--yy-ease), dismiss 180ms 1820ms ease-in forwards; }
   .store, .summary { animation: reveal var(--yy-content) var(--yy-ease); }
-  .add span, input:checked, .summary .pay.has-selection { animation: settle 220ms var(--yy-ease); }
-  .row { transition: background-color var(--yy-control); }
+  .add span, input:checked, .summary .pay.has-selection { animation: settle 180ms var(--yy-ease); }
+
   @media (hover:hover) and (pointer:fine) {
     .catalog article { transition: translate var(--yy-content) var(--yy-ease), box-shadow var(--yy-content); }
     .catalog article:hover { translate: 0 -3px; box-shadow: 0 9px 22px #151c2014; }

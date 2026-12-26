@@ -18,7 +18,7 @@ const icons = { moving:Van, attention:Warning, complete:Check, waiting:Clock }
 
 <template>
   <ol class="service-steps" :class="phase" aria-label="订单进度">
-    <li v-for="step in steps" :key="step" :aria-current="step === current ? 'step' : undefined">
+    <li v-for="(step,i) in steps" :style="{'--step':i}" :key="step" :aria-current="step === current ? 'step' : undefined">
       <span class="stage">
         <component v-if="step !== current || icons[phase]" :is="step === current ? icons[phase] : Check" aria-hidden="true" />
         {{ step }}
@@ -65,19 +65,14 @@ li:not(:last-child) svg { background:var(--done); color:var(--paper); border-rad
   li:first-child:nth-last-child(4) svg { display:none; }
 }
 @media(prefers-reduced-motion:no-preference) {
-  .moving [aria-current]::before {
-    background:linear-gradient(90deg, transparent, var(--active), transparent) no-repeat,
-      color-mix(in srgb,var(--done) 36%,transparent);
-    background-size:50% 100%;
-    background-position:200% 0;
-    animation:travel 1.5s ease-in-out 2;
+  li + li::before {
+    transform-origin:left;
+    animation:connect 160ms cubic-bezier(.22,1,.36,1) calc(var(--step)*150ms) backwards;
   }
-  :is(.moving,.waiting) [aria-current] .stage { animation:signal 1.5s ease-out 2; }
-  @keyframes travel { from { background-position:-100% 0; } to { background-position:200% 0; } }
-  @keyframes signal {
-    0%, 45% { box-shadow:0 0 0 0 transparent; }
-    60% { box-shadow:0 0 0 1px color-mix(in srgb,var(--active) 32%,transparent); }
-    100% { box-shadow:0 0 0 7px transparent; }
+  .stage svg {
+    animation:check-in 180ms cubic-bezier(.22,1,.36,1) calc(var(--step)*150ms + 120ms) backwards;
   }
+  @keyframes connect {from {transform:scaleX(0)}}
+  @keyframes check-in {from {transform:scale(.35);opacity:0} 65% {transform:scale(1.12)}}
 }
 </style>
