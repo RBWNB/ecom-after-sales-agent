@@ -75,7 +75,7 @@ public class CustomerCart {
 
     @Transactional
     public Map<String, Object> checkout(String customer, long revision, Map<String, Integer> versions,
-                                        Long addressId, String coupon) {
+                                        Long addressId, Integer addressRevision, String coupon) {
         advance(customer, revision);
         String route = null;
         int stop = 100;
@@ -120,7 +120,9 @@ public class CustomerCart {
                     .min(amount.subtract(new BigDecimal("0.01")));
             remaining = remaining.subtract(amount);
             discount = discount.subtract(share);
-            createOrder(customer,line,amount.subtract(share),route,stop,coupon,share);
+            String order = createOrder(customer,line,amount.subtract(share),route,stop,coupon,share);
+            if (addressId != null && route == null)
+                AddressBook.snapshot(jdbc,customer,order,0,addressId,addressRevision);
             remove(customer,(String) line.get("product_id"));
         }
         if (discount.signum() != 0) throw new ResponseStatusException(HttpStatus.CONFLICT);
@@ -143,7 +145,7 @@ public class CustomerCart {
                 """,coupon) != 1) throw new ResponseStatusException(HttpStatus.CONFLICT);
     }
 
-    private void createOrder(String customer, Map<String, Object> line, BigDecimal amount,
+    private String createOrder(String customer, Map<String, Object> line, BigDecimal amount,
                              String route, int stop, String coupon, BigDecimal share) {
         String order = BusinessNumber.next("O");
         jdbc.update("""
@@ -158,5 +160,6 @@ public class CustomerCart {
                 VALUES(?,'NOT_SHIPPED',UTC_TIMESTAMP(6),'模拟支付完成，等待仓库发货',UTC_TIMESTAMP(6))
                 """, order);
         SimulatedShipping.recordEvent(jdbc, order);
+        return order;
     }
 }

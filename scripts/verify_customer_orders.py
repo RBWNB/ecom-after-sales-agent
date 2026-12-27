@@ -22,6 +22,45 @@ from s6_eval_fixtures import WORK, check_target, provision_mysql, target as run_
 from after_sales_agent.memory.session_store import SessionStore
 
 
+def verify_address_book(lin, zhou, admin, client, login, sql):
+    """验证隔离账号的地址快照、归属、编辑、默认值和坐席审核。"""
+    assets = "/api/customer/assets"
+    path = assets + "/addresses"
+    book = lin.get(assets).raise_for_status().json()["book"]
+    assert len(book) == 2 and book[0]["is_default"]
+    assert not zhou.get(assets).raise_for_status().json()["book"]
+    first, second = book
+    assert first["recipient"] == "杭州测试" and second["recipient"] == "南京测试"
+    assert "phone" not in second and second["masked_phone"] == "138****0000"
+    assert zhou.post(f"{path}/{first['id']}/1/delete").status_code == 409
+    order = sql("SELECT order_id FROM order_destination WHERE request_id=0")
+    address = f"/api/customer/orders/{order}/address"
+    assert zhou.get(address).status_code == 404
+    previous = lin.get(address).raise_for_status().json()
+    assert previous["street"] == second["street"] and "phone" not in previous and "detail" not in previous
+    if os.environ.get("CHECK_ADDRESS_MAP") == "1":
+        assert previous["lng"] and previous["lat"]
+    edit = dict(id=second["id"],revision=1,recipient="测试",street="变更后测试路",detail="102")
+    assert zhou.post(path,json=edit).status_code == 409
+    lin.post(path,json=edit).raise_for_status()
+    assert lin.post(path,json=edit).status_code == 409
+    lin.post(f"{path}/{second['id']}/2/delete").raise_for_status()
+    assert lin.get(address).raise_for_status().json()["street"] == previous["street"]
+    thread = lin.post("/api/agent/sessions",headers={"X-After-Sales-Order":order}).raise_for_status().json()["thread_id"]
+    lin.post(address,json={"threadId":thread,"addressId":first["id"],"addressRevision":1}).raise_for_status()
+    assert lin.get(address).raise_for_status().json()["street"] == previous["street"]
+    pwd = secrets.token_urlsafe(16)
+    admin.post("/api/admin/accounts",json={"username":"review-test","display_name":"测试坐席",
+        "role":"AGENT","shop_id":"muchuan","password":pwd}).raise_for_status()
+    reviewer = client()
+    login(reviewer,"review-test",pwd)
+    queue = "/api/staff/address-requests"
+    row = reviewer.get(queue).raise_for_status().json()[0]
+    assert row["new_street"] == first["street"] and "phone" not in row
+    reviewer.post(queue+"/"+str(row["id"]),json={"approve":True,"reason":""}).raise_for_status()
+    assert lin.get(address).raise_for_status().json()["street"] == first["street"]
+
+
 async def seed_historical_card(path):
     """构造只读历史审批投影，验证换单恢复；此夹具不产生 Java 预检或申请。"""
     store = SessionStore(path)
@@ -471,7 +510,7 @@ def main():
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "java.log", ["java", "-jar", str(jar)], java_env, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "30"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "31"
             if not resume and not args.inbox and not args.assets:
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
@@ -527,12 +566,14 @@ def main():
                 assert len(lin.get(path).raise_for_status().json()["cases"]) == 4
                 subprocess.run([node,str(ROOT/"scripts/verify_customer_assets.cjs")],cwd=run,check=True,
                     env={**base,"STORE_WEB":web,"STORE_PASSWORD":passwords["buyer-lin"],
+                         "CHECK_ADDRESS_MAP":os.environ.get("CHECK_ADDRESS_MAP",""),
                          "S6_PLAYWRIGHT_MODULE":os.environ["S6_PLAYWRIGHT_MODULE"],
                          "S6_CHROMIUM_EXECUTABLE":os.environ["S6_CHROMIUM_EXECUTABLE"]})
                 assert sql("SELECT COUNT(*) FROM customer_service_asset WHERE redeemed_at IS NOT NULL") == "1"
                 assert sql("""SELECT COUNT(*) FROM order_main WHERE customer_id='store-customer-a'
                     AND wallet_debit=209 AND paid_amount=209 AND coupon_discount=10
-                    AND route_key='MC12010462' AND delivery_stop=91""") == "1"
+                    AND route_key IS NULL AND delivery_stop=100""") == "1"
+                verify_address_book(lin,zhou,admin,client,login,sql)
                 for kind in ("invoice","coupon"):
                     lin.post(path+"/QH12050318/"+kind).raise_for_status()
                 assert sql("SELECT COUNT(*) FROM customer_service_asset") == "2"
@@ -826,7 +867,7 @@ def main():
                 print("两端照片、跨店隔离、重试与清理验收通过。",flush=True)
             if not any(live_modes) and not args.attachments:
                 verify_cart(lin, zhou, qinghe, sql, browser_command, browser_env, run)
-            print("V30、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            print("V31、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve and not args.live_shop_rag:
                 # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
                 sql("""SET @demo_order=concat('O',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16)));

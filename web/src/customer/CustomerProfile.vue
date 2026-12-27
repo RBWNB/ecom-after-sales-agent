@@ -30,13 +30,12 @@ function toggle() {
 }
 const assets = ref(null), error = ref(''), busy = ref(false)
 const controller = new AbortController()
-async function refresh(order,kind,point) {
+async function refresh(order,kind) {
   if (busy.value || props.demo) return
   busy.value=true
   error.value=''
   const signal=controller.signal
   try {
-    if (point) await portalRequest('/api/customer/assets/addresses/'+point,{method:'POST',signal})
     if (order) await portalRequest('/api/customer/assets/'+encodeURIComponent(order)+'/'+kind,{method:'POST',signal})
     assets.value=await portalRequest('/api/customer/assets',{signal})
   } catch (e) {
@@ -62,7 +61,7 @@ const payments = computed(()=>props.orders.filter(o=>o.simulated || props.demo))
 const progress = computed(()=>props.orders.filter(o=>pending.value.includes(o) || o.returned || o.status==='已退款'))
 const services = computed(()=>[
   ['售后进度与工单',Tickets,count.value==null?fallback.value:count.value?count.value+' 件进行中':'查看记录'],
-  ['收货与取件地址',Location,shipping.value.length?shipping.value.length+' 单待收货':'按订单查询'],
+  ['收货与取件地址',Location,assets.value?.book?.length?assets.value.book.length+' 个地址':'地址管理'],
   ['发票与保修卡',Document,covered.value==null?fallback.value:covered.value+' 件保修中'],
   ['服务通知设置',Bell,reminders.value?'已开启':'已关闭'],
   ['账号与安全',Lock,'已登录'],
@@ -150,7 +149,7 @@ function consult(order) {
       </section>
     </div>
     <slot/>
-    <dialog ref="dialog" aria-labelledby="personal-heading" @click.self="dialog.close()">
+    <dialog ref="dialog" @close="panel=''" aria-labelledby="personal-heading" @click.self="dialog.close()">
       <section>
         <header><h2 id="personal-heading">{{ panel }}</h2><button aria-label="关闭" @click="dialog.close()"><Close/></button></header>
         <template v-if="panel===cards[0][0]">
@@ -172,7 +171,7 @@ function consult(order) {
           <p>{{ account.display_name }} · 已登录</p><p>使用公共设备后，请退出当前账号。</p>
           <button class="exit" @click="dialog.close();$emit('logout')"><SwitchButton/>{{ demo?'退出模拟体验':'退出登录' }}</button>
         </template>
-        <CustomerAssets v-else-if="!demo" :sheet="dialog" :key="panel" :panel="panel" :assets="assets" :busy="busy" :error="error" @refresh="refresh"/>
+        <CustomerAssets v-else-if="!demo" :key="panel" :panel="panel" :assets="assets" :busy="busy" :error="error" @refresh="refresh"/>
         <p v-else-if="panel==='优惠券'">{{ demo.coupon }} · 演示券，仅限样例展示</p>
         <template v-else>
           <p v-if="panel==='售后进度与工单'">这里展示退款进度。选择订单可向小应查询工单，或查看已有的<button class="text-link" @click="panel='服务记录'">服务记录</button>。</p>

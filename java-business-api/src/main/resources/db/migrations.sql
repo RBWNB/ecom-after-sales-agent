@@ -1088,3 +1088,26 @@ ALTER TABLE customer_service_asset ADD COLUMN redeemed_at DATETIME(6);
 ALTER TABLE order_main ADD COLUMN route_key VARCHAR(40),
     ADD COLUMN coupon_serial CHAR(36), ADD COLUMN coupon_discount DECIMAL(12,2) NOT NULL DEFAULT 0;
 -- @end
+
+-- @migration portal V31__address_book.sql
+ALTER TABLE customer_delivery_point
+    MODIFY route_key VARCHAR(40) NULL,
+    ADD recipient VARCHAR(40), ADD phone CHAR(11),
+    ADD street VARCHAR(160), ADD detail VARCHAR(120),
+    ADD lng DECIMAL(10,6), ADD lat DECIMAL(9,6),
+    ADD revision INT NOT NULL DEFAULT 1,
+    ADD is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD default_owner VARCHAR(64) GENERATED ALWAYS AS (IF(is_default,customer_id,NULL)) STORED UNIQUE,
+    ADD CHECK ((lng IS NULL) = (lat IS NULL));
+
+-- 将私人地址隔离在履约专表，避免订单、Agent 和审计通用投影携带个人信息。
+CREATE TABLE order_destination (
+    order_id VARCHAR(40) NOT NULL,
+    request_id BIGINT NOT NULL,
+    recipient VARCHAR(40) NOT NULL, phone CHAR(11) NOT NULL,
+    street VARCHAR(160) NOT NULL, detail VARCHAR(120) NOT NULL,
+    lng DECIMAL(10,6), lat DECIMAL(9,6),
+    PRIMARY KEY(order_id,request_id),
+    FOREIGN KEY(order_id) REFERENCES order_main(order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='模拟配送地址快照，零号为当前地址，其他为改址申请';
+-- @end

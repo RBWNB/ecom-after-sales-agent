@@ -143,7 +143,7 @@ async function refreshAddress() {
 }
 async function applyAddress(stop) {
   try {
-    await portalRequest(orderPath + '/address',{method:'POST',body:{stop,threadId:threadId.value}})
+    await portalRequest(orderPath + '/address',{method:'POST',body:{...(typeof stop==='object'?stop:{stop}),threadId:threadId.value}})
     await refreshAddress()
   } catch (e) {
     error.value = e.status === 409 ? '订单或改址申请已变化，请核对最新状态。' : e.message
@@ -176,7 +176,7 @@ const lines = computed(() => {
     if (lookup) events.push({...shipment, shipment:props.order.shipment, timestamp:lookup.timestamp})
   }
   for (const entry of delivery?.requests ?? []) {
-    const place = stopLabel(props.order.id,entry.requested_stop)
+    const place = entry.custom?'新收货地址':stopLabel(props.order.id,entry.requested_stop)
     events.push({id:'address-applied-' + entry.id,who:'system',timestamp:entry.created_at,
       text:'已申请改送至' + place + '，等待本店审核。'})
     if (entry.reviewed_at) events.push({id:'address-reviewed-' + entry.id,who:'system',timestamp:entry.reviewed_at,

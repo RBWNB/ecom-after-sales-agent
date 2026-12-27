@@ -31,7 +31,7 @@ onMounted(refresh)
   <section class="panel address-review"><header><h2>本店改址申请</h2><button class="quiet-button" :disabled="busy" @click="refresh">刷新</button></header>
     <p v-if="error" role="alert">{{ error }}</p><p v-if="ready && !rows.length">暂无待审核的改址申请。</p>
     <article v-for="row in rows" :key="row.id"><strong>{{ row.item_name }}</strong><small>订单 {{ row.order_id }}</small>
-      <p>{{ stopLabel(row.order_id,row.previous_stop) }} → <b>{{ stopLabel(row.order_id,row.requested_stop) }}</b></p>
+      <p>{{ row.old_street || stopLabel(row.order_id,row.previous_stop) }} → <b>{{ row.new_street || stopLabel(row.order_id,row.requested_stop) }}</b></p>
       <template v-if="rejecting!==row.id"><button class="primary-button" :disabled="busy" @click="review(row,true)">同意改址</button>
         <button class="quiet-button" :disabled="busy" @click="rejecting=row.id">驳回</button></template>
       <form v-else @submit.prevent="review(row,false)"><label>驳回原因<input v-model.trim="reasons[row.id]" required maxlength="300"></label>

@@ -5,6 +5,7 @@ import ManagedImage from '../ManagedImage.vue'
 import PortalSelect from '../PortalSelect.vue'
 import { portalRequest } from '../portalTransport.js'
 import { stopLabel } from './demo-routes.js'
+import AddressBook from './AddressBook.vue'
 import Xiaoying from './Xiaoying.vue'
 
 const props = defineProps({
@@ -16,8 +17,12 @@ const emit = defineEmits(['confirm'])
 const sheet = ref(null), menus = ref(null)
 const paid = ref(false)
 const assets=ref(null), failed=ref(false), addressId=ref(null), coupon=ref('')
-const addresses=computed(()=>(assets.value?.addresses || []).map(a=>({
+const adding=ref(false)
+const chosen=computed(()=>assets.value?.book?.find(a=>a.id===addressId.value))
+const addresses=computed(()=>props.sample ? props.sample.addresses.map(a=>({
   value:a.id,label:props.recipient+' · '+stopLabel(a.route_key,a.delivery_stop),
+})) : (assets.value?.book || []).map(a=>({
+  value:a.id,label:a.recipient+' · '+a.street+' '+a.detail,
 })))
 const coupons=computed(()=>(assets.value?.orders || []).filter(o=>o.valid_coupon && o.state==='ready')
   .sort((a,b)=>a.coupon_end.localeCompare(b.coupon_end))
@@ -28,7 +33,10 @@ const remaining=computed(()=>props.balance-payable.value)
 const ready=computed(()=>assets.value && !props.busy && props.items.length && remaining.value>=0 &&
   (!addresses.value.length || addressId.value))
 let request
-async function refresh() {
+async function refresh(afterSave=false) {
+  const savedCoupon=coupon.value
+  const previous=addresses.value.map(a=>a.value)
+  adding.value=false
   request?.abort()
   request=new AbortController()
   const {signal}=request
@@ -41,7 +49,9 @@ async function refresh() {
     if (signal.aborted) return
     if (!Array.isArray(data.addresses)) throw new Error('checkout assets unavailable')
     assets.value=data
-    addressId.value=addresses.value[0]?.value ?? null
+    const added=afterSave===true && addresses.value.find(a=>!previous.includes(a.value))
+    addressId.value=added?.value ?? addresses.value[0]?.value ?? null
+    if (afterSave===true && coupons.value.some(c=>c.value===savedCoupon)) coupon.value=savedCoupon
   } catch {
     if (!signal.aborted) failed.value=true
   }
@@ -51,6 +61,7 @@ function confirm() {
   if (!ready.value) return
   const options={}
   if (addressId.value) options.addressId=addressId.value
+  if (chosen.value) options.addressRevision=chosen.value.revision
   if (discount.value) options.coupon=coupon.value
   emit('confirm',options)
 }
@@ -86,6 +97,9 @@ defineExpose({open,dismiss,success})
         <h2 id="checkout-title">模拟支付成功</h2>
         <p>订单与售后保障已建立</p>
       </div>
+      <div class="new-address" v-else-if="adding">
+        <AddressBook :entries="assets.book || []" create-only @cancel="adding=false" @refresh="refresh(true)"/>
+      </div>
       <form v-else @submit.prevent="confirm">
         <header>
           <div>
@@ -115,6 +129,10 @@ defineExpose({open,dismiss,success})
             <PortalSelect v-if="addresses.length" v-model="addressId" label="收货地址" :append-to="menus"
               :options="addresses" :disabled="busy"/>
             <span v-else>{{ recipient }} · 默认模拟收货点</span>
+            <div v-if="!sample" class="selected-place">
+              <small v-if="chosen">{{ chosen.masked_phone }}<br>{{ chosen.street }} {{ chosen.detail }}</small>
+              <button type="button" :disabled="busy" @click="adding=true">＋ 新增地址</button>
+            </div>
             <div class="delivery"><Tickets/>优惠券</div>
             <PortalSelect v-if="coupons.length && total>=10000" v-model="coupon" label="优惠券" :append-to="menus"
               :options="[{value:'',label:'不使用 · '+coupons.length+' 张满 100 减 10 可用'},...coupons]" :disabled="busy"/>
@@ -180,6 +198,10 @@ article b {align-self:start;white-space:nowrap}
 .tags span+span {background:var(--cream);color:var(--gold)}
 .delivery {color:var(--muted);font-size:13px;gap:6px;margin:13px 2px 18px}
 .options {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 12px;margin:14px 2px;font-size:13px}
+.new-address {padding:20px}
+.selected-place {grid-column:1/-1;display:flex;align-items:center;justify-content:flex-end;gap:6px;overflow-wrap:anywhere}
+.selected-place button {height:32px;color:var(--accent);flex:none;font-size:13px}
+.selected-place small {margin-right:auto}
 .options .delivery {margin:0}
 .options span {color:var(--muted);padding:6px 0}
 .delivery button {color:var(--accent)}

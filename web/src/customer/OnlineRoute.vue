@@ -6,7 +6,7 @@ import { loadMap, projector } from './amap.js'
 const props = defineProps({route:Object,track:Array,position:Array,index:Number})
 const emit = defineEmits(['ready','failed'])
 const container = ref(null)
-const project = projector(props.route)
+const project = props.route.geographic ? point=>point : projector(props.route)
 const path = props.track.map(project)
 let map, covered, marker, timer, disposed = false
 function fit() { map?.setFitView(null,true,[38,28,38,28]) }

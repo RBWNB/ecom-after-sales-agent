@@ -25,7 +25,8 @@ export function mapHandler(key,secret,send=fetch) {
     if (req.method!=='GET') return reject(405)
     try {
       const path=req.url.split('?')[0]
-      if (!['/v3/log/init','/v4/map/styles'].includes(path)) return reject(404)
+      if (!['/v3/log/init','/v4/map/styles','/v3/assistant/coordinate/convert',
+        '/v3/geocode/regeo','/v3/place/text','/v3/direction/driving'].includes(path)) return reject(404)
       const target=new URL(path==='/v4/map/styles'?'https://webapi.amap.com':'https://restapi.amap.com')
       target.pathname=path
       target.search=new URL(req.url,'http://localhost').search

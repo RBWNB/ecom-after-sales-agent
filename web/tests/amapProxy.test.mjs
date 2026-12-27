@@ -10,7 +10,8 @@ async function request(url,options={},reply=()=>new Response('ok')) {
   return res
 }
 test('sign only AMap requests and strip portal headers',async()=>{
-  for (const [path,host] of [['/v3/log/init','restapi.amap.com'],['/v4/map/styles','webapi.amap.com']]) {
+  const rest=['/v3/log/init','/v3/assistant/coordinate/convert','/v3/geocode/regeo','/v3/place/text','/v3/direction/driving']
+  for (const [path,host] of [...rest.map(path=>[path,'restapi.amap.com']),['/v4/map/styles','webapi.amap.com']]) {
     let sent
     const result=await request(path+'?key=test-public&jscode=other&v=2',{},(url,options)=>{
       sent={url,options}

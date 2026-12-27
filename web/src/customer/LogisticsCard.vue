@@ -3,8 +3,9 @@ import PortalSelect from '../PortalSelect.vue'
 import { computed, ref, onBeforeUnmount, watch } from 'vue'
 import { shippingPercent } from './shipping.js'
 import { demoRoutes, stopLabel, trackToStop } from './demo-routes.js'
+import { portalRequest } from '../portalTransport.js'
 import OnlineRoute from './OnlineRoute.vue'
-import { configured, directions } from './amap.js'
+import { configured, directions, mapPlugin, mapResult, projector } from './amap.js'
 import { Aim, Minus, Plus, Van, Location, EditPen, TopRight } from '@element-plus/icons-vue'
 
 const props = defineProps({ snapshot: { type: Object, required: true }, address:Object })
@@ -14,14 +15,58 @@ const stop = computed(() => props.address?.stop ?? 100)
 const routeKey = computed(() => props.address?.route_key || props.snapshot.route_key || (props.snapshot.simulated
   ? Object.keys(demoRoutes)[parseInt(props.snapshot.order_id.slice(-1),16) % Object.keys(demoRoutes).length]
   : props.snapshot.order_id))
-const stopOptions = computed(() => [82, 91, 100].filter(n => n !== stop.value)
+const book=ref([]), editError=ref('')
+const destination=computed(()=>props.address?.street || props.snapshot.street)
+async function editStop() {
+  selected.value=null
+  editError.value=''
+  if (destination.value) {
+    try {
+      book.value=(await portalRequest('/api/customer/assets')).book
+      if (!book.value.length) { editError.value='请先在「我的」中添加地址。'; return }
+    } catch { editError.value='暂时无法读取地址，请重试。'; return }
+  }
+  editing.value=true
+}
+const stopOptions = computed(() => destination.value ? book.value.map(a=>({
+  value:a.id,label:a.recipient+' · '+a.street+' '+a.detail,
+})) : [82, 91, 100].filter(n => n !== stop.value)
   .map(n => ({ value: n, label: stopLabel(routeKey.value, n) })))
 function applyAddress() {
   if (!stopOptions.value.some(item => item.value === selected.value)) return
-  emit('apply', selected.value)
+  const entry=book.value.find(a=>a.id===selected.value)
+  emit('apply', destination.value ? {addressId:entry.id,addressRevision:entry.revision} : selected.value)
   editing.value = false
 }
-const route = computed(() => demoRoutes[routeKey.value])
+const planned=ref(null), hint=ref('')
+const route=computed(()=>destination.value ? planned.value : demoRoutes[routeKey.value])
+const target=computed(()=>[props.address?.lng ?? props.snapshot.lng,props.address?.lat ?? props.snapshot.lat].join(','))
+// 仅在目标变化时请求规划。轮询刷新物流状态不重复发送坐标，过期回调不覆盖新路线。
+watch([destination,target],async ([street,key],_,cleanup)=>{
+  let stale=false
+  cleanup(()=>{stale=true})
+  planned.value=null
+  if (!street) return
+  const end=key.split(',').map(Number)
+  if (!end.every(Boolean)) {hint.value='手填地址未标注地图位置，以下为模拟物流状态。';return}
+  hint.value='正在规划模拟配送路线…'
+  try {
+    const Driving=await mapPlugin('Driving')
+    if (stale) return
+    const hub=demoRoutes.MC12010462
+    const start=projector(hub)(hub.track[0])
+    const result=await mapResult(done=>new Driving().search(start,end,done))
+    if (stale) return
+    const first=result.routes[0]
+    const track=first.steps.flatMap(step=>step.path.map(p=>[p.lng,p.lat]))
+      .filter(([x,y],i,path)=>!i || x!==path[i-1][0] || y!==path[i-1][1])
+    if (track.length<2) throw new Error()
+    // 规划落点通常在道路上，末段补齐到用户确认的地图位置。
+    if (track.at(-1).some((n,i)=>n!==end[i])) track.push(end)
+    planned.value={geographic:true,zoom:12,originLabel:hub.originLabel,city:'模拟配送',
+      roads:[...new Set(first.steps.map(s=>s.road).filter(Boolean))].slice(0,4),distanceMeters:first.distance,track}
+  } catch {if (!stale) hint.value='路线暂时不可用，物流状态仍会更新。'}
+},{immediate:true})
 const track = computed(() => trackToStop(route.value?.track || [],stop.value))
 const labels = { NOT_SHIPPED:'待发货', OUT_FOR_DELIVERY:'派送中', ARRIVED:'已送达', CANCELLED:'配送终止', IN_TRANSIT: '运输中', STALLED: '物流停滞', DELIVERED: '已签收' }
 const status = computed(() => props.snapshot.logistics_status)
@@ -47,7 +92,7 @@ const playback = ref(null)
 const fraction = computed(() => playback.value ?? stage.value)
 const online = ref(false), failed = ref(false)
 const segment = computed(()=>Math.max(1, distances.value.findIndex(end=>end>=total.value*fraction.value)))
-watch([routeKey,stop],()=>{ online.value=false; failed.value=false; stopReplay(); resetMap() })
+watch([routeKey,stop,target,destination],()=>{ online.value=false; failed.value=false; stopReplay(); resetMap() })
 const position = computed(() => {
   const distance = total.value * fraction.value
   const i = segment.value
@@ -168,11 +213,13 @@ onBeforeUnmount(stopReplay)
 <template>
   <article class="shipment" aria-label="模拟物流地图">
     <header><span><Van />模拟物流</span><strong>{{ labels[status] || '暂无轨迹' }}</strong></header>
+    <div class="event" v-if="destination && !route">{{ hint }}</div>
     <template v-if="hasRoute">
       <div ref="panel" class="map-panel">
       <OnlineRoute v-if="configured && !failed" :key="routeKey+':'+stop" :route="route" :track="track" :position="position"
         :index="segment" :style="{visibility:online?'visible':'hidden'}" @ready="online=true" @failed="failed=true;online=false"/>
-      <template v-if="!online">
+      <div v-if="!online && destination" class="event">{{ failed?'在线地图暂不可用':'地图加载中…' }}</div>
+      <template v-else-if="!online">
       <div ref="viewport" class="map-viewport" :class="{dragging}" tabindex="0" role="group"
         aria-label="物流地图，可拖动，按加减号缩放，方向键移动，Home 查看全程"
         @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp"
@@ -204,7 +251,7 @@ onBeforeUnmount(stopReplay)
       </div>
       <div class="map-hint">
         <span>{{ route.city }} · {{ online?'在线地图':failed?'离线底图':configured?'地图加载中':'路线快照' }}</span>
-        <a :href="directions(route,track)" aria-label="在高德地图查看路线" target="_blank" rel="noopener noreferrer">高德导航<TopRight/></a>
+        <a v-if="!destination" :href="directions(route,track)" aria-label="在高德地图查看路线" target="_blank" rel="noopener noreferrer">高德导航<TopRight/></a>
       </div>
       <div class="mileage"><span>模拟行程 <b>{{ Math.round(fraction * 100) }}%</b></span>
         <span>{{ (route.distanceMeters * stop / 100 * fraction / 1000).toFixed(1) }} / {{ (route.distanceMeters * stop / 100 / 1000).toFixed(1) }} 公里</span></div>
@@ -212,12 +259,12 @@ onBeforeUnmount(stopReplay)
       <button v-if="stage" class="replay" @click="replay">{{ playback === null ? '回放已走路线' : '结束回放' }}</button>
     </template>
     <div v-if="snapshot.last_event_summary || eventTime || !hasRoute" class="event">{{ snapshot.last_event_summary || (hasRoute ? '' : '本单暂时没有可展示的物流路线。') }}<small v-if="eventTime">最近更新 {{ eventTime }}</small></div>
-    <details v-if="hasRoute"><summary>查看路线详情</summary><div class="itinerary">{{ route.originLabel }} → <template v-if="stop === 100">{{ route.roads.join(' → ') }} → </template>{{ stopLabel(routeKey,stop) }}<small>高德驾车规划 · 约 {{ (route.distanceMeters * stop / 100 / 1000).toFixed(1) }} 公里</small></div></details>
-    <section v-if="address && route" class="destination">
-      <div class="point"><Location/><div><small>收货点</small>{{ stopLabel(routeKey,stop) }}</div></div>
-      <p v-if="address.pending">等待本店审核<template v-if="address.requests[0]?.status === 'PENDING'"> · {{ stopLabel(routeKey,address.requests[0].requested_stop) }}</template></p>
+    <details v-if="hasRoute"><summary>查看路线详情</summary><div class="itinerary">{{ route.originLabel }} → <template v-if="stop === 100">{{ route.roads.join(' → ') }} → </template>{{ destination || stopLabel(routeKey,stop) }}<small>高德驾车规划 · 约 {{ (route.distanceMeters * stop / 100 / 1000).toFixed(1) }} 公里</small></div></details>
+    <section v-if="address && (route || destination)" class="destination">
+      <div class="point"><Location/><div><small>收货点</small>{{ destination || stopLabel(routeKey,stop) }}</div></div>
+      <p v-if="address.pending">等待本店审核<template v-if="!destination && address.requests[0]?.status === 'PENDING'"> · {{ stopLabel(routeKey,address.requests[0].requested_stop) }}</template></p>
       <template v-else-if="address.eligible">
-        <button v-if="!editing" class="edit-stop" @click="editing=true; selected=null"><EditPen/>申请改址</button>
+        <button v-if="!editing" class="edit-stop" @click="editStop"><EditPen/>申请改址</button>
         <form v-else @submit.prevent="applyAddress">
           <div class="stop-choice">新收货点
             <PortalSelect v-model="selected" label="新收货点" :options="stopOptions" placeholder="请选择"/>
@@ -225,6 +272,7 @@ onBeforeUnmount(stopReplay)
           <button type="button" class="secondary" @click="editing=false">取消</button>
           <button class="primary-button" :disabled="!selected">提交申请</button>
         </form>
+        <small v-if="editError">{{ editError }}</small>
       </template>
     </section>
   </article>

@@ -63,9 +63,9 @@ public class CustomerAssets {
             ORDER BY updated DESC,id
             """, customer,customer);
         var addresses = jdbc.queryForList("""
-            SELECT id,route_key,delivery_stop FROM customer_delivery_point WHERE customer_id=? ORDER BY id DESC
+            SELECT id,route_key,delivery_stop FROM customer_delivery_point WHERE customer_id=? AND recipient IS NULL ORDER BY id DESC
             """, customer);
-        return Map.of("orders",orders,"cases",cases,"addresses",addresses);
+        return Map.of("orders",orders,"cases",cases,"addresses",addresses,"book",AddressBook.entries(jdbc,customer));
     }
 
     @Transactional

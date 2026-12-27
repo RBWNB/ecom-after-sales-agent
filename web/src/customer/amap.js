@@ -47,3 +47,20 @@ export function directions(route, track) {
   }
   return url.href
 }
+
+// SDK 回调超时或鉴权失败时，地址簿保留手填入口。
+export function mapResult(start) {
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error('地图服务超时')),12000)
+    start((status,data)=>{
+      clearTimeout(timer)
+      if (status==='complete') resolve(data)
+      else reject(new Error('地图服务未返回结果'))
+    })
+  })
+}
+export async function mapPlugin(name) {
+  const api=await loadMap()
+  await mapResult(done=>api.plugin('AMap.'+name,()=>done('complete')))
+  return api[name]
+}

@@ -46,7 +46,7 @@ public class DeliveryAddressController {
     }
 
     /** 收货点申请绑定到已核验的订单会话。 */
-    public record Apply(@NotNull Integer stop, @NotBlank @Size(max=80) String threadId) {}
+    public record Apply(Integer stop, @Positive Long addressId, @Positive Integer addressRevision, @NotBlank @Size(max=80) String threadId) {}
     public record Review(@NotNull Boolean approve, @NotNull @Size(max=300) String reason) {}
 
     private Mono<Void> verifyThread(PortalAccount actor, String order, String thread) {
@@ -77,7 +77,7 @@ public class DeliveryAddressController {
     public Mono<Void> apply(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor, @PathVariable String order,
                             @Valid @RequestBody Apply input) {
         return verifyThread(actor,order,input.threadId()).then(Mono.<Void>fromRunnable(
-                () -> addresses.apply(actor.customerId(),order,input.stop(),input.threadId())).subscribeOn(scheduler));
+                () -> addresses.apply(actor.customerId(),order,input.stop(),input.addressId(),input.addressRevision(),input.threadId())).subscribeOn(scheduler));
     }
 
     @GetMapping("/api/staff/address-requests")

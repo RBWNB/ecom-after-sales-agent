@@ -33,10 +33,11 @@ public class DeliveryAddresses {
 
     private Map<String,Object> order(String id, String owner, boolean lock) {
         String query = """
-                select o.wallet_debit is not null as simulated,o.delivery_stop,o.route_key,o.order_id,o.order_status,l.logistics_status,l.last_event_summary,
+                select o.wallet_debit is not null as simulated,o.delivery_stop,o.route_key,s.street,s.lng,s.lat,o.order_id,o.order_status,l.logistics_status,l.last_event_summary,
                        date_format(l.last_event_at,'%Y-%m-%dT%H:%i:%sZ') last_event_at
                 from order_main o
-                left join order_logistics l using(order_id) where o.shop_id is not null and o.order_id=?
+                left join order_destination s on s.order_id=o.order_id and s.request_id=0
+                left join order_logistics l on l.order_id=o.order_id where o.shop_id is not null and o.order_id=?
                 """;
         if (owner != null) query += " and o.customer_id=?";
         if (lock) query += " for update";
@@ -49,7 +50,7 @@ public class DeliveryAddresses {
     private boolean eligible(String id, Map<String,Object> row) {
         String state = String.valueOf(row.get("order_status"));
         String logistics = String.valueOf(row.get("logistics_status"));
-        return ROUTES.contains(id) && Set.of("WAITING_FOR_SHIPMENT","WAITING_FOR_DELIVERY","PAID").contains(state)
+        return (ROUTES.contains(id) || row.get("street") != null) && Set.of("WAITING_FOR_SHIPMENT","WAITING_FOR_DELIVERY","PAID").contains(state)
                 && Set.of("null","NOT_SHIPPED","PENDING","IN_TRANSIT","STALLED").contains(logistics);
     }
 
@@ -70,6 +71,11 @@ public class DeliveryAddresses {
 
     private Map<String,Object> history(String id, String thread, Map<String,Object> order) {
         var result = new LinkedHashMap<String,Object>();
+        if (order.get("street") != null) {
+            result.put("street",order.get("street"));
+            result.put("lng",order.get("lng"));
+            result.put("lat",order.get("lat"));
+        }
         result.put("route_key",order.get("route_key"));
         result.put("stop",order.get("delivery_stop"));
         result.put("eligible",eligible(id,order));
@@ -78,6 +84,8 @@ public class DeliveryAddresses {
                 """,Boolean.class,id)));
         String query = """
                 select id,previous_stop,requested_stop,status,reason,
+                       exists(select 1 from order_destination s where s.order_id=order_address_request.order_id
+                              and s.request_id=order_address_request.id) as custom,
                        date_format(created_at,'%Y-%m-%dT%H:%i:%s.%fZ') created_at,
                        date_format(reviewed_at,'%Y-%m-%dT%H:%i:%s.%fZ') reviewed_at
                 from order_address_request where order_id=?
@@ -98,9 +106,26 @@ public class DeliveryAddresses {
     }
 
     @Transactional
-    public void apply(String owner, String id, int stop, String thread) {
+    public void apply(String owner, String id, Integer stop, Long addressId, Integer revision, String thread) {
         var row = order(id,owner,true);
-        if (!STOPS.contains(stop)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (row.get("street") != null) {
+            if (addressId==null || stop!=null || !eligible(id,row)
+                    || jdbc.queryForObject("SELECT COUNT(*) FROM order_address_request WHERE order_id=? AND status='PENDING'",Integer.class,id)>0)
+                throw new ResponseStatusException(HttpStatus.CONFLICT);
+            jdbc.update("""
+                    INSERT INTO order_address_request(order_id,previous_stop,requested_stop,thread_id,created_at)
+                    VALUES(?,100,100,?,UTC_TIMESTAMP(6))
+                    """,id,thread);
+            long request = jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
+            AddressBook.snapshot(jdbc,owner,id,request,addressId,revision);
+            if (jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM order_destination a JOIN order_destination b USING(order_id)
+                    WHERE a.order_id=? AND a.request_id=0 AND b.request_id=? AND a.street=b.street AND a.detail=b.detail
+                    AND a.phone=b.phone AND a.recipient=b.recipient AND a.lng <=> b.lng AND a.lat <=> b.lat
+                    """,Integer.class,id,request)>0) throw new ResponseStatusException(HttpStatus.CONFLICT);
+            return;
+        }
+        if (stop==null || addressId!=null || !STOPS.contains(stop)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         if (!eligible(id,row) || row.get("delivery_stop").equals(stop)
                 || jdbc.queryForObject("select count(*) from order_address_request where order_id=? and status='PENDING'",Integer.class,id)>0)
             throw new ResponseStatusException(HttpStatus.CONFLICT);
@@ -112,7 +137,10 @@ public class DeliveryAddresses {
 
     public List<Map<String,Object>> queue(String actor) {
         return jdbc.queryForList("""
-                select r.id,r.order_id,r.previous_stop,r.requested_stop,d.item_name from order_address_request r
+                select r.id,r.order_id,r.previous_stop,r.requested_stop,d.item_name,
+                    (SELECT street FROM order_destination WHERE order_id=r.order_id AND request_id=0) AS old_street,
+                    (SELECT street FROM order_destination WHERE order_id=r.order_id AND request_id=r.id) AS new_street
+                from order_address_request r
                 join order_main d using(order_id)
                 join user_account a on a.shop_id=d.shop_id and a.enabled
                 where a.account_id=? and r.status='PENDING' order by r.id
@@ -136,7 +164,14 @@ public class DeliveryAddresses {
                 where id=? and status='PENDING'
                 """,approve?"APPROVED":"REJECTED",actor,reason.strip(),request)!=1)
             throw new ResponseStatusException(HttpStatus.CONFLICT);
-        if (approve) jdbc.update("""
+        if (approve && row.get("street") != null) {
+            int changed = jdbc.update("""
+                    UPDATE order_destination d JOIN order_destination n ON n.order_id=d.order_id
+                    SET d.recipient=n.recipient,d.phone=n.phone,d.street=n.street,d.detail=n.detail,d.lng=n.lng,d.lat=n.lat
+                    WHERE d.order_id=? AND d.request_id=0 AND n.request_id=?
+                    """,id,request);
+            if (changed!=1) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        } else if (approve) jdbc.update("""
                 update order_main d join order_address_request r on r.order_id=d.order_id
                 set d.delivery_stop=r.requested_stop where r.id=?
                 """,request);
