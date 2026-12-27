@@ -74,9 +74,11 @@ export const vChatOrigin = {
 
 // 离场时立即让出布局与交互，不延后路由、会话清理或购物车写入。
 export function leavePage(node, done) {
-  if (!motionEnabled()) return done()
+  // 同一聊天页内换单时立即移除上一单的记录和控件，保留新会话的入场动画。
+  if (!motionEnabled() || (node.matches('.conversation') && location.hash.startsWith('#chat/'))) return done()
   const {top,left,width,height} = node.getBoundingClientRect()
   node.inert = true
+  node.setAttribute('aria-hidden','true')
   Object.assign(node.style,{position:'fixed',top:top+'px',left:left+'px',width:width+'px',height:height+'px',
     overflow:'hidden',pointerEvents:'none',margin:'0'})
   node.classList.add('echo-leaving')

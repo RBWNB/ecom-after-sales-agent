@@ -2,6 +2,8 @@
 import { serviceGuide } from './serviceGuide.js'
 import { vGlide, vAmount } from '../motion.js'
 import { echo, leavePage, rememberChat, setQuiet } from './echo.js'
+import { createInbox } from './inbox.js'
+import UnreadDot from './UnreadDot.vue'
 import EchoState from './EchoState.vue'
 import ThemeToggle from '../ThemeToggle.vue'
 import { computed, onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue'
@@ -89,9 +91,22 @@ const shops = computed(() => Object.fromEntries(orders.value.map(o => [o.shop, {
 const active = computed(() => orders.value.find(o => 'chat/' + encodeURIComponent(o.id) === hash.value.split('/').slice(0, 2).join('/')))
 const thread = computed(() => hash.value.split('/')[2] || '')
 const tab = computed(() => hash.value.startsWith('chat/') ? 'messages' : navigation.some(n => n.id === hash.value) ? hash.value : 'orders')
+const inbox = createInbox()
+const { unread, error:inboxError } = inbox
+const messageTime = new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
+watch([hash,ready,()=>active.value?.shop], ()=>{
+  if (ready.value) void inbox.enter(active.value?.shop)
+}, {flush:'pre'})
+function syncInbox() {
+  if (ready.value) void inbox.refresh()
+}
+function retryMessages() {
+  refreshHistory()
+  syncInbox()
+}
 const contacts = computed(() => {
   const seen = new Set(), result = []
-  for (const row of history.value) {
+  for (const row of inbox.items.value ?? history.value) {
     const order = orders.value.find(item => item.id === row.order_id)
     if (order && !seen.has(order.shop)) {
       seen.add(order.shop)
@@ -144,7 +159,7 @@ async function logout() {
   try { await portalRequest('/api/auth/logout', { method: 'POST' }); signIn() }
   catch (e) { error.value = e.message }
 }
-let orderVersion = 0, timer
+let orderVersion = 0, timer, inboxTimer
 async function refreshOrders() {
     const version = ++orderVersion
     const rows = await portalRequest('/api/customer/orders')
@@ -183,12 +198,18 @@ async function load() {
   } catch (e) { error.value = e.message }
 }
 onMounted(() => {
+  document.addEventListener('visibilitychange',syncInbox)
+  inboxTimer = setInterval(syncInbox,15000)
   timer = setInterval(() => {
     if (!document.hidden && tab.value === 'orders' && orders.value.some(o =>
       o.simulated && !o.returned && o.shipment?.logistics_status !== 'DELIVERED')) syncOrders()
   }, 5000)
   window.addEventListener('hashchange', route); window.addEventListener(SESSION_ENDED, signIn); load() })
-onBeforeUnmount(() => { setQuiet(false); clearInterval(timer); window.removeEventListener('hashchange', route); window.removeEventListener(SESSION_ENDED, signIn) })
+onBeforeUnmount(() => {
+  clearInterval(inboxTimer)
+  document.removeEventListener('visibilitychange',syncInbox)
+  inbox.dispose()
+  setQuiet(false); clearInterval(timer); window.removeEventListener('hashchange', route); window.removeEventListener(SESSION_ENDED, signIn) })
 </script>
 <template>
   <header class="masthead">
@@ -206,19 +227,20 @@ onBeforeUnmount(() => { setQuiet(false); clearInterval(timer); window.removeEven
   <EchoState v-if="!ready && !error" loading/>
   <div v-if="ready" class="shell" :data-returning="returning || undefined" :class="{ 'chat-shell': active }">
     <aside class="rail"><nav v-glide="tab" @click="echo" aria-label="顾客服务导航"
-      @animationend="event => { if (event.animationName === 'yy-glide') event.target.removeAttribute('data-glide') }"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :class="{ active: tab === n.id }" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" v-amount="cartCount" class="count">{{ cartCount }}</b></a></nav>
-      <div v-if="contacts.length" class="rail-recents"><h2>最近联系</h2><button v-for="c in contacts" :key="c.order.shop" class="rail-shop" @click="rememberChat($event.currentTarget,c.order.id); choose(c.order,c.thread_id)"><span class="seal" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span>{{ c.order.shopName }}</button></div>
+      @animationend="event => { if (event.animationName === 'yy-glide') event.target.removeAttribute('data-glide') }"><a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :class="{ active: tab === n.id }" :aria-current="tab === n.id ? 'page' : null"><span v-if="n.id==='messages'" class="message-icon"><component :is="n.icon"/><UnreadDot :show="unread"/></span><component v-else :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" v-amount="cartCount" class="count">{{ cartCount }}</b></a></nav>
+      <div v-if="contacts.length" class="rail-recents"><h2>最近联系</h2><button v-for="c in contacts" :key="c.order.shop" class="rail-shop" @click="rememberChat($event.currentTarget,c.order.id); choose(c.order,c.thread_id)"><span class="seal" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}<UnreadDot :show="c.unread"/></span>{{ c.order.shopName }}</button></div>
     </aside>
     <Transition :css="false" @leave="leavePage">
     <ShoppingDesk :refreshing="refreshing" v-if="tab === 'mall' || tab === 'cart'" :tab="tab" :cart="cart" :busy="busy"
       :failed="cartFailed" :photos="photos" :media="account.media_enabled" :notice="notice" @refresh="refreshCart" @update="updateCart" />
-    <CustomerOrderChat v-else-if="active" v-model:draft="draft" :key="hash" :shop-mode="account.shop_mode" :order="active" :shop="shops[active.shop]" :shop-orders="orders.filter(o => o.shop === active.shop)" :thread="thread" @choose="choose" @refresh="refreshHistory" />
+    <CustomerOrderChat v-else-if="active" v-model:draft="draft" :key="hash" :shop-mode="account.shop_mode" :order="active" :shop="shops[active.shop]" :shop-orders="orders.filter(o => o.shop === active.shop)" :thread="thread" @loaded="inbox.loaded" @displayed="inbox.displayed" @choose="choose" @refresh="refreshHistory" />
     <main v-else-if="hash.startsWith('chat/')" class="empty"><h1>未找到本人订单</h1><a class="contact" href="#orders">返回我的订单</a></main>
     <OrderDirectory @ask="ask" v-else-if="tab === 'orders'" :notice="shippingError || notice" @refresh="syncOrders" :orders="orders" :shops="shops" @choose="choose" />
     <main key="messages" v-else-if="tab === 'messages'" class="workspace"><div class="page-heading"><h1>客服消息</h1></div>
-      <p v-if="historyError" role="alert">{{ historyError }} <button class="secondary" @click="refreshHistory">重新读取</button></p>
-      <section class="list-panel"><button v-for="(c,i) in contacts" :key="c.order.shop" class="contact-row" :style="{'--echo-delay':Math.min(i,6)*40+'ms'}" @click="rememberChat($event.currentTarget,c.order.id); choose(c.order,c.thread_id)"><span class="seal large" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}</span><span class="row-copy"><strong>{{ c.order.shopName }}</strong><small>{{ c.order.name }} · {{ c.title }}</small></span><ArrowRight /></button>
-      <div v-if="!contacts.length && !historyError" class="empty"><EchoState>这里暂时空空的，问问小应吧</EchoState><a class="contact" href="#orders">从订单联系店铺</a></div></section>
+      <p v-if="inboxError || (historyError && !inbox.items.value)" role="alert">{{ inboxError || historyError }} <button class="secondary" @click="retryMessages">重新读取</button></p>
+      <section class="list-panel"><button v-for="(c,i) in contacts" :key="c.order.shop" class="contact-row" :class="{unread:c.unread}" :style="{'--echo-delay':Math.min(i,6)*40+'ms'}" @click="rememberChat($event.currentTarget,c.order.id); choose(c.order,c.thread_id)"><span class="seal large" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}<UnreadDot :show="c.unread"/></span><span class="row-copy"><strong>{{ c.order.shopName }}</strong><small>{{ c.order.name }} · {{ c.last_message || c.title }}</small></span>
+        <time v-if="c.last_message_at" :datetime="c.last_message_at">{{ messageTime.format(new Date(c.last_message_at)) }}</time><ArrowRight /></button>
+      <div v-if="!contacts.length && !historyError && !inboxError" class="empty"><EchoState>这里暂时空空的，问问小应吧</EchoState><a class="contact" href="#orders">从订单联系店铺</a></div></section>
     </main>
     <CustomerProfile v-else :account="account" :orders="orders" :history="history" :balance="cart?.balance"
       :failed="cartFailed" :warning="shippingError || historyError" @retry="load" @refresh="refreshCart"
@@ -227,10 +249,18 @@ onBeforeUnmount(() => { setQuiet(false); clearInterval(timer); window.removeEven
   </div>
   <nav @click="echo" v-if="ready && !active" class="tabbar" aria-label="手机导航">
     <i aria-hidden="true" class="echo-pill" :style="{transform:'translateX('+navigation.findIndex(n=>n.id===tab)*100+'%)'}"></i>
-    <a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :aria-current="tab === n.id ? 'page' : null"><component :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" v-amount="cartCount" class="count">{{ cartCount }}</b></a></nav>
+    <a v-for="n in navigation" :key="n.id" :href="'#'+n.id" :aria-current="tab === n.id ? 'page' : null"><span v-if="n.id==='messages'" class="message-icon"><component :is="n.icon"/><UnreadDot :show="unread"/></span><component v-else :is="n.icon" />{{ n.label }}<b v-if="n.id === 'cart' && cartCount" v-amount="cartCount" class="count">{{ cartCount }}</b></a></nav>
 </template>
 
 <style scoped>
+.seal,.message-icon {position:relative}
+.message-icon {display:inline-flex}
+.contact-row.unread strong {font-weight:750}
+.contact-row.unread small {color:var(--ink);font-weight:600}
+.contact-row time {font-size:12px;color:var(--muted);white-space:nowrap}
+@media(max-width:480px) {
+  .contact-row time {white-space:normal;max-width:5em;text-align:right}
+}
 .bar-account :deep(.account-avatar .face) {width:100%;height:100%}
 .count {
   background: var(--accent);

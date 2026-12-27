@@ -100,7 +100,7 @@ def main():
         with ExitStack() as stack:
             servers = stack.enter_context(ExitStack())
             start(servers, "java", settings)
-            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "27"
+            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "28"
             assert sql("SELECT concat(review_source,':',review_status) FROM refund_application") == "LEGACY:NEEDS_INFO"
             tables = sql("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()")
             assert set(tables.split()) == {
@@ -113,10 +113,10 @@ def main():
                 "faq_global", "faq_shop", "knowledge_document", "knowledge_version",
                 "knowledge_chunk", "knowledge_task", "media_chat_attachment", "media_asset",
                 "log_login", "log_operation", "log_agent_run", "log_llm_call",
-                "flyway_schema_history",
+                "order_logistics_event", "customer_message_read", "flyway_schema_history",
             }
             assert sql("""SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()
-                          AND table_name <> 'flyway_schema_history' AND table_comment REGEXP '[一-龥]'""") == "36"
+                          AND table_name <> 'flyway_schema_history' AND table_comment REGEXP '[一-龥]'""") == "37"
             assert sql("""
                 SELECT COUNT(*) FROM order_main o JOIN order_address_request d USING(order_id)
                 JOIN order_shipment_card c USING(order_id) JOIN ticket_main t USING(order_id)

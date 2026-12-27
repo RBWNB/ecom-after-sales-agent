@@ -329,6 +329,12 @@ async def record_attachment_activity(thread_id: str, request: SessionRequest):
         await store.update_session(thread_id, owner_id=request.user_id, touch=True)
 
 
+@app.get("/internal/storefront/inbox")
+async def storefront_inbox(user_id: str):
+    """Java checks the current order and shop before exposing these conversation summaries."""
+    return await app.state.session_store.inbox_sessions(user_id)
+
+
 @app.get("/internal/storefront/recent")
 async def recent_order_sessions(user_id: str):
     return await app.state.session_store.recent_order_sessions(user_id)

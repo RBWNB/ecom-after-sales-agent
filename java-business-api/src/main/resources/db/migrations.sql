@@ -1033,3 +1033,23 @@ ALTER TABLE knowledge_version
 UPDATE knowledge_version v JOIN knowledge_task t ON t.version_id=v.version_id
     SET v.published_at=t.updated_at WHERE t.kind='INDEX' AND t.state='READY';
 -- @end
+
+-- @migration portal V28__customer_message_read.sql
+CREATE TABLE customer_message_read (
+    customer_id VARCHAR(64) NOT NULL,
+    shop_id VARCHAR(64) NOT NULL,
+    source_type ENUM('AI','AGENT') NOT NULL,
+    source_id VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
+    read_sequence BIGINT NOT NULL,
+    read_at DATETIME(6) NOT NULL,
+    PRIMARY KEY(customer_id,source_type,source_id),
+    CHECK (read_sequence > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='顾客按消息来源确认的已读进度，不保存消息正文';
+
+-- 首次部署前的人工回复默认已读。之后收到的消息不能在顾客首次登录时被追溯清除。
+INSERT INTO customer_message_read(customer_id,shop_id,source_type,source_id,read_sequence,read_at)
+SELECT h.customer_id,COALESCE(h.shop_id,''),'AGENT',h.id,MAX(e.seq),UTC_TIMESTAMP(6)
+FROM handoff_session h JOIN handoff_event e ON h.id=e.handoff_id
+WHERE e.sender_role='AGENT' AND e.event_type='MESSAGE'
+GROUP BY h.customer_id,h.shop_id,h.id;
+-- @end

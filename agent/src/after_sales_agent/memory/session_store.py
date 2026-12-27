@@ -71,6 +71,11 @@ CREATE TABLE IF NOT EXISTS app_public_events (
     event_id TEXT NOT NULL, sequence INTEGER NOT NULL, event_json TEXT NOT NULL,
     PRIMARY KEY(thread_id, event_id), UNIQUE(thread_id, sequence)
 );
+-- Only newly committed AI replies advance this pointer. No first-login backfill.
+CREATE TABLE IF NOT EXISTS app_inbox_ai (
+    thread_id TEXT PRIMARY KEY REFERENCES app_sessions(thread_id) ON DELETE CASCADE,
+    sequence INTEGER NOT NULL, received_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS app_operations (
     thread_id TEXT NOT NULL REFERENCES app_sessions(thread_id) ON DELETE CASCADE,
     operation_id TEXT NOT NULL, task_id TEXT NOT NULL, tool TEXT NOT NULL,
@@ -236,6 +241,20 @@ class SessionStore:
         async with self._db_lock:
             return self._session_dict(await self._session(thread_id, owner_id, include_deleting=include_deleting))
 
+    async def inbox_sessions(self, owner_id: str) -> list[dict]:
+        """Return every live order thread, including old ones that can still receive staff replies."""
+        async with self._db_lock:
+            rows = await self._all("""
+                SELECT s.thread_id,s.order_id,s.title,s.last_activity_at,
+                       COALESCE(a.sequence,0) AS sequence,a.received_at,
+                       substr(json_extract(e.event_json,'$.content'),1,100) AS preview
+                FROM app_sessions s
+                LEFT JOIN app_inbox_ai a ON a.thread_id=s.thread_id
+                LEFT JOIN app_public_events e ON e.thread_id=a.thread_id AND e.sequence=a.sequence
+                WHERE s.owner_id=? AND s.order_id IS NOT NULL AND s.status NOT IN (?,?)
+                """, (owner_id, SessionStatus.DELETING, SessionStatus.QUARANTINED))
+            return [dict(row) for row in rows]
+
     async def recent_order_sessions(self, owner_id: str) -> list[dict]:
         async with self._db_lock:
             rows = await self._all("""
@@ -329,7 +348,8 @@ class SessionStore:
             row = await self._session(thread_id, owner_id)
             return await self._append_events(row, events, projection_cursor)
 
-    async def _append_events(self, row: Mapping[str, Any], events: list[Mapping[str, Any]], projection_cursor: str | None) -> list[dict[str, Any]]:
+    async def _append_events(self, row: Mapping[str, Any], events: list[Mapping[str, Any]], projection_cursor: str | None,
+                             *, importing: bool = False) -> list[dict[str, Any]]:
         if row["status"] == SessionStatus.DELETING:
             raise SessionNotFound()
         thread_id, sequence = row["thread_id"], row["last_event_sequence"]
@@ -356,6 +376,12 @@ class SessionStore:
             sequence += 1
             safe.update({"sequence": sequence, "version": row["version"]})
             await self._connection().execute("INSERT INTO app_public_events VALUES(?,?,?,?)", (thread_id, event_id, sequence, canonical_json(safe)))
+            # Replayed ids, imported checkpoints and handoff projections never create new AI mail.
+            if not importing and safe["type"] == "assistant_message" and safe.get("content"):
+                await self._connection().execute("""
+                    INSERT INTO app_inbox_ai(thread_id,sequence,received_at) VALUES(?,?,?)
+                    ON CONFLICT(thread_id) DO UPDATE SET sequence=excluded.sequence,received_at=excluded.received_at
+                    """, (thread_id, sequence, self._now()))
             saved.append(safe)
             inserted = True
         if inserted or projection_cursor is not None:
@@ -567,7 +593,7 @@ class SessionStore:
                 approval = await self._bind_approval(thread_id, f"legacy:{checkpoint_id}:{interrupt_id or 'pending'}", draft, 1)
                 await db.execute("UPDATE app_sessions SET pending_approval_json=? WHERE thread_id=?", (canonical_json(approval), thread_id))
             await self._import_legacy_unknown(thread_id, snapshot, now)
-            await self._append_events(await self._session(thread_id), legacy_public_events(thread_id, snapshot), checkpoint_id or None)
+            await self._append_events(await self._session(thread_id), legacy_public_events(thread_id, snapshot), checkpoint_id or None, importing=True)
             return self._session_dict(await self._session(thread_id))
 
     async def _import_legacy_unknown(self, thread_id: str, snapshot: Mapping[str, Any], now: str) -> None:

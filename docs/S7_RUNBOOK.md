@@ -172,3 +172,13 @@ PYTHONPATH=agent/src:agent/tests agent/.venv/bin/python scripts/verify_s7_infras
 先更新并重启 Agent，再用现有启动配置重启 Java 加载 V27。等两者都更新后再重建，旧 Agent 不会返回重建代次。登录坐席进入「本店语料 → 文档资料」，在当前发布版设置检索问答许可。若全局能力未开启，按页面提示检查服务配置。更多操作中可停用、启用和重新索引。重建时该版暂不可检索，云端模式会重新计费，按项目授权范围操作。
 
 本地验证可在已配置 Chrome 和 Playwright 的环境运行 `PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py --documents`。加 `CHECK_DOCUMENTS_VITE=5173` 时，商品与文档验收页面使用已运行的本机 5173，独立 Chrome 上下文将业务请求转向隔离环境，使用本地测试向量。
+
+### 顾客未读提醒升级与验证
+
+本功能用于登录店铺模式。暂停聊天写入，备份 MySQL 和 Agent SQLite。重启新版 Agent 初始化空的 AI 回复位置表，再启动新版 Java，让 Flyway 追加 V28 并将已有人工文字的最高序号记为已读。确认两端启动成功后更新 Web 并恢复写入。这样两端的存量边界覆盖同一停写窗口。无需清空聊天记录，固定身份 V7 库不升级。
+
+先用仓库 Maven 包装器打包 Java，使用项目锁定的 Node 版本，设置 `S6_PLAYWRIGHT_MODULE` 和 `S6_CHROMIUM_EXECUTABLE` 指向 Playwright 和 Chrome。执行下列命令验证升级与收件箱。脚本新建 MySQL 8.4.13 隔离容器和独立 SQLite，启动 Mock，先写入 V27 合成历史再升级到 V28。结束时停止本批进程和容器，保留验证数据。
+
+```bash
+PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py --inbox
+```

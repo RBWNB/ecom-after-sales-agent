@@ -359,9 +359,12 @@ def main():
     parser.add_argument("--oss-media-env", type=Path, metavar="PRIVATE_ENV",
                         help="用独立前缀验证商品图和头像的 OSS 读写及清理")
     parser.add_argument("--unified-intent", action="store_true", help="独立库 Mock 文字接待回归")
+    parser.add_argument("--inbox", action="store_true", help="独立环境验证店铺未读和已读回执")
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--base-port", type=int, default=18260)
     args = parser.parse_args()
+    if args.inbox and any(v for k,v in vars(args).items() if k not in {"inbox","base_port"}):
+        parser.error("未读验收只允许指定 --base-port")
     if args.new_shop:
         if any(value for key, value in vars(args).items() if key not in {"new_shop", "base_port"}):
             parser.error("新店验收仅允许指定 --base-port，使用本地图片和离线知识库")
@@ -444,15 +447,24 @@ def main():
             # 店铺文档节点读取 Java 目录的回答能力，Agent 同名环境变量用于非店铺的旧图。
             document_settings = {"KNOWLEDGE_ANSWER_ENABLED":"true"} if args.documents and not (
                 args.live_shop_rag or args.joint_shop_rag or args.resume_joint_shop_rag) else {}
-            proc = stack.enter_context(launch(run / "java.log", ["java", "-jar", str(jar)], {
+            java_env = {
                 **base, **guard, **attachment_env, **document_settings, "AFTER_SALES_ADMIN_PASSWORD": admin_password, "AFTER_SALES_CUSTOMER_ORDERS_ENABLED": "true",
                 "SPRING_PROFILES_ACTIVE": "business-mysql", "SERVER_PORT": str(ports[0]), "PYTHON_AGENT_URL": agent,
                 "MYSQL_USER": target["user"], "MYSQL_PASSWORD": target["password"],
                 "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
-            }, run))
+            }
+            if args.inbox:
+                from verify_inbox import seed_v27
+                with launch(run / "v27.log", ["java", "-jar", str(jar)],
+                            {**java_env,"SPRING_FLYWAY_TARGET":"27"}, run) as prior:
+                    ready(api + "/api/auth/mode", prior)
+                assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "27"
+                sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
+                asyncio.run(seed_v27(run/"store.sqlite", sql))
+            proc = stack.enter_context(launch(run / "java.log", ["java", "-jar", str(jar)], java_env, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "27"
-            if not resume:
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "28"
+            if not resume and not args.inbox:
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
                 "after_sales_agent.api:app", "--port", str(ports[1]), "--no-access-log"], {
@@ -484,6 +496,15 @@ def main():
                            "customer_id":owner, "password":passwords[name]}).raise_for_status()
             login(lin, "buyer-lin", passwords["buyer-lin"])
             login(zhou, "buyer-zhou", passwords["buyer-zhou"])
+            if args.inbox:
+                from verify_inbox import verify_inbox
+                assert httpx.get(agent + "/health", trust_env=False).json()["model_provider"] == "mock"
+                assert check_target(run) == (container, database, port)
+                verify_inbox(lin, zhou, admin, sql, run, node, {
+                    **base,"STORE_WEB":web,"STORE_PASSWORD":passwords["buyer-lin"],
+                    "S6_PLAYWRIGHT_MODULE":os.environ["S6_PLAYWRIGHT_MODULE"],
+                    "S6_CHROMIUM_EXECUTABLE":os.environ["S6_CHROMIUM_EXECUTABLE"]})
+                return
             if args.new_shop:
                 from verify_new_shop import verify_new_shop
                 assert httpx.get(agent + "/health", trust_env=False).json()["model_provider"] == "mock"
@@ -712,7 +733,7 @@ def main():
                 print("两端照片、跨店隔离、重试与清理验收通过。",flush=True)
             if not any(live_modes) and not args.attachments:
                 verify_cart(lin, zhou, qinghe, sql, browser_command, browser_env, run)
-            print("V27、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            print("V28、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve and not args.live_shop_rag:
                 # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
                 sql("""SET @demo_order=concat('O',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16)));

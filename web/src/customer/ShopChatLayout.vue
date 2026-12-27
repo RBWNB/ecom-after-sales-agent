@@ -3,7 +3,7 @@ import { vChatOrigin } from './echo.js'
 import { withWelcome } from './serviceGuide.js'
 import { vArrival, vProduct } from '../motion.js'
 import ThemeToggle from '../ThemeToggle.vue'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowLeft, Box, Check, Close } from '@element-plus/icons-vue'
 
 import AgentTrace from './AgentTrace.vue'
@@ -14,10 +14,48 @@ import ManagedImage from '../ManagedImage.vue'
 const props = defineProps({ order: Object, shop: Object, shopOrders: Array, messages: Array, status: String,
   followRequest: Number, progress: String, preview: String, returning:Boolean, welcome:Object,
   greeting: { type: String, default: '你好，想咨询这笔订单的什么问题？' } })
-const emit = defineEmits(['choose'])
+const emit = defineEmits(['choose','displayed'])
 const dialog = ref(null)
 const stream = ref(null)
 const title = ref(null)
+// 仅观察已经进入消息流的正式回复。用户上滑、页面隐藏时不替尚未看到的回复发送回执。
+let observer
+function observeReplies() {
+  observer?.disconnect()
+  if (!observer || document.hidden) return
+  for (const node of stream.value.querySelectorAll('[data-reply]')) observer.observe(node)
+}
+onMounted(()=>{
+  if (!window.IntersectionObserver) return
+  observer = new IntersectionObserver(entries=>{
+    if (document.hidden) return
+    const ids = entries.filter(e=>e.isIntersecting && e.target.isConnected && stream.value?.contains(e.target))
+      .map(e=>e.target.dataset.reply).filter(Boolean)
+    if (ids.length) emit('displayed',ids)
+  },{root:stream.value})
+  observeReplies()
+  document.addEventListener('visibilitychange',observeReplies)
+})
+onBeforeUnmount(()=>{
+  observer?.disconnect()
+  document.removeEventListener('visibilitychange',observeReplies)
+})
+// 流式预览只更新文本，正式回复新增或替换后才改变观察目标。
+const vReply = {
+  mounted(node) {
+    if (node.dataset.reply && !document.hidden) observer?.observe(node)
+  },
+  updated(node, { value, oldValue }) {
+    if (value===oldValue) return
+    observer?.unobserve(node)
+    if (value && !document.hidden) observer?.observe(node)
+  },
+  beforeUnmount(node) { observer?.unobserve(node) },
+}
+function replyId(line) {
+  if (line.who==='staff') return line.id
+  if (line.who==='assistant' && line.sequence && !line.traceOnly) return 'ai:'+line.sequence
+}
 function choose(item) {
   if (dialog.value?.open) dialog.value.close()
   if (item.id !== props.order.id) emit('choose', item)
@@ -68,7 +106,8 @@ onMounted(() => { title.value?.focus({ preventScroll: true }); if (props.message
         <slot name="earlier" />
         <template v-for="(line, index) in rows" :key="line.trace ? 'trace-' + line.turnId : line.id ?? index">
           <slot v-if="line === guideRow" name="welcome"><div class="welcome"><Xiaoying small /><p>{{ greeting }}</p></div></slot>
-          <div v-else class="line" :class="line.who">
+          <div v-else class="line" :class="line.who"
+            v-reply="replyId(line)" :data-reply="replyId(line)">
             <template v-if="line.who === 'system'"><span>{{ line.text }}</span></template>
             <template v-else>
               <small><Xiaoying v-if="line.who === 'assistant'" small />{{ { user: '我', assistant: '小应', staff: '本店坐席' }[line.who] }}</small>

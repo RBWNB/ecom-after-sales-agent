@@ -34,6 +34,7 @@ async function screen(browser, role, mobile = false, reduced = false) {
   })
   page.setDefaultTimeout(4000)
   page.on('pageerror', e => errors.push(e.message))
+  let unread = true
   const cart = {revision:1,balance:'1000.00',products:orders.map((o,i)=>({
     product_id:String(i),shop_id:o.shop_id,shop_name:o.shop_name,photo_key:o.photo_key,
     name:o.item_name,price:o.amount,listed:true,quantity:0,version:1,
@@ -60,7 +61,14 @@ async function screen(browser, role, mobile = false, reduced = false) {
     if (p.endsWith('/draft') && req.method()==='POST') return route.fulfill({json:{
       provider:'mock',conclusion:'您好，方便确认一下收货情况吗？',note:'核实签收记录'
     }})
+    if (p==='/api/customer/inbox/read') unread=false
     const fixtures = {
+      '/api/customer/inbox':{has_unread:unread,items:[{
+        shop_id:'demo',order_id:orders[0].order_id,thread_id:'local-test',unread,
+        last_message:'物流咨询',last_message_at:'2026-12-26T12:00:00Z',
+        read_snapshot:unread?[{source_type:'AI',source_id:'local-test',thread_id:'local-test',sequence:1}]:[],
+      }]},
+      '/api/customer/inbox/read':{has_unread:false,items:[]},
       '/api/tickets':orders.map((order,i)=>({
         ticket_id:'TK20261211-ABE0BF4AD7FF21F'+i,type:'人工协助',priority:'普通',status:'处理中',
         user_id:'store-customer-a',order_id:order.order_id,customer_goal:i ? '转人工' : '包裹显示已签收，还没收到',
@@ -103,6 +111,9 @@ async function checkLogTab(page, selector) {
 }
 async function checkCustomer(browser, mobile, reduced) {
   const page = await screen(browser, 'CUSTOMER', mobile, reduced)
+  const dot = page.locator((mobile?'.tabbar':'.rail nav')+' .unread-dot')
+  await dot.waitFor()
+  assert.equal(await dot.evaluate(el=>getComputedStyle(el).animationName==='none'),reduced)
   await page.locator('.order-card').first().waitFor()
   await page.locator('.order-filters button').filter({hasText:'已签收'}).click()
   await page.locator('.order-card').last().waitFor()
@@ -137,6 +148,7 @@ async function checkEcho(browser) {
   await page.locator('.track').first().click()
   await page.locator('.journey .shipment').waitFor({state:'detached'})
   await tab('messages').click()
+  await page.locator('.contact-row .unread-dot').waitFor()
   await page.locator('.contact-row').click()
   await page.locator('.conversation').waitFor()
   assert.equal(await page.evaluate(()=>window.avatarFlights),1)

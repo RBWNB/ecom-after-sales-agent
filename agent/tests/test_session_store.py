@@ -61,6 +61,29 @@ class SessionStoreTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(row["degraded"])
         self.assertNotIn("CANARY", str(row))
 
+    async def test_inbox_tracks_only_new_committed_replies_across_restart(self):
+        await self.session()
+        await self.session("other", "peer")
+        await self.store.register_legacy("imported", {"owner_id":"customer", "order_id": "order-one", "messages": [
+            AIMessage(content="历史回复", id="old")]})
+        await self.store.append_events("one", [
+            {"type": "user_message", "event_id": "u", "content": "问题"},
+            {"type": "handoff_message", "event_id": "handoff:1", "sender_role": "AGENT", "content": "人工"},
+            {"type": "done", "event_id": "d"},
+        ])
+        rows = await self.store.inbox_sessions("customer")
+        self.assertEqual({r["thread_id"]: r["sequence"] for r in rows}, {"one": 0, "imported": 0})
+        first = {"type": "assistant_message", "event_id": "a", "content": "正式回复"}
+        second = dict(first, event_id="b", content="更新")
+        await self.store.append_events("one", [first, second, first])
+        await self.reopen()
+        latest = next(r for r in await self.store.inbox_sessions("customer") if r["thread_id"] == "one")
+        self.assertEqual((latest["sequence"], latest["preview"]), (5, "更新"))
+        self.assertEqual((await self.store.inbox_sessions("peer"))[0]["sequence"], 0)
+        self.now += timedelta(days=31)
+        self.assertTrue(await self.store.mark_deleting("one"))
+        self.assertEqual([r["thread_id"] for r in await self.store.inbox_sessions("customer")], ["imported"])
+
     async def test_admin_run_summary_scopes_each_turn_and_omits_content(self):
         await self.session()
         await self.store.append_events("one", [

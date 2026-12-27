@@ -96,9 +96,14 @@ async function verifyReception(browser) {
   ])
   assert.equal(refund.status(),409)
   await button(details,'关闭').click()
+  const readReply = buyer.waitForResponse(response => response.url().endsWith('/inbox/read') &&
+    response.request().postDataJSON().read_snapshot.some(p=>p.source_type==='AGENT'))
   await staff.getByLabel('回复客户').fill('已核对，是您的键盘订单。')
   await button(staff,'发送回复').click()
   await buyer.getByText('已核对，是您的键盘订单。',{exact:true}).waitFor()
+  const read = await readReply
+  assert.ok(read.ok())
+  assert.equal((await read.json()).items.find(item=>item.shop_id==='qinghe').unread,false)
   await button(staff,'结束接待').click()
   await staff.locator('.ticket-detail-heading').filter({hasText:'QH12020826'}).waitFor()
   await button(buyer,'转人工').waitFor()
@@ -559,9 +564,51 @@ async function verifyShipping(browser, id) {
   await phone.close()
 }
 
+async function verifyInbox(browser) {
+  const page = await browser.newPage({viewport:{width:390,height:844},hasTouch:true})
+  page.setDefaultTimeout(8000)
+  const calls = []
+  page.on('request', req => {if(req.url().endsWith('/inbox/read')) calls.push(req.postDataJSON())})
+  await signIn(page)
+  const dot = page.locator('.tabbar .unread-dot')
+  await dot.waitFor()
+  await page.locator('.tabbar a[href="#messages"]').click()
+  await page.locator('.contact-row.unread').nth(1).waitFor()
+  assert.equal(calls.length,0)
+  const shop = page.locator('.contact-row').filter({hasText:'青禾数码'})
+  const ack = page.waitForResponse(r=>r.url().endsWith('/inbox/read') && r.ok())
+  await shop.click()
+  await ack
+  assert.equal(calls[0].shop_id,'qinghe')
+  assert.equal(calls[0].read_snapshot.length,2)
+  await page.getByRole('link',{name:'返回客服消息'}).click()
+  await page.locator('.contact-row.unread').filter({hasText:'木川家居'}).waitFor()
+  await shop.locator('.unread-dot').waitFor({state:'hidden'})
+  await dot.waitFor()
+  await page.reload()
+  await page.locator('.contact-row.unread').filter({hasText:'木川家居'}).waitFor()
+  assert.equal(await shop.locator('.unread-dot').count(),0)
+  await page.locator('.tabbar a[href="#orders"]').click()
+  const last = page.waitForResponse(r=>r.url().endsWith('/inbox/read') && r.ok())
+  await page.locator('.order-card').filter({hasText:'台灯'}).locator('.ask').click()
+  assert.equal((await (await last).json()).has_unread,false)
+  // 在同一聊天里等 Mock 的正式答复渲染，检查新序号也被单独确认。
+  const live = page.waitForResponse(r=>r.url().endsWith('/inbox/read') && r.ok())
+  await page.getByLabel('咨询内容').fill('查询订单状态')
+  await page.getByRole('button',{name:'发送消息',exact:true}).click()
+  const response = await live
+  assert.equal((await response.json()).has_unread,false)
+  assert.ok(response.request().postDataJSON().read_snapshot[0].sequence > 1)
+  await page.getByRole('link',{name:'返回客服消息'}).click()
+  await page.locator('.contact-row').first().waitFor()
+  await dot.waitFor({state:'hidden'})
+  await page.close()
+}
+
 async function main() {
   const browser = await chromium.launch({executablePath:process.env.S6_CHROMIUM_EXECUTABLE})
   try {
+    if (process.argv[2] === 'inbox') return await verifyInbox(browser)
     if (process.argv[2] === 'intent') return await verifyIntent(browser)
     if (process.argv[2] === 'shipping') return await verifyShipping(browser, process.argv[3])
     if (process.argv[2] === 'attachments') return await verifyAttachments(browser)

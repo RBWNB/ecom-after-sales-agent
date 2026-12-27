@@ -19,7 +19,7 @@ import ShopChatLayout from './ShopChatLayout.vue'
 import { attachmentTime, uploadChatAttachment, useChatAttachments } from '../chatAttachmentTransport.js'
 
 const props = defineProps({ order: Object, shopMode:Boolean, shop: Object, shopOrders: Array, thread: String })
-const emit = defineEmits(['choose','refresh'])
+const emit = defineEmits(['choose','refresh','loaded','displayed'])
 const draft = defineModel('draft', { type:String, required:true })
 const composerInput = ref(null)
 const error = ref('')
@@ -259,6 +259,8 @@ async function open() {
     const entering = !human.value && !approval.value && !question.value && !flow.readOnly.value
     welcome.value = { loading:false, entering, after: entering ? lastRecord(lines.value)?.id : undefined }
   }
+  await nextTick()
+  if (!disposed && !welcome.value.loading && threadId.value && !syncError.value) emit('loaded',props.order.shop)
   await flow.refreshSessions()
   await refreshAddress()
   emit('refresh')
@@ -297,7 +299,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <ShopChatLayout :follow-request="followRequest" :welcome="welcome" :returning="!!welcome?.after && !human" :progress="progress" :preview="preview" :order="order" :shop="shop" :shop-orders="shopOrders" :messages="welcome.loading ? [] : lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '小应 · 智能客服'" @choose="emit('choose', $event)">
+  <ShopChatLayout @displayed="ids => !disposed && !syncError && emit('displayed',threadId,ids)" :follow-request="followRequest" :welcome="welcome" :returning="!!welcome?.after && !human" :progress="progress" :preview="preview" :order="order" :shop="shop" :shop-orders="shopOrders" :messages="welcome.loading ? [] : lines" :status="human ? (room.status === 'WAITING' ? '等待本店坐席接入' : '本店坐席接待中') : '小应 · 智能客服'" @choose="emit('choose', $event)">
     <template #contextActions>
       <div class="order-tools">
         <button v-if="!human" type="button" aria-label="查订单" title="查订单"
