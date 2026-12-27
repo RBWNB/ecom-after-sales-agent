@@ -182,3 +182,7 @@ PYTHONPATH=agent/src:agent/tests agent/.venv/bin/python scripts/verify_s7_infras
 ```bash
 PYTHONPATH=agent/src agent/.venv/bin/python scripts/verify_customer_orders.py --inbox
 ```
+
+### 可选的 5173 高德地图开发模式
+
+在本机 `web/.env.development.local` 设置 `VITE_AMAP_JS_KEY`、`AMAP_SECURITY_JS_CODE` 和 `VITE_AMAP_SERVICE_HOST=http://127.0.0.1:5173/_AMapService`。前两项为高德 Web 端公开 Key 和配套安全密钥。不要提交配置。需要联网地图时，在 web 目录使用 `S5_VITE_DISABLE_DOTENV=0 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort`，使用 127.0.0.1 访问。改动配置后重启 Vite。隔离测试沿用禁用 dotenv 的原命令。部署环境另设同源代理，勿公开开发服务器。

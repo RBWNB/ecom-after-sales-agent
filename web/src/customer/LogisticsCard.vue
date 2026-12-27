@@ -63,6 +63,8 @@ function stopReplay() {
 }
 function replay() {
   if (playback.value !== null) return stopReplay()
+  // 历史会话中回放按钮可能可见，但地图已滚出消息区。
+  panel.value?.scrollIntoView({block:'center',behavior:'instant'})
   const started = performance.now()
   function draw(now) {
     const t = Math.min(1, (now - started) / 4000)
@@ -73,6 +75,7 @@ function replay() {
   frame = requestAnimationFrame(draw)
 }
 // 视口与路线进度独立，拖动和缩放只改变地图的观察范围。
+const panel = ref(null)
 const viewport = ref(null)
 const camera = ref({x: 0, y: 0, zoom: 1})
 const dragging = ref(false)
@@ -166,7 +169,7 @@ onBeforeUnmount(stopReplay)
   <article class="shipment" aria-label="模拟物流地图">
     <header><span><Van />模拟物流</span><strong>{{ labels[status] || '暂无轨迹' }}</strong></header>
     <template v-if="hasRoute">
-      <div class="map-panel">
+      <div ref="panel" class="map-panel">
       <OnlineRoute v-if="configured && !failed" :key="routeKey+':'+stop" :route="route" :track="track" :position="position"
         :index="segment" :style="{visibility:online?'visible':'hidden'}" @ready="online=true" @failed="failed=true;online=false"/>
       <template v-if="!online">

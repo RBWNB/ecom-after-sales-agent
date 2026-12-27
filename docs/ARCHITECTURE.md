@@ -570,3 +570,5 @@ V27 追加版本启停、问答许可、控制修订号、索引代次和时间�
 ### 物流卡地图
 
 高德在线底图可选。启动或构建 Web 时配置公开的 Web 端 JS API Key（`VITE_AMAP_JS_KEY`）及自有签名代理地址（`VITE_AMAP_SERVICE_HOST`，例如同源绝对地址加 `/_AMapService`）。按[高德安全密钥说明](https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode)在代理侧保管安全密钥，限制来源和转发路径。禁止把安全密钥或生成路线用的 Web 服务 Key 写入前端。缺配置、加载失败或超时时保留本地路线快照。线上和离线均使用公开演示路线与 Java 物流状态，地图不定位用户或快递员，不触发订单变更。旧路线以公开起点估算中心经度，重新生成的路线保存中心经度。
+
+本机 Vite 开发使用 [高德代理](../web/amapProxy.js)。普通开发模式读取 Git 忽略的 `web/.env.development.local`，配置上述两个公开变量及仅服务器读取的 `AMAP_SECURITY_JS_CODE`。代理只接受回环访问、同源 GET，仅转发初始化和地图样式到固定高德主机，不转发用户 Cookie。生产构建不含该中间件。S5 隔离启动仍跳过 dotenv 与此代理。

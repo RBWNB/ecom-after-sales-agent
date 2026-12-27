@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { Aim } from '@element-plus/icons-vue'
+import { Aim, Plus, Minus } from '@element-plus/icons-vue'
 import { loadMap, projector } from './amap.js'
 
 const props = defineProps({route:Object,track:Array,position:Array,index:Number})
@@ -41,7 +41,7 @@ onMounted(async()=>{
       emit('ready')
     })
     map.on('error',fail)
-    const line = {strokeWeight:6,isOutline:true,outlineColor:'#fff',lineCap:'round',lineJoin:'round'}
+    const line = {strokeOpacity:1,strokeWeight:6,isOutline:true,outlineColor:'#fff',lineCap:'round',lineJoin:'round'}
     const base = new AMap.Polyline({...line,path,strokeColor:'#9daea8'})
     covered = new AMap.Polyline({...line,path,strokeColor:'#b33d32',zIndex:55})
     marker = new AMap.CircleMarker({center:path[0],radius:7,strokeColor:'#fff',strokeWeight:3,fillColor:'#b33d32',fillOpacity:1,zIndex:80})
@@ -57,12 +57,19 @@ onMounted(async()=>{
 <template>
   <div class="online">
     <div ref="container" class="canvas" role="group" aria-label="高德在线地图，模拟运输路线"/>
-    <button aria-label="查看全程" @click="fit"><Aim/></button>
+    <div class="controls">
+      <button aria-label="放大地图" @click="map?.zoomIn()"><Plus/></button>
+      <button aria-label="缩小地图" @click="map?.zoomOut()"><Minus/></button>
+      <button aria-label="查看全程" @click="fit"><Aim/></button>
+    </div>
   </div>
 </template>
 <style scoped>
 .online,.canvas {position:absolute;inset:0}
-.online button {position:absolute;top:10px;right:10px;z-index:110;background:var(--paper);color:var(--ink);width:40px;height:40px;border-radius:12px;display:grid;place-items:center;box-shadow:0 3px 12px #321c1726}
+.controls {position:absolute;top:10px;right:10px;z-index:110;background:var(--paper);border-radius:12px;box-shadow:0 3px 12px #321c1726}
+.controls button {color:var(--ink);width:40px;height:40px;display:grid;place-items:center}
+.controls button+button {border-top:1px solid var(--line)}
+.controls button:focus-visible {outline:2px solid var(--accent);outline-offset:-3px;border-radius:10px}
 .online svg {width:19px}
 .canvas :deep(.route-pin) {display:grid;place-items:center;width:26px;height:26px;border-radius:50%;color:white;background:#80352e;border:2px solid white;font-size:13px}
 </style>
