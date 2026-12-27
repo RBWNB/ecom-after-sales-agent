@@ -136,3 +136,12 @@ dialog p {margin-bottom:12px}
 .text-link {padding:0 2px;border-radius:5px}
 
 @media (prefers-reduced-motion:reduce) { .menu .motion-setting {display:none} }
+
+dialog.ledger {width:min(542px,calc(100vw - 24px));max-height:88dvh;overscroll-behavior:contain;border:1px solid var(--edge);border-radius:22px;scroll-padding-top:76px}
+dialog.ledger>section {padding:0 20px 20px}
+.ledger header {position:sticky;top:0;z-index:3;padding:16px 0 10px;margin:0;background:var(--paper)}
+.ledger h2 {display:flex;gap:10px;align-items:center;font-size:20px}
+.ledger h2 small {font-size:11px;border-radius:20px;background:var(--cream);color:var(--gold);padding:4px 9px;font-weight:500}
+.ledger header button {background:var(--canvas);color:var(--muted)}
+.ledger::backdrop {background:#402a205e;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+@media(max-width:480px){dialog.ledger>section {padding:0 13px 14px}.ledger h2 {font-size:18px}}

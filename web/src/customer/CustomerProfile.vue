@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { ArrowRight, Bell, MagicStick, CircleCheckFilled, Close, Document, Location, Lock, Service, SwitchButton, Tickets, Wallet, Medal, Present, ChatDotRound } from '@element-plus/icons-vue'
+import AddressBook from './AddressBook.vue'
 import CustomerAssets from './CustomerAssets.vue'
 import { portalRequest } from '../portalTransport.js'
 import RollingValue from './RollingValue.vue'
@@ -15,7 +16,7 @@ import { serviceSteps } from './serviceGuide.js'
 const props = defineProps({
   motionEnabled:Boolean, account:Object, orders:Array, history:Array, balance:[String,Number], failed:Boolean, warning:String, demo:Object,
 })
-const emit = defineEmits(['ask','choose','logout','avatar','retry','refresh','toggle-motion'])
+const emit = defineEmits(['use','ask','choose','logout','avatar','retry','refresh','toggle-motion'])
 const dialog = ref(null)
 const panel = ref('')
 const prefKey = props.demo ? 'profile-demo:reminders' : 'customer:reminders'
@@ -28,10 +29,17 @@ function toggle() {
   reminders.value=!reminders.value
   try { localStorage.setItem(prefKey,reminders.value?'on':'off') } catch { temporary.value=true }
 }
-const assets = ref(null), error = ref(''), busy = ref(false)
+const assets = ref(props.demo?.samples||null), error = ref(''), busy = ref(false)
 const controller = new AbortController()
 async function refresh(order,kind) {
-  if (busy.value || props.demo) return
+  if (busy.value) return
+  if (props.demo) {
+    const row=assets.value?.orders.find(o=>o.order_id===order)
+    if (row && !row[kind]) Object.assign(row,kind==='coupon' ? {
+      coupon:'CP-'+order,valid_coupon:true,coupon_end:new Date(Date.now()+30*86400000).toISOString()
+    } : {invoice:'INV-'+order,invoice_date:new Date().toISOString()})
+    return
+  }
   busy.value=true
   error.value=''
   const signal=controller.signal
@@ -47,9 +55,9 @@ async function refresh(order,kind) {
 onMounted(()=>refresh())
 onBeforeUnmount(()=>controller.abort())
 const active = computed(()=>assets.value?.cases.filter(c=>['PENDING','PROCESSING'].includes(c.status)) || [])
-const pending = computed(()=>props.orders.filter(o=>props.demo ? o.refundPending || o.id===props.demo.ticket : active.value.some(c=>c.order_id===o.id)))
-const count = computed(()=>props.demo?pending.value.length:assets.value?active.value.length:null)
-const covered = computed(()=>props.demo?.warranty.length ?? assets.value?.orders.filter(o=>o.covered && o.state!=='refunded').length)
+const pending = computed(()=>props.orders.filter(o=>active.value.some(c=>c.order_id===o.id)))
+const count = computed(()=>assets.value?active.value.length:null)
+const covered = computed(()=>assets.value?.orders.filter(o=>o.covered && o.state!=='refunded').length)
 const coupons = computed(()=>assets.value?.orders.filter(o=>o.valid_coupon && o.state==='ready').length)
 const claimable = computed(()=>assets.value?.orders.filter(o=>!o.coupon && o.state==='ready').length)
 const fallback = computed(()=>error.value?'重新查询':'读取中')
@@ -58,7 +66,6 @@ const shipping = computed(()=>props.orders.filter(o=>['待收货','待发货','�
 const records = computed(()=>props.history.map(row=>({...row,order:props.orders.find(o=>o.id===row.order_id)})).filter(row=>row.order))
 const focusOrder = computed(()=>pending.value[0] || shipping.value[0] || records.value[0]?.order || signed.value[0] || props.orders[0])
 const payments = computed(()=>props.orders.filter(o=>o.simulated || props.demo))
-const progress = computed(()=>props.orders.filter(o=>pending.value.includes(o) || o.returned || o.status==='已退款'))
 const services = computed(()=>[
   ['售后进度与工单',Tickets,count.value==null?fallback.value:count.value?count.value+' 件进行中':'查看记录'],
   ['收货与取件地址',Location,assets.value?.book?.length?assets.value.book.length+' 个地址':'地址管理'],
@@ -70,7 +77,7 @@ const cards = computed(()=>[
   ['账户余额（演示）',Wallet,props.balance!=null?'¥'+props.balance:props.failed?'重新读取':'读取中','clay'],
   ['售后进行中',Service,count.value==null?fallback.value:count.value+' 件','sage'],
   ['保修与换货',Medal,covered.value==null?fallback.value:covered.value+' 件保修中','honey'],
-  ['优惠券',Present,props.demo?'1 张':coupons.value==null?fallback.value:!coupons.value && claimable.value?claimable.value+' 张可领':coupons.value+' 张可用','peach'],
+  ['优惠券',Present,coupons.value==null?fallback.value:!coupons.value && claimable.value?claimable.value+' 张可领':coupons.value+' 张可用','peach'],
 ])
 const prompts = {
   收货与取件地址:'我想核对这笔订单的收货或取件地址，该怎么操作？',
@@ -79,20 +86,21 @@ const prompts = {
   优惠券:'请帮我查询这件商品是否有可用的优惠券或售后补偿政策。',
   售后进度与工单:'请帮我查询这笔订单的售后和工单进度。',
 }
-const choices = computed(()=>{
-  if (panel.value==='收货与取件地址') return [...shipping.value,...props.orders.filter(o=>!shipping.value.includes(o))]
-  if (panel.value==='售后进度与工单') return [...progress.value,...props.orders.filter(o=>!progress.value.includes(o))]
-  return props.orders
-})
+const choices = computed(()=>[...shipping.value,...props.orders.filter(o=>!shipping.value.includes(o))])
 function show(name) {
   if (name===cards.value[0][0] && props.failed) { emit('refresh'); return }
-  if (!props.demo && name==='售后进行中') name='售后进度与工单'
+  if (name==='售后进行中') name='售后进度与工单'
   panel.value=name
   dialog.value.showModal()
 }
-function consult(order) {
+const ledger=computed(()=>['售后进度与工单','优惠券','保修与换货','发票与保修卡'].includes(panel.value))
+function cancelSample(id) {
+  const c=props.demo?.samples.cases.find(c=>c.id===id && c.kind==='退款' && c.status==='PENDING')
+  if (c) c.status='CANCELLED'
+}
+function consult(order,question) {
   dialog.value.close()
-  emit('ask',order,prompts[panel.value])
+  emit('ask',order,question||prompts[panel.value])
 }
 </script>
 
@@ -110,7 +118,7 @@ function consult(order) {
       <div class="totals">
         <a href="#orders"><b><RollingValue :value="orders.length"/></b>累计订单</a>
         <button @click="show('售后进度与工单')"><b><RollingValue v-if="count!=null" :value="count"/><template v-else>—</template></b>售后进行中</button>
-        <button @click="show('发票与保修卡')"><b><RollingValue v-if="covered!=null" :value="covered"/><template v-else>—</template></b>保修中</button>
+        <button @click="show('保修与换货')"><b><RollingValue v-if="covered!=null" :value="covered"/><template v-else>—</template></b>保修中</button>
       </div>
     </section>
 
@@ -149,9 +157,9 @@ function consult(order) {
       </section>
     </div>
     <slot/>
-    <dialog ref="dialog" @close="panel=''" aria-labelledby="personal-heading" @click.self="dialog.close()">
+    <dialog :class="{ledger}" ref="dialog" @close="panel=''" aria-labelledby="personal-heading" @click.self="dialog.close()">
       <section>
-        <header><h2 id="personal-heading">{{ panel }}</h2><button aria-label="关闭" @click="dialog.close()"><Close/></button></header>
+        <header><h2 id="personal-heading">{{ panel==='发票与保修卡'?'保修与换货':panel }} <small v-if="ledger">演示数据</small></h2><button aria-label="关闭" @click="dialog.close()"><Close/></button></header>
         <template v-if="panel===cards[0][0]">
           <strong class="amount">¥{{ balance ?? '—' }}</strong>
           <p>余额仅用于模拟购物。以下按订单列出模拟支付和退款。</p>
@@ -171,17 +179,19 @@ function consult(order) {
           <p>{{ account.display_name }} · 已登录</p><p>使用公共设备后，请退出当前账号。</p>
           <button class="exit" @click="dialog.close();$emit('logout')"><SwitchButton/>{{ demo?'退出模拟体验':'退出登录' }}</button>
         </template>
-        <CustomerAssets v-else-if="!demo" :key="panel" :panel="panel" :assets="assets" :busy="busy" :error="error" @refresh="refresh"/>
-        <p v-else-if="panel==='优惠券'">{{ demo.coupon }} · 演示券，仅限样例展示</p>
+        <CustomerAssets v-else-if="ledger" :key="panel" :panel="panel" :orders="orders" :demo="!!demo" :assets="assets" :busy="busy" :error="error"
+          @refresh="refresh" @ask="consult" @cancel="cancelSample" @use="dialog.close();$emit('use',$event)"/>
+        <template v-else-if="!demo">
+          <p v-if="error" role="alert">{{ error }} <button @click="refresh()">重新查询</button></p>
+          <p v-else-if="!assets">正在读取…</p>
+          <AddressBook v-else :entries="assets.book || []" @refresh="refresh()"/>
+        </template>
         <template v-else>
-          <p v-if="panel==='售后进度与工单'">这里展示退款进度。选择订单可向小应查询工单，或查看已有的<button class="text-link" @click="panel='服务记录'">服务记录</button>。</p>
-          <p v-else-if="panel==='收货与取件地址'">选择订单咨询收货或取件地址。配送中的订单可在会话里查物流，核对是否支持改址。</p>
-          <p v-else-if="panel==='优惠券'">优惠券与补偿政策由各店铺提供，可选择商品咨询。</p>
-          <p v-else>选择商品向店铺咨询，发票、保修期限和换货条件以店铺核实为准。</p>
+          <p>选择订单咨询收货或取件地址。配送中的订单可在会话里查物流，核对是否支持改址。</p>
           <p v-if="!orders.length">暂无可关联的订单。</p>
           <button v-for="o in choices" :key="o.id" class="entry" @click="consult(o)">
             <span>{{ o.name }}<small>{{ o.date }} · {{ o.id }}</small></span>
-            <small>{{ o.id===demo?.ticket?'售后处理中':demo?.warranty.includes(o.id)?'保修中':serviceSteps(o).at(-1) }}</small><ArrowRight/>
+            <small>{{ serviceSteps(o).at(-1) }}</small><ArrowRight/>
           </button>
         </template>
       </section>

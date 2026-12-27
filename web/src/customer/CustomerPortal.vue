@@ -67,6 +67,7 @@ async function updateCart(change, onSuccess) {
     })
     if (checkout) {
       // 仅在结算成功后播放反馈，同时拉取订单，避免预览占用额外等待时间。
+      selectedCoupon.value=''
       await Promise.all([load(), onSuccess?.()])
       location.hash = 'orders'
       hash.value = 'orders'
@@ -147,6 +148,11 @@ const draft = computed({
   get: () => drafts.value.get(hash.value) || '',
   set: value => value ? drafts.value.set(hash.value, value) : drafts.value.delete(hash.value),
 })
+const selectedCoupon=ref('')
+function useCoupon(serial) {
+  selectedCoupon.value=serial
+  location.hash=cartCount.value?'cart':'mall'
+}
 function ask(order, question) {
   const key = 'chat/' + encodeURIComponent(order.id)
   if (!drafts.value.has(key)) drafts.value.set(key, question || serviceGuide(order).prompts[0])
@@ -231,7 +237,7 @@ onBeforeUnmount(() => {
       <div v-if="contacts.length" class="rail-recents"><h2>最近联系</h2><button v-for="c in contacts" :key="c.order.shop" class="rail-shop" @click="rememberChat($event.currentTarget,c.order.id); choose(c.order,c.thread_id)"><span class="seal" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}<UnreadDot :show="c.unread"/></span>{{ c.order.shopName }}</button></div>
     </aside>
     <Transition :css="false" @leave="leavePage">
-    <ShoppingDesk :recipient="account.display_name" :refreshing="refreshing" v-if="tab === 'mall' || tab === 'cart'" :tab="tab" :cart="cart" :busy="busy"
+    <ShoppingDesk :selected-coupon="selectedCoupon" :recipient="account.display_name" :refreshing="refreshing" v-if="tab === 'mall' || tab === 'cart'" :tab="tab" :cart="cart" :busy="busy"
       :failed="cartFailed" :photos="photos" :media="account.media_enabled" :notice="notice" @refresh="refreshCart" @update="updateCart" />
     <CustomerOrderChat v-else-if="active" v-model:draft="draft" :key="hash" :shop-mode="account.shop_mode" :order="active" :shop="shops[active.shop]" :shop-orders="orders.filter(o => o.shop === active.shop)" :thread="thread" @loaded="inbox.loaded" @displayed="inbox.displayed" @choose="choose" @refresh="refreshHistory" />
     <main v-else-if="hash.startsWith('chat/')" class="empty"><h1>未找到本人订单</h1><a class="contact" href="#orders">返回我的订单</a></main>
@@ -242,7 +248,7 @@ onBeforeUnmount(() => {
         <time v-if="c.last_message_at" :datetime="c.last_message_at">{{ messageTime.format(new Date(c.last_message_at)) }}</time><ArrowRight /></button>
       <div v-if="!contacts.length && !historyError && !inboxError" class="empty"><EchoState>这里暂时空空的，问问小应吧</EchoState><a class="contact" href="#orders">从订单联系店铺</a></div></section>
     </main>
-    <CustomerProfile v-else :motion-enabled="!quiet" @toggle-motion="quiet=!quiet;setQuiet(quiet)"
+    <CustomerProfile @use="useCoupon" v-else :motion-enabled="!quiet" @toggle-motion="quiet=!quiet;setQuiet(quiet)"
       :account="account" :orders="orders" :history="history" :balance="cart?.balance"
       :failed="cartFailed" :warning="shippingError || historyError" @retry="load" @refresh="refreshCart"
       @avatar="account.avatar_id=$event" @ask="ask" @choose="choose" @logout="logout"/>

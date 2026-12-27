@@ -9,7 +9,7 @@ import AddressBook from './AddressBook.vue'
 import Xiaoying from './Xiaoying.vue'
 
 const props = defineProps({
-  sample:Object, items:Array, photos:Object, source:Function, recipient:String,
+  selectedCoupon:String, sample:Object, items:Array, photos:Object, source:Function, recipient:String,
   // 预览金额使用整数分，提交只传购物车及商品版本，由 Java 核算。
   total:Number, balance:Number, busy:Boolean,
 })
@@ -51,7 +51,8 @@ async function refresh(afterSave=false) {
     assets.value=data
     const added=afterSave===true && addresses.value.find(a=>!previous.includes(a.value))
     addressId.value=added?.value ?? addresses.value[0]?.value ?? null
-    if (afterSave===true && coupons.value.some(c=>c.value===savedCoupon)) coupon.value=savedCoupon
+    const requested=afterSave===true?savedCoupon:props.selectedCoupon
+    if (props.total>=10000 && coupons.value.some(c=>c.value===requested)) coupon.value=requested
   } catch {
     if (!signal.aborted) failed.value=true
   }

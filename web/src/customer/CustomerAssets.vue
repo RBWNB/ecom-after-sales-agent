@@ -1,76 +1,29 @@
 <script setup>
-import { computed, ref } from 'vue'
-import AddressBook from './AddressBook.vue'
+import { onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 
-const props=defineProps({panel:String,assets:Object,busy:Boolean,error:String})
-defineEmits(['refresh'])
-const invoices=ref(props.panel==='发票与保修卡')
-const progress=computed(()=>props.panel==='售后进度与工单')
-const address=computed(()=>props.panel==='收货与取件地址')
-const coupon=computed(()=>props.panel==='优惠券')
-const rows=computed(()=>{
-  if (!progress.value) return props.assets?.orders
-  const rank=item=>['PENDING','PROCESSING'].includes(item.status)?0:1
-  return [...props.assets.cases].sort((a,b)=>rank(a)-rank(b))
+const props=defineProps({panel:String,assets:Object,orders:Array,demo:Boolean,busy:Boolean,error:String})
+const emit=defineEmits(['refresh','ask','use','cancel'])
+const host=ref(null)
+let root,stop
+onMounted(async()=>{
+  const {mount}=await import('./services/ServiceLedger.jsx')
+  if (!host.value) return
+  root=mount(host.value)
+  stop=watchEffect(()=>{
+    const byId=new Map(props.orders.map(p=>[p.id,p]))
+    const rows=(props.assets?.orders||[]).map(o=>{
+      const product=byId.get(o.source||o.order_id) || {name:o.item_name}
+      return {...o,product,signed:o.signed || (o.state==='ready'?product.shipment?.last_event_at:null)}
+    })
+    const indexed=new Map(rows.map(o=>[o.order_id,o]))
+    const cases=(props.assets?.cases||[]).map(c=>({
+      ...indexed.get(c.order_id),product:byId.get(c.order_id)||{name:'店铺售后'},...c,
+    }))
+    root.render({panel:props.panel,rows,cases,demo:props.demo,loading:!props.assets,busy:props.busy,error:props.error,
+      issue:(o,kind)=>emit('refresh',o?.order_id,kind),ask:(o,prompt)=>emit('ask',o.product,prompt),
+      use:o=>emit('use',o.coupon),cancel:o=>emit('cancel',o.id)})
+  })
 })
-const names=computed(()=>new Map(props.assets?.orders.map(o=>[o.order_id,o.item_name])))
-const status={PENDING:'待处理',PROCESSING:'处理中',RESOLVED:'已解决',APPROVED:'已通过',REJECTED:'已驳回'}
-const reasons={waiting:'待签收',review:'退款审核中',refunded:'已退款'}
+onBeforeUnmount(()=>{stop?.();root?.unmount()})
 </script>
-
-<template>
-  <div class="ledger" :aria-busy="busy">
-    <p v-if="error" role="alert">{{ error }} <button @click="$emit('refresh')">重新查询</button></p>
-    <p v-else-if="!assets">正在读取…</p>
-    <AddressBook v-else-if="address" :entries="assets.book || []" @refresh="$emit('refresh')"/>
-    <template v-else>
-      <div v-if="!progress && !address && !coupon" class="tabs">
-        <button :aria-pressed="invoices" @click="invoices=true">电子发票</button>
-        <button :aria-pressed="!invoices" @click="invoices=false">保修卡</button>
-      </div>
-      <p v-if="progress">按工单和模拟退款申请分别计数，已结束的记录不计入进行中。</p>
-      <p v-else-if="coupon">每笔签收订单可领一张模拟优惠券，领取后 30 天有效。满 ¥100 减 ¥10，每次结算限用一张。</p>
-      <p v-else-if="invoices">签收后可按实付金额开具个人模拟发票，不具备报销效力。</p>
-      <p v-else>演示保修期为签收起一年。换货条件以店铺核实为准。</p>
-      <p v-if="!rows.length">{{ progress?'暂无售后记录':'暂无关联订单' }}</p>
-      <article v-for="o in rows" :key="o.id || o.order_id">
-        <strong>{{ names.get(o.order_id) || '店铺售后' }}</strong>
-        <small v-if="o.order_id">订单 {{ o.order_id }}</small>
-        <template v-if="progress">
-          <b :class="{waiting:['PENDING','PROCESSING'].includes(o.status)}">{{ o.kind }} · {{ status[o.status] || '待核对' }}</b>
-          <small>{{ o.id }} · {{ o.updated }} UTC</small>
-        </template>
-        <template v-else-if="!coupon && !invoices">
-          <b class="waiting" v-if="o.state==='waiting'||o.state==='refunded'">{{ reasons[o.state] }}</b>
-          <b v-else>{{ !o.warranty_end?'签收时间待核对':o.covered?'保修中':'保修已到期' }}</b>
-          <small v-if="o.warranty_end && !['waiting','refunded'].includes(o.state)">到期日 {{ o.warranty_end }} UTC</small>
-        </template>
-        <template v-else>
-          <b class="waiting" v-if="o.state!=='ready'">{{ reasons[o.state] }}</b>
-          <template v-if="coupon && o.coupon">
-            <strong>满 ¥100 减 ¥10 · {{ o.used_coupon?'已使用':o.state!=='ready'?'不可用':o.valid_coupon?'可用':'已过期' }}</strong>
-            <small>有效至 {{ o.coupon_end }} UTC · 券号 {{ o.coupon }}</small>
-          </template>
-          <template v-else-if="!coupon && o.invoice">
-            <strong>个人 · ¥{{ o.amount }}</strong>
-            <small>{{ o.invoice_date }} UTC · 模拟票号 {{ o.invoice }}</small>
-          </template>
-          <button v-else-if="o.state==='ready'" :disabled="busy" @click="$emit('refresh',o.order_id,coupon?'coupon':'invoice')">{{ coupon?'领取优惠券':'开具模拟发票 ¥'+o.amount }}</button>
-        </template>
-      </article>
-    </template>
-  </div>
-</template>
-
-<style scoped>
-.ledger {font-size:14px;line-height:1.55;overflow-wrap:anywhere}
-p,small {color:var(--muted)}
-article {margin-top:12px;background:var(--light);border:1px solid var(--edge);border-radius:16px;padding:14px;display:grid;gap:5px}
-b {color:var(--leaf)}
-.waiting {color:var(--gold)}
-button {color:var(--accent);background:var(--rose);font-weight:600;min-height:40px;border-radius:12px;padding:6px 12px}
-article button {justify-self:start;margin-top:6px}
-button:focus-visible {outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
-.tabs {display:flex;gap:6px;margin-bottom:12px}
-.tabs button[aria-pressed=false] {color:var(--muted);background:transparent}
-</style>
+<template><div ref="host"><p role="status">正在整理服务记录…</p></div></template>

@@ -9,7 +9,7 @@ import { Box, Delete, Minus, Plus, Shop, ShoppingCart } from '@element-plus/icon
 import ManagedImage from '../ManagedImage.vue'
 
 const props = defineProps({
-  recipient:String, tab: String, refreshing:Boolean, cart: Object, photos: Object, media: Boolean, failed: Boolean, busy: Boolean, notice: String,
+  selectedCoupon:String, recipient:String, tab: String, refreshing:Boolean, cart: Object, photos: Object, media: Boolean, failed: Boolean, busy: Boolean, notice: String,
 })
 const emit = defineEmits(['update', 'refresh'])
 const selected = ref([])
@@ -229,7 +229,7 @@ watch([() => props.cart, () => props.tab], () => {
         <button class="pay" :class="{ 'has-selection': count > 0 }" :disabled="busy || refreshing || !count" @click="payment.open()">去结算 ({{ count }})</button>
       </footer>
     </template>
-    <CheckoutDialog ref="payment" :items="chosen" :total="total" :balance="cart ? cents(cart.balance) : 0"
+    <CheckoutDialog :selected-coupon="selectedCoupon" ref="payment" :items="chosen" :total="total" :balance="cart ? cents(cart.balance) : 0"
       :recipient="recipient" :source="source" :photos="photos" :busy="busy" @confirm="checkout"/>
     <dialog ref="dialog" aria-labelledby="confirm-heading">
       <h2 id="confirm-heading">移出购物车？</h2>

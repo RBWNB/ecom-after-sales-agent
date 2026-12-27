@@ -4,11 +4,13 @@ import ThemeToggle from '../../src/ThemeToggle.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ArrowRight, Box, ChatDotRound, User } from '@element-plus/icons-vue'
 import { orders, shops } from './orders.js'
+import { serviceSamples } from './serviceSamples.js'
 import CustomerProfile from '../../src/customer/CustomerProfile.vue'
 import OrderDirectory from '../../src/customer/OrderDirectory.vue'
 import OrderChat from './OrderChat.vue'
 import iconLicense from './icons-LICENSE.txt?url&no-inline'
 
+const samples=reactive(serviceSamples(orders))
 const navigation = [
   { id: 'orders', label: '我的订单', icon: Box },
   { id: 'messages', label: '客服消息', icon: ChatDotRound },
@@ -51,7 +53,8 @@ function syncRoute() {
   nextTick(() => heading.value?.focus({ preventScroll: true }))
 }
 function exitDemo() { location.hash='exit' }
-function openChat(order) {
+function openChat(order,question) {
+  if (typeof question==='string' && !threads[order.id].draft) threads[order.id].draft=question
   threads[order.id].updated = Date.now()
   location.hash = 'chat/' + order.id
 }
@@ -103,7 +106,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', syncRoute))
 
     <CustomerProfile v-else :account="{display_name:'小林'}" :orders="orders"
       :history="recent.map(o=>({order_id:o.id,title:lastMessage(o)}))" balance="3993.00"
-      :demo="{warranty:['QH12050318','QH12020826'],coupon:'免运费券',ticket:'MC12010462'}"
+      :demo="{samples}"
       @ask="openChat" @choose="openChat" @logout="exitDemo">
       <a :href="iconLicense" target="_blank" rel="noopener">开源图标许可</a>
     </CustomerProfile>
