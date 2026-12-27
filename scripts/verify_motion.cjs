@@ -76,7 +76,9 @@ async function screen(browser, role, mobile = false, reduced = false) {
         next_action:'联系顾客核实签收情况',updated_at:'2026-12-12T12:10:00Z',created_at:'2026-12-12T12:00:00Z',
       })),
       '/api/auth/mode':{mode:'sa-token',captcha_enabled:role==='login'},
-      '/api/auth/me':{id:'test',role,display_name:'青禾坐席一',documents_enabled:false,shop_id:'demo',shop_mode:true,customer_orders_enabled:role==='CUSTOMER'},
+      '/api/staff/products':orders.map((o,i)=>({name:o.item_name,product_id:'test-'+i,
+        photo_key:o.photo_key,price:o.amount,listed:i===0,version:1,variant:'标准版',description:'演示商品'})),
+      '/api/auth/me':{id:'test',role,media_enabled:role==='AGENT',display_name:'青禾坐席一',documents_enabled:false,shop_id:'demo',shop_mode:true,customer_orders_enabled:role==='CUSTOMER'},
       '/api/customer/assets':{orders:[],cases:[]},
       '/api/customer/orders':orders, '/api/customer/recent':[
         {order_id:orders[0].order_id,thread_id:'local-test',title:'物流咨询'},
@@ -278,9 +280,40 @@ async function checkLogin(browser, mobile, reduced) {
   await page.close()
 }
 
+async function checkProductActions(staff) {
+  await button(staff,'本店商品').click()
+  await staff.locator('.product-row').first().click()
+  for (const width of [786,390,320]) {
+    await staff.setViewportSize({width,height:828})
+    const choose=button(staff,'选择商品图')
+    const unlist=button(staff,'下架商品')
+    await unlist.waitFor()
+    const left=await choose.boundingBox(),right=await unlist.boundingBox()
+    assert.ok(Math.abs(left.y-right.y)<1 && left.x+left.width<right.x && right.x+right.width<=width)
+    if (process.env.PRODUCT_PREVIEW) await staff.screenshot({path:process.env.PRODUCT_PREVIEW+width+'.png',animations:'disabled',fullPage:true})
+  }
+  await staff.locator('.media-editor input').setInputFiles(path.resolve(__dirname,'../web/prototype/customer/photos/earbuds.jpg'))
+  await staff.getByAltText('商品图预览').waitFor()
+  assert.ok(!await button(staff,'下架商品').isVisible())
+  await button(staff.locator('.media-editor'),'取消').click()
+  await button(staff,'下架商品').waitFor()
+  await staff.locator('.theme-toggle').click()
+  await staff.locator('html.dark:not(.theme-switching)').waitFor()
+  await staff.locator('.product-row').last().click()
+  await button(staff,'上架商品').waitFor()
+  await staff.locator('.product-details-enter-active,.product-details-leave-active').first().waitFor({state:'detached'})
+  if (process.env.PRODUCT_PREVIEW) await staff.screenshot({path:process.env.PRODUCT_PREVIEW+'dark.png',animations:'disabled',fullPage:true})
+}
+
 async function main() {
   const browser = await chromium.launch({channel:'chrome',headless:true})
   try {
+    if (process.argv.includes('--products')) {
+      await checkProductActions(await screen(browser,'AGENT'))
+      assert.deepEqual(errors,[])
+      console.log('Product actions passed')
+      return
+    }
     const login = await screen(browser,'login')
     await login.locator('.sign-in-sheet').waitFor()
     const toggle = login.locator('.theme-toggle')
@@ -328,6 +361,7 @@ async function main() {
       await button(staff,name).click()
       await checkGlide(staff,'.staff-sections [aria-pressed=true]')
     }
+    await checkProductActions(staff)
     await staff.close()
     for (const mobile of [false,true]) {
       const desk = await screen(browser,'AGENT',mobile)

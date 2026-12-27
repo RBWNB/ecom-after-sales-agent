@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, ref } from 'vue'
-import { Box, ArrowDown } from '@element-plus/icons-vue'
+import { Box, ArrowDown, Picture, Bottom, Top } from '@element-plus/icons-vue'
 import { portalRequest } from './portalTransport.js'
 import ManagedImage from './ManagedImage.vue'
 import MediaEditor from './MediaEditor.vue'
@@ -76,9 +76,16 @@ onMounted(refresh)
               <dt>商品编号</dt><dd>{{ product.product_id }}</dd>
               <dt>商品介绍</dt><dd>{{ product.description || '暂无介绍' }}</dd>
             </dl>
-            <MediaEditor v-if="props.mediaEnabled" label="商品图" :endpoint="imagePath(product)+'?version='+product.version"
-              :removable="!!product.image_id" @changed="refresh" />
-            <button type="button" class="quiet-button listing-action" :disabled="busy" @click="change(product)">{{ product.listed ? '下架商品' : '上架商品' }}</button>
+            <div class="product-actions">
+              <MediaEditor v-if="props.mediaEnabled" label="商品图" :endpoint="imagePath(product)+'?version='+product.version"
+                :removable="!!product.image_id" @changed="refresh">
+                <template #choose-icon><Picture aria-hidden="true"/></template>
+              </MediaEditor>
+              <button type="button" class="listing-action" :class="{publish:!product.listed}" :disabled="busy" @click="change(product)">
+                <component :is="product.listed ? Bottom : Top" aria-hidden="true"/>
+                {{ product.listed ? '下架商品' : '上架商品' }}
+              </button>
+            </div>
           </div>
         </div>
       </Transition>
@@ -106,5 +113,42 @@ onMounted(refresh)
 .product-details-enter-from,.product-details-leave-to{grid-template-rows:0fr;opacity:0}
 @media(max-width:480px){.products{padding:12px}.product-row{gap:8px}.product-title{flex-basis:145px}.chevron{margin-inline-start:auto}}
 @media(prefers-reduced-motion:reduce){.product-details-enter-active,.product-details-leave-active,.chevron{transition:none}}
-.media-editor + .listing-action{margin-top:12px}
+.product-actions {
+  display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  container-type:inline-size;
+}
+.media-editor {min-width:0;flex:1 1 110px}
+.product-actions :deep(.media-actions .quiet-button),.listing-action {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:38px;padding:0 12px;border-radius:11px;border:1px solid transparent;
+  font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer;
+}
+.product-actions svg {width:16px;height:16px}
+.product-actions :deep(.media-actions .quiet-button:first-child:not(.media-save)) {
+  color:var(--night-green,#355e49);background:var(--night-sage,#eaf2eb)
+}
+.product-actions :deep(.media-actions .media-remove) {background:transparent;color:var(--night-muted,#69655f)}
+.listing-action {
+  margin-left:auto;color:var(--night-accent,#9b4137);background:transparent;
+  border-color:color-mix(in srgb,currentColor 23%,transparent);
+}
+.listing-action.publish {color:var(--night-green,#326048);background:var(--night-sage,#eaf2eb)}
+.product-actions:has(.media-preview) .listing-action {display:none}
+.product-actions:has(.media-preview) .media-editor {flex-basis:100%}
+.product-actions :deep(button:disabled) {opacity:.5;cursor:wait}
+.product-actions :deep(button:focus-visible) {outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 20%,transparent)}
+@media(hover:hover) {
+  .listing-action:not(.publish):hover:not(:disabled),.product-actions :deep(.media-actions .media-remove:hover:not(:disabled)) {
+    color:var(--night-accent,#95392f);background:var(--night-tint,#fbede9)
+  }
+  .product-actions :deep(button:hover:not(:disabled)) {border-color:color-mix(in srgb,currentColor 36%,transparent)}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .product-actions :deep(button) {transition:background-color .16s,border-color .16s,transform .16s}
+  .product-actions :deep(button:active:not(:disabled)) {transform:scale(.97)}
+}
+@container (max-width:340px) {
+  .product-actions :deep(.media-actions .quiet-button),.listing-action {min-height:44px;padding-inline:9px}
+}
+
 </style>

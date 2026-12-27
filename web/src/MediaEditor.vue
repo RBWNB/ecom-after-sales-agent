@@ -78,7 +78,7 @@ onBeforeUnmount(clear)
         <button type="button" class="quiet-button" :disabled="busy" @click="clear">取消</button>
       </template>
       <template v-else>
-        <button type="button" class="quiet-button" :disabled="busy" @click="input.click()">{{ removable ? '更换'+label : '选择'+label }}</button>
+        <button type="button" class="quiet-button" :disabled="busy" @click="input.click()"><slot name="choose-icon"/>{{ removable ? '更换'+label : '选择'+label }}</button>
         <button v-if="removable" type="button" class="quiet-button media-remove" :disabled="busy" @click="write(true)">{{ busy ? '正在移除…' : '移除'+label }}</button>
       </template>
     </div>
