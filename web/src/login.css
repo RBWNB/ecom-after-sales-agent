@@ -1,0 +1,191 @@
+.sign-in {
+  --ease: cubic-bezier(.22,1,.36,1);
+  --canvas: #fff9f2;
+  --line: #d9cac0;
+  --muted: #73665e;
+  --ink: #342c28;
+  --gold: #ffb451;
+  padding: 68px 16px 82px;
+}
+.sign-in::before,.sign-in::after { opacity:.34 }
+.login-sky,.sky-motes,.login-sky::before,.login-sky::after {
+  position:absolute; inset:0; pointer-events:none;
+}
+.login-sky { overflow:hidden; z-index:-1 }
+.login-sky::before {
+  content:''; opacity:.05;
+  background:url("data:image/svg+xml,%3Csvg viewBox='0 0 140 140' width='140' height='140' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='paper'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.84' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23000' filter='url(%23paper)' d='M0 0h140v140H0z'/%3E%3C/svg%3E");
+}
+.login-sky::after {content:'';background:radial-gradient(ellipse,#ffbd663b,transparent 64%)}
+.echo-orbits {position:absolute;inset:50% auto auto 50%;width:clamp(510px,76vmin,920px);aspect-ratio:1;transform:translate(-50%,-50%)}
+.echo-orbits i {position:absolute;inset:0;border:1px solid #fff9;border-radius:50%}
+.echo-orbits i:nth-child(2){transform:scale(1.13)}
+.echo-orbits i:last-child{transform:scale(1.26)}
+.sky-motes { transition:transform .8s ease-out }
+.sky-motes i {position:absolute;width:var(--size,18px);aspect-ratio:1}
+.sky-motes i:nth-child(odd) {
+  background:radial-gradient(ellipse 19% 9% at 28% 20%,white,transparent),
+    radial-gradient(ellipse 14% 8% at 73% 85%,white,transparent),
+    radial-gradient(circle at 53% 45%,#fff1 32%,#ffc65342 68%,white 72%);
+  border-radius:50%; border:1px solid #fffd;box-shadow:inset 1px 2px 6px #fff9,0 5px 14px #f8b65614;
+}
+.sky-motes i:nth-child(even),.echo-brand i {
+  background:white;clip-path:polygon(50% 0,58% 32%,68% 42%,100% 50%,68% 58%,58% 68%,50% 100%,42% 68%,32% 58%,0 50%,32% 42%,42% 32%);
+}
+.sky-motes i:nth-child(1){left:11%;top:10%;--size:clamp(30px,6vw,62px)}
+.sky-motes i:nth-child(2){left:24%;top:7%}
+.sky-motes i:nth-child(3){right:13%;top:13%;--size:23px}
+.sky-motes i:nth-child(4){right:6%;top:22%;--size:26px}
+.sky-motes i:nth-child(5){right:5%;top:49%}
+.sky-motes i:nth-child(6){left:6%;top:58%}
+.sky-motes i:nth-child(7){left:6%;top:69%;--size:36px}
+.sky-motes i:nth-child(8){left:19%;bottom:10%;--size:14px}
+.sky-motes i:nth-child(9){right:24%;bottom:4%;--size:40px}
+.sky-motes i:nth-child(10){right:12%;bottom:8%}
+.sign-in-sheet {
+  position:relative; background:color-mix(in srgb,var(--paper) 82%,transparent);
+  backdrop-filter:blur(16px);border:1px solid #fffffff0;
+  box-shadow:0 22px 55px #86391c1a,0 5px 12px #a9482510,inset 0 1px 0 #fffa;
+
+  transition:transform .32s var(--ease);
+}
+.sign-in-sheet[style*="--rx"] {transform:perspective(950px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg))}
+.sign-in-sheet::before {content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;box-shadow:0 16px 36px #da6c2929;opacity:.6}
+html.dark .sign-in-sheet {border-color:#ffdcaf38;box-shadow:0 18px 48px #0004}
+html.dark .login-sky {opacity:.38}
+.echo-brand {width:200px;height:80px;position:relative;margin:auto}
+.echo-brand svg {position:absolute;inset:0;color:#ffb35999}
+.echo-brand i {position:absolute;left:25px;top:0;width:15px;height:15px;background:var(--gold)}
+.echo-brand i:last-child {left:auto;right:14px;top:65%}
+.credential label {display:flex;align-items:center;gap:10px}
+.credential label svg {width:20px;fill:var(--muted)}
+.credential input {text-align:right;padding-right:12px;font-size:16px}
+.credential:focus-within {outline:1.5px solid var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 10%,transparent)}
+.credential:focus-within label svg {fill:var(--accent)}
+.sign-in-action {position:relative;overflow:hidden;background:linear-gradient(#ffffff19,transparent 60%),var(--accent);box-shadow:inset 0 1px 2px #fff6,0 5px 12px #ad4a311a}
+.sign-in-action::after {content:'';position:absolute;inset:0;background:linear-gradient(110deg,transparent 32%,#fff4,transparent 68%);transform:translateX(-110%)}
+.login-dots {display:inline-flex;gap:4px;margin-right:9px}
+.login-dots i {width:6px;height:6px;background:currentColor;border-radius:50%}
+.login-friend {
+  position:absolute;right:-86px;bottom:-9px;width:99px;padding:0;background:none;
+  filter:drop-shadow(0 6px 6px #9c461b26);
+}
+.login-friend svg {display:block;transform-origin:bottom left}
+.login-friend span {
+  position:absolute;right:26px;top:calc(100% + 8px);white-space:nowrap;
+  background:#fff9ee;color:#854721;padding:7px 14px;
+  font-size:14px;font-weight:500;border:1px solid white;border-radius:24px 5px 24px 24px;
+  opacity:0;transform:translateY(-5px) scale(.96);pointer-events:none;
+}
+.login-friend:is(:focus-visible,:hover) span,.login-friend span.greeting {opacity:1;transform:none}
+.check-back {background:none;color:var(--muted);font-size:14px;padding:0 8px}
+.check-back:hover {color:var(--accent)}
+.check-host {display:flex;justify-content:center;min-height:318px;outline:none}
+.check-host:empty::before {content:'正在加载验证…';margin:auto;color:var(--muted)}
+.check-ok {display:grid;place-items:center;gap:14px;color:var(--ink);min-height:362px;align-content:center}
+.check-ok svg {width:52px;fill:#70a577;border-radius:50%;box-shadow:0 0 0 9px #83b38121}
+.login-flash {position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle,var(--paper),var(--apricot-glow));transform-origin:50% calc(50% + 125px);border-radius:50%;scale:2.6}
+/* 保留 Tianai 的坐标系和拖动事件，仅替换外观。 */
+.login-captcha-host {flex:none;width:318px}
+.login-captcha-host #tianai-captcha-parent {box-shadow:none;border-radius:16px;background:var(--paper)}
+.login-captcha-host #tianai-captcha-parent #tianai-captcha-bg-img {background:var(--paper)}
+.login-captcha-host #tianai-captcha-parent .slider-tip {color:var(--ink)}
+.login-captcha-host #tianai-captcha.tianai-captcha-slider .slider-move-track {border-radius:18px;background:#ffb45421 !important;border:1px solid #ffb45466 !important;overflow:hidden}
+.login-captcha-host #tianai-captcha-slider-move-track-mask {background:#ffc47266 !important;border-color:#ffc472 !important;border-radius:18px}
+.login-captcha-host #tianai-captcha #tianai-captcha-slider-move-btn {
+  touch-action:none;cursor:grab;border-radius:15px;
+  background: url("data:image/svg+xml,%3Csvg width='27' height='27' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.7' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M2 10 22 2 14 22 10 14ZM10 14 22 2'/%3E%3C/svg%3E") no-repeat center,linear-gradient(135deg,#ffcd86,#f39149) !important;
+  box-shadow:0 3px 8px #ee862c44;
+}
+.login-captcha-host #tianai-captcha .slider-move-btn:active {cursor:grabbing;box-shadow:-10px 0 0 #ffae5133,-18px 0 0 #ffae511c}
+.verifying .sign-in-sheet {padding-block:22px 12px}
+.verifying .echo-brand,.verifying .sign-in-logo {height:58px}
+.verifying .sign-in-logo {width:58px}
+.verifying .echo-brand svg {height:100%;width:100%}
+.verifying h1 {margin:8px 0 16px}
+.verifying h1 strong {font-size:1.5rem}
+@media(max-width:620px) {
+  .sign-in {padding:60px 18px 110px}
+  .sign-in-sheet {padding:34px clamp(16px,6vw,30px) 30px}
+  .login-friend {bottom:-64px;right:4px;width:78px}
+  .login-friend span {top:50%;right:100%}
+  .sky-motes i:nth-child(9) {bottom:2%;right:9%}
+  .credential {padding-left:12px}
+  .credential label {padding-right:6px;gap:6px}
+  .password-toggle {padding:0}
+  .verifying {padding-inline:clamp(0px,50vw - 160px,18px)}
+  .verifying .sign-in-sheet {padding-inline:0}
+}
+@media(max-height:680px) {
+  .sign-in:not(.verifying) .sign-in-sheet {padding-block:22px}
+  .sign-in h1 {margin:8px 0 18px}
+  .sign-in-action {margin-top:16px}
+}
+.login-captcha-host #tianai-captcha .slider-move-track::before {
+  content:'向右滑动完成拼图';padding-left:38px;color:var(--muted);font-size:13px;
+}
+.login-captcha-host #tianai-captcha-parent .slider-bottom {display:flex;justify-content:flex-end;align-items:center;gap:16px;margin-top:5px}
+.login-captcha-host #tianai-captcha-parent .slider-bottom > * {margin:0}
+html.dark .login-captcha-host #tianai-captcha-parent .slider-bottom {filter:invert(1)}
+html.dark .login-captcha-host #tianai-captcha-parent .slider-tip span {color:var(--ink) !important}
+@media(max-height:680px) and (max-width:620px) {
+  .verifying .echo-brand,.verifying .login-friend {display:none}
+  .sign-in.verifying {padding-block:54px 10px}
+  .verifying .sign-in-sheet {padding-block:8px}
+  .verifying h1 strong {display:none}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .login-sky::after,.sign-in-sheet::before {animation:yy-warm 5s ease-in-out infinite alternate}
+  .echo-orbits i {animation:yy-echo 12s linear infinite}
+  .echo-orbits i:nth-child(2){animation-delay:-4s}
+  .echo-orbits i:last-child {animation-delay:-8s}
+  .sky-motes i {animation:yy-float 6s ease-in-out infinite alternate}
+  .sky-motes i:nth-child(3n){animation-delay:-3s;animation-duration:8s}
+  .sky-motes i:nth-child(even),.echo-brand i {animation:yy-glint 4s ease-in-out infinite}
+  .sky-motes i:nth-child(4n),.echo-brand i:last-child {animation-delay:-2s}
+  .echo-brand svg {animation:yy-pulse 3.6s ease-in-out infinite}
+  .login-friend svg {animation:yy-bob 3.8s ease-in-out infinite}
+  .friend-eyes {transform-box:fill-box;transform-origin:center;animation:yy-blink 5.3s infinite}
+  .login-friend:is(:hover,:active) svg,.login-friend:has(.greeting) svg {animation:yy-hop .4s var(--ease), yy-bob 3.8s .4s infinite}
+  .login-friend span {transition:opacity .16s,transform .18s var(--ease)}
+  .sign-in :is(.echo-brand,h1,.credentials,.sign-in-action,.sign-in-hint,.check-stage,.check-ok) {
+    animation:yy-login-in .32s var(--ease) backwards;
+  }
+  .sign-in h1 {animation-delay:40ms}
+  .sign-in .credentials {animation-delay:80ms}
+  .sign-in .sign-in-action {animation-delay:120ms}
+  .sign-in .sign-in-hint {animation-delay:160ms}
+  .sign-in-action:hover:enabled::after {animation:yy-shine .5s var(--ease)}
+  .sign-in-action:active:enabled {transform:scale(.985)}
+  .password-toggle svg {animation:yy-eye .18s var(--ease)}
+  .login-dots i {animation:yy-bob .65s ease-in-out infinite}
+  .login-dots i:nth-child(2){animation-delay:-.45s}
+  .login-dots i:last-child {animation-delay:-.25s}
+  .check-ok svg {animation:yy-hop .35s var(--ease)}
+  .check-ok::before {
+    content:'';position:absolute;left:calc(50% - 28px);top:calc(50% - 47px);width:56px;height:56px;
+    border-radius:50%;border:2px solid #70a577;animation:yy-check .45s var(--ease) forwards;
+  }
+  .check-ok {position:relative;justify-content:center}
+  @keyframes yy-check {to{opacity:0;transform:scale(1.8)}}
+  .sign-in.leaving .sign-in-sheet {opacity:0;transform:scale(.98);transition:opacity .32s,transform .32s}
+  .sign-in.leaving .check-ok {animation:none}
+  .login-flash {animation:yy-spread .36s var(--ease)}
+  .sign-in:has(input:focus) :is(.sky-motes i,.echo-brand svg,.echo-orbits i,.login-friend svg) {animation-play-state:paused}
+}
+@media(prefers-reduced-motion:reduce) {
+  .sign-in-sheet,.sky-motes {transition:none}
+  .login-captcha-host .slider-move-shadow {animation:none !important}
+}
+@keyframes yy-warm {from{opacity:.35}to{opacity:.9}}
+@keyframes yy-echo {0%{opacity:0;transform:scale(.88)}35%{opacity:.82}100%{opacity:0;transform:scale(1.38)}}
+@keyframes yy-float {to{transform:translate(6px,-15px)}}
+@keyframes yy-glint {0%,100%{opacity:.45;transform:scale(.76)}45%{opacity:1;transform:scale(1.08)}}
+@keyframes yy-pulse {0%,100%{opacity:.56;transform:scaleX(.94)}50%{opacity:1;transform:scaleX(1.04)}}
+@keyframes yy-bob {50%{transform:translateY(-3px) rotate(-2deg)}}
+@keyframes yy-blink {0%,46%,50%,100%{transform:scaleY(1)}48%{transform:scaleY(.08)}}
+@keyframes yy-hop {35%{transform:translateY(-6px) scale(1.06)}72%{transform:translateY(1px) scale(.98)}}
+@keyframes yy-login-in {from{opacity:0;transform:translateY(9px)}}
+@keyframes yy-eye {from{transform:rotate(-22deg) scale(.8)}}
+@keyframes yy-shine {to{transform:translateX(110%)}}
+@keyframes yy-spread {from{opacity:.2;transform:scale(.01)}to{opacity:1;transform:scale(1)}}

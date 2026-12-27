@@ -48,7 +48,10 @@ export function loadLoginCaptcha() {
     }
     timer = setTimeout(() => settle(new Error('验证码组件加载超时')), 10000)
   }).finally(() => {
-    if (!window.TAC) loader = undefined
+    if (!window.TAC) {
+      document.querySelector(`script[src="${SCRIPT_URL}"]`)?.remove()
+      loader = undefined
+    }
   })
   return loader
 }
@@ -56,17 +59,17 @@ export function loadLoginCaptcha() {
 /**
  * 打开登录滑块验证码；验证成功回调 ticket，关闭/失败回调 onClose。
  */
-export async function openLoginCaptcha({ onSuccess, onClose } = {}) {
+export async function openLoginCaptcha({ container, onSuccess, onClose, onFail }) {
   closeLoginCaptcha()
   const TianAiCaptcha = await loadLoginCaptcha()
+  if (!container.isConnected) return
   const hostId = `login-captcha-${crypto.randomUUID()}`
   const host = document.createElement('div')
   host.id = hostId
   host.className = 'login-captcha-host'
-  host.setAttribute('role', 'dialog')
-  host.setAttribute('aria-modal', 'true')
+  host.setAttribute('role', 'group')
   host.setAttribute('aria-label', '安全验证')
-  document.body.append(host)
+  container.append(host)
 
   let settled = false
   let instance
@@ -89,6 +92,7 @@ export async function openLoginCaptcha({ onSuccess, onClose } = {}) {
     bindEl: `#${hostId}`,
     requestHeaders: { 'X-After-Sales-Request': '1' },
     validSuccess: (response) => {
+      if (!host.isConnected) return
       const ticket = ticketFromResponse(response)
       if (!ticket) {
         finish(onClose, new Error('验证码响应缺少有效 ticket'))
@@ -96,11 +100,12 @@ export async function openLoginCaptcha({ onSuccess, onClose } = {}) {
       }
       finish(onSuccess, ticket)
     },
-    validFail: (_response, _captcha, tac) => tac.reloadCaptcha(),
-    btnCloseFun: (_element, tac) => {
-      tac.destroyWindow()
-      finish(onClose)
+    validFail: (_response, _captcha, tac) => {
+      if (settled || !host.isConnected) return
+      onFail()
+      tac.reloadCaptcha()
     },
+    btnCloseFun: () => finish(onClose),
     btnRefreshFun: (_element, tac) => tac.reloadCaptcha(),
   }
 
@@ -110,7 +115,6 @@ export async function openLoginCaptcha({ onSuccess, onClose } = {}) {
     instance.init()
   } catch (failure) {
     finish(onClose, failure)
-    throw failure
   }
 }
 

@@ -75,7 +75,7 @@ async function screen(browser, role, mobile = false, reduced = false) {
         facts:'物流显示已签收',completed_actions:'已查询订单和物流',unresolved_issues:'顾客未收到包裹',
         next_action:'联系顾客核实签收情况',updated_at:'2026-12-12T12:10:00Z',created_at:'2026-12-12T12:00:00Z',
       })),
-      '/api/auth/mode':{mode:'sa-token'},
+      '/api/auth/mode':{mode:'sa-token',captcha_enabled:role==='login'},
       '/api/auth/me':{id:'test',role,display_name:'青禾坐席一',documents_enabled:false,shop_id:'demo',shop_mode:true,customer_orders_enabled:role==='CUSTOMER'},
       '/api/customer/assets':{orders:[],cases:[]},
       '/api/customer/orders':orders, '/api/customer/recent':[
@@ -215,6 +215,64 @@ async function checkShopping(browser, mobile, reduced) {
   await page.locator('.store').waitFor({state:'detached'})
   await page.close()
 }
+async function checkLogin(browser, mobile, reduced) {
+  const page = await screen(browser, 'login', mobile, reduced)
+  const ticket = '123e4567-e89b-12d3-a456-426614174000'
+  const submissions = []
+  // 仅在离线页面模拟官方组件回调和登录响应，真实拖动由本机联调检查。
+  await page.evaluate(() => {
+    /** 离线测试替身，只暴露登录页使用的组件生命周期。 */
+    window.TAC = class {
+      constructor(options) { this.options = options }
+      init() { window.check = this.options }
+      destroyWindow() { window.check = null }
+    }
+  })
+  await page.route('**/api/auth/login', route => {
+    submissions.push(route.request().postDataJSON())
+    return route.fulfill({ status: submissions.length === 1 ? 401 : 204 })
+  })
+  await page.route('**/api/auth/me', route => route.fulfill({json:{role:'CUSTOMER'}}))
+  if (mobile) await page.setViewportSize({width:320,height:568})
+  const password = page.locator('#login-password')
+  const submit = page.locator('.sign-in-action')
+  await page.locator('.login-friend').click()
+  await page.locator('.login-friend .greeting').waitFor()
+  await page.locator('#login-account').fill('preview')
+  await password.fill('test-only')
+  await page.locator('.password-toggle').click()
+  assert.equal(await password.getAttribute('type'),'text')
+  await submit.click()
+  await page.locator('.sign-in-sheet .login-captcha-host').waitFor()
+  assert.equal(await password.getAttribute('type'),'password')
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.evaluate(() => window.check.validFail({},null,{ reloadCaptcha() { window.reloaded = true } }))
+  assert.ok(await page.evaluate(() => window.reloaded))
+  await page.keyboard.press('Escape')
+  await password.waitFor()
+  assert.equal(await password.inputValue(),'test-only')
+  assert.equal(submissions.length,0)
+  await submit.click()
+  await page.locator('.login-captcha-host').waitFor()
+  await page.evaluate(() => window.check.validSuccess({data:{token:'invalid'}}))
+  await page.getByRole('alert').waitFor()
+  assert.equal(submissions.length,0)
+  for (let i=0;i<2;i++) {
+    await password.fill('test-only')
+    await submit.click()
+    await page.locator('.login-captcha-host').waitFor()
+    await page.evaluate(token => window.check.validSuccess({data:{token}}),ticket)
+    if (!i) {
+      await page.getByRole('alert').waitFor()
+      assert.equal(await password.inputValue(),'')
+    }
+  }
+  if (!reduced) await page.locator('.login-flash').waitFor()
+  await page.getByText('暂无可查询的订单').waitFor()
+  assert.deepEqual(submissions.map(row => row.captcha_ticket),[ticket,ticket])
+  await page.close()
+}
+
 async function main() {
   const browser = await chromium.launch({channel:'chrome',headless:true})
   try {
@@ -225,6 +283,8 @@ async function main() {
     await toggle.click()
     await login.locator('html.dark').waitFor()
     await login.close()
+    await checkLogin(browser, false, false)
+    await checkLogin(browser, true, true)
     await checkCustomer(browser,false,false)
     await checkCustomer(browser,true,false)
     await checkCustomer(browser,false,true)

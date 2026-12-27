@@ -191,26 +191,6 @@ html.dark .sign-in {
   --brick-glow: #87443a;
   --apricot-glow: #936138;
 }
-@media (max-width: 500px), (max-height: 560px) {
-  .sign-in { background: var(--paper); }
-  .sign-in-sheet { padding: 12px 0; box-shadow: none; }
-  .sign-in-logo { width: 68px; height: 68px; }
-}
-@media (max-width: 500px) {
-  .sign-in::before, .sign-in::after {
-    opacity: .24;
-  }
-  .sign-in::before {
-    background: radial-gradient(23% 23% at 35.6% 35.6%, var(--brick-glow), transparent);
-  }
-  .sign-in::after {
-    background: radial-gradient(24% 24% at 68% 32%, var(--apricot-glow), transparent);
-  }
-  .sign-in-sheet { background: transparent; }
-}
-.login-captcha-host { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 23, 42, .48); }
-.login-captcha-host #tianai-captcha-parent { margin: auto; }
-@media (max-width: 360px) { .login-captcha-host { padding: 0; } }
 .portal-create-form { display: grid; gap: 13px; }
 .portal-card :is(label, .account-choice) { display: grid; gap: 6px; color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
 .portal-card input:not(.el-select__input) { width: 100%; min-height: var(--control-h); padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); color: var(--text-1); font-size: var(--fs-base); font-weight: 400; transition: .15s; }

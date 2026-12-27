@@ -1,7 +1,8 @@
 <script setup>
+import LoginFriend from './LoginFriend.vue'
 import ThemeToggle from './ThemeToggle.vue'
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Hide, Lock, View } from '@element-plus/icons-vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Hide, Lock, User, View, CircleCheckFilled } from '@element-plus/icons-vue'
 import App from './App.vue'
 import AdminWorkspace from './AdminWorkspace.vue'
 import { portalRequest, SESSION_ENDED } from './portalTransport.js'
@@ -14,6 +15,39 @@ const ready = ref(false)
 const error = ref('')
 const captchaEnabled = ref(false)
 const showPassword = ref(false)
+
+const challenge = ref(null)
+const verifying = ref(false)
+const passed = ref(false)
+const leaving = ref(false)
+const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
+function lean(event) {
+  if (event.pointerType !== 'mouse' || reduce.matches || busy.value) return
+  const card = event.currentTarget
+  if (card.matches(':focus-within')) return
+  const rect = card.getBoundingClientRect()
+  card.style.setProperty('--rx', (0.5 - (event.clientY - rect.top) / rect.height) * 4 + 'deg')
+  card.style.setProperty('--ry', ((event.clientX - rect.left) / rect.width - 0.5) * 4 + 'deg')
+}
+function resetTilt(event) {
+  event.currentTarget.style.removeProperty('--rx')
+  event.currentTarget.style.removeProperty('--ry')
+}
+function drift(event) {
+  if (event.pointerType !== 'mouse' || reduce.matches || busy.value) return
+  if (document.activeElement?.matches('input')) return
+  const sky = event.currentTarget.querySelector('.sky-motes')
+  sky.style.transform = `translate(${(event.clientX / innerWidth - .5)*16}px,${(event.clientY / innerHeight - .5)*12}px)`
+}
+function shake(element) {
+  if (!reduce.matches) element?.animate([0,-4,3,-2,0].map(x => ({transform:`translateX(${x}px)`})), 260)
+}
+function cancelCheck(failure) {
+  closeLoginCaptcha()
+  verifying.value = busy.value = false
+  if (failure) error.value = '安全验证加载失败，请稍后重试。'
+  nextTick(() => document.getElementById('login-password')?.focus())
+}
 
 watch(profile, actor => {
   if (actor?.role === 'CUSTOMER' && actor.customer_orders_enabled) location.replace('/customer/')
@@ -54,26 +88,40 @@ async function login(event) {
     return
   }
   try {
+    verifying.value = true
+    await nextTick()
+    challenge.value.focus()
     await openLoginCaptcha({
+      container: challenge.value,
+      onFail: () => shake(challenge.value),
       onSuccess: ticket => submitLogin(username, password, ticket, form),
-      onClose: () => { busy.value = false },
+      onClose: cancelCheck,
     })
   } catch {
-    error.value = '安全验证加载失败，请稍后重试。'
-    busy.value = false
+    cancelCheck(true)
   }
 }
 
 async function submitLogin(username, password, ticket, form) {
   try {
+    passed.value = Boolean(ticket)
     await portalRequest('/api/auth/login', {
       method: 'POST',
       body: { username, password, ...(ticket ? { captcha_ticket: ticket } : {}) },
     })
-    profile.value = await portalRequest('/api/auth/me')
+    const actor = await portalRequest('/api/auth/me')
+    if (!reduce.matches) {
+      leaving.value = true
+      await new Promise(resolve => setTimeout(resolve, 360))
+    }
+    profile.value = actor
   } catch (failure) {
+    verifying.value = false
+    await nextTick()
+    shake(form.querySelector('.credentials'))
     error.value = failure.status ? failure.message : '连接失败，请检查网络后重试。'
   } finally {
+    verifying.value = passed.value = leaving.value = false
     form.elements.namedItem('password').value = ''
     busy.value = false
   }
@@ -101,10 +149,22 @@ onBeforeUnmount(() => {
 
 <template>
   <App v-if="mode === 'demo'" />
-  <main v-else-if="!ready || !mode || !profile" class="portal-entry sign-in">
+  <main v-else-if="!ready || !mode || !profile" class="portal-entry sign-in" :class="{ verifying, leaving }"
+    @pointermove="drift" @keydown.esc="verifying && !passed && cancelCheck()">
+    <div class="login-sky" aria-hidden="true">
+      <div class="echo-orbits"><i/><i/><i/></div>
+      <div class="sky-motes"><i v-for="n in 10" :key="n"/></div>
+    </div>
     <ThemeToggle />
-    <section class="sign-in-sheet" aria-labelledby="login-heading">
-      <img class="sign-in-logo" src="/project-logo-256.png" width="80" height="80" alt="">
+    <section class="sign-in-sheet" aria-labelledby="login-heading"
+      @pointermove="lean" @pointerleave="resetTilt" @focusin="resetTilt">
+      <div class="echo-brand" aria-hidden="true">
+        <svg viewBox="0 0 200 80" fill="none">
+          <path d="M47 31q-7 9 0 18M38 23q-13 17 0 34M29 15q-18 25 0 50M153 31q7 9 0 18M162 23q13 17 0 34M171 15q18 25 0 50" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <i/><i/>
+        <img class="sign-in-logo" src="/project-logo-256.png" width="80" height="80" alt="">
+      </div>
       <h1 id="login-heading"><strong>有应</strong>登录售后工作台</h1>
       <p v-if="!ready" role="status">正在连接售后服务…</p>
       <template v-else-if="!mode">
@@ -112,14 +172,14 @@ onBeforeUnmount(() => {
         <button class="sign-in-action" @click="initialize">重试</button>
       </template>
       <form v-else @submit.prevent="login" :aria-busy="busy">
-        <div class="credentials">
+        <div v-show="!verifying" class="credentials">
           <div class="credential">
-            <label for="login-account">账号</label>
+            <label for="login-account"><User aria-hidden="true"/>账号</label>
             <input id="login-account" name="username" autocomplete="username" autocapitalize="none"
               :spellcheck="false" maxlength="64" required :readonly="busy">
           </div>
           <div class="credential">
-            <label for="login-password">口令</label>
+            <label for="login-password"><Lock aria-hidden="true"/>口令</label>
             <input id="login-password" name="password" :type="showPassword ? 'text' : 'password'"
               autocomplete="current-password" :spellcheck="false" maxlength="128" required :readonly="busy">
             <button type="button" class="password-toggle" :aria-label="showPassword ? '隐藏口令' : '显示口令'"
@@ -130,12 +190,22 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <p v-if="error" role="alert">{{ error }}</p>
-        <button class="sign-in-action" type="submit" :disabled="busy">
+        <button v-show="!verifying" class="sign-in-action" type="submit" :disabled="busy">
+          <span v-if="busy" class="login-dots" aria-hidden="true"><i/><i/><i/></span>
           {{ busy ? '登录中…' : '登录' }}
         </button>
-        <p v-if="captchaEnabled" class="sign-in-hint"><Lock aria-hidden="true" />登录时需完成滑块验证</p>
+        <div v-if="verifying" class="check-stage">
+          <div v-if="passed" role="status" class="check-ok"><CircleCheckFilled/>验证通过，正在登录…</div>
+          <template v-else>
+            <div ref="challenge" tabindex="-1" class="check-host" aria-label="滑块验证"/>
+            <button type="button" class="check-back" @click="cancelCheck()">返回修改账号或口令</button>
+          </template>
+        </div>
+        <p v-else-if="captchaEnabled" class="sign-in-hint"><Lock aria-hidden="true" />登录时需完成滑块验证</p>
       </form>
+      <LoginFriend/>
     </section>
+    <div v-if="leaving" class="login-flash" aria-hidden="true"/>
   </main>
   <template v-else>
     <aside v-if="error" class="portal-session-error" role="alert">{{ error }}</aside>
