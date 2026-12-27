@@ -8,6 +8,8 @@ import lamp from '../customer/photos/lamp.jpg'
 // 独立演示只模拟等待和回执，不访问顾客接口。
 const dialog=ref(null), busy=ref(false), message=ref('')
 const mode=ref('single')
+const sample={addresses:[{id:1,route_key:'MC12010462',delivery_stop:100},{id:2,route_key:'QH12050318',delivery_stop:100}],
+  orders:[{state:'ready',valid_coupon:true,coupon:'demo-0001',coupon_end:'2027-01-26'}]}
 const catalog=[
   {product_id:'sample-1',name:'雾岭随行保温杯',variant:'松针绿 · 500 mL',price:'129.90',quantity:1,photo_key:'bottle'},
   {product_id:'sample-2',name:'林间 LED 阅读台灯',variant:'鼠尾草绿 · 可调光',price:'219.00',quantity:2,photo_key:'lamp'},
@@ -35,7 +37,7 @@ onMounted(()=>show('single'))
     <p>仅演示交互，不生成订单，也不扣除余额。</p>
     <button v-for="[key,label] in [['single','单件商品'],['multiple','多件商品'],['low','余额不足']]" :key="key" class="secondary" @click="show(key)">{{ label }}</button>
     <p role="status">{{ message }}</p>
-    <CheckoutDialog ref="dialog" recipient="小周" :photos="{bottle,lamp}" :source="()=>''" :items="items"
+    <CheckoutDialog ref="dialog" :sample="sample" recipient="小周" :photos="{bottle,lamp}" :source="()=>''" :items="items"
       :total="mode==='multiple'?56790:12990" :balance="mode==='low'?10000:500000" :busy="busy" @confirm="confirm"/>
   </main>
 </template>

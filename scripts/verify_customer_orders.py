@@ -464,10 +464,15 @@ def main():
                 assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "27"
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
                 asyncio.run(seed_v27(run/"store.sqlite", sql))
+            if args.assets:
+                with launch(run / "v29.log", ["java", "-jar", str(jar)],
+                            {**java_env,"SPRING_FLYWAY_TARGET":"29"}, run) as prior:
+                    ready(api + "/api/auth/mode", prior)
+                sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "java.log", ["java", "-jar", str(jar)], java_env, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "29"
-            if not resume and not args.inbox:
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "30"
+            if not resume and not args.inbox and not args.assets:
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
                 "after_sales_agent.api:app", "--port", str(ports[1]), "--no-access-log"], {
@@ -502,6 +507,7 @@ def main():
             if args.assets:
                 assert check_target(run) == (container, database, port)
                 path = "/api/customer/assets"
+                assert len(lin.get(path).raise_for_status().json()["addresses"]) == 3
                 assert zhou.post(path+"/QH12050318/invoice").status_code == 404
                 assert lin.post(path+"/MC12010462/coupon").status_code == 409
                 for state in ("PROCESSING", "PENDING", "RESOLVED"):
@@ -523,15 +529,65 @@ def main():
                     env={**base,"STORE_WEB":web,"STORE_PASSWORD":passwords["buyer-lin"],
                          "S6_PLAYWRIGHT_MODULE":os.environ["S6_PLAYWRIGHT_MODULE"],
                          "S6_CHROMIUM_EXECUTABLE":os.environ["S6_CHROMIUM_EXECUTABLE"]})
+                assert sql("SELECT COUNT(*) FROM customer_service_asset WHERE redeemed_at IS NOT NULL") == "1"
+                assert sql("""SELECT COUNT(*) FROM order_main WHERE customer_id='store-customer-a'
+                    AND wallet_debit=209 AND paid_amount=209 AND coupon_discount=10
+                    AND route_key='MC12010462' AND delivery_stop=91""") == "1"
                 for kind in ("invoice","coupon"):
                     lin.post(path+"/QH12050318/"+kind).raise_for_status()
                 assert sql("SELECT COUNT(*) FROM customer_service_asset") == "2"
+                cart_path = "/api/customer/cart"
+
+                def basket(actor, keys):
+                    cart = actor.get(cart_path).raise_for_status().json()
+                    versions = {}
+                    for item in cart["products"]:
+                        if item["photo_key"] in keys:
+                            versions[item["product_id"]] = item["version"]
+                            cart = actor.post(cart_path,json={"product":item["product_id"],"quantity":1,
+                                "revision":cart["revision"]}).raise_for_status().json()
+                    assert len(versions) == len(keys)
+                    return {"revision":cart["revision"],"versions":versions}
+
+                checkout = cart_path+"/checkout"
+                data = lin.get(path).raise_for_status().json()
+                used = next(o["coupon"] for o in data["orders"] if o["used_coupon"])
+                other = basket(zhou,["lamp"])
+                assert zhou.post(checkout,json={**other,"addressId":data["addresses"][0]["id"]}).status_code == 409
+                payment = basket(lin,["lamp","earbuds"])
+                assert lin.post(checkout,json={**payment,"coupon":used}).status_code == 409
+                lin.post(path+"/QH12020826/coupon").raise_for_status()
+                serial = sql("SELECT serial FROM customer_service_asset WHERE order_id='QH12020826'")
+                assert zhou.post(checkout,json={**other,"coupon":serial}).status_code == 409
+                payment["coupon"] = serial
+                sql("UPDATE customer_service_asset SET expires_at=UTC_TIMESTAMP()-INTERVAL 1 DAY WHERE kind='coupon'")
+                assert lin.post(checkout,json=payment).status_code == 409
+                sql("UPDATE customer_service_asset SET expires_at=UTC_TIMESTAMP()+INTERVAL 1 DAY WHERE order_id='QH12020826'")
+                assert lin.post(checkout,json=payment).raise_for_status().json()["balance"] == "4253.00"
+                assert lin.post(checkout,json=payment).status_code == 409
+                assert sql("""SELECT COUNT(*) FROM order_main WHERE coupon_serial IS NOT NULL
+                    AND paid_amount=wallet_debit AND coupon_discount>0""") == "3"
+                assert sql("SELECT SUM(coupon_discount) FROM order_main") == "20.00"
                 sql("UPDATE customer_service_asset SET expires_at=UTC_TIMESTAMP()-INTERVAL 1 DAY WHERE kind='coupon'")
                 sql("UPDATE order_logistics SET last_event_at=UTC_TIMESTAMP()-INTERVAL 2 YEAR WHERE order_id='QH12050318'")
                 expired = next(o for o in lin.get(path).raise_for_status().json()["orders"] if o["order_id"] == "QH12050318")
                 assert not expired["covered"] and not expired["valid_coupon"]
                 assert not any(o.get("invoice") or o.get("coupon") for o in zhou.get(path).raise_for_status().json()["orders"])
-                print("5173 个人中心、越权拦截、未签收限制和凭证幂等通过",flush=True)
+                # 在独立库内验证门槛和余额不足回滚，同一张券仅最后一笔可成交。
+                zhou.post(path+"/MC12010999/coupon").raise_for_status()
+                voucher = sql("SELECT serial FROM customer_service_asset WHERE order_id='MC12010999'")
+                for price, balance, status in (("99.99",5000,409), ("100.00",89,422), ("100.00",90,200)):
+                    sql(f"""UPDATE shop_product SET price={price},version=version+1 WHERE photo_key='lamp';
+                        UPDATE user_customer SET simulated_balance={balance} WHERE customer_id='store-customer-b'""")
+                    body = {**basket(zhou,["lamp"]),"coupon":voucher}
+                    result = zhou.post(checkout,json=body)
+                    assert result.status_code == status
+                    if status != 200:
+                        assert zhou.get(cart_path).raise_for_status().json()["revision"] == body["revision"]
+                        assert zhou.get(path).raise_for_status().json()["orders"][0]["valid_coupon"]
+                    else:
+                        assert result.json()["balance"] == "0.00"
+                print("5173 地址、用券、金额分摊、门槛、事务回滚、跨账号拦截及凭证幂等通过",flush=True)
                 return
             if args.inbox:
                 from verify_inbox import verify_inbox
@@ -770,7 +826,7 @@ def main():
                 print("两端照片、跨店隔离、重试与清理验收通过。",flush=True)
             if not any(live_modes) and not args.attachments:
                 verify_cart(lin, zhou, qinghe, sql, browser_command, browser_env, run)
-            print("V29、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            print("V30、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve and not args.live_shop_rag:
                 # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
                 sql("""SET @demo_order=concat('O',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16)));

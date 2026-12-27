@@ -2,7 +2,8 @@ package edu.demo.aftersales.service.business;
 
 import edu.demo.aftersales.service.BusinessNumber;
 import java.math.BigDecimal;
-import java.util.List;
+import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
@@ -73,8 +74,20 @@ public class CustomerCart {
     }
 
     @Transactional
-    public Map<String, Object> checkout(String customer, long revision, Map<String, Integer> versions) {
+    public Map<String, Object> checkout(String customer, long revision, Map<String, Integer> versions,
+                                        Long addressId, String coupon) {
         advance(customer, revision);
+        String route = null;
+        int stop = 100;
+        if (addressId != null) {
+            var points = jdbc.queryForList("""
+                    SELECT route_key,delivery_stop FROM customer_delivery_point WHERE id=? AND customer_id=? FOR SHARE
+                    """,addressId,customer);
+            if (points.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT);
+            route = (String) points.getFirst().get("route_key");
+            stop = (int) points.getFirst().get("delivery_stop");
+        }
+        var items = new ArrayList<Map<String,Object>>();
         BigDecimal total = BigDecimal.ZERO;
         for (String id : versions.keySet().stream().sorted().toList()) {
             var lines = jdbc.queryForList("""
@@ -88,9 +101,29 @@ public class CustomerCart {
             if (amount.signum() <= 0 || amount.precision() > 12)
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY);
             total = total.add(amount);
-            createOrder(customer, line, amount);
-            remove(customer, id);
+            line.put("subtotal",amount);
+            items.add(line);
         }
+        BigDecimal discount = BigDecimal.ZERO;
+        if (coupon != null) {
+            if (total.compareTo(new BigDecimal("100.00")) < 0)
+                throw new ResponseStatusException(HttpStatus.CONFLICT);
+            redeem(customer,coupon);
+            discount = new BigDecimal("10.00");
+        }
+        // 按剩余金额分摊，保留每单至少一分，尾单自动吸收舍入差额。
+        BigDecimal remaining = total;
+        total = total.subtract(discount);
+        for (var line : items) {
+            BigDecimal amount = (BigDecimal) line.get("subtotal");
+            BigDecimal share = discount.multiply(amount).divide(remaining,2,RoundingMode.HALF_UP)
+                    .min(amount.subtract(new BigDecimal("0.01")));
+            remaining = remaining.subtract(amount);
+            discount = discount.subtract(share);
+            createOrder(customer,line,amount.subtract(share),route,stop,coupon,share);
+            remove(customer,(String) line.get("product_id"));
+        }
+        if (discount.signum() != 0) throw new ResponseStatusException(HttpStatus.CONFLICT);
         if (jdbc.update("""
                 UPDATE user_customer SET simulated_balance=simulated_balance-?
                 WHERE customer_id=? AND simulated_balance>=?
@@ -98,15 +131,28 @@ public class CustomerCart {
         return read(customer);
     }
 
-    private void createOrder(String customer, Map<String, Object> line, BigDecimal amount) {
+    // 来源订单、券、余额和购物车版本在同一事务中校验及写入。失败不消耗券。
+    private void redeem(String customer, String coupon) {
+        var states = jdbc.queryForList("SELECT " + CustomerAssets.STATE + """
+                FROM customer_service_asset c JOIN order_main o USING(order_id)
+                WHERE c.serial=? AND c.kind='coupon' AND o.customer_id=? AND o.shop_id IS NOT NULL FOR UPDATE
+                """,String.class,coupon,customer);
+        if (states.isEmpty() || !"ready".equals(states.getFirst()) || jdbc.update("""
+                UPDATE customer_service_asset SET redeemed_at=UTC_TIMESTAMP(6)
+                WHERE serial=? AND kind='coupon' AND redeemed_at IS NULL AND expires_at>UTC_TIMESTAMP(6)
+                """,coupon) != 1) throw new ResponseStatusException(HttpStatus.CONFLICT);
+    }
+
+    private void createOrder(String customer, Map<String, Object> line, BigDecimal amount,
+                             String route, int stop, String coupon, BigDecimal share) {
         String order = BusinessNumber.next("O");
         jdbc.update("""
                 INSERT INTO order_main(order_id,customer_id,item_name,paid_amount,order_status,paid_at,created_at,updated_at,
-                                        shop_id,product_id,variant,photo_key,quantity,delivery_stop,wallet_debit,shipment_due_at)
-                VALUES(?,?,?,?,'WAITING_FOR_SHIPMENT',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),?,?,?,?,?,100,?,utc_timestamp(6)+interval 20 second)
+                                        shop_id,product_id,variant,photo_key,quantity,delivery_stop,wallet_debit,route_key,coupon_serial,coupon_discount,shipment_due_at)
+                VALUES(?,?,?,?,'WAITING_FOR_SHIPMENT',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),?,?,?,?,?,?,?,?,?,?,utc_timestamp(6)+interval 20 second)
                 """, order, customer, line.get("name"), amount,
                 line.get("shop_id"), line.get("product_id"), line.get("variant"),
-                line.get("photo_key"), line.get("quantity"), amount);
+                line.get("photo_key"), line.get("quantity"), stop,amount,route,coupon,share);
         jdbc.update("""
                 INSERT INTO order_logistics(order_id,logistics_status,last_event_at,last_event_summary,updated_at)
                 VALUES(?,'NOT_SHIPPED',UTC_TIMESTAMP(6),'模拟支付完成，等待仓库发货',UTC_TIMESTAMP(6))

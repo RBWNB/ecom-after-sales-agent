@@ -86,7 +86,7 @@ async function screen(browser, role, mobile = false, reduced = false) {
       '/api/staff/products':orders.map((o,i)=>({name:o.item_name,product_id:'test-'+i,
         photo_key:o.photo_key,price:o.amount,listed:i===0,version:1,variant:'标准版',description:'演示商品'})),
       '/api/auth/me':{id:'test',role,media_enabled:role==='AGENT',display_name:'青禾坐席一',documents_enabled:false,shop_id:'demo',shop_mode:true,customer_orders_enabled:role==='CUSTOMER'},
-      '/api/customer/assets':{orders:[],cases:[]},
+      '/api/customer/assets':{orders:[],cases:[],addresses:[]},
       '/api/customer/orders':orders, '/api/customer/recent':[
         {order_id:orders[0].order_id,thread_id:'local-test',title:'物流咨询'},
       ],

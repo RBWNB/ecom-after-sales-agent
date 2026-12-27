@@ -73,7 +73,7 @@ async function updateCart(change, onSuccess) {
       notice.value = '模拟支付成功，已生成 ' + Object.keys(change.versions).length + ' 笔订单，售后保障已建立。'
     } else if (tab.value === 'mall') onSuccess?.()
   } catch (e) {
-    notice.value = e.status === 409 ? '购物车或商品已变化，请重新核对。'
+    notice.value = e.status === 409 ? (change.coupon || change.addressId ? '商品、地址或优惠券状态已变化，请重新结算。' : '购物车或商品已变化，请重新核对。')
       : e.status === 422 ? '模拟余额不足，请减少购买数量。'
       : '操作结果待确认，请刷新购物车和订单后核对。'
     busy.value = false

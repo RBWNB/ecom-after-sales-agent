@@ -32,6 +32,13 @@ public class CustomerAssetsController {
         return Mono.fromCallable(() -> assets.list(actor.customerId())).subscribeOn(scheduler);
     }
 
+    @PostMapping("/addresses/{route}/{stop}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public Mono<Void> savePoint(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
+                                @PathVariable String route, @PathVariable int stop) {
+        return Mono.<Void>fromRunnable(() -> assets.savePoint(actor.customerId(),route,stop)).subscribeOn(scheduler);
+    }
+
     @PostMapping("/{order}/{kind:invoice|coupon}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public Mono<Void> issue(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,

@@ -30,12 +30,13 @@ function toggle() {
 }
 const assets = ref(null), error = ref(''), busy = ref(false)
 const controller = new AbortController()
-async function refresh(order,kind) {
+async function refresh(order,kind,point) {
   if (busy.value || props.demo) return
   busy.value=true
   error.value=''
   const signal=controller.signal
   try {
+    if (point) await portalRequest('/api/customer/assets/addresses/'+point,{method:'POST',signal})
     if (order) await portalRequest('/api/customer/assets/'+encodeURIComponent(order)+'/'+kind,{method:'POST',signal})
     assets.value=await portalRequest('/api/customer/assets',{signal})
   } catch (e) {
@@ -171,7 +172,7 @@ function consult(order) {
           <p>{{ account.display_name }} · 已登录</p><p>使用公共设备后，请退出当前账号。</p>
           <button class="exit" @click="dialog.close();$emit('logout')"><SwitchButton/>{{ demo?'退出模拟体验':'退出登录' }}</button>
         </template>
-        <CustomerAssets v-else-if="!demo" :key="panel" :panel="panel" :assets="assets" :busy="busy" :error="error" @refresh="refresh"/>
+        <CustomerAssets v-else-if="!demo" :sheet="dialog" :key="panel" :panel="panel" :assets="assets" :busy="busy" :error="error" @refresh="refresh"/>
         <p v-else-if="panel==='优惠券'">{{ demo.coupon }} · 演示券，仅限样例展示</p>
         <template v-else>
           <p v-if="panel==='售后进度与工单'">这里展示退款进度。选择订单可向小应查询工单，或查看已有的<button class="text-link" @click="panel='服务记录'">服务记录</button>。</p>

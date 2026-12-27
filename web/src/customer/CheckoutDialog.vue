@@ -1,20 +1,62 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
-import { Box, Check, Close, Location, Wallet, CircleCheckFilled, Right } from '@element-plus/icons-vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
+import { Box, Check, Close, Location, Wallet, Tickets, CircleCheckFilled, Right } from '@element-plus/icons-vue'
 import ManagedImage from '../ManagedImage.vue'
+import PortalSelect from '../PortalSelect.vue'
+import { portalRequest } from '../portalTransport.js'
+import { stopLabel } from './demo-routes.js'
 import Xiaoying from './Xiaoying.vue'
 
 const props = defineProps({
-  items:Array, photos:Object, source:Function, recipient:String,
+  sample:Object, items:Array, photos:Object, source:Function, recipient:String,
   // 预览金额使用整数分，提交只传购物车及商品版本，由 Java 核算。
   total:Number, balance:Number, busy:Boolean,
 })
 const emit = defineEmits(['confirm'])
-const sheet = ref(null)
+const sheet = ref(null), menus = ref(null)
 const paid = ref(false)
-const remaining = computed(()=>props.balance-props.total)
+const assets=ref(null), failed=ref(false), addressId=ref(null), coupon=ref('')
+const addresses=computed(()=>(assets.value?.addresses || []).map(a=>({
+  value:a.id,label:props.recipient+' · '+stopLabel(a.route_key,a.delivery_stop),
+})))
+const coupons=computed(()=>(assets.value?.orders || []).filter(o=>o.valid_coupon && o.state==='ready')
+  .sort((a,b)=>a.coupon_end.localeCompare(b.coupon_end))
+  .map(o=>({value:o.coupon,label:'减 ¥10 · '+o.coupon_end.slice(0,10)+' 到期 · '+o.coupon.slice(-4)})))
+const discount=computed(()=>coupon.value && props.total>=10000 ? 1000 : 0)
+const payable=computed(()=>props.total-discount.value)
+const remaining=computed(()=>props.balance-payable.value)
+const ready=computed(()=>assets.value && !props.busy && props.items.length && remaining.value>=0 &&
+  (!addresses.value.length || addressId.value))
+let request
+async function refresh() {
+  request?.abort()
+  request=new AbortController()
+  const {signal}=request
+  assets.value=null
+  addressId.value=null
+  coupon.value=''
+  failed.value=false
+  try {
+    const data=props.sample || await portalRequest('/api/customer/assets',{signal})
+    if (signal.aborted) return
+    if (!Array.isArray(data.addresses)) throw new Error('checkout assets unavailable')
+    assets.value=data
+    addressId.value=addresses.value[0]?.value ?? null
+  } catch {
+    if (!signal.aborted) failed.value=true
+  }
+}
+onBeforeUnmount(()=>request?.abort())
+function confirm() {
+  if (!ready.value) return
+  const options={}
+  if (addressId.value) options.addressId=addressId.value
+  if (discount.value) options.coupon=coupon.value
+  emit('confirm',options)
+}
 const money = cents=>'¥'+(cents/100).toFixed(2)
 function open() {
+  refresh()
   paid.value=false
   sheet.value.showModal()
 }
@@ -37,12 +79,14 @@ defineExpose({open,dismiss,success})
   <Teleport to="body">
     <dialog ref="sheet" class="checkout" aria-labelledby="checkout-title"
       @cancel="e=>{ if (busy || paid) e.preventDefault() }" @click.self="!busy && dismiss()">
+      <!-- 菜单挂载点与表单分离，切换成功态时不会移除 Vue 使用的相邻锚点。 -->
+      <div ref="menus"></div>
       <div v-if="paid" class="success" role="status">
         <div class="echo"><Xiaoying entering/><Check/></div>
         <h2 id="checkout-title">模拟支付成功</h2>
         <p>订单与售后保障已建立</p>
       </div>
-      <form v-else @submit.prevent="!busy && items.length && remaining>=0 && emit('confirm')">
+      <form v-else @submit.prevent="confirm">
         <header>
           <div>
             <h2 id="checkout-title" tabindex="-1" autofocus><span aria-hidden="true">✦</span> 确认支付</h2>
@@ -64,7 +108,18 @@ defineExpose({open,dismiss,success})
               <b>¥{{ item.price }}</b>
             </article>
           </section>
-          <div class="delivery"><Location/>配送至 <strong>{{ recipient }} · 模拟收货地址</strong></div>
+          <div v-if="failed" class="delivery" role="alert">地址与优惠券读取失败<button type="button" @click="refresh">重试</button></div>
+          <p v-else-if="!assets" class="delivery" role="status">正在读取地址与优惠券…</p>
+          <div v-else class="options">
+            <div class="delivery"><Location/>配送至</div>
+            <PortalSelect v-if="addresses.length" v-model="addressId" label="收货地址" :append-to="menus"
+              :options="addresses" :disabled="busy"/>
+            <span v-else>{{ recipient }} · 默认模拟收货点</span>
+            <div class="delivery"><Tickets/>优惠券</div>
+            <PortalSelect v-if="coupons.length && total>=10000" v-model="coupon" label="优惠券" :append-to="menus"
+              :options="[{value:'',label:'不使用 · '+coupons.length+' 张满 100 减 10 可用'},...coupons]" :disabled="busy"/>
+            <span v-else>{{ coupons.length?'满 ¥100 可减 ¥10，还差 '+money(10000-total):'暂无可用券' }}</span>
+          </div>
           <div class="method" role="radiogroup" aria-label="支付方式">
             <div role="radio" aria-checked="true" tabindex="0">
               <Wallet/>
@@ -78,14 +133,14 @@ defineExpose({open,dismiss,success})
           <dl>
             <dt>商品小计</dt><dd>{{ money(total) }}</dd>
             <dt>运费</dt><dd class="free">免运费</dd>
-            <dt>优惠</dt><dd>¥0.00</dd>
+            <dt>优惠</dt><dd :class="{free:discount}">{{ discount?'−':'' }}{{ money(discount) }}</dd>
           </dl>
           <div class="tip"><Xiaoying small/>支付成功后，有应将自动关联订单，支持一键查物流与售后。</div>
         </div>
-        <div class="total"><strong>合计 <small>· {{ items.length }} 笔订单</small></strong><b>{{ money(total) }}</b></div>
+        <div class="total"><strong>合计 <small>· {{ items.length }} 笔订单</small></strong><b aria-live="polite">{{ money(payable) }}</b></div>
         <footer>
           <button type="button" class="cancel" :disabled="busy" @click="dismiss">取消</button>
-          <button class="confirm" :disabled="busy || !items.length || remaining<0">
+          <button class="confirm" :disabled="!ready">
             <span v-if="busy" role="status"><i aria-hidden="true"/>小应正在确认…</span>
             <template v-else>确认支付<Right aria-hidden="true"/></template>
           </button>
@@ -124,7 +179,11 @@ article b {align-self:start;white-space:nowrap}
 .tags span {background:var(--night-sage,#eaf2ea);border-radius:6px;padding:2px 6px;color:var(--green)}
 .tags span+span {background:var(--cream);color:var(--gold)}
 .delivery {color:var(--muted);font-size:13px;gap:6px;margin:13px 2px 18px}
-.delivery strong {font-weight:500;color:var(--ink)}
+.options {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 12px;margin:14px 2px;font-size:13px}
+.options .delivery {margin:0}
+.options span {color:var(--muted);padding:6px 0}
+.delivery button {color:var(--accent)}
+.checkout :deep(.el-select__input) {outline:none;border:none;box-shadow:none;background:none}
 [role=radio] {background:color-mix(in srgb,var(--rose) 62%,var(--paper));border:1px solid color-mix(in srgb,var(--accent) 38%,var(--paper));border-radius:15px;padding:12px 15px}
 [role=radio] svg {width:21px;height:21px;color:var(--accent)}
 [role=radio] svg:last-child {margin-left:auto}

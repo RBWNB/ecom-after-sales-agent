@@ -567,7 +567,7 @@ V27 追加版本启停、问答许可、控制修订号、索引代次和时间�
 
 #### 顾客模拟服务凭证
 
-[顾客资产服务](../java-business-api/src/main/java/edu/demo/aftersales/service/business/CustomerAssets.java) 按登录身份校验订单。V29 增加 `customer_service_asset`。个人中心调用 `POST /api/customer/assets/{order}/invoice` 或 `POST /api/customer/assets/{order}/coupon`，仅签收且无在审或已批准退款的订单可新签发。订单锁和订单、类型联合主键保证重试不重复签发。模拟个人发票按订单实付展示。当前演示规则为模拟寄件券领取后 30 天有效，保修从签收物流事件起一年，已退款不再计入可用保障。均不接真实税务、物流抵扣或品牌保修系统。
+[顾客资产服务](../java-business-api/src/main/java/edu/demo/aftersales/service/business/CustomerAssets.java) 按登录身份校验订单。V29 增加 `customer_service_asset`。个人中心调用 `POST /api/customer/assets/{order}/invoice` 或 `POST /api/customer/assets/{order}/coupon`，仅签收且无在审或已批准退款的订单可新签发。订单锁和订单、类型联合主键保证重试不重复签发。模拟个人发票按订单实付展示。当前演示规则为模拟优惠券领取后 30 天有效，保修从签收物流事件起一年，已退款不再计入可用保障。均不接真实税务、物流抵扣或品牌保修系统。
 
 ### 物流卡地图
 
@@ -577,4 +577,8 @@ V27 追加版本启停、问答许可、控制修订号、索引代次和时间�
 
 ## 顾客购物车模拟支付（2026-12-27）
 
-ShoppingDesk 将勾选商品、模拟余额和展示名传入 CheckoutDialog。预览按整数分计算，免运费、零优惠、模拟地址及七天无理由演示标签仅用于展示。提交仍只发送购物车修订号和商品版本，由 Java 核价和结算。CustomerPortal 收到成功响应后播放反馈并刷新订单。独立样例位于 `/prototype/checkout/`，复用同一弹窗，使用本地数据和模拟回调，不提交订单。
+ShoppingDesk 将勾选商品、模拟余额和展示名传入 CheckoutDialog。每次打开读取本人的服务资产，预览以整数分计算。免运费，七天无理由为演示标签。提交购物车修订号、商品版本及可选的 addressId、coupon，由 Java 核价和结算。CustomerPortal 收到成功响应后播放反馈并刷新订单。独立样例位于 `/prototype/checkout/`，复用同一弹窗，使用本地数据和模拟回调，不提交订单。
+
+V30 从历史订单导入可识别的模拟站点。个人中心通过 `POST /api/customer/assets/addresses/{route}/{stop}` 保存四条演示路线的预设站点。结算预选最近保存的一项，无记录时沿用原模拟配送规则。Java 校验站点归属，在新订单保存路线和站点快照，物流卡优先使用该路线，不改变旧订单。
+
+沿用原券号和有效期。每次结算最多一张满 100 元减 10 元券，默认不使用。Java 根据本人购物车核算门槛，锁定并复验发券订单、核销状态和有效期。多商品按商品编号顺序以剩余金额比例分摊至分，尾单吸收舍入差额，订单记录券号、分摊额与实付金额。核销、建单、余额扣减及移除购物车在同一事务内。失败回滚，退款金额沿用实付口径，不自动返券。

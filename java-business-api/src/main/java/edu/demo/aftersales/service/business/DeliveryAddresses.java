@@ -25,11 +25,15 @@ public class DeliveryAddresses {
     private static final Set<Integer> STOPS = Set.of(82, 91, 100);
     private static final Set<String> ROUTES = Set.of("MC12010462","MC12010999","QH12050318","QH12020826");
 
+    static boolean supported(String route, int stop) {
+        return route != null && ROUTES.contains(route) && STOPS.contains(stop);
+    }
+
     public DeliveryAddresses(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     private Map<String,Object> order(String id, String owner, boolean lock) {
         String query = """
-                select o.wallet_debit is not null as simulated,o.delivery_stop,o.order_id,o.order_status,l.logistics_status,l.last_event_summary,
+                select o.wallet_debit is not null as simulated,o.delivery_stop,o.route_key,o.order_id,o.order_status,l.logistics_status,l.last_event_summary,
                        date_format(l.last_event_at,'%Y-%m-%dT%H:%i:%sZ') last_event_at
                 from order_main o
                 left join order_logistics l using(order_id) where o.shop_id is not null and o.order_id=?
@@ -66,6 +70,7 @@ public class DeliveryAddresses {
 
     private Map<String,Object> history(String id, String thread, Map<String,Object> order) {
         var result = new LinkedHashMap<String,Object>();
+        result.put("route_key",order.get("route_key"));
         result.put("stop",order.get("delivery_stop"));
         result.put("eligible",eligible(id,order));
         result.put("pending",Boolean.TRUE.equals(jdbc.queryForObject("""

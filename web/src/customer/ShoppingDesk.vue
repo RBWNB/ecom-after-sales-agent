@@ -148,10 +148,10 @@ function removeItem() {
   dialog.value.close()
   if (pendingRemoval.value) change(pendingRemoval.value, 0)
 }
-function checkout() {
+function checkout(options) {
   if (!count.value || props.busy || props.refreshing) return
   const versions = Object.fromEntries(chosen.value.map(p => [p.product_id, p.version]))
-  emit('update', {versions}, () => payment.value?.success())
+  emit('update', {versions,...options}, () => payment.value?.success())
 }
 watch([() => props.cart, () => props.tab], () => {
   dialog.value?.close()

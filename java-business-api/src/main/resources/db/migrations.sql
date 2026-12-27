@@ -1065,3 +1065,26 @@ CREATE TABLE customer_service_asset (
     FOREIGN KEY(order_id) REFERENCES order_main(order_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='模拟个人发票与售后寄件券，按订单和类型幂等';
 -- @end
+
+-- @migration portal V30__checkout_assets.sql
+CREATE TABLE customer_delivery_point (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    customer_id VARCHAR(64) NOT NULL,
+    route_key VARCHAR(40) NOT NULL,
+    delivery_stop INT NOT NULL,
+    UNIQUE KEY one_point(customer_id,route_key,delivery_stop),
+    CHECK (delivery_stop IN (82,91,100)),
+    FOREIGN KEY(customer_id) REFERENCES user_customer(customer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='顾客保存的模拟站点';
+
+-- 按原商城订单尾码的四城映射保留已用站点。
+INSERT IGNORE INTO customer_delivery_point(customer_id,route_key,delivery_stop)
+SELECT DISTINCT customer_id, IF(wallet_debit IS NULL,order_id,
+    ELT(1+MOD(CONV(RIGHT(order_id,1),16,10),4),'QH12050318','QH12020826','MC12010462','MC12010999')),delivery_stop
+FROM order_main WHERE shop_id IS NOT NULL AND delivery_stop IN (82,91,100)
+AND (wallet_debit IS NOT NULL OR order_id IN ('QH12050318','QH12020826','MC12010462','MC12010999'));
+
+ALTER TABLE customer_service_asset ADD COLUMN redeemed_at DATETIME(6);
+ALTER TABLE order_main ADD COLUMN route_key VARCHAR(40),
+    ADD COLUMN coupon_serial CHAR(36), ADD COLUMN coupon_discount DECIMAL(12,2) NOT NULL DEFAULT 0;
+-- @end

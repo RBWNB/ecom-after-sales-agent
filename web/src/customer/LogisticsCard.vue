@@ -11,9 +11,9 @@ const props = defineProps({ snapshot: { type: Object, required: true }, address:
 const emit = defineEmits(['apply'])
 const editing = ref(false), selected = ref(null)
 const stop = computed(() => props.address?.stop ?? 100)
-const routeKey = computed(() => props.snapshot.simulated
+const routeKey = computed(() => props.address?.route_key || props.snapshot.route_key || (props.snapshot.simulated
   ? Object.keys(demoRoutes)[parseInt(props.snapshot.order_id.slice(-1),16) % Object.keys(demoRoutes).length]
-  : props.snapshot.order_id)
+  : props.snapshot.order_id))
 const stopOptions = computed(() => [82, 91, 100].filter(n => n !== stop.value)
   .map(n => ({ value: n, label: stopLabel(routeKey.value, n) })))
 function applyAddress() {

@@ -25,7 +25,7 @@ public class CustomerAssets {
     }
 
     // 退款审核期间暂停新签发，批准后原凭证只供查阅。
-    private static final String STATE = """
+    static final String STATE = """
         CASE WHEN o.wallet_returned_at IS NOT NULL OR EXISTS (
             SELECT 1 FROM refund_application r WHERE r.order_id=o.order_id AND r.application_status='APPROVED'
         ) THEN 'refunded'
@@ -37,14 +37,15 @@ public class CustomerAssets {
     @Transactional(readOnly=true)
     public Map<String,Object> list(String customer) {
         var orders = jdbc.queryForList("SELECT " + STATE + """
-             AS state,o.order_id,o.item_name,o.delivery_stop,o.wallet_debit IS NOT NULL AS simulated,
+             AS state,o.order_id,o.item_name,o.route_key,o.delivery_stop,o.wallet_debit IS NOT NULL AS simulated,
              CAST(o.paid_amount AS CHAR) AS amount,a.status AS address_status,a.requested_stop,
              DATE_FORMAT(l.last_event_at + INTERVAL 1 YEAR,'%Y-%m-%d') AS warranty_end,
              IF(o.order_status='DELIVERED' AND l.logistics_status='DELIVERED'
                 AND l.last_event_at + INTERVAL 1 YEAR > UTC_TIMESTAMP(6),1,0) AS covered,
              i.serial AS invoice,DATE_FORMAT(i.issued_at,'%Y-%m-%d') AS invoice_date,
              c.serial AS coupon,DATE_FORMAT(c.expires_at,'%Y-%m-%d %H:%i') AS coupon_end,
-             IF(c.expires_at > UTC_TIMESTAMP(6),1,0) AS valid_coupon
+             c.redeemed_at IS NOT NULL AS used_coupon,
+             IF(c.redeemed_at IS NULL AND c.expires_at > UTC_TIMESTAMP(6),1,0) AS valid_coupon
             FROM order_main o LEFT JOIN order_logistics l USING(order_id)
             LEFT JOIN customer_service_asset i ON i.order_id=o.order_id AND i.kind='invoice'
             LEFT JOIN customer_service_asset c ON c.order_id=o.order_id AND c.kind='coupon'
@@ -61,7 +62,19 @@ public class CustomerAssets {
             FROM refund_application WHERE customer_id=?
             ORDER BY updated DESC,id
             """, customer,customer);
-        return Map.of("orders",orders,"cases",cases);
+        var addresses = jdbc.queryForList("""
+            SELECT id,route_key,delivery_stop FROM customer_delivery_point WHERE customer_id=? ORDER BY id DESC
+            """, customer);
+        return Map.of("orders",orders,"cases",cases,"addresses",addresses);
+    }
+
+    @Transactional
+    public void savePoint(String customer, String route, int stop) {
+        if (!DeliveryAddresses.supported(route,stop)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        jdbc.update("""
+            INSERT INTO customer_delivery_point(customer_id,route_key,delivery_stop) VALUES(?,?,?)
+            ON DUPLICATE KEY UPDATE id=id
+            """, customer,route,stop);
     }
 
     @Transactional

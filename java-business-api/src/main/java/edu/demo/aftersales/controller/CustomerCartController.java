@@ -45,12 +45,14 @@ public class CustomerCartController {
     }
 
     public record Checkout(@NotNull Long revision,
-                           @NotEmpty Map<@NotBlank @Size(max=36) String, @NotNull Integer> versions) {}
+                           @NotEmpty Map<@NotBlank @Size(max=36) String, @NotNull Integer> versions,
+                           @Positive Long addressId, @Size(min=36,max=36) String coupon) {}
 
     @PostMapping("/checkout")
     public Mono<Map<String, Object>> checkout(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
                                                @Valid @RequestBody Checkout body) {
-        return Mono.fromCallable(() -> cart.checkout(actor.customerId(), body.revision(), body.versions()))
+        return Mono.fromCallable(() -> cart.checkout(actor.customerId(), body.revision(), body.versions(),
+                body.addressId(),body.coupon()))
                 .subscribeOn(scheduler);
     }
 }
