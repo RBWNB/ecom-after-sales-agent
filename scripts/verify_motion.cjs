@@ -374,6 +374,93 @@ async function checkProductActions(staff) {
   if (process.env.PRODUCT_PREVIEW) await staff.screenshot({path:process.env.PRODUCT_PREVIEW+'dark.png',animations:'disabled',fullPage:true})
 }
 
+async function checkReviews(browser, mobile) {
+  const page=await screen(browser,'AGENT',mobile)
+  const writes=[]
+  page.on('request', request=>{
+    if(request.method()==='POST' && /staff\/(refund-reviews|address-requests)/.test(request.url())) writes.push(request.url())
+  })
+  const click=name=>page.getByRole('button',{name,exact:true}).click()
+  await click('退款审核')
+  await page.locator('.rv-row').nth(1).click()
+  await click('领取审核')
+  assert.equal(await page.getByRole('button',{name:'要求补证'}).isDisabled(),true)
+  await page.getByLabel('处理备注').fill('请补充签收凭证')
+  await click('要求补证')
+  await click('模拟顾客补证')
+  await page.locator('.rv-proof').click()
+  await click('关闭凭证')
+  await click('同意退款')
+  await page.locator('.rv-history').getByText('请补充签收凭证').waitFor()
+  await click('改址审核')
+  await page.locator('.rv-row').first().click()
+  await click('领取审核')
+  await page.getByLabel('处理备注').fill('已进入派送')
+  await click('驳回')
+  await page.locator('.rv-history').getByText('已进入派送').waitFor()
+  await click('预览空态')
+  await page.getByText('当前没有待审核的改址申请').waitFor()
+  await click('查看历史记录')
+  await page.locator('.rv-row').first().waitFor()
+  await click('预览空态')
+  await click('模拟一条申请')
+  await page.locator('.rv-row').first().click()
+  await click('领取审核')
+  await click('同意改址')
+  await click('退款审核')
+  await click('历史 1')
+  assert.equal(await page.locator('.rv-row').count(),1)
+  assert.equal(await page.locator('.seat-tabs [aria-pressed=true]').count(),1)
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  assert.deepEqual(writes,[])
+  await page.close()
+}
+
+async function checkShopReviews(browser) {
+  // 本地测试替身，校验登录坐席请求的版本、指纹与意见；不向日常库提交。
+  const page=await screen(browser,'AGENT')
+  const posts=[]
+  let status='PENDING_REVIEW',version=1
+  const base={refund_id:'demo-check',source:'STAFF'}
+  await page.route('**/api/staff/refund-reviews**',route=>{
+    const path=new URL(route.request().url()).pathname
+    if(route.request().method()==='POST'){
+      posts.push(route.request().postDataJSON())
+      if(path.endsWith('decisions'))status='APPROVED'
+      version++
+      return route.fulfill({json:{}})
+    }
+    if(path.endsWith('refund-reviews'))return route.fulfill({json:[{...base,status,version,assigned:false}]})
+    return route.fulfill({json:{...base,status,version,amount:219,order_id:'MC12010462',reason:'未收到货',
+      checks:{eligible:true,fingerprint:'test-version'},submissions:[{revision:1,amount:219,confirmation_snapshot:{logistics_status:'STALLED'}}]}})
+  })
+  await page.route('**/api/staff/address-requests**',route=>{
+    if(route.request().method()==='POST'){
+      posts.push(route.request().postDataJSON())
+      return route.fulfill({status:204})
+    }
+    return route.fulfill({json:[{id:17,item_name:'阅读台灯',order_id:'MC12010462',previous_stop:100,requested_stop:82}]})
+  })
+  const click=name=>page.getByRole('button',{name,exact:true}).click()
+  await click('退款审核')
+  await click('领取审核')
+  await page.getByText('提交时的依据与资料版本').click()
+  await page.locator('.submission-record').getByText('物流停滞').waitFor()
+  await page.getByLabel('顾客可见的审核意见').fill('已核对')
+  await click('通过模拟申请')
+  await page.locator('.refund-review-detail h3').filter({hasText:'模拟退款申请审核通过'}).waitFor()
+  assert.equal(posts[0].version,1)
+  assert.ok(posts[0].request_id && posts[1].request_id!==posts[0].request_id)
+  assert.equal(posts[1].version,2)
+  assert.equal(posts[1].fingerprint,'test-version')
+  assert.equal(posts[1].opinion,'已核对')
+  await click('改址审核')
+  await click('同意改址')
+  await page.locator('.rv-history').getByText('审核通过').waitFor()
+  assert.deepEqual(posts[2],{approve:true,reason:''})
+  await page.close()
+}
+
 async function main() {
   const browser = await chromium.launch({channel:'chrome',headless:true})
   try {
@@ -388,6 +475,14 @@ async function main() {
       await checkProductActions(await screen(browser,'AGENT'))
       assert.deepEqual(errors,[])
       console.log('Product actions passed')
+      return
+    }
+    await checkReviews(browser,false)
+    await checkReviews(browser,true)
+    await checkShopReviews(browser)
+    if(process.env.REVIEWS_ONLY) {
+      assert.deepEqual(errors,[])
+      console.log('Review checks passed')
       return
     }
     const login = await screen(browser,'login')

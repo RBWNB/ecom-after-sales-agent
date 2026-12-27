@@ -159,7 +159,7 @@ async function verify(page, phase) {
   ])
   await page.getByRole('heading',{name:'工单列表'}).waitFor()
   await button('退款审核').click()
-  const refundRow = page.locator('.refund-queue li').filter({ hasText: refund.refund_id })
+  const refundRow = page.locator('.rv-list li').filter({ hasText: refund.refund_id })
   await refundRow.getByRole('button', { name: '领取审核' }).click()
   await page.getByLabel('顾客可见的审核意见').fill('已复核物流停滞及退款资料')
   await button('通过模拟申请').click()

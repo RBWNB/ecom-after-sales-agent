@@ -1,12 +1,15 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import KnowledgeLibrary from '../../src/KnowledgeLibrary.vue'
 import { createDocumentDemo } from './documents.js'
+import ReviewDesk from '../../src/staff/reviews/ReviewDesk.vue'
 import StaffBar from '../../src/staff/StaffBar.vue'
 import StaffInbox from '../../src/staff/StaffInbox.vue'
 
 // 独立答辩样例，不初始化登录、WebSocket、退款或工单写入。
 const profile = { display_name:'木川坐席', shop_mode:true }
+const reviewSession = new Map()
+const review = ref(['#review','#address'].includes(location.hash) ? location.hash.slice(1) : '')
 const documents = ref(location.hash==='#documents')
 const demoApi = createDocumentDemo()
 const active = ref(location.hash === '#active')
@@ -46,23 +49,37 @@ function send(text) {
   replies.value.push({key:replies.value.length, sender_role:'AGENT',sender_name:'木川坐席',content:text.trim()})
   draft.value = ''
 }
+function syncReview() {
+  const id = location.hash.slice(1)
+  if (id==='review' || id==='address') show(id)
+}
+onMounted(()=>window.addEventListener('hashchange',syncReview))
+onBeforeUnmount(()=>window.removeEventListener('hashchange',syncReview))
 function show(id) {
+  if (id==='review' || id==='address') {
+    review.value=id
+    documents.value=false
+    history.replaceState(null,'','#'+id)
+    return
+  }
   if (id==='inbox' || id==='knowledge') {
+    review.value=''
     documents.value=id==='knowledge'
     detail.value=active.value
     history.replaceState(null,'',documents.value?'#documents':active.value?'#active':'#waiting')
     return
   }
-  title.value = {ticket:'关联工单',review:'退款审核',address:'改址审核',knowledge:'本店语料',products:'本店商品',details:'会话详情'}[id]
+  title.value = {ticket:'关联工单',products:'本店商品',details:'会话详情'}[id]
   dialog.value.showModal()
 }
 </script>
 <template>
-  <main class="page-shell staff-shell" :class="{'staff-inbox':!documents}">
-    <StaffBar :profile="profile" online :rooms="rooms" :tab="documents?'knowledge':'inbox'" demo @change="show">
-      <button v-if="!documents" class="quiet-button" @click="toggle(!active)">{{ active?'重置演示':'演示接入' }}</button>
+  <main class="page-shell staff-shell" :class="{'staff-inbox':!documents && !review}">
+    <StaffBar :profile="profile" online :rooms="rooms" :tab="review || (documents?'knowledge':'inbox')" demo @change="show">
+      <button v-if="!documents && !review" class="quiet-button" @click="toggle(!active)">{{ active?'重置演示':'演示接入' }}</button>
     </StaffBar>
-    <KnowledgeLibrary v-if="documents" staff :demo-api="demoApi"/>
+    <ReviewDesk v-if="review" :key="review" :kind="review" :session="reviewSession" preview/>
+    <KnowledgeLibrary v-else-if="documents" staff :demo-api="demoApi"/>
     <StaffInbox v-else :rooms="rooms" :active-id="active?'demo':''" :mobile-detail="detail" v-model:draft="draft"
       :context="context" :messages="[...events,...replies]" online connected shop
       @claim="toggle(true)" @end="toggle(false)" @back="detail=false" @change="show"

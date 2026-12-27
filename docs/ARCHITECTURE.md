@@ -50,7 +50,7 @@ Java 启动模式与数据源见[配置速查表](JAVA_CONFIGURATION.md)。内�
 | Embedding | 百炼 text-embedding-v4，1024 维 | 用户明确确认；document/query 类型分别用于建索引/查询，已实际连通 |
 | RAG | ChromaDB 1.5.9 | C90 S7 使用 HTTP 连接单机 Chroma；历史演示和受控评测使用 PersistentClient |
 | 辅助 Python 依赖 | httpx 0.28.1；Pydantic 2.14.1 等 | 以 requirements.lock/uv.lock 为准，不逐个视作用户选型决策 |
-| Web | Vue 3.5.43 + Element Plus 2.14.7 | 前端方向来自材料并被原型采用；精确版本已锁定、构建通过 |
+| Web | Vue 3.5.43 + Element Plus 2.14.7，坐席审核局部使用 React 19.3.1 + Tailwind CSS 4.3.5 | 前端方向来自材料并被原型采用；精确版本已锁定、构建通过 |
 | Web 构建 | Vite 8.3.4 + @vitejs/plugin-vue 6.0.10 | 当前 package.json/package-lock 基线 |
 | Node | 24.19.0；engines 为 >=24.19.0 <25 | .nvmrc 固定开发版本；已有本机构建记录 |
 | 本地开发 | 本机脚本 + MySQL Docker Compose | 历史演示与评测沿用既有脚本和环境隔离 |
@@ -541,6 +541,12 @@ C125 在原主图内保留旧节点，服务端按任务保存 graph_version。�
 统一入口的 [interpret](../agent/src/after_sales_agent/graph/interpret.py) 将语义目标编译为步骤。普通业务路径由 [business_guard](../agent/src/after_sales_agent/graph/operations.py) 核对回执、选择下一步。四个业务子图均为 validate → execute，共用执行器。主图保留 replan 边，但统一入口已将 planner_adjustments 置为 1，常规失败不再走这次调整。[子图测试](../agent/tests/test_domain_graph.py) 覆盖混合查询部分失败和退款确认跨 SQLite 重开恢复。
 
 常用导入如 `from after_sales_agent.graph import build_graph` 保留。直接导入旧内部模块的外部脚本需更新，例如 `after_sales_agent.session_store` 现为 `after_sales_agent.memory.session_store`。冻结报告与历史授权清单保留当时的源码路径和摘要，旧批次不能直接套用重构后的代码。
+
+### 坐席退款与改址审核
+
+坐席登录入口和独立演示共用[审核工作台](../web/src/staff/reviews/ReviewDesk.jsx)。Vue 按需挂载 React，离开时卸载。Tailwind 使用 tw 前缀，只扫描该组件，不加载全站重置。独立入口为 `/prototype/staff/#review` 和 `/prototype/staff/#address`。两组样例各有两条申请，预审说明由本地规则生成，凭证为模拟物流记录。样例只保存在当前工作台内存，刷新页面重置，不调用写接口。预览空态不删除记录。
+
+登录坐席优先读取本店申请，首次读取成功且队列为空时展示标有「独立演示」的样例，可切回本店队列。打开店铺退款仍需领取，详情、核验、辅助建议与带版本和指纹的决策沿用原契约，分页统计仅覆盖已加载记录。店铺改址仍由 Java 复验配送进度，直接通过或驳回。改址接口只提供待办，历史仅展示本次登录期间在此页面完成的操作。演示的领取、预审与补证状态不会写入店铺。
 
 ### 坐席接待工作区（2026-12-20）
 

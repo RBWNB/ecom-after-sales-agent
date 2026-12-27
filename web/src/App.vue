@@ -14,8 +14,7 @@ import FaqMaintenance from './FaqMaintenance.vue'
 import CustomerRefundForms from './CustomerRefundForms.vue'
 import ShopProductDesk from './ShopProductDesk.vue'
 import AccountAvatar from './AccountAvatar.vue'
-import AddressReview from './AddressReview.vue'
-import RefundReviewDesk from './RefundReviewDesk.vue'
+import ReviewDesk from './staff/reviews/ReviewDesk.vue'
 import { refundRequest } from './refundReviewTransport.js'
 import { useLiveAssist } from './liveAssist.js'
 import { useHandoff } from './useHandoff.js'
@@ -50,6 +49,7 @@ function openAvatar() {
   avatarOpen.value = true
   avatarDialog.value.showModal()
 }
+const reviewSession = new Map()
 const staffTab = ref(isStaff ? 'inbox' : 'ticket')
 const mobileDetail = ref(false)
 const changingRoom = ref(false)
@@ -670,11 +670,11 @@ watch(selectedTicketId, (id, previous) => {
             <p v-for="(line, index) in ticket.conversation" :key="index">{{ line.role }} · {{ line.content }}</p></article>
         </section></dialog>
   </template>
-  <AddressReview v-else-if="staffTab === 'address'" />
+  <ReviewDesk v-else-if="isStaff && ['review','address'].includes(staffTab)" :key="staffTab" :kind="staffTab" :session="reviewSession" />
   <ShopProductDesk v-else-if="staffTab === 'products'" :media-enabled="profile.media_enabled" />
   <KnowledgeLibrary staff :documents-enabled="profile.documents_enabled" v-else-if="staffTab === 'knowledge'" :shop="profile.shop_id" />
-  <section v-else v-refresh="staffTab" class="tickets-layout" :class="{'work-orders': staffTab === 'ticket', 'mobile-detail': mobileDetail, 'review-only': staffTab === 'review'}">
-    <aside v-if="staffTab !== 'review'" class="panel ticket-queue">
+  <section v-else v-refresh="staffTab" class="tickets-layout" :class="{'work-orders': staffTab === 'ticket', 'mobile-detail': mobileDetail}">
+    <aside class="panel ticket-queue">
       <template v-if="staffTab === 'ticket'">
       <div class="panel-heading ticket-queue-heading">
         <div><h1>工单列表</h1><p>{{ openTicketCount }} 项待办 · 共 {{ tickets.length }} 项</p></div>
@@ -704,10 +704,7 @@ watch(selectedTicketId, (id, previous) => {
 
     <section class="panel ticket-detail">
       <button v-if="isStaff && mobileDetail" class="staff-back" @click="mobileDetail=false"><ArrowLeft/>返回{{ staffTab === 'ticket' ? '工单列表' : '接待队列' }}</button>
-      <div v-if="staffTab === 'review'">
-        <RefundReviewDesk v-if="profile?.role === 'AGENT'" />
-      </div>
-      <div v-show="staffTab !== 'review'" class="ticket-detail-body">
+      <div class="ticket-detail-body">
       <template v-if="staffTab === 'ticket' && selectedTicket">
         <header class="panel-heading ticket-detail-heading">
           <div>
@@ -792,13 +789,13 @@ watch(selectedTicketId, (id, previous) => {
 .staff-shell .primary-button{background:#a43b30;color:white}
 .staff-shell .panel{border-radius:16px;background:var(--night-panel, white)}.staff-shell .tickets-layout{grid-template-columns:minmax(255px,1fr) minmax(0,2.3fr)}
 
-.staff-shell .review-only{grid-template-columns:1fr}
+
 .staff-back{display:none}
 @media(max-width:760px){
   .staff-shell .tickets-layout{display:block;min-height:0}
   .staff-shell .ticket-queue{min-height:0;max-height:none}
   .staff-shell .ticket-detail{min-height:0}
-  .staff-shell .tickets-layout:not(.mobile-detail):not(.review-only) .ticket-detail,.staff-shell .mobile-detail .ticket-queue{display:none}
+  .staff-shell .tickets-layout:not(.mobile-detail) .ticket-detail,.staff-shell .mobile-detail .ticket-queue{display:none}
   .staff-back{display:inline-flex;align-items:center;gap:7px;border:0;background:transparent;color:inherit}
   .staff-back svg{width:17px}
 }

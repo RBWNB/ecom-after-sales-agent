@@ -69,15 +69,15 @@
 
   /* 大区切换时保留导航。进入客服会话和从会话返回使用相反方向。 */
   :is(.sign-in-sheet,.portal-empty,.directory,.log-center,.workspace-grid,.tickets-layout,
-      .address-review,.products,.knowledge-workspace,.shop-faq,.faq-workspace,.shell > main,.demo-entry) {
+      .review-host,.products,.knowledge-workspace,.shop-faq,.faq-workspace,.shell > main,.demo-entry) {
     animation: yy-arrive var(--yy-scene) var(--yy-ease);
   }
   .shell.chat-shell { overflow-x: clip }
   .shell > main.conversation { --yy-x: 14px; --yy-y: 0px }
   .shell[data-returning] > main.workspace { --yy-x: -12px; --yy-y: 0px }
   .workspace-grid { transition: grid-template-columns var(--yy-content) var(--yy-ease) }
-  :is(.history-content,.phase-list,.timeline-scroll,.operator-chat,.staff-welcome,.refund-workspace,
-      .refund-review-detail,.ticket-supplements,.shop-faq form,.address-review form,.media-preview,
+  :is(.history-content,.phase-list,.timeline-scroll,.operator-chat,.staff-welcome,
+      .refund-review-detail,.ticket-supplements,.shop-faq form,.media-preview,
       .photo-draft,.refund-preview,.customer-refunds form,.destination form,.shop-guide .answer,
       .shop-guide .questions,.log-subtabs,.log-detail,.portal-messages,.conversation-empty,
       details[open] > :not(summary)) {
@@ -129,8 +129,8 @@
   }
   :is(.profile-link,.contact-row,.rail-shop):hover > svg:last-child { translate: 2px 0 }
   :is(.quick-actions button,.order-card .contact):enabled:hover svg { translate: 0 -1.5px }
-  :is(.log-table tbody tr,.account-row,.refund-queue-row) { transition: background-color var(--yy-control) }
-  :is(.log-table tbody tr,.account-list .account-row,.refund-queue-row):hover { background-color:color-mix(in srgb,currentColor 4%,transparent) }
+  :is(.log-table tbody tr,.account-row) { transition: background-color var(--yy-control) }
+  :is(.log-table tbody tr,.account-list .account-row):hover { background-color:color-mix(in srgb,currentColor 4%,transparent) }
 }
 
 @media (prefers-reduced-motion:reduce) {
