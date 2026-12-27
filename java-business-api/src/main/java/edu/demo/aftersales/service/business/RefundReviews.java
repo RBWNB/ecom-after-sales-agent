@@ -71,19 +71,24 @@ public class RefundReviews {
                 Integer.class, review.get("order_id"), actor.id()) != 1) throw new ResponseStatusException(NOT_FOUND);
     }
 
-    public List<Map<String, Object>> queue(PortalAccount actor, String before) {
-        requireAgent(actor);
-        return jdbc.queryForList("""
-                select r.refund_id,r.review_source as source,r.review_status as status,r.review_version as version,r.reviewer_id is not null as assigned,
-                       r.review_created_at as created_at
-                from refund_application r where (r.reviewer_id=? or
-                    (r.reviewer_id is null and r.review_status in ('PENDING_REVIEW','NEEDS_INFO')))
-                    and (?=false or exists(select 1 from order_main d
-                        join user_account p on p.shop_id=d.shop_id where d.order_id=r.order_id and p.account_id=? and p.enabled))
-                    and (? is null or (r.review_created_at,r.refund_id) <
-                        (select x.review_created_at,x.refund_id from refund_application x where x.review_id=?))
-                order by r.review_created_at desc,r.refund_id desc limit 50
-                """, actor.id(), scoped, actor.id(), before, before);
+    @Transactional
+    public Map<String,Object> release(PortalAccount actor, String id, long version, UUID request) {
+        lockEnabledAgent(actor);
+        var review = read(id,true);
+        requireShop(actor,review);
+        String key = operationKey(actor,request);
+        String hash = hash(List.of(id,version));
+        String customer = value(review,"customer_id");
+        var prior = receipts.find(customer,"RELEASE_REFUND_REVIEW",key,hash);
+        if (prior != null) return prior;
+        requireReviewer(actor,review);
+        requireVersion(review,version);
+        if (!isOpen(review)) throw conflict("审核已结束");
+        jdbc.update("update refund_application set reviewer_id=null,review_version=review_version+1,latest_preview_id=null where refund_id=?",id);
+        record(review,"RELEASE",value(review,"status"),actor.id(),null,null,key);
+        var result = Map.<String,Object>of("refund_id",id,"version",version+1);
+        receipts.save(customer,"RELEASE_REFUND_REVIEW",key,hash,result);
+        return result;
     }
 
     public List<Map<String, Object>> customerList(PortalAccount actor, String thread, String order) {
@@ -206,6 +211,13 @@ public class RefundReviews {
             returnBalance(value(review, "order_id"), customer);
         }
         record(review, action.toUpperCase(java.util.Locale.ROOT), status, actor.id(), note, checks, key);
+        notice(review.get("order_id"),review.get("agent_thread_id"),
+                "refund-review:" + jdbc.queryForObject("SELECT MAX(event_id) FROM refund_review_history WHERE refund_id=?",Long.class,id),
+                switch(status) {
+                    case "APPROVED" -> "模拟退款申请审核通过。";
+                    case "REJECTED" -> "退款申请已驳回。";
+                    default -> "退款申请待补充资料。";
+                } + note);
         var result = Map.<String, Object>of("refund_id", id, "status", status, "version", version + 1);
         receipts.save(customer, "DECIDE_REFUND_REVIEW", key, hash, result);
         return result;
@@ -357,7 +369,18 @@ public class RefundReviews {
                 actor.id()).isEmpty()) throw new ResponseStatusException(FORBIDDEN);
     }
 
+    void notice(Object order, Object thread, String event, String body) {
+        if (thread!=null) jdbc.update("INSERT INTO review_notice(order_id,thread_id,event_key,body) VALUES(?,?,?,?)",
+                order,thread,event,body);
+    }
+
     public void releaseDisabled(String operator) {
+        jdbc.update("""
+                INSERT INTO address_review_history(request_id,revision,action,actor_id)
+                SELECT id,review_version+1,'RELEASE',reviewer FROM order_address_request
+                WHERE reviewer=? AND status='PENDING' FOR UPDATE
+                """,operator);
+        jdbc.update("UPDATE order_address_request SET reviewer=NULL,review_version=review_version+1 WHERE reviewer=? AND status='PENDING'",operator);
         for (String id : jdbc.queryForList("""
                 select refund_id from refund_application where reviewer_id=? and review_status in ('PENDING_REVIEW','NEEDS_INFO')
                 order by refund_id for update

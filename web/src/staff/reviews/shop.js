@@ -1,4 +1,3 @@
-import { portalRequest } from '../../portalTransport.js'
 import { refundRequest } from '../../refundReviewTransport.js'
 import { stopLabel } from '../../customer/demo-routes.js'
 
@@ -35,39 +34,40 @@ const addresses = '/api/staff/address-requests'
 const labels = { CLAIM:'领取审核', RELEASE:'释放领取', SUBMIT:'已提交', SUPPLEMENT:'已补充', APPROVE:'通过', REJECT:'驳回', REQUEST_INFO:'退回补充' }
 const status = { APPROVED:'approved', REJECTED:'rejected', NEEDS_INFO:'info' }
 
-function refund(row) {
+const base = kind => kind==='address'?addresses:refunds
+function normalize(kind,row) {
+  const custom=!!row.custom
+  const address=kind==='address'
   return {
-    ...row, id:row.refund_id, kind:'review', created:row.created_at, order:row.order_id,
-    state:status[row.status] || (row.assigned?'active':'waiting'),
+    ...row, id:address?row.id:row.refund_id, kind, created:row.created_at, order:row.order_id,
+    ...(row.item_name && {item:row.item_name}),
+    ...(['earbuds','lamp','keyboard'].includes(row.photo_key) && {photo:row.photo_key}),
+    state:row.bucket || status[row.status] || (row.assigned?'active':'waiting'),
+    ...(address && {
+      from:row.old_street || (custom?(row.checks?'原地址未留存':'原收货地址'):stopLabel(row.order_id,row.previous_stop)),
+      to:row.new_street || (custom?'新收货地址':stopLabel(row.order_id,row.requested_stop)),
+    }),
     history:row.history?.map(h=>({at:h.created_at,text:[labels[h.action],h.actor_id,'版本 '+h.revision].filter(Boolean).join(' · '),note:h.opinion})),
   }
 }
-
-export async function shopQueue(kind, before) {
-  if (kind === 'address') {
-    const rows = await portalRequest(addresses)
-    return rows.map(row=>({...row, kind, state:'waiting', order:row.order_id, item:row.item_name,
-      from:row.old_street || stopLabel(row.order_id,row.previous_stop),
-      to:row.new_street || stopLabel(row.order_id,row.requested_stop)}))
-  }
-  const rows = await refundRequest(refunds+(before?'?before='+encodeURIComponent(before):''))
-  return rows.map(refund)
+export const summary = kind => refundRequest(base(kind)+'/summary')
+export async function shopQueue(kind,before,filter) {
+  const params=new URLSearchParams({status:filter})
+  if(before) params.set('before',before)
+  const rows=await refundRequest(base(kind)+'?'+params)
+  return rows.map(row=>normalize(kind,row))
 }
-
-export async function detail(id) {
-  return refund({...await refundRequest(refunds+'/'+id),assigned:true})
+export async function detail(kind,id) {
+  return normalize(kind,{...await refundRequest(base(kind)+'/'+id),assigned:true})
 }
-export const suggest = id => refundRequest(refunds+'/'+id+'/assistance',{})
+export const suggest = (row,refresh) => refundRequest(base(row.kind)+'/'+row.id+'/assistance?refresh='+refresh,{})
 
 // 重试复用同一请求编号。审批依据使用坐席看到的版本与指纹，不自动重放变更。
 export async function writeShop(row, action, note, retry) {
   if (row.demo) throw Error('演示数据不能写入店铺')
-  if (row.kind==='address') {
-    return portalRequest(addresses+'/'+row.id,{method:'POST',body:{approve:action==='approve',reason:note}})
-  }
-  const claim = action==='claim'
-  const path = refunds+'/'+row.id+(claim?'/claim':'/decisions')
-  const payload = claim ? {version:row.version} : {version:row.version,action,opinion:note,fingerprint:row.checks.fingerprint}
+  const assign = ['claim','release'].includes(action)
+  const path = base(row.kind)+'/'+row.id+'/'+(assign?action:'decisions')
+  const payload = assign ? {version:row.version} : {version:row.version,action,opinion:note,fingerprint:row.checks.fingerprint}
   const signature = JSON.stringify([path,payload])
   if (!retry.has(signature)) retry.set(signature,crypto.randomUUID())
   await refundRequest(path,{...payload,request_id:retry.get(signature)})

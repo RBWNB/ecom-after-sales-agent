@@ -16,6 +16,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import BaseModel, Field
 
 from after_sales_agent.telemetry.run_metadata import admin_event
+from after_sales_agent.services.review_advice import ReviewAdvisor
 from after_sales_agent.telemetry.call_logging import active_call_logging_from_env
 from after_sales_agent.memory.conversations import Conversations
 from after_sales_agent.graph import build_graph
@@ -144,6 +145,7 @@ async def lifespan(app: FastAPI):
                     await retention.sweep()
                     sweep_task = asyncio.create_task(retention.run_forever())
                     app.state.conversations, app.state.graph = conversations, graph
+                    app.state.review_advisor = ReviewAdvisor()
                     app.state.ticket_adapter = None if runtime else adapter
                     app.state.model_provider, app.state.call_log_sink = adapter.provider, sink
                     app.state.session_store = store
@@ -224,7 +226,9 @@ class StaffRefundPrepare(SessionRequest):
 
 class ReviewAssistanceRequest(BaseModel):
     """仅接收 Java 检查包，无聊天上下文或写入凭据。"""
-    refund_id: str = Field(max_length=36, pattern=r"^(?:RF\d{8}-[A-F0-9]{16}|[0-9a-fA-F-]{36})$")
+    kind: str = Field(default="refund", pattern=r"^(refund|address)$")
+    refresh: bool = False
+    refund_id: str = Field(max_length=36, pattern=r"^(?:[0-9]{1,19}|RF\d{8}-[A-F0-9]{16}|[0-9a-fA-F-]{36})$")
     version: int
     revision: int
     checks: dict
@@ -271,17 +275,7 @@ async def ticket_draft(request: TicketContext):
 async def refund_review_assistance(request: ReviewAssistanceRequest):
     if not internal_token():
         raise HTTPException(404)
-    checks = request.checks
-    gaps = [label for key, label in (
-        ("customer_confirmed", "缺少顾客确认依据"), ("amount_matches", "需核对或重新确认金额"),
-        ("rule_matches", "需按当前规则重新确认"),
-    ) if checks.get(key) is not True]
-    if checks.get("decision_code") != "ELIGIBLE":
-        gaps.append(checks.get("decision_message") or "当前订单或物流条件未通过")
-    return {"provider": "mock", "version": request.version, "revision": request.revision,
-            "fingerprint": checks.get("fingerprint"), "gaps": gaps,
-            "summary": "请核对本次确认和当前业务事实。" if not gaps else "请先核查资料缺口。",
-            "basis": {"rule_version": checks.get("rule_version"), "quote": checks.get("rule")}}
+    return await app.state.review_advisor.suggest(app.state.ticket_adapter, request)
 
 
 @app.get("/internal/portal/ticket-messages")

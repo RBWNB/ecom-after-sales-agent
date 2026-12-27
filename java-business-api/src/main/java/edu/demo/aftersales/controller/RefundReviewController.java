@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import edu.demo.aftersales.config.PortalAccessFilter;
 import edu.demo.aftersales.entity.PortalAccount;
 import edu.demo.aftersales.service.business.RefundReviews;
+import edu.demo.aftersales.service.business.DeliveryAddresses;
+import edu.demo.aftersales.service.business.ReviewQueue;
 import edu.demo.aftersales.service.business.StaffRefundForms;
 import edu.demo.aftersales.service.telemetry.AgentRunLogs;
 import java.util.LinkedHashMap;
@@ -37,6 +39,8 @@ import reactor.core.scheduler.Scheduler;
 @RestController
 @ConditionalOnProperty(name = "after-sales.auth.mode", havingValue = "sa-token")
 public class RefundReviewController {
+    private final ReviewQueue queue;
+    private final DeliveryAddresses addresses;
     private final RefundReviews reviews;
     private final StaffRefundForms forms;
     private final WebClient agent;
@@ -44,7 +48,9 @@ public class RefundReviewController {
     private final AgentRunLogs runs;
 
     public RefundReviewController(RefundReviews reviews, StaffRefundForms forms, WebClient agentWebClient,
-                                  Scheduler jdbcBlockingScheduler, AgentRunLogs runs) {
+                                  Scheduler jdbcBlockingScheduler, AgentRunLogs runs, ReviewQueue queue, DeliveryAddresses addresses) {
+        this.queue = queue;
+        this.addresses = addresses;
         this.reviews = reviews;
         this.forms = forms;
         this.agent = agentWebClient;
@@ -117,51 +123,83 @@ public class RefundReviewController {
         return db(() -> forms.prepare(customer, thread, orderId, id, revision, version, draft.reason(), draft.notes()));
     }
 
-    @GetMapping("/api/staff/refund-reviews")
-    public Mono<List<Map<String, Object>>> queue(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
-                                                 @RequestParam(required = false) String before) {
-        return db(() -> reviews.queue(actor, before));
+    private static final String ROOT = "/api/staff/{domain:refund-reviews|address-requests}";
+    private static final String ITEM = ROOT + "/{id}";
+
+    @GetMapping(ROOT)
+    public Mono<List<Map<String,Object>>> list(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
+            @PathVariable String domain, @RequestParam(required=false) String before,
+            @RequestParam(defaultValue="all") String status) {
+        return db(() -> queue.page(actor,domain.equals("address-requests"),before,status));
     }
 
-    @GetMapping("/api/staff/refund-reviews/{id}")
-    public Mono<Map<String, Object>> detail(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
-                                            @PathVariable String id) {
-        return db(() -> reviews.detail(actor, id));
+    @GetMapping(ROOT + "/summary")
+    public Mono<Map<String,Object>> summary(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
+                                            @PathVariable String domain) {
+        return db(() -> queue.summary(actor,domain.equals("address-requests")));
     }
 
-    @PostMapping("/api/staff/refund-reviews/{id}/claim")
-    public Mono<Map<String, Object>> claim(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
-                                           @PathVariable String id, @RequestBody Operation operation) {
-        return db(() -> reviews.claim(actor, id, operation.version(), operation.request_id()));
+    @GetMapping(ITEM)
+    public Mono<Map<String,Object>> detail(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
+                                            @PathVariable String domain,@PathVariable String id) {
+        return db(() -> domain.equals("address-requests") ? addresses.detail(actor,Long.parseLong(id)) : reviews.detail(actor,id));
     }
 
-    @PostMapping("/api/staff/refund-reviews/{id}/decisions")
-    public Mono<Map<String, Object>> decide(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
-                                            @PathVariable String id, @RequestBody Decision decision) {
+    @GetMapping(ITEM + "/history")
+    public Mono<Object> history(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
+                                @PathVariable String domain,@PathVariable String id) {
+        return detail(actor,domain,id).map(row -> row.get("history"));
+    }
+
+    @PostMapping(ITEM + "/{action:claim|release}")
+    public Mono<Map<String,Object>> assign(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
+            @PathVariable String domain,@PathVariable String id,@PathVariable String action,@RequestBody Operation op) {
         return db(() -> {
+            if (domain.equals("address-requests"))
+                return addresses.change(actor,Long.parseLong(id),op.version(),op.request_id(),action,null,null);
+            return action.equals("claim") ? reviews.claim(actor,id,op.version(),op.request_id())
+                    : reviews.release(actor,id,op.version(),op.request_id());
+        });
+    }
+
+    @PostMapping(ITEM + "/decisions")
+    public Mono<Map<String,Object>> decide(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
+            @PathVariable String domain,@PathVariable String id,@RequestBody Decision decision) {
+        return db(() -> {
+            if (domain.equals("address-requests")) {
+                if (!"approve".equals(decision.action()) && !"reject".equals(decision.action()))
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+                return addresses.change(actor,Long.parseLong(id),decision.version(),decision.request_id(),
+                        decision.action(),decision.opinion(),decision.fingerprint());
+            }
             try {
-                return reviews.decide(actor, id, decision.version(), decision.request_id(),
-                        decision.action(), decision.opinion(), decision.fingerprint());
+                return reviews.decide(actor,id,decision.version(),decision.request_id(),
+                        decision.action(),decision.opinion(),decision.fingerprint());
             } catch (RuntimeException failure) {
-                reviews.recordDecisionFailure(actor, id, failure);
+                reviews.recordDecisionFailure(actor,id,failure);
                 throw failure;
             }
         });
     }
 
-    @PostMapping("/api/staff/refund-reviews/{id}/assistance")
-    public Mono<JsonNode> assistance(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor, @PathVariable String id) {
-        return detail(actor, id).flatMap(review -> {
-            var input = Map.of("refund_id", id, "version", review.get("version"),
-                    "revision", review.get("revision"), "checks", review.get("checks"));
-            return agent.post().uri("/internal/refund-review/assistance").bodyValue(input).retrieve().bodyToMono(JsonNode.class)
-                    .onErrorMap(error -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "辅助建议暂不可用"))
-                    .flatMap(response -> detail(actor, id).map(current -> {
-                        if (!java.util.Objects.equals(current.get("version"), review.get("version"))
-                                || !java.util.Objects.equals(((Map<?, ?>) current.get("checks")).get("fingerprint"),
-                                    ((Map<?, ?>) review.get("checks")).get("fingerprint"))) {
-                            throw new ResponseStatusException(HttpStatus.CONFLICT, "审核依据已变化，请刷新");
-                        }
+    @PostMapping(ITEM + "/assistance")
+    public Mono<JsonNode> assistance(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
+            @PathVariable String domain,@PathVariable String id,@RequestParam(defaultValue="false") boolean refresh) {
+        return detail(actor,domain,id).flatMap(review -> {
+            if (!List.of("PENDING","PENDING_REVIEW","NEEDS_INFO").contains(review.get("status")))
+                return Mono.error(new ResponseStatusException(HttpStatus.CONFLICT));
+            var checks = (Map<?,?>)review.get("checks");
+            var input = Map.of("refund_id",id,"version",review.get("version"),"revision",review.get("revision"),
+                    "checks",checks,"kind",domain.equals("address-requests")?"address":"refund","refresh",refresh);
+            return agent.post().uri("/internal/refund-review/assistance").bodyValue(input).retrieve()
+                    .bodyToMono(JsonNode.class).timeout(java.time.Duration.ofSeconds(10))
+                    .onErrorMap(error -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"辅助建议暂不可用"))
+                    .flatMap(response -> detail(actor,domain,id).map(current -> {
+                        if (!response.path("fingerprint").asText().equals(checks.get("fingerprint"))
+                                || response.path("version").asLong(-1)!=((Number)current.get("version")).longValue()
+                                || response.path("revision").asLong(-1)!=((Number)current.get("revision")).longValue()
+                                || !response.path("fingerprint").asText().equals(((Map<?,?>)current.get("checks")).get("fingerprint")))
+                            throw new ResponseStatusException(HttpStatus.CONFLICT,"审核依据已变化，请刷新");
                         return response;
                     }));
         });

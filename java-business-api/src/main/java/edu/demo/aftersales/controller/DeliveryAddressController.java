@@ -6,7 +6,7 @@ import edu.demo.aftersales.service.business.DeliveryAddresses;
 import edu.demo.aftersales.service.business.SimulatedShipping;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
-import java.util.List;
+
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -47,7 +47,7 @@ public class DeliveryAddressController {
 
     /** 收货点申请绑定到已核验的订单会话。 */
     public record Apply(Integer stop, @Positive Long addressId, @Positive Integer addressRevision, @NotBlank @Size(max=80) String threadId) {}
-    public record Review(@NotNull Boolean approve, @NotNull @Size(max=300) String reason) {}
+
 
     private Mono<Void> verifyThread(PortalAccount actor, String order, String thread) {
         if (thread == null || !thread.matches("[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}"))
@@ -80,15 +80,4 @@ public class DeliveryAddressController {
                 () -> addresses.apply(actor.customerId(),order,input.stop(),input.addressId(),input.addressRevision(),input.threadId())).subscribeOn(scheduler));
     }
 
-    @GetMapping("/api/staff/address-requests")
-    public Mono<List<Map<String,Object>>> queue(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor) {
-        return Mono.fromCallable(() -> addresses.queue(actor.id())).subscribeOn(scheduler);
-    }
-
-    @PostMapping("/api/staff/address-requests/{id}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public Mono<Void> review(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor, @PathVariable long id,
-                             @Valid @RequestBody Review input) {
-        return Mono.<Void>fromRunnable(() -> addresses.review(actor.id(),id,input.approve(),input.reason())).subscribeOn(scheduler);
-    }
 }

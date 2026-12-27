@@ -382,6 +382,7 @@ async function checkReviews(browser, mobile) {
   })
   const click=name=>page.getByRole('button',{name,exact:true}).click()
   await click('退款审核')
+  await click('演示样例')
   await page.locator('.rv-row').nth(1).click()
   await click('领取审核')
   assert.equal(await page.getByRole('button',{name:'要求补证'}).isDisabled(),true)
@@ -393,6 +394,7 @@ async function checkReviews(browser, mobile) {
   await click('同意退款')
   await page.locator('.rv-history').getByText('请补充签收凭证').waitFor()
   await click('改址审核')
+  await click('演示样例')
   await page.locator('.rv-row').first().click()
   await click('领取审核')
   await page.getByLabel('处理备注').fill('已进入派送')
@@ -408,6 +410,7 @@ async function checkReviews(browser, mobile) {
   await click('领取审核')
   await click('同意改址')
   await click('退款审核')
+  await click('演示样例')
   await click('历史 1')
   assert.equal(await page.locator('.rv-row').count(),1)
   assert.equal(await page.locator('.seat-tabs [aria-pressed=true]').count(),1)
@@ -424,6 +427,7 @@ async function checkShopReviews(browser) {
   const base={refund_id:'demo-check',source:'STAFF'}
   await page.route('**/api/staff/refund-reviews**',route=>{
     const path=new URL(route.request().url()).pathname
+    if(path.endsWith('assistance'))return route.fulfill({json:{provider:'mock',version,fingerprint:'test-version',summary:'核验完成',reply:'建议回复'}})
     if(route.request().method()==='POST'){
       posts.push(route.request().postDataJSON())
       if(path.endsWith('decisions'))status='APPROVED'
@@ -434,19 +438,30 @@ async function checkShopReviews(browser) {
     return route.fulfill({json:{...base,status,version,amount:219,order_id:'MC12010462',reason:'未收到货',
       checks:{eligible:true,fingerprint:'test-version'},submissions:[{revision:1,amount:219,confirmation_snapshot:{logistics_status:'STALLED'}}]}})
   })
+  let addressVersion=1
   await page.route('**/api/staff/address-requests**',route=>{
+    const path=new URL(route.request().url()).pathname
+    if(path.endsWith('assistance'))return route.fulfill({json:{provider:'mock',version:addressVersion,fingerprint:'address',summary:'已核对'}})
     if(route.request().method()==='POST'){
       posts.push(route.request().postDataJSON())
-      return route.fulfill({status:204})
+      addressVersion++
+      return route.fulfill({json:{}})
     }
-    return route.fulfill({json:[{id:17,item_name:'阅读台灯',order_id:'MC12010462',previous_stop:100,requested_stop:82}]})
+    const row={id:17,item_name:'阅读台灯',order_id:'MC12010462',previous_stop:100,requested_stop:82,
+      version:addressVersion,status:addressVersion===3?'APPROVED':'PENDING',assigned:addressVersion>1}
+    if(path.endsWith('/17'))return route.fulfill({json:{...row,checks:{eligible:true,fingerprint:'address'},history:[{action:'APPROVE'}]}})
+    return route.fulfill({json:[row]})
   })
   const click=name=>page.getByRole('button',{name,exact:true}).click()
   await click('退款审核')
   await click('领取审核')
   await page.getByText('提交时的依据与资料版本').click()
   await page.locator('.submission-record').getByText('物流停滞').waitFor()
+  await click('填入回复')
+  assert.equal(await page.getByLabel('顾客可见的审核意见').inputValue(),'建议回复')
   await page.getByLabel('顾客可见的审核意见').fill('已核对')
+  await click('刷新预审')
+  assert.equal(await page.getByLabel('顾客可见的审核意见').inputValue(),'已核对')
   await click('通过模拟申请')
   await page.locator('.refund-review-detail h3').filter({hasText:'模拟退款申请审核通过'}).waitFor()
   assert.equal(posts[0].version,1)
@@ -455,9 +470,12 @@ async function checkShopReviews(browser) {
   assert.equal(posts[1].fingerprint,'test-version')
   assert.equal(posts[1].opinion,'已核对')
   await click('改址审核')
+  await click('领取审核')
   await click('同意改址')
-  await page.locator('.rv-history').getByText('审核通过').waitFor()
-  assert.deepEqual(posts[2],{approve:true,reason:''})
+  await page.locator('.rv-history').getByText('通过').waitFor()
+  assert.equal(posts[2].version,1)
+  assert.equal(posts[3].action,'approve')
+  assert.equal(posts[3].fingerprint,'address')
   await page.close()
 }
 

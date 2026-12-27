@@ -55,7 +55,7 @@ def main():
             def start_agent(log):
                 command = [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn", "after_sales_agent.api:app",
                            "--host", "127.0.0.1", "--port", str(agent_port), "--no-access-log"]
-                settings = {**env, **guard, "PYTHONPATH": str(ROOT / "agent/src"), "AGENT_MODEL_PROVIDER": "mock",
+                settings = {**env, **guard, "PYTHONPATH": str(ROOT / "agent/src"), "AGENT_MODEL_PROVIDER": "mock", "UNIFIED_INTENT_ENABLED": "false",
                             "JAVA_BUSINESS_API": java_url, "AGENT_CHECKPOINT_DB": str(run / "portal.sqlite"),
                             "ANONYMIZED_TELEMETRY": "False", "FAQ_CHROMA_PATH": str(run / "chroma"),
                             "AI_CALL_LOG_ENABLED": "false"}
@@ -118,7 +118,7 @@ def main():
                 assert response.status_code == 409
             assert sql("SELECT COUNT(*) FROM user_customer") == "3"
             customer_b = account_b["customer_id"]
-            assert sql("SELECT max(version+0) FROM flyway_schema_history WHERE success") == "31"
+            assert sql("SELECT max(version+0) FROM flyway_schema_history WHERE success") == "32"
             sql(f"""INSERT INTO order_main
                 (order_id, customer_id, item_name, paid_amount, order_status, paid_at, created_at, updated_at)
                 VALUES ('OD20261201002','{customer_b}','验证订单乙',29.90,'WAITING_FOR_DELIVERY',

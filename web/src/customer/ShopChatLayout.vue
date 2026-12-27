@@ -53,6 +53,7 @@ const vReply = {
   beforeUnmount(node) { observer?.unobserve(node) },
 }
 function replyId(line) {
+  if (/^(address-reviewed-|refund-review:)/.test(line.id)) return line.id
   if (line.who==='staff') return line.id
   if (line.who==='assistant' && line.sequence && !line.traceOnly) return 'ai:'+line.sequence
 }

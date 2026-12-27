@@ -1111,3 +1111,36 @@ CREATE TABLE order_destination (
     FOREIGN KEY(order_id) REFERENCES order_main(order_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='模拟配送地址快照，零号为当前地址，其他为改址申请';
 -- @end
+
+-- @migration portal V32__review_workbench.sql
+ALTER TABLE order_address_request ADD review_version BIGINT NOT NULL DEFAULT 1,
+    ADD INDEX idx_address_queue(status,reviewer,id);
+-- 负申请号保存受理前的履约快照，仅回填仍在等待的申请。
+INSERT INTO order_destination(order_id,request_id,recipient,phone,street,detail,lng,lat)
+SELECT d.order_id,-r.id,d.recipient,d.phone,d.street,d.detail,d.lng,d.lat
+FROM order_destination d JOIN order_address_request r USING(order_id)
+WHERE d.request_id=0 AND r.status='PENDING';
+
+CREATE TABLE address_review_history (
+    event_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    request_id BIGINT NOT NULL, revision BIGINT NOT NULL,
+    action VARCHAR(24) NOT NULL, actor_id VARCHAR(80), opinion VARCHAR(300),
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    FOREIGN KEY(request_id) REFERENCES order_address_request(id),
+    UNIQUE KEY uk_address_event(request_id,revision)
+) ENGINE=InnoDB COMMENT='改址申请领取、释放与处理时间线';
+INSERT INTO address_review_history(request_id,revision,action,created_at)
+SELECT id,0,'SUBMIT',created_at FROM order_address_request;
+INSERT INTO address_review_history(request_id,revision,action,actor_id,opinion,created_at)
+SELECT id,1,IF(status='APPROVED','APPROVE','REJECT'),reviewer,reason,reviewed_at
+FROM order_address_request WHERE reviewed_at IS NOT NULL;
+
+CREATE TABLE review_notice (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    order_id VARCHAR(40) NOT NULL, thread_id VARCHAR(80) NOT NULL,
+    event_key VARCHAR(100) NOT NULL UNIQUE, body VARCHAR(600) NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    KEY idx_notice_thread(order_id,thread_id,id)
+) ENGINE=InnoDB COMMENT='顾客会话内的审核结果通知';
+ALTER TABLE customer_message_read MODIFY source_type ENUM('AI','AGENT','REVIEW') NOT NULL;
+-- @end

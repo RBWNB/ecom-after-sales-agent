@@ -56,8 +56,23 @@ def verify_address_book(lin, zhou, admin, client, login, sql):
     login(reviewer,"review-test",pwd)
     queue = "/api/staff/address-requests"
     row = reviewer.get(queue).raise_for_status().json()[0]
-    assert row["new_street"] == first["street"] and "phone" not in row
-    reviewer.post(queue+"/"+str(row["id"]),json={"approve":True,"reason":""}).raise_for_status()
+    assert "new_street" not in row and "phone" not in row
+    item = queue+"/"+str(row["id"])
+    reviewer.post(item+"/claim",json=dict(request_id=str(uuid4()),version=row["version"])).raise_for_status()
+    detail = reviewer.get(item).raise_for_status().json()
+    assert detail["new_street"].startswith(first["street"]) and detail["old_street"].startswith(previous["street"])
+    decision = dict(request_id=str(uuid4()),version=detail["version"],action="approve",
+                    opinion="已核对新收货点",fingerprint=detail["checks"]["fingerprint"])
+    sql("ALTER TABLE review_notice ADD CONSTRAINT test_rollback CHECK (body='blocked')")
+    try:
+        assert reviewer.post(item+"/decisions",json=decision).status_code >= 400
+        assert lin.get(address).json()["street"] == previous["street"]
+        assert len(reviewer.get(item+"/history").json()) == 2
+    finally:
+        sql("ALTER TABLE review_notice DROP CHECK test_rollback")
+    reviewer.post(item+"/decisions",json=decision).raise_for_status()
+    reviewer.post(item+"/decisions",json=decision).raise_for_status()
+    assert sql("SELECT COUNT(*) FROM review_notice") == "1"
     assert lin.get(address).raise_for_status().json()["street"] == first["street"]
 
 
@@ -399,10 +414,13 @@ def main():
                         help="用独立前缀验证商品图和头像的 OSS 读写及清理")
     parser.add_argument("--unified-intent", action="store_true", help="独立库 Mock 文字接待回归")
     parser.add_argument("--inbox", action="store_true", help="独立环境验证店铺未读和已读回执")
+    parser.add_argument("--reviews", action="store_true", help="从 V31 升级审核队列并重启复核")
     parser.add_argument("--assets", action="store_true", help="5173 页面连接隔离个人中心后端")
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--base-port", type=int, default=18260)
     args = parser.parse_args()
+    if args.reviews and any(v for k,v in vars(args).items() if k not in {"reviews","base_port"}):
+        parser.error("审核验收只允许指定 --base-port")
     if args.assets and any(v for k,v in vars(args).items() if k not in {"assets","base_port"}):
         parser.error("个人中心验收只允许指定 --base-port")
     if args.inbox and any(v for k,v in vars(args).items() if k not in {"inbox","base_port"}):
@@ -495,6 +513,40 @@ def main():
                 "MYSQL_USER": target["user"], "MYSQL_PASSWORD": target["password"],
                 "MYSQL_JDBC_URL": f"jdbc:mysql://127.0.0.1:{port}/{database}?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true",
             }
+            if args.reviews:
+                with launch(run/"v31.log", ["java","-jar",str(jar)], {**java_env,"SPRING_FLYWAY_TARGET":"31"},run) as prior:
+                    ready(api+"/api/auth/mode",prior)
+                assert sql("SELECT MAX(version+0) FROM flyway_schema_history")=="31"
+                sql((ROOT/"scripts/fixtures/customer-orders/orders.sql").read_text())
+                sql("""INSERT INTO order_address_request(order_id,previous_stop,requested_stop,created_at)
+                       VALUES('MC12010462',100,100,UTC_TIMESTAMP(6));
+                       INSERT INTO order_destination(order_id,request_id,recipient,phone,street,detail)
+                       VALUES('MC12010462',0,'测试','13800000000','旧街道','一号'),
+                             ('MC12010462',1,'测试','13800000000','新街道','二号');""")
+                with launch(run/"upgrade.log",["java","-jar",str(jar)],java_env,run) as upgraded:
+                    ready(api+"/api/auth/mode",upgraded)
+                    assert sql("SELECT street FROM order_destination WHERE request_id=-1")=="旧街道"
+                    with httpx.Client(base_url=api,headers={"X-After-Sales-Request":"1"},trust_env=False) as actor:
+                        def sign(name,password):
+                            actor.post("/api/auth/login",json=dict(username=name,password=password)).raise_for_status()
+                        sign("admin",admin_password)
+                        pwd = secrets.token_urlsafe(16)
+                        profile = actor.post("/api/admin/accounts",json=dict(username="review-upgrade",display_name="测试",
+                                         role="AGENT",shop_id="muchuan",password=pwd)).raise_for_status().json()
+                        sign("review-upgrade",pwd)
+                        queue = "/api/staff/address-requests"
+                        item = queue+"/1"
+                        actor.post(item+"/claim",json=dict(request_id=str(uuid4()),version=1)).raise_for_status()
+                        basis = actor.get(item).raise_for_status().json()["checks"]["fingerprint"]
+                        sql(f"""INSERT INTO order_address_request(order_id,previous_stop,requested_stop,status,
+                            reviewer,created_at,reviewed_at)
+                            WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<52)
+                            SELECT 'MC12010462',100,82,'REJECTED','{profile["id"]}',UTC_TIMESTAMP(),UTC_TIMESTAMP()
+                            FROM seq""")
+                        first = actor.get(queue,params=dict(status="history")).raise_for_status().json()
+                        second = actor.get(queue,params=dict(status="history",before=first[-1]["id"])).raise_for_status().json()
+                        assert len(first)==50 and len({r["id"] for r in first+second})==52
+                        assert actor.get(queue+"/summary").json()["history"]==52
             if args.inbox:
                 from verify_inbox import seed_v27
                 with launch(run / "v27.log", ["java", "-jar", str(jar)],
@@ -510,7 +562,21 @@ def main():
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "java.log", ["java", "-jar", str(jar)], java_env, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "31"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "32"
+            if args.reviews:
+                with httpx.Client(base_url=api,headers={"X-After-Sales-Request":"1"},trust_env=False) as actor:
+                    sign("review-upgrade",pwd)
+                    assert actor.get(item).raise_for_status().json()["version"]==2
+                    command = dict(request_id=str(uuid4()),version=2,action="approve",fingerprint=basis)
+                    sql("UPDATE order_destination SET detail='变更' WHERE request_id=0")
+                    assert actor.post(item+"/decisions",json=command).status_code==409
+                    sign("admin",admin_password)
+                    actor.patch("/api/admin/accounts/"+profile["id"]+"/shop",json=dict(shop_id="qinghe")).raise_for_status()
+                    assert sql("SELECT GROUP_CONCAT(action ORDER BY event_id) FROM address_review_history WHERE request_id=1")=="SUBMIT,CLAIM,RELEASE"
+                    assert sql("SELECT COUNT(*) FROM order_address_request WHERE reviewer IS NULL AND review_version=3")=="1"
+                    assert sql("SELECT COUNT(*) FROM review_notice")=="0"
+                print("V31 升级、快照回填、重启、旧地址冲突与调店释放通过")
+                return
             if not resume and not args.inbox and not args.assets:
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
@@ -740,16 +806,44 @@ def main():
             assert lin.post(address,json={"stop":91,"threadId":historical}).status_code == 409
             assert not staff[0][0].get(queue).raise_for_status().json()
             review = queue + "/" + str(staff[2][0].get(queue).raise_for_status().json()[0]["id"])
-            approval = {"approve":True,"reason":""}
-            assert staff[0][0].post(review,json=approval).status_code == 404
             reviewer = staff[2][0]
-            assert reviewer.post(review,json={"approve":False,"reason":""}).status_code == 400
+            assert reviewer.post(review,json={"approve":True,"reason":""}).status_code == 405
+            assert reviewer.get(review).status_code == 404
+            claim = dict(version=1,request_id=str(uuid4()))
+            assert staff[0][0].post(review+"/claim",json=claim).status_code == 404
+            pwd = secrets.token_urlsafe(16)
+            admin.post("/api/admin/accounts",json=dict(username="review-two",display_name="测试坐席",
+                       role="AGENT",shop_id="muchuan",password=pwd)).raise_for_status()
+            peer = client()
+            login(peer,"review-two",pwd)
+            with ThreadPoolExecutor(2) as pool:
+                outcomes = list(pool.map(lambda c:c.post(review+"/claim",json=claim).status_code,[reviewer,peer]))
+            assert sorted(outcomes) == [200,409], outcomes
+            winner, loser = (reviewer,peer) if outcomes[0]==200 else (peer,reviewer)
+            assert loser.get(review).status_code == 404
+            winner.post(review+"/claim",json=claim).raise_for_status()
+            winner.post(review+"/release",json=dict(version=2,request_id=str(uuid4()))).raise_for_status()
+            reviewer.post(review+"/claim",json=dict(version=3,request_id=str(uuid4()))).raise_for_status()
+            advice = reviewer.post(review+"/assistance",json={}).raise_for_status().json()
+            assert advice["provider"] == "mock" and advice["version"] == 4
+            decision = dict(version=4,request_id=str(uuid4()),action="approve",fingerprint=advice["fingerprint"])
+            assert reviewer.post(review+"/decisions",json={**decision,"action":"reject"}).status_code == 400
             sql("UPDATE order_logistics SET logistics_status='OUT_FOR_DELIVERY' WHERE order_id='MC12010462'")
-            assert reviewer.post(review,json=approval).status_code == 409
-            assert reviewer.post(review,json={"approve":False,"reason":"包裹已进入派送阶段"}).status_code == 204
+            assert reviewer.post(review+"/decisions",json=decision).status_code == 409
+            rejection = {**decision,"action":"reject","opinion":"包裹已进入派送阶段"}
+            reviewer.post(review+"/decisions",json=rejection).raise_for_status()
+            reviewer.post(review+"/decisions",json=rejection).raise_for_status()
+            assert reviewer.get(queue+"/summary").json()["history"] == 1
+            assert len(reviewer.get(review+"/history").json()) == 5
             assert lin.get(address).json()["stop"] == 100
+            assert sql("SELECT COUNT(*) FROM review_notice") == "1"
+            inbox = lin.get("/api/customer/inbox").raise_for_status().json()
+            shop = next(x for x in inbox["items"] if x["shop_id"]=="muchuan")
+            pos = next(x for x in shop["read_snapshot"] if x["source_type"]=="REVIEW")
+            lin.post("/api/customer/inbox/read",json=dict(shop_id="muchuan",read_snapshot=[pos])).raise_for_status()
+            assert sql("SELECT COUNT(*) FROM customer_message_read WHERE source_type='REVIEW'")=="1"
             sql("UPDATE order_logistics SET logistics_status='IN_TRANSIT' WHERE order_id='MC12010462'")
-            assert reviewer.post(review,json=approval).status_code == 409
+            assert reviewer.post(review+"/decisions",json=decision).status_code == 409
             subprocess.run([*browser_command,"address"],check=True,cwd=run,
                            env={**browser_env,"STORE_STAFF_PASSWORD":passwords["muchuan-one"]})
             assert lin.get(address).json()["stop"] == 82
@@ -839,6 +933,8 @@ def main():
                 subprocess.run([*browser_command,"refund"],check=True,cwd=run,
                                env={**browser_env,"STORE_PASSWORD":passwords["buyer-zhou"],"STORE_STAFF_PASSWORD":passwords["muchuan-one"]})
                 assert sql("SELECT COUNT(*) FROM refund_application WHERE order_id='MC12010999'") == "2"
+                assert sql("SELECT COUNT(*) FROM review_notice WHERE order_id='MC12010999'") == "3"
+                assert sql("SELECT COUNT(*) FROM review_notice WHERE order_id='MC12010462'") == "2"
                 assert sql("SELECT COUNT(*) FROM refund_application WHERE order_id='MC12010999' AND refund_id REGEXP '^RF[0-9]{8}-[0-9A-F]{16}$'") == "2"
             if args.attachments:
                 env = {**browser_env,"STORE_ZHOU_PASSWORD":passwords["buyer-zhou"],
@@ -867,7 +963,7 @@ def main():
                 print("两端照片、跨店隔离、重试与清理验收通过。",flush=True)
             if not any(live_modes) and not args.attachments:
                 verify_cart(lin, zhou, qinghe, sql, browser_command, browser_env, run)
-            print("V31、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            print("V32、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve and not args.live_shop_rag:
                 # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
                 sql("""SET @demo_order=concat('O',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16)));

@@ -8,7 +8,11 @@ export async function refundRequest(path, body, order) {
     body: JSON.stringify(body),
   })
   const result = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(result.message || `退款请求未完成（${response.status}）`)
+  if (!response.ok) {
+    const error = new Error(result.message || `请求未完成（${response.status}）`)
+    error.status = response.status
+    throw error
+  }
   return result
 }
 

@@ -4,6 +4,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.Objects;
+import edu.demo.aftersales.entity.PortalAccount;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,7 +32,14 @@ public class DeliveryAddresses {
         return route != null && ROUTES.contains(route) && STOPS.contains(stop);
     }
 
-    public DeliveryAddresses(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    private final RefundReviews reviews;
+    private final OperationReceipts receipts;
+
+    public DeliveryAddresses(JdbcTemplate jdbc, RefundReviews reviews, OperationReceipts receipts) {
+        this.jdbc = jdbc;
+        this.reviews = reviews;
+        this.receipts = receipts;
+    }
 
     private Map<String,Object> order(String id, String owner, boolean lock) {
         String query = """
@@ -117,6 +127,12 @@ public class DeliveryAddresses {
                     VALUES(?,100,100,?,UTC_TIMESTAMP(6))
                     """,id,thread);
             long request = jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
+            jdbc.update("""
+                    INSERT INTO order_destination(order_id,request_id,recipient,phone,street,detail,lng,lat)
+                    SELECT order_id,?,recipient,phone,street,detail,lng,lat FROM order_destination
+                    WHERE order_id=? AND request_id=0
+                    """,-request,id);
+            event(request,0,"SUBMIT",null,null);
             AddressBook.snapshot(jdbc,owner,id,request,addressId,revision);
             if (jdbc.queryForObject("""
                     SELECT COUNT(*) FROM order_destination a JOIN order_destination b USING(order_id)
@@ -133,47 +149,113 @@ public class DeliveryAddresses {
                 insert into order_address_request(order_id,previous_stop,requested_stop,thread_id,created_at)
                 values(?,?,?,?,utc_timestamp(6))
                 """,id,row.get("delivery_stop"),stop,thread);
+        event(jdbc.queryForObject("SELECT LAST_INSERT_ID()",Long.class),0,"SUBMIT",null,null);
     }
 
-    public List<Map<String,Object>> queue(String actor) {
+    private void event(long request,long version,String action,String actor,String note) {
+        jdbc.update("INSERT INTO address_review_history(request_id,revision,action,actor_id,opinion) VALUES(?,?,?,?,?)",
+                request,version,action,actor,note);
+    }
+
+    private Map<String,Object> application(String actor,long request,boolean lock) {
         return jdbc.queryForList("""
-                select r.id,r.order_id,r.previous_stop,r.requested_stop,d.item_name,
-                    (SELECT street FROM order_destination WHERE order_id=r.order_id AND request_id=0) AS old_street,
-                    (SELECT street FROM order_destination WHERE order_id=r.order_id AND request_id=r.id) AS new_street
-                from order_address_request r
-                join order_main d using(order_id)
-                join user_account a on a.shop_id=d.shop_id and a.enabled
-                where a.account_id=? and r.status='PENDING' order by r.id
-                """,actor);
+                SELECT r.id,r.order_id,r.status,r.reviewer,r.review_version version,r.review_version revision,
+                       r.previous_stop,r.requested_stop,r.created_at,r.thread_id,d.customer_id,d.item_name,
+                       CONCAT(p.street,' ',p.detail) old_street,CONCAT(n.street,' ',n.detail) new_street,
+                       n.street IS NOT NULL custom,
+                       IF(n.street IS NULL,s.street IS NULL AND r.previous_stop=d.delivery_stop,
+                           p.street IS NOT NULL AND BINARY s.street=BINARY p.street AND BINARY s.detail=BINARY p.detail
+                           AND s.phone=p.phone AND BINARY s.recipient=BINARY p.recipient
+                           AND s.lng <=> p.lng AND s.lat <=> p.lat) unchanged,
+                       SHA2(JSON_ARRAY(n.recipient,n.phone,n.street,n.detail,n.lat,n.lng,r.requested_stop),256) target_hash
+                FROM order_address_request r JOIN order_main d USING(order_id)
+                JOIN user_account a ON a.shop_id=d.shop_id AND a.enabled AND a.account_id=?
+                LEFT JOIN order_destination p ON p.order_id=r.order_id AND p.request_id=-r.id
+                LEFT JOIN order_destination n ON n.order_id=r.order_id AND n.request_id=r.id
+                LEFT JOIN order_destination s ON s.order_id=r.order_id AND s.request_id=0
+                WHERE r.id=?
+                """ + (lock?" FOR UPDATE":""),actor,request).stream().findFirst()
+                .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    private Map<String,Object> checks(Map<String,Object> request,Map<String,Object> order) {
+        var facts = new LinkedHashMap<String,Object>();
+        for (String key : List.of("order_status","logistics_status","last_event_at")) facts.put(key,order.get(key));
+        boolean allowed = eligible(order.get("order_id").toString(),order)
+                && request.get("unchanged") instanceof Number match && match.intValue()==1 && "PENDING".equals(request.get("status"));
+        facts.put("eligible",allowed);
+        facts.put("decision_message",allowed?"可继续核对收货点，改派费用需人工确认":"申请已结束或当前配送状态、地址不允许改址");
+        facts.put("rule","仅限未进入派送且原收货点未变更的有效订单");
+        facts.put("rule_version","address-v1");
+        facts.put("fingerprint",reviews.hash(List.of(request.get("id"),request.get("version"),request.get("target_hash"),facts)));
+        return facts;
+    }
+
+    @Transactional(readOnly=true)
+    public Map<String,Object> detail(PortalAccount actor,long request) {
+        var row = application(actor.id(),request,false);
+        if (!actor.id().equals(row.get("reviewer"))) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        row.put("checks",checks(row,order(row.get("order_id").toString(),null,false)));
+        for (String key : List.of("customer_id","thread_id","target_hash","unchanged")) row.remove(key);
+        row.put("history",jdbc.queryForList("""
+                SELECT revision,action,actor_id,opinion,created_at FROM address_review_history
+                WHERE request_id=? ORDER BY event_id
+                """,request));
+        return row;
     }
 
     @Transactional
-    public void review(String actor, long request, boolean approve, String reason) {
-        var requests = jdbc.queryForList("""
-                select r.order_id from order_address_request r join order_main d using(order_id)
-                join user_account a on a.shop_id=d.shop_id and a.enabled
-                where a.account_id=? and r.id=? for update
-                """,String.class,actor,request);
-        if (requests.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        String id = requests.getFirst();
-        var row = order(id,null,true);
-        if (approve && !eligible(id,row)) throw new ResponseStatusException(HttpStatus.CONFLICT);
-        if (!approve && reason.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        if (jdbc.update("""
-                update order_address_request set status=?,reviewer=?,reason=?,reviewed_at=utc_timestamp(6)
-                where id=? and status='PENDING'
-                """,approve?"APPROVED":"REJECTED",actor,reason.strip(),request)!=1)
+    public Map<String,Object> change(PortalAccount actor,long request,long version,UUID operation,
+                                     String action,String opinion,String fingerprint) {
+        if (!Set.of("claim","release","approve","reject").contains(action))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        reviews.lockEnabledAgent(actor);
+        String key = RefundReviews.operationKey(actor,operation);
+        String note = Objects.toString(opinion,"").strip();
+        if (note.length()>300 || ("reject".equals(action) && note.isBlank()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        String id = application(actor.id(),request,false).get("order_id").toString();
+        // 与发货、退款和顾客申请共用订单锁，然后重读申请，避免旧快照覆盖新的履约地址。
+        var order = order(id,null,true);
+        var row = application(actor.id(),request,true);
+        String customer = row.get("customer_id").toString();
+        String hash = reviews.hash(List.of(request,version,action,note,Objects.toString(fingerprint,"")));
+        var prior = receipts.find(customer,"ADDRESS_REVIEW",key,hash);
+        if (prior!=null) return prior;
+        RefundReviews.requireVersion(row,version);
+        boolean claim = action.equals("claim");
+        if (!"PENDING".equals(row.get("status")) || (claim ? row.get("reviewer")!=null : !actor.id().equals(row.get("reviewer"))))
             throw new ResponseStatusException(HttpStatus.CONFLICT);
-        if (approve && row.get("street") != null) {
-            int changed = jdbc.update("""
-                    UPDATE order_destination d JOIN order_destination n ON n.order_id=d.order_id
-                    SET d.recipient=n.recipient,d.phone=n.phone,d.street=n.street,d.detail=n.detail,d.lng=n.lng,d.lat=n.lat
-                    WHERE d.order_id=? AND d.request_id=0 AND n.request_id=?
-                    """,id,request);
-            if (changed!=1) throw new ResponseStatusException(HttpStatus.CONFLICT);
-        } else if (approve) jdbc.update("""
-                update order_main d join order_address_request r on r.order_id=d.order_id
-                set d.delivery_stop=r.requested_stop where r.id=?
-                """,request);
+        String status = "PENDING";
+        if (claim || action.equals("release")) {
+            jdbc.update("UPDATE order_address_request SET reviewer=?,review_version=review_version+1 WHERE id=?",
+                    claim?actor.id():null,request);
+        } else {
+            boolean approve = action.equals("approve");
+            var facts = checks(row,order);
+            if (approve && (!Boolean.TRUE.equals(facts.get("eligible")) || !facts.get("fingerprint").equals(fingerprint)))
+                throw new ResponseStatusException(HttpStatus.CONFLICT,"配送依据已变化");
+            if (approve && order.get("street")!=null) {
+                if (jdbc.update("""
+                        UPDATE order_destination d JOIN order_destination n ON n.order_id=d.order_id
+                        SET d.recipient=n.recipient,d.phone=n.phone,d.street=n.street,d.detail=n.detail,d.lng=n.lng,d.lat=n.lat
+                        WHERE d.order_id=? AND d.request_id=0 AND n.request_id=?
+                        """,id,request)!=1) throw new ResponseStatusException(HttpStatus.CONFLICT);
+            } else if (approve) {
+                jdbc.update("UPDATE order_main SET delivery_stop=? WHERE order_id=?",row.get("requested_stop"),id);
+            }
+            status = approve?"APPROVED":"REJECTED";
+            jdbc.update("""
+                    UPDATE order_address_request SET status=?,reason=?,reviewed_at=UTC_TIMESTAMP(6),
+                    review_version=review_version+1 WHERE id=?
+                    """,status,note,request);
+            reviews.notice(id,row.get("thread_id"),"address-reviewed-"+request,(approve?"改址申请已通过。":"改址申请已驳回。")+note);
+        }
+        String event = action.toUpperCase(java.util.Locale.ROOT);
+        event(request,version+1,event,actor.id(),note);
+        reviews.audit(customer,(String)row.get("thread_id"),actor.id(),"ADDRESS_"+event,"ADDRESS_REQUEST",String.valueOf(request),key);
+        var result = Map.<String,Object>of("id",request,"version",version+1,"status",status);
+        receipts.save(customer,"ADDRESS_REVIEW",key,hash,result);
+        return result;
     }
 }

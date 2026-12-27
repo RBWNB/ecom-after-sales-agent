@@ -180,7 +180,7 @@ const lines = computed(() => {
     events.push({id:'address-applied-' + entry.id,who:'system',timestamp:entry.created_at,
       text:'已申请改送至' + place + '，等待本店审核。'})
     if (entry.reviewed_at) events.push({id:'address-reviewed-' + entry.id,who:'system',timestamp:entry.reviewed_at,
-      text:entry.status === 'APPROVED' ? '改址已通过，收货点已更新为' + place + '。' : '改址未通过 · ' + entry.reason})
+      text:entry.status === 'APPROVED' ? '改址已通过，收货点已更新为' + place + '。' + (entry.reason || '') : '改址未通过 · ' + entry.reason})
   }
   // 保持已有消息的服务端顺序，只按时间插入物流事件和通知。
   for (const event of events.sort((a,b) => attachmentTime(b.timestamp)-attachmentTime(a.timestamp))) {

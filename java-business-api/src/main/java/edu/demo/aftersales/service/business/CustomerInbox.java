@@ -87,6 +87,18 @@ public class CustomerInbox {
                     rs.getString(7), "handoff:" + rs.getString(5)));
         }, customer);
 
+        jdbc.query("""
+                SELECT n.* FROM review_notice n JOIN order_main o USING(order_id)
+                WHERE o.customer_id=? AND n.id=(SELECT MAX(m.id) FROM review_notice m
+                    WHERE m.order_id=n.order_id AND m.thread_id=n.thread_id)
+                """, rs -> {
+            Conversation thread = threads.get(rs.getString("thread_id"));
+            if (thread == null || !thread.order_id.equals(rs.getString("order_id"))) return;
+            Source source = new Source("REVIEW",thread.thread_id);
+            replies.put(source,new Reply(orders.get(thread.order_id),thread,source,rs.getLong("id"),
+                    rs.getTimestamp("created_at").toInstant(),rs.getString("body"),rs.getString("event_key")));
+        },customer);
+
         if (receipt != null) acknowledge(customer, replies, receipt);
         Map<Source, Long> read = new HashMap<>();
         jdbc.query("SELECT source_type,source_id,read_sequence FROM customer_message_read WHERE customer_id=?",

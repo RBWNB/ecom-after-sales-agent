@@ -2,7 +2,7 @@ import React, {useState, useEffect, useRef} from 'react'
 import {createRoot} from 'react-dom/client'
 import {reviewStatus} from '../../refundReviewTransport.js'
 import {sample, actions, advice, transition} from './samples.js'
-import {shopQueue, detail, writeShop, suggest, snapshotRows, dateLabel, orderLabels, logisticsLabels} from './shop.js'
+import {summary, shopQueue, detail, writeShop, suggest, snapshotRows, dateLabel, orderLabels, logisticsLabels} from './shop.js'
 import lamp from '../../../prototype/customer/photos/lamp.jpg'
 import earbuds from '../../../prototype/customer/photos/earbuds.jpg'
 import keyboard from '../../../prototype/customer/photos/keyboard.jpg'
@@ -28,7 +28,7 @@ function Friend() {
   return <span className="rv-friend" aria-hidden="true"><i/></span>
 }
 function Status({row}) {
-  return <span className={'rv-badge '+row.state}>{!row.demo && row.kind==='address' && !done(row)?'待审核':labels[row.state]}</span>
+  return <span className={'rv-badge '+row.state}>{labels[row.state]}</span>
 }
 function waitTime(row,now) {
   if (!row.created || done(row)) return ''
@@ -37,7 +37,7 @@ function waitTime(row,now) {
 }
 function QueueCard({row,selected,open,now,disabled}) {
   const wait=waitTime(row,now)
-  const action=!row.demo && row.kind==='review' ? row.assigned?'查看审核':'领取审核':undefined
+  const action=!row.demo ? row.assigned?'查看审核':'领取审核':undefined
   return <li><button className="rv-row" aria-label={action} aria-description={action?row.id:undefined} aria-current={selected?'true':undefined} disabled={disabled} onClick={open}>
     <span className="rv-line">
       {row.name && <span className={'rv-avatar '+row.photo}>{row.name.slice(-1)}</span>}
@@ -47,12 +47,15 @@ function QueueCard({row,selected,open,now,disabled}) {
     <span className="tw:flex tw:items-center tw:gap-2">
       {row.photo && <img className="rv-thumb" src={photos[row.photo]} alt=""/>}
       <span className="tw:min-w-0">
-        {row.demo && <b className="tw:block tw:truncate">{row.item}</b>}
+        {row.item && <b className="tw:block tw:truncate">{row.item}</b>}
         <small>{row.order || row.id}</small>
+        {!row.demo && row.kind==='review' && row.order && <small className="tw:block tw:truncate">{row.id}</small>}
+        {!row.demo && row.kind==='review' && <small>{reviewStatus(row.status)} · {source[row.source]}</small>}
       </span>
     </span>
     {row.kind==='address' ? <span className="rv-route">{row.from.split(' · ').at(-1)} → {row.to.split(' · ').at(-1)}</span>
       : row.amount && <span className="rv-line"><span className="tw:truncate">{row.reason}</span><b className="rv-money">¥{row.amount}</b></span>}
+    {!row.demo && row.rule_tag && !done(row) && <span className="rv-tag">{row.rule_tag}</span>}
     {row.demo && <span className={'rv-tag '+(advice(row).warn?'warn':'')}>{advice(row).tag}</span>}
     <span className="rv-line rv-sub">
       {wait && <><Icon name="clock"/>{wait}</>}
@@ -82,27 +85,30 @@ function Proof({row}) {
     </> : <small>暂未提供</small>}
   </div>
 }
-function Facts({row,assistance,runAssist,busy}) {
+function Facts({row,assistance,runAssist,busy,apply}) {
   const c=row.checks
   if (!c) return null
   return <>
     <div className="rv-ai">
-      <div className="rv-line"><Friend/><strong>小应核验</strong><button disabled={busy} onClick={runAssist}>生成辅助建议</button></div>
+      <div className="rv-line"><Friend/><strong>小应核验</strong>{!done(row) && <button disabled={busy || assistance?.loading} onClick={runAssist}>刷新预审</button>}</div>
       <p>{c.decision_message}</p>
       <p>{orderLabels[c.order_status] || c.order_status} · {logisticsLabels[c.logistics_status] || c.logistics_status} · {dateLabel(c.last_event_at)}</p>
       <p>{c.rule}（{c.rule_version}）</p>
-      <p>{c.customer_confirmed?'顾客已确认':'缺少确认依据'}，金额{c.amount_matches?'一致':'待核对'}，规则{c.rule_matches?'一致':'待核对'}</p>
+      {row.kind==='review' && <p>{c.customer_confirmed?'顾客已确认':'缺少确认依据'}，金额{c.amount_matches?'一致':'待核对'}，规则{c.rule_matches?'一致':'待核对'}</p>}
       {row.tickets?.length>0 && <p>关联工单 {row.tickets.join('、')}</p>}
-      {assistance && <div><strong>模拟辅助建议</strong><p>{assistance.summary}</p>{assistance.gaps?.map((gap,i)=><p key={i}>{gap}</p>)}
-        {assistance.basis?.quote && <p>{assistance.basis.rule_version} · {assistance.basis.quote}</p>}</div>}
+      {assistance?.loading && <p>小应正在核对…</p>}
+      {assistance?.summary && <div><strong>{({mock:'模拟辅助建议',rules:'规则提示'})[assistance.provider] || '小应预审 · 仅供参考'}</strong>
+        <p>{assistance.risk}</p><p>{assistance.summary}</p>{assistance.gaps?.map((gap,i)=><p key={i}>{gap}</p>)}
+        {assistance.reply && <p>{assistance.reply} {apply && <button onClick={()=>apply(assistance.reply)}>填入回复</button>}</p>}
+        {assistance.basis?.quote && assistance.basis.quote!==c.rule && <p>{assistance.basis.rule_version} · {assistance.basis.quote}</p>}</div>}
     </div>
-    <details><summary>提交时的依据与资料版本</summary>
+    {row.submissions && <details><summary>提交时的依据与资料版本</summary>
       {row.submissions?.map(s=><div key={s.revision} className="submission-record">
         <b>资料版本 {s.revision} · ¥{Number(s.amount).toFixed(2)}</b>
         <p>{s.reason} {s.notes}</p>
         {snapshotRows(s.confirmation_snapshot).map(([key,value])=><div className="rv-line" key={key}>{key}<span>{value}</span></div>)}
       </div>)}
-    </details>
+    </details>}
   </>
 }
 function ReviewDetail({row,act,busy,back,refresh,assistance,runAssist}) {
@@ -119,13 +125,13 @@ function ReviewDetail({row,act,busy,back,refresh,assistance,runAssist}) {
       <button className="rv-back" onClick={back}><Icon name="back"/>队列</button>
       <h3>{realRefund?reviewStatus(row.status):refund?'退款申请详情':'改址申请详情'}</h3>
       <Status row={row}/>
-      {realRefund && row.assigned && <button onClick={refresh} disabled={busy}>刷新核验</button>}
+      {!row.demo && row.assigned && <button onClick={refresh} disabled={busy}>刷新核验</button>}
     </header>
     <div className="rv-body">
       <div className="rv-item rv-line">
         {row.photo && <img src={photos[row.photo]} alt={row.item}/>}
         <div><strong>{row.item || row.order || '退款申请'}</strong>
-          {row.variant && <small>{row.variant} × 1</small>}<small>{row.name && row.name+' · '}{row.item?'订单 '+row.order:row.id}</small>
+          {row.variant && <small>{row.variant}{row.demo && ' × 1'}</small>}<small>{row.name && row.name+' · '}{row.item?'订单 '+row.order:row.id}</small>
         </div>
         {row.amount!=null && <div className="rv-price"><small>退款金额</small><b>¥{Number(row.amount).toFixed(2)}</b></div>}
       </div>
@@ -144,20 +150,21 @@ function ReviewDetail({row,act,busy,back,refresh,assistance,runAssist}) {
         <p>{tip.text}</p>
         <div className="rv-checks"><Icon name="check"/>订单核对 <Icon name="check"/>{row.shipping}<Icon name="check"/>模拟知识库</div>
       </div>}
-      {realRefund && <Facts {...{row,assistance,runAssist,busy}}/>}
+      {!row.demo && <Facts {...{row,assistance,runAssist,busy}} apply={!note && !done(row)?setNote:null}/>}
       {needsClaim && <button className="rv-primary" disabled={busy} onClick={()=>send('claim')}>领取审核</button>}
       {!needsClaim && !done(row) && <>
-        <label className="rv-notes">{realRefund?'顾客可见的审核意见':'处理备注'}
-          <textarea value={note} maxLength={refund?500:300} rows="2" onChange={e=>setNote(e.target.value)}
+        <label className="rv-notes">{!row.demo?'顾客可见的审核意见':'处理备注'}
+          <textarea disabled={busy} value={note} maxLength={refund?500:300} rows="2" onChange={e=>setNote(e.target.value)}
             placeholder={realRefund?'请填写审核依据，顾客可见':'驳回或要求补证时，请说明原因'}/>
         </label>
         <div className="rv-actions">
           {row.state==='info' ? row.demo && <button className="rv-primary" disabled={busy} onClick={()=>send('supplement')}>模拟顾客补证</button> :
             <>
-              <button className="rv-primary" disabled={busy || needsNote || (realRefund && !row.checks?.eligible)} onClick={()=>send('approve')}>
+              <button className="rv-primary" disabled={busy || needsNote || (!row.demo && !row.checks?.eligible)} onClick={()=>send('approve')}>
                 <Icon name="check"/>{refund?realRefund?'通过模拟申请':'同意退款':'同意改址'}</button>
               {refund && <button disabled={busy || !note.trim()} onClick={()=>send('request_info')}>{row.demo?'要求补证':'退回补充'}</button>}
             </>}
+          {!row.demo && <button disabled={busy} onClick={()=>send('release')}>释放领取</button>}
           {rejecting && <button onClick={()=>setRejecting(false)}>取消</button>}
           <button className="rv-danger" disabled={busy || !note.trim()} onClick={()=>!refund && !row.demo && !rejecting?setRejecting(true):send('reject')}>{rejecting?'确认驳回':realRefund?'驳回申请':'驳回'}</button>
         </div>
@@ -185,6 +192,10 @@ function Desk({kind,store,preview}) {
   const [toast,setToast]=useState('')
   const [empty,setEmpty]=useState(false)
   const [more,setMore]=useState(false)
+  const [cursor,setCursor]=useState(null)
+  const [counts,setCounts]=useState({})
+  const [refreshKey,retryAssist]=useState(0)
+  const forceAssist=useRef(false)
   const [assistance,setAssistance]=useState(null)
   const [now,setNow]=useState(Date.now)
   const timer=useRef()
@@ -204,6 +215,10 @@ function Desk({kind,store,preview}) {
     } finally {setBusy(false);locked.current=false}
   }
   function changeFilter(value) {
+    if (!demo) return run(()=>load(value))
+    reset(value)
+  }
+  function reset(value) {
     setFilter(value)
     select(null)
     showDetail(false)
@@ -215,32 +230,32 @@ function Desk({kind,store,preview}) {
     setEmpty(false)
     setMore(false)
     setError('')
-    changeFilter('open')
+    reset('open')
   }
-  async function load(initial=false,before=null) {
-    const list=await shopQueue(kind,before)
-    if(initial && !list.length && !store.archive.length && !store.shopOnly) return showSamples()
-    setMore(refund && list.length===50)
+  async function load(value=filter,before=null,selected=null) {
+    const [list,stats]=await Promise.all([shopQueue(kind,before,value),summary(kind)])
+    setCounts(stats)
+    window.dispatchEvent(new CustomEvent('review-summary',{detail:{kind,stats}}))
+    setMore(list.length===50)
+    setCursor(list.at(-1)?.id)
     setDemo(false)
     setEmpty(false)
-    setRows(before?[...rows,...list]:[...list,...store.archive])
-    if (!before) changeFilter('open')
+    const merged=before?[...rows,...list.filter(item=>!rows.some(row=>row.id===item.id))]:list
+    if(selected && !merged.some(row=>row.id===selected.id)) merged.unshift(selected)
+    setRows(merged.map(row=>row.id===selected?.id?{...row,...selected}:row))
+    if (!before) {
+      reset(value)
+      if(selected) {select(selected.id);showDetail(true)}
+    }
   }
   useEffect(()=>{
-    if (!preview) run(()=>load(true))
+    if (!preview) run(()=>load())
     const tick=setInterval(()=>setNow(Date.now()),30000)
     return ()=>{clearInterval(timer.current);clearInterval(tick)}
   },[])
   function refresh() {
     run(async()=>{
       if (demo) {
-        if (!preview && !store.shopOnly) {
-          const incoming=await shopQueue(kind)
-          if (incoming.length) {
-            notify('本店已有申请，请切换到本店队列查看')
-            return
-          }
-        }
         setRows(store.samples)
         setNow(Date.now())
       } else await load()
@@ -255,22 +270,22 @@ function Desk({kind,store,preview}) {
   }
   const visible=groups[filter]
   const current=visible.find(r=>r.id===id) || visible[0]
-  const ready=current && (demo || !refund || current.checks)
+  const ready=current && (demo || current.checks)
   async function inspect(key) {
-    const updated=await detail(key)
+    const updated=await detail(kind,key)
     setRows(old=>old.map(r=>r.id===key?{...r,...updated}:r))
     setAssistance(null)
     return updated
   }
   function open(row) {
     run(async()=>{
-      if (!demo && refund) {
+      if (!demo) {
         if (!row.assigned) {
           await writeShop(row,'claim','',store.retry)
           notify('已领取审核')
         }
         const updated=await inspect(row.id)
-        setFilter(done(updated)?'history':'open')
+        if(!row.assigned) await load('open',null,updated)
       }
       select(row.id)
       showDetail(true)
@@ -285,12 +300,13 @@ function Desk({kind,store,preview}) {
         setRows(store.samples)
       } else {
         await writeShop(current,action,note,store.retry)
-        if(refund) next=await inspect(current.id)
-        else {
-          next={...current,state:action==='approve'?'approved':'rejected',history:[{at:Date.now(),text:actions[action],note}]}
-          store.archive.unshift(next)
-          setRows(old=>old.map(r=>r.id===next.id?next:r))
+        if(action==='release') {
+          await load('open')
+          notify('已释放领取')
+          return
         }
+        next=await detail(kind,current.id)
+        await load(done(next)?'history':'open',null,next)
       }
       select(next.id)
       setFilter(done(next)?'history':'open')
@@ -303,54 +319,69 @@ function Desk({kind,store,preview}) {
     showSamples()
     notify('已新增模拟申请')
   }
-  const metrics=!demo&&!refund?['waiting','approved','rejected']:['waiting','active','history']
+  useEffect(()=>{
+    let cancelled=false
+    if(!demo && current?.checks && !done(current)) {
+      setAssistance({loading:true})
+      const force=forceAssist.current
+      forceAssist.current=false
+      suggest(current,force).then(result=>{
+        if(!cancelled && result.fingerprint===current.checks.fingerprint && result.version===current.version)
+          setAssistance(result)
+        else if(!cancelled) setAssistance({provider:'rules',summary:'依据已变化，请刷新核验。'})
+      }).catch(()=>{if(!cancelled)setAssistance({provider:'rules',summary:'预审暂不可用，请按上方核验结果人工处理。'})})
+    } else setAssistance(null)
+    return ()=>{cancelled=true}
+  },[demo,current?.id,current?.checks,refreshKey])
+  const total=key=>demo?groups[key].length:counts[key==='open'?'open_count':key]??groups[key].length
+  const metrics=['waiting','active','history']
   const tabs=[['open','待办'],...(refund?[['info','待补证']]:[]),['history','历史']]
-  const name=key=>key==='history'?'已处理':key==='waiting'&&!demo&&!refund?'待审核':labels[key]
+  const name=key=>key==='history'?'已处理':labels[key]
   return <section className="rv" aria-label={title+'审核'} aria-busy={busy}>
     <header className="rv-top">
       <div><h1>{title}审核{demo && <small>独立演示</small>}</h1>
         <p>{refund?'核对退款依据与顾客凭证，记录处理意见。':'对比收货点与配送进度，确认能否改址。'}</p>
       </div>
       <div className="rv-tools">
-        {!preview && <button disabled={busy} onClick={()=>{store.shopOnly=demo;demo?run(()=>load()):showSamples()}}>{demo?'本店队列':'演示样例'}</button>}
+        {!preview && <button disabled={busy} onClick={()=>{demo?run(()=>load('open')):showSamples()}}>{demo?'本店队列':'演示样例'}</button>}
         {demo && <button onClick={()=>{setEmpty(!empty);changeFilter('open')}}>{empty?'恢复队列':'预览空态'}</button>}
         <button onClick={refresh} disabled={busy}><Icon name="refresh"/>刷新队列</button>
       </div>
     </header>
     <div className="rv-metrics">
       {metrics.map((key,i)=><button key={key} disabled={busy} aria-pressed={filter===key} onClick={()=>changeFilter(filter===key?'open':key)}>
-        <Icon name={['inbox','clock','check'][i]}/>{name(key)} <b>{groups[key].length}</b>
+        <Icon name={['inbox','clock','check'][i]}/>{name(key)} <b>{total(key)}</b>
       </button>)}
-      <small>{demo?'演示操作不会影响店铺订单':!refund?'历史仅含本次登录处理的改址申请':more?'统计仅含已加载的申请':'本店审核队列'}</small>
+      <small>{demo?'演示操作不会影响店铺订单':'本店审核队列'}</small>
     </div>
     {error && <p role="alert">{error}</p>}
     {toast && <div role="status" className="rv-toast"><Icon name="check"/>{toast}</div>}
     {busy && !rows.length?<div className="rv-empty"><Friend/>正在读取队列…</div>:
-    !list.length || (!visible.length && filter==='open' && !more)?
+    !visible.length && filter==='open' && !more?
       <div className="rv-empty">
         <Friend/><h2>当前没有待审核的{title}申请</h2>
         <p>{demo?'申请进入队列后，小应会自动预审并提示核对重点。':'有新申请时，刷新队列即可查看。'}</p>
         <div className="rv-tools">
           <button onClick={refresh} disabled={busy}><Icon name="refresh"/>刷新队列</button>
-          <button onClick={()=>{setEmpty(false);changeFilter('history');if(!rows.some(done))notify('暂无历史记录')}}>查看历史记录</button>
+          <button disabled={busy} onClick={()=>{setEmpty(false);changeFilter('history');if(!total('history'))notify('暂无历史记录')}}>查看历史记录</button>
           <button className="rv-primary" onClick={addSample} disabled={busy}>模拟一条申请</button>
         </div>
       </div>:
       <div className={'rv-grid '+(mobile?'rv-mobile-detail':'')}>
         <aside>
           <div className="rv-line"><h2>申请队列</h2>{demo && <button onClick={addSample}>＋ 模拟申请</button>}</div>
-          <div className="rv-tabs">{tabs.map(([key,label])=><button key={key} disabled={busy} aria-pressed={filter===key} onClick={()=>changeFilter(key)}>{label} {groups[key].length}</button>)}</div>
+          <div className="rv-tabs">{tabs.map(([key,label])=><button key={key} disabled={busy} aria-pressed={filter===key} onClick={()=>changeFilter(key)}>{label} {total(key)}</button>)}</div>
           <ul className="rv-list">
             {visible.map(row=><QueueCard key={row.id} row={row} selected={current===row} open={()=>open(row)} now={now} disabled={busy}/>)}
           </ul>
           {!visible.length && <p>暂无{filter==='history'?'历史记录':'匹配的申请'}</p>}
-          {more && <button disabled={busy} onClick={()=>run(()=>load(false,rows.at(-1).id))}>加载更多申请</button>}
+          {more && <button disabled={busy} onClick={()=>run(()=>load(filter,cursor))}>加载更多申请</button>}
         </aside>
         {ready?<ReviewDetail key={[demo,current.id,current.version,current.state].join(':')} row={current} act={act} busy={busy} back={()=>showDetail(false)}
-          assistance={assistance} runAssist={()=>run(async()=>setAssistance(await suggest(current.id)))}
+          assistance={assistance?.fingerprint && assistance.fingerprint!==current.checks?.fingerprint?null:assistance} runAssist={()=>{forceAssist.current=true;retryAssist(n=>n+1)}}
           refresh={()=>run(async()=>{
             const updated=await inspect(current.id)
-            setFilter(done(updated)?'history':'open')
+            if(done(updated)) setFilter('history')
             select(updated.id)
             notify('核验已更新')
           })}/>:
@@ -363,7 +394,7 @@ function Desk({kind,store,preview}) {
 }
 
 export function mount(host,kind,session,preview) {
-  if(!session.has(kind)) session.set(kind,{samples:[sample(kind,0),sample(kind,1)],serial:2,archive:[],retry:new Map()})
+  if(!session.has(kind)) session.set(kind,{samples:[sample(kind,0),sample(kind,1)],serial:2,retry:new Map()})
   const root=createRoot(host)
   root.render(<Desk kind={kind} store={session.get(kind)} preview={preview}/>)
   return root

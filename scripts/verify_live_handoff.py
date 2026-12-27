@@ -100,7 +100,7 @@ def main():
         with ExitStack() as stack:
             servers = stack.enter_context(ExitStack())
             start(servers, "java", settings)
-            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "31"
+            assert sql("SELECT max(version+0) FROM flyway_schema_history") == "32"
             assert sql("SELECT concat(review_source,':',review_status) FROM refund_application") == "LEGACY:NEEDS_INFO"
             tables = sql("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()")
             assert set(tables.split()) == {
@@ -113,10 +113,10 @@ def main():
                 "faq_global", "faq_shop", "knowledge_document", "knowledge_version",
                 "knowledge_chunk", "knowledge_task", "media_chat_attachment", "media_asset",
                 "log_login", "log_operation", "log_agent_run", "log_llm_call",
-                "order_logistics_event", "customer_message_read", "customer_service_asset", "customer_delivery_point", "order_destination", "flyway_schema_history",
+                "order_logistics_event", "customer_message_read", "customer_service_asset", "customer_delivery_point", "order_destination", "review_notice", "address_review_history", "flyway_schema_history",
             }
             assert sql("""SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()
-                          AND table_name <> 'flyway_schema_history' AND table_comment REGEXP '[一-龥]'""") == "40"
+                          AND table_name <> 'flyway_schema_history' AND table_comment REGEXP '[一-龥]'""") == "42"
             assert sql("""
                 SELECT COUNT(*) FROM order_main o JOIN order_address_request d USING(order_id)
                 JOIN order_shipment_card c USING(order_id) JOIN ticket_main t USING(order_id)
@@ -129,7 +129,7 @@ def main():
             """) == "1"
             proc = stack.enter_context(launch(run/"agent.log", [str(ROOT/"agent/.venv/bin/python"), "-m", "uvicorn",
                 "after_sales_agent.api:app", "--port", str(ports[1]), "--no-access-log"], {**base, **guard,
-                "PYTHONPATH": str(ROOT/"agent/src"), "JAVA_BUSINESS_API": api, "AGENT_MODEL_PROVIDER": "mock",
+                "PYTHONPATH": str(ROOT/"agent/src"), "JAVA_BUSINESS_API": api, "AGENT_MODEL_PROVIDER": "mock", "UNIFIED_INTENT_ENABLED": "false",
                 "AGENT_CHECKPOINT_DB": str(run/"checkpoints.sqlite"), "FAQ_CHROMA_PATH": str(run/"chroma"),
                 "ANONYMIZED_TELEMETRY": "False", "FAQ_INDEX_SYNC_ENABLED": "false"}, run))
             ready(agent+"/health", proc)
@@ -257,7 +257,7 @@ def main():
             assert sql("SELECT COUNT(*) FROM handoff_event WHERE content='重试同一条消息'") == "1"
             assert sql("SELECT COUNT(*) FROM handoff_session WHERE status='ACTIVE'") == "0"
             assert sql("SELECT COUNT(*) FROM log_llm_call") == "0"
-            summary = {"migration":"V9->V10->V21->V23->V24->V25","browser":"passed","messages":int(sql("SELECT COUNT(*) FROM handoff_event")),
+            summary = {"migration":"V9->V10->V21->V32","browser":"passed","messages":int(sql("SELECT COUNT(*) FROM handoff_event")),
                        "review_states":sql("SELECT review_source,review_status,count(*) FROM refund_application GROUP BY review_source,review_status"),
                        "handoffs":int(sql("SELECT COUNT(*) FROM handoff_session")),"provider":"mock","run":run.name}
             (run/"handoff-result.json").write_text(json.dumps(summary,ensure_ascii=False)+"\n")
