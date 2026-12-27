@@ -178,6 +178,10 @@ async def store_error(request: Request, error: StoreError):
 @app.get("/health")
 async def health():
     result = {"status": "ok", "model_provider": getattr(app.state, "model_provider", "starting")}
+    if os.getenv("STOREFRONT_CHAT_MODE") == "true":
+        adapter = getattr(app.state, "ticket_adapter", None)
+        result["review_assist_real"] = bool(adapter and adapter.provider != "mock"
+                                            and os.getenv("REVIEW_ASSIST_ALLOW_REAL") == "true")
     if os.getenv("STOREFRONT_DOCUMENT_RAG") == "true" and getattr(app.state, "knowledge", None) is not None:
         result.update(document_retrieval="store-live", document_answer=True,
                       embedding_model=os.environ["FAQ_EMBEDDING_MODEL"])

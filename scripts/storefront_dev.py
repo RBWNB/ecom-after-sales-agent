@@ -122,6 +122,8 @@ def live_settings():
     if values["DASHSCOPE_EMBEDDING_URL"].rstrip("/") != "https://dashscope.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding":
         raise SystemExit("店铺文档索引需要 DashScope 北京区 Embedding 地址")
     env = {key: values[key] for key in ["AGENT_MODEL_PROVIDER", *required]}
+    # 真实文档模式不隐式开启付费预审，仅转发本机明确启用的开关。
+    env["REVIEW_ASSIST_ALLOW_REAL"] = "true" if values.get("REVIEW_ASSIST_ALLOW_REAL") == "true" else "false"
     if values.get("MINERU_TOKEN"):
         env["MINERU_TOKEN"] = values["MINERU_TOKEN"]
     return env

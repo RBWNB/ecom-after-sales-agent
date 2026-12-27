@@ -88,11 +88,17 @@ class StorefrontLoggingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(env["AGENT_MODEL_PROVIDER"], "failover")
             self.assertEqual(env["QWEN_MODEL"], "test-primary")
             self.assertNotIn("OSS_ACCESS_KEY_SECRET", env)
+            self.assertEqual(env["REVIEW_ASSIST_ALLOW_REAL"], "false")
+            for value, expected in (("true", "true"), ("false", "false"), ("typo", "false")):
+                values["REVIEW_ASSIST_ALLOW_REAL"] = value
+                launch()
+                self.assertEqual(execute.call_args.args[2]["REVIEW_ASSIST_ALLOW_REAL"], expected)
             values["FAQ_EMBEDDING_DIMENSION"] = "768"
             with self.assertRaises(SystemExit):
                 launch()
 
     def test_mock_and_explicit_opt_out(self):
+        self.assertNotIn("REVIEW_ASSIST_ALLOW_REAL", self.launch("mock", REVIEW_ASSIST_ALLOW_REAL="true"))
         self.assertEqual(self.launch("qwen")["AI_CALL_LOG_ENABLED"], "true")
         self.assertEqual(self.launch("mock").get("AI_CALL_LOG_ENABLED", "false"), "false")
         self.assertEqual(self.launch("failover", STOREFRONT_AI_CALL_LOG_ENABLED="false")["AI_CALL_LOG_ENABLED"], "false")
