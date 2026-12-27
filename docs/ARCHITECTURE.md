@@ -536,6 +536,8 @@ C125 在原主图内保留旧节点，服务端按任务保存 graph_version。�
 
 [工具注册表](../agent/src/after_sales_agent/tools/tool_registry.py)共 16 项，旧模型目录仍为四项，三项内部能力和九个新增只读工具均不开放模型直接调用。登录模式 Java V26 追加物流事件表，模拟建单和状态推进同事务记录。既有轨迹不回填。[实施及验收边界](DOMAIN_SUBGRAPHS_REPORT.md)
 
+统一入口的 [interpret](../agent/src/after_sales_agent/graph/interpret.py) 将语义目标编译为步骤。普通业务路径由 [business_guard](../agent/src/after_sales_agent/graph/operations.py) 核对回执、选择下一步。四个业务子图均为 validate → execute，共用执行器。主图保留 replan 边，但统一入口已将 planner_adjustments 置为 1，常规失败不再走这次调整。[子图测试](../agent/tests/test_domain_graph.py) 覆盖混合查询部分失败和退款确认跨 SQLite 重开恢复。
+
 常用导入如 `from after_sales_agent.graph import build_graph` 保留。直接导入旧内部模块的外部脚本需更新，例如 `after_sales_agent.session_store` 现为 `after_sales_agent.memory.session_store`。冻结报告与历史授权清单保留当时的源码路径和摘要，旧批次不能直接套用重构后的代码。
 
 ### 坐席接待工作区（2026-12-20）
