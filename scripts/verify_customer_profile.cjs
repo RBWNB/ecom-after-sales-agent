@@ -17,6 +17,8 @@ async function main() {
     const replies={
       '/api/auth/me':{customer_orders_enabled:true,media_enabled:true,display_name:'小林'},
       '/api/customer/orders':orders,
+      '/api/customer/assets':{orders:[],cases:[]},
+      '/api/customer/inbox':{shops:[]},
       '/api/customer/cart':{balance:'3905.00',products:[]},
       '/api/customer/recent':[{order_id:'test-0',thread_id:'sample',title:'台灯调光'}],
     }

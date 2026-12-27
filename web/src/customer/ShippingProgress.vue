@@ -91,7 +91,7 @@ async function submit() {
 .track svg { width: 17px; flex: none; }
 .track svg:last-child { width: 12px; }
 .turned { transform: rotate(180deg); }
-progress { display: block; width: 100%; height: 5px; accent-color: var(--accent); margin: 5px 0; }
+progress { display: block; width: 100%; height: 5px; accent-color: var(--night-green,#54846f); margin: 5px 0; }
 .journey :deep(.shipment) { width: min(100%, 410px); margin: 12px auto; }
 .confirm, .secondary { flex: none; min-height: 44px; border-radius: 11px; padding: 0 13px; }
 .confirm { background: var(--accent); color: var(--night-action, white); font-weight: 600; }

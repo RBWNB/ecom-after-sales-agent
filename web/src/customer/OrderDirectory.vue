@@ -48,10 +48,17 @@ const visibleOrders = computed(() => props.orders.filter(order => (filter.value 
 .service-steps { margin:10px 20px 14px; }
 .order-card footer { flex-wrap:wrap; }
 .contact-actions { margin-left:auto; display:flex; gap:8px; }
-.contact.ask { background:var(--accent); color:var(--night-action,white); }
+.contact.ask { background:var(--night-sand,#fff5e4); color:var(--night-amber,#874712);
+  border-radius:22px; font-size:13px; min-height:40px; padding:0 13px; gap:5px; white-space:nowrap; }
+.contact.ask span { color:var(--night-amber,#cd7916) }
+.contact.ask:hover {background:var(--night-sand,#ffebc8)}
 .order-meta { flex-wrap:wrap; overflow-wrap:anywhere; }
 @media(max-width:700px) {
   .service-steps { margin-inline:13px; }
-  .contact-actions { margin-top:4px; }
+  .order-card footer {flex-wrap:nowrap;gap:8px;padding-block:8px 12px}
+  .order-meta {min-width:0;display:grid;gap:3px;line-height:1.45}
+  .order-meta i {display:none}
+  .contact-actions {flex:none}
+  .contact.ask {padding-inline:11px}
 }
 </style>

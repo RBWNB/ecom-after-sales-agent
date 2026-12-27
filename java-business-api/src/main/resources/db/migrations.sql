@@ -1053,3 +1053,15 @@ FROM handoff_session h JOIN handoff_event e ON h.id=e.handoff_id
 WHERE e.sender_role='AGENT' AND e.event_type='MESSAGE'
 GROUP BY h.customer_id,h.shop_id,h.id;
 -- @end
+
+-- @migration portal V29__customer_service_assets.sql
+CREATE TABLE customer_service_asset (
+    order_id VARCHAR(40) NOT NULL,
+    kind ENUM('invoice','coupon') NOT NULL,
+    serial CHAR(36) NOT NULL UNIQUE,
+    issued_at DATETIME(6) NOT NULL,
+    expires_at DATETIME(6),
+    PRIMARY KEY(order_id,kind),
+    FOREIGN KEY(order_id) REFERENCES order_main(order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='模拟个人发票与售后寄件券，按订单和类型幂等';
+-- @end

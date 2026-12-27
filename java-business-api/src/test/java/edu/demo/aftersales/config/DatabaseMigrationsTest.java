@@ -31,7 +31,8 @@ class DatabaseMigrationsTest {
                         "V23__standardize_portal_table_names.sql",
                         "V24__simulated_fulfillment.sql",
                         "V25__login_agent_summary.sql", "V26__logistics_events.sql",
-                        "V27__knowledge_version_controls.sql", "V28__customer_message_read.sql");
+                        "V27__knowledge_version_controls.sql", "V28__customer_message_read.sql",
+                        "V29__customer_service_assets.sql");
         assertThat(portal.getResource(loginScript).getRelativePath()).isEqualTo(loginScript);
         try (var sql = new java.io.BufferedReader(portal.getResource(loginScript).read())) {
             assertThat(sql.readLine()).isEqualTo("CREATE TABLE portal_account (");
