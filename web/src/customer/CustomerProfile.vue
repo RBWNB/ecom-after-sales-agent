@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
-import { ArrowRight, Bell, CircleCheckFilled, Close, Document, Location, Lock, Service, SwitchButton, Tickets, Wallet, Medal, Present, ChatDotRound } from '@element-plus/icons-vue'
+import { ArrowRight, Bell, MagicStick, CircleCheckFilled, Close, Document, Location, Lock, Service, SwitchButton, Tickets, Wallet, Medal, Present, ChatDotRound } from '@element-plus/icons-vue'
 import CustomerAssets from './CustomerAssets.vue'
 import { portalRequest } from '../portalTransport.js'
 import RollingValue from './RollingValue.vue'
@@ -13,9 +13,9 @@ import Xiaoying from './Xiaoying.vue'
 import { serviceSteps } from './serviceGuide.js'
 
 const props = defineProps({
-  account:Object, orders:Array, history:Array, balance:[String,Number], failed:Boolean, warning:String, demo:Object,
+  motionEnabled:Boolean, account:Object, orders:Array, history:Array, balance:[String,Number], failed:Boolean, warning:String, demo:Object,
 })
-const emit = defineEmits(['ask','choose','logout','avatar','retry','refresh'])
+const emit = defineEmits(['ask','choose','logout','avatar','retry','refresh','toggle-motion'])
 const dialog = ref(null)
 const panel = ref('')
 const prefKey = props.demo ? 'profile-demo:reminders' : 'customer:reminders'
@@ -125,6 +125,9 @@ function consult(order) {
         <h2>我的服务</h2>
         <button v-for="([label,icon,hint],i) in services" :key="label" @click="show(label)">
           <component :is="icon"/>{{ label }}<small :class="{badge:(i===3 && reminders) || (i===0 && count)}">{{ hint }}</small><ArrowRight/>
+        </button>
+        <button v-if="!demo" class="motion-setting" role="switch" :aria-checked="motionEnabled" @click="$emit('toggle-motion')">
+          <MagicStick aria-hidden="true"/>界面动效<i aria-hidden="true"/>
         </button>
       </section>
       <section class="panel assistant">

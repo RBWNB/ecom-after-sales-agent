@@ -3,10 +3,6 @@
   --yy-ease:cubic-bezier(.22,1,.36,1);
   --yy-settle:cubic-bezier(.22,1.1,.36,1);
 }
-.echo-toggle {
-  color:var(--muted);font-size:13px;margin-left:12px;padding:0 8px;min-height:42px;
-  white-space:nowrap;flex:none;
-}
 .bar-account {min-width:0}
 .account-name {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html:has(.shopping .catalog) {overscroll-behavior-y:none}
@@ -50,7 +46,6 @@ html:has(.shopping .catalog) {overscroll-behavior-y:none}
 }
 @media(max-width:420px) {
   .chat-header .seal.large {display:inline-grid;width:30px;height:30px;font-size:16px}
-  .echo-toggle {margin-left:3px;padding:0 5px}
   .bar-inner .theme-toggle {margin-left:0}
 }
 @media(prefers-reduced-motion:no-preference) {
@@ -103,6 +98,3 @@ html[data-quiet] .customer-app *::after {
 }
 html[data-quiet] #app .rail nav > .active,
 html[data-quiet] #app .order-filters button.chosen {background:var(--rose)}
-@media(prefers-reduced-motion:reduce) {
-  .echo-toggle {display:none}
-}

@@ -56,7 +56,7 @@ def generate(client, key, spec):
         raise ValueError("basemap_unavailable")
     metadata = {
         "city": city, "originLabel": origin_label, "destinationLabel": destination_label,
-        "latitude": lat, "zoom": zoom, "track": points,
+        "longitude": lon, "latitude": lat, "zoom": zoom, "track": points,
         "distanceMeters": int(path["distance"]),
         "roads": list(dict.fromkeys(step["road"] for step in path["steps"] if step.get("road"))),
         "mapUrl": "https://uri.amap.com/navigation?" + urlencode({

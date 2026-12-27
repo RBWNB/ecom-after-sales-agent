@@ -3,7 +3,9 @@ import PortalSelect from '../PortalSelect.vue'
 import { computed, ref, onBeforeUnmount, watch } from 'vue'
 import { shippingPercent } from './shipping.js'
 import { demoRoutes, stopLabel, trackToStop } from './demo-routes.js'
-import { Aim, Minus, Plus, Van } from '@element-plus/icons-vue'
+import OnlineRoute from './OnlineRoute.vue'
+import { configured, directions } from './amap.js'
+import { Aim, Minus, Plus, Van, Location, EditPen, TopRight } from '@element-plus/icons-vue'
 
 const props = defineProps({ snapshot: { type: Object, required: true }, address:Object })
 const emit = defineEmits(['apply'])
@@ -43,9 +45,12 @@ const stage = computed(() => props.snapshot.simulated
   : delivered.value ? 1 : 62 / stop.value)
 const playback = ref(null)
 const fraction = computed(() => playback.value ?? stage.value)
+const online = ref(false), failed = ref(false)
+const segment = computed(()=>Math.max(1, distances.value.findIndex(end=>end>=total.value*fraction.value)))
+watch([routeKey,stop],()=>{ online.value=false; failed.value=false; stopReplay(); resetMap() })
 const position = computed(() => {
   const distance = total.value * fraction.value
-  const i = Math.max(1, distances.value.findIndex(end => end >= distance))
+  const i = segment.value
   const t = (distance - distances.value[i - 1]) / (distances.value[i] - distances.value[i - 1])
   return track.value[i].map((n, axis) => track.value[i - 1][axis] + (n - track.value[i - 1][axis]) * t)
 })
@@ -162,6 +167,9 @@ onBeforeUnmount(stopReplay)
     <header><span><Van />模拟物流</span><strong>{{ labels[status] || '暂无轨迹' }}</strong></header>
     <template v-if="hasRoute">
       <div class="map-panel">
+      <OnlineRoute v-if="configured && !failed" :key="routeKey+':'+stop" :route="route" :track="track" :position="position"
+        :index="segment" :style="{visibility:online?'visible':'hidden'}" @ready="online=true" @failed="failed=true;online=false"/>
+      <template v-if="!online">
       <div ref="viewport" class="map-viewport" :class="{dragging}" tabindex="0" role="group"
         aria-label="物流地图，可拖动，按加减号缩放，方向键移动，Home 查看全程"
         @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp"
@@ -189,20 +197,24 @@ onBeforeUnmount(stopReplay)
         {{ scaleMeters >= 1000 ? scaleMeters / 1000 + ' 公里' : scaleMeters + ' 米' }}
       </div>
       <a class="map-credit" href="https://www.amap.com/" target="_blank" rel="noopener noreferrer">高德地图</a>
+      </template>
       </div>
-      <div class="map-hint">{{ route.city }} · 拖动查看 · 双指或按钮缩放</div>
+      <div class="map-hint">
+        <span>{{ route.city }} · {{ online?'在线地图':failed?'离线底图':configured?'地图加载中':'路线快照' }}</span>
+        <a :href="directions(route,track)" aria-label="在高德地图查看路线" target="_blank" rel="noopener noreferrer">高德导航<TopRight/></a>
+      </div>
       <div class="mileage"><span>模拟行程 <b>{{ Math.round(fraction * 100) }}%</b></span>
         <span>{{ (route.distanceMeters * stop / 100 * fraction / 1000).toFixed(1) }} / {{ (route.distanceMeters * stop / 100 / 1000).toFixed(1) }} 公里</span></div>
       <div class="meter" aria-hidden="true"><i :style="{width: fraction * 100 + '%'}"/></div>
       <button v-if="stage" class="replay" @click="replay">{{ playback === null ? '回放已走路线' : '结束回放' }}</button>
     </template>
     <div v-if="snapshot.last_event_summary || eventTime || !hasRoute" class="event">{{ snapshot.last_event_summary || (hasRoute ? '' : '本单暂时没有可展示的物流路线。') }}<small v-if="eventTime">最近更新 {{ eventTime }}</small></div>
-    <details v-if="hasRoute"><summary>查看路线详情</summary><div class="itinerary">{{ route.originLabel }} → <template v-if="stop === 100">{{ route.roads.join(' → ') }} → </template>{{ stopLabel(routeKey,stop) }}<small>高德驾车规划 · 约 {{ (route.distanceMeters * stop / 100 / 1000).toFixed(1) }} 公里</small><a v-if="stop === 100" :href="route.mapUrl" target="_blank" rel="noopener noreferrer">在高德地图查看路线 ↗</a></div></details>
+    <details v-if="hasRoute"><summary>查看路线详情</summary><div class="itinerary">{{ route.originLabel }} → <template v-if="stop === 100">{{ route.roads.join(' → ') }} → </template>{{ stopLabel(routeKey,stop) }}<small>高德驾车规划 · 约 {{ (route.distanceMeters * stop / 100 / 1000).toFixed(1) }} 公里</small></div></details>
     <section v-if="address && route" class="destination">
-      <span>收货点 · {{ stopLabel(routeKey,stop) }}</span>
+      <div class="point"><Location/><div><small>收货点</small>{{ stopLabel(routeKey,stop) }}</div></div>
       <p v-if="address.pending">等待本店审核<template v-if="address.requests[0]?.status === 'PENDING'"> · {{ stopLabel(routeKey,address.requests[0].requested_stop) }}</template></p>
       <template v-else-if="address.eligible">
-        <button v-if="!editing" class="secondary" @click="editing=true; selected=null">申请改址</button>
+        <button v-if="!editing" class="edit-stop" @click="editing=true; selected=null"><EditPen/>申请改址</button>
         <form v-else @submit.prevent="applyAddress">
           <div class="stop-choice">新收货点
             <PortalSelect v-model="selected" label="新收货点" :options="stopOptions" placeholder="请选择"/>
@@ -216,7 +228,19 @@ onBeforeUnmount(stopReplay)
 </template>
 
 <style scoped>
-.destination{padding:12px 14px;border-top:1px solid var(--line);display:grid;gap:8px;font-size:.875rem}.destination button{justify-self:start}.destination form{display:flex;flex-wrap:wrap;gap:6px}.stop-choice{width:100%;min-width:0;display:grid;gap:6px}
+.destination {padding:12px 14px;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;font-size:.875rem}
+.point,.edit-stop,.map-hint a {display:flex;align-items:center;gap:5px}
+.point {gap:8px;line-height:1.45;font-weight:550}
+.point small {font-weight:400}
+.point svg {flex:none;width:17px;color:var(--night-green,#456e58)}
+.edit-stop,.map-hint a {color:var(--accent);font-size:13px;font-weight:600}
+.edit-stop {height:44px;white-space:nowrap;border-radius:12px;padding:0 4px}
+.edit-stop:hover {background:var(--rose)}
+.edit-stop svg,.map-hint svg {width:15px;height:15px}
+.destination p,.destination form {grid-column:1/-1}
+.destination p {color:var(--night-amber,#8d5a22)}
+.destination form {display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.stop-choice {width:100%;min-width:0;display:grid;gap:6px}
 .shipment {width:min(410px,65vw);background:var(--paper,#fff);border:1px solid var(--line);border-radius:3px 14px 14px;overflow:hidden;margin-top:4px}
 .shipment header,.caption,.event,.itinerary,.shipment summary {padding:10px 14px}
 .shipment header,.shipment header span,.caption {display:flex;align-items:center;gap:6px}
@@ -228,7 +252,7 @@ onBeforeUnmount(stopReplay)
 .meter {height:4px;background:var(--night-raised, #e7e6e2);border-radius:3px;margin:0 14px;overflow:hidden}
 .meter i {height:100%;display:block;background:#b33d32}
 .replay {min-height:44px;margin-left:14px;color:var(--night-accent, #80352e);font-size:.8rem}
-.map-panel {position:relative;background:#f1f2e9}
+.map-panel {aspect-ratio:410/356;position:relative;background:#f1f2e9}
 .map-viewport {aspect-ratio:410 / 356;overflow:hidden;touch-action:none;cursor:grab}
 .map-viewport.dragging {cursor:grabbing}
 .map-viewport:focus-visible {outline:3px solid var(--accent,#a44437);outline-offset:-3px}
@@ -242,7 +266,8 @@ onBeforeUnmount(stopReplay)
 .map-controls svg {width:18px;height:18px}
 .map-scale {position:absolute;left:10px;bottom:9px;border:solid #333;border-width:0 2px 2px;text-align:center;color:#222;font-size:10px;background:#ffffffe8;pointer-events:none}
 .map-credit {position:absolute;bottom:6px;right:8px;background:white;color:#333;font-size:10px;padding:2px 4px}
-.map-hint {font-size:.75rem;color:var(--muted);padding:8px 14px 0}
+.map-hint {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.75rem;color:var(--muted);padding:0 14px}
+.map-hint a {min-height:38px}
 
 .caption,.shipment small {color:var(--muted);font-size:.75rem}
 .caption {padding-bottom:0}

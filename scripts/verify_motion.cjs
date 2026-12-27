@@ -77,6 +77,7 @@ async function screen(browser, role, mobile = false, reduced = false) {
       })),
       '/api/auth/mode':{mode:'sa-token'},
       '/api/auth/me':{id:'test',role,display_name:'青禾坐席一',documents_enabled:false,shop_id:'demo',shop_mode:true,customer_orders_enabled:role==='CUSTOMER'},
+      '/api/customer/assets':{orders:[],cases:[]},
       '/api/customer/orders':orders, '/api/customer/recent':[
         {order_id:orders[0].order_id,thread_id:'local-test',title:'物流咨询'},
       ],
@@ -160,13 +161,18 @@ async function checkEcho(browser) {
   await page.locator('.masthead .theme-toggle').click()
   await page.locator('html.dark:not(.theme-switching)').waitFor()
   assert.equal(await page.locator('.personal .mascot').evaluate(el=>getComputedStyle(el,'::before').content),'""')
-  await page.locator('.echo-toggle').click()
+  assert.equal(await page.locator('.masthead .echo-toggle').count(),0)
+  const motion = page.getByRole('switch',{name:'界面动效'})
+  assert.equal(await motion.getAttribute('aria-checked'),'true')
+  await motion.click()
   await tab('orders').click()
   await page.locator('.order-list').waitFor()
   assert.equal(await page.locator('.echo-particle').count(),0)
   assert.equal(await page.locator('.order-card').first().evaluate(el=>getComputedStyle(el).animationName),'none')
-  await page.locator('.echo-toggle').click()
   await tab('me').click()
+  assert.equal(await motion.getAttribute('aria-checked'),'false')
+  await motion.click()
+  assert.equal(await page.locator('html[data-quiet]').count(),0)
   await button(page,'问问小应').click()
   await page.locator('.context-strip').waitFor()
   assert.equal(await page.locator('.context-strip strong').textContent(),'耳机')

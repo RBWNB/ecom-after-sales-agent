@@ -219,7 +219,6 @@ onBeforeUnmount(() => {
         <b>有应</b><span class="brand-divider"></span><span class="brand-service">售后服务</span>
       </a>
       <a v-if="account" href="#me" class="bar-account"><AccountAvatar :id="account.avatar_id"><CustomerFace/></AccountAvatar><span class="account-name">{{ account.display_name }}</span></a>
-      <button class="echo-toggle" :aria-pressed="!quiet" aria-label="界面动效" @click="quiet=!quiet;setQuiet(quiet)">动效{{quiet?'关':'开'}}</button>
       <ThemeToggle />
     </div>
   </header>
@@ -242,7 +241,8 @@ onBeforeUnmount(() => {
         <time v-if="c.last_message_at" :datetime="c.last_message_at">{{ messageTime.format(new Date(c.last_message_at)) }}</time><ArrowRight /></button>
       <div v-if="!contacts.length && !historyError && !inboxError" class="empty"><EchoState>这里暂时空空的，问问小应吧</EchoState><a class="contact" href="#orders">从订单联系店铺</a></div></section>
     </main>
-    <CustomerProfile v-else :account="account" :orders="orders" :history="history" :balance="cart?.balance"
+    <CustomerProfile v-else :motion-enabled="!quiet" @toggle-motion="quiet=!quiet;setQuiet(quiet)"
+      :account="account" :orders="orders" :history="history" :balance="cart?.balance"
       :failed="cartFailed" :warning="shippingError || historyError" @retry="load" @refresh="refreshCart"
       @avatar="account.avatar_id=$event" @ask="ask" @choose="choose" @logout="logout"/>
     </Transition>

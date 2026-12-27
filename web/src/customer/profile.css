@@ -79,12 +79,12 @@ dialog p {margin-bottom:12px}
 .entry span:first-child {flex:1}
 .entry span small {display:block;margin-top:4px}
 .entry>small {flex:none}
-.entry i {background:var(--night-control,#bcbeb9);border-radius:15px;width:42px;height:24px;padding:3px;margin-left:auto}
-.entry i::after {content:'';display:block;width:18px;height:18px;border-radius:50%;background:white}
-.entry[aria-checked=true] i {background:var(--leaf)}
-.entry[aria-checked=true] i::after {transform:translateX(18px)}
+[role=switch] i {background:var(--night-control,#bcbeb9);border-radius:15px;width:42px;height:24px;padding:3px;margin-left:auto}
+[role=switch] i::after {content:'';display:block;width:18px;height:18px;border-radius:50%;background:white}
+[role=switch][aria-checked=true] i {background:var(--leaf)}
+[role=switch][aria-checked=true] i::after {transform:translateX(18px)}
 @media(prefers-reduced-motion:no-preference){
-  .asset,.item,.menu button,.entry i::after {transition:transform .2s,background-color .2s,box-shadow .2s}
+  .asset,.item,.menu button,[role=switch] i::after {transition:transform .2s,background-color .2s,box-shadow .2s}
   dialog[open] {animation:profile-in .22s ease-out}
   @keyframes profile-in {from{opacity:0;transform:translateY(10px)}}
   @media(hover:hover){.asset:hover,.item:hover {transform:translateY(-3px);box-shadow:0 9px 22px #7e442511}}
@@ -134,3 +134,5 @@ dialog p {margin-bottom:12px}
 }
 
 .text-link {padding:0 2px;border-radius:5px}
+
+@media (prefers-reduced-motion:reduce) { .menu .motion-setting {display:none} }
