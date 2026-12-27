@@ -223,7 +223,7 @@ async function checkLogin(browser, mobile, reduced) {
   await page.evaluate(() => {
     /** 离线测试替身，只暴露登录页使用的组件生命周期。 */
     window.TAC = class {
-      constructor(options) { this.options = options }
+      constructor(options, style) { this.options = { ...options, style } }
       init() { window.check = this.options }
       destroyWindow() { window.check = null }
     }
@@ -234,7 +234,11 @@ async function checkLogin(browser, mobile, reduced) {
   })
   await page.route('**/api/auth/me', route => route.fulfill({json:{role:'CUSTOMER'}}))
   if (mobile) await page.setViewportSize({width:320,height:568})
+  await page.getByRole('heading', { name:'欢迎回来，有求必应' }).waitFor()
   const password = page.locator('#login-password')
+  for (const field of ['#login-account','#login-password']) {
+    assert.equal(await page.locator(field).evaluate(el => getComputedStyle(el).textAlign),'left')
+  }
   const submit = page.locator('.sign-in-action')
   await page.locator('.login-friend').click()
   await page.locator('.login-friend .greeting').waitFor()
@@ -246,6 +250,7 @@ async function checkLogin(browser, mobile, reduced) {
   await page.locator('.sign-in-sheet .login-captcha-host').waitFor()
   assert.equal(await password.getAttribute('type'),'password')
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  assert.equal(await page.evaluate(() => window.check.style.i18n.slider_title), '拖动小应完成安全验证')
   await page.evaluate(() => window.check.validFail({},null,{ reloadCaptcha() { window.reloaded = true } }))
   assert.ok(await page.evaluate(() => window.reloaded))
   await page.keyboard.press('Escape')
@@ -282,6 +287,8 @@ async function main() {
     assert.equal(await toggle.evaluate(el => getComputedStyle(el).animationName),'none')
     await toggle.click()
     await login.locator('html.dark').waitFor()
+    await login.locator('.login-friend .portrait').waitFor()
+    assert.equal(await login.locator('.login-friend svg').isVisible(),false)
     await login.close()
     await checkLogin(browser, false, false)
     await checkLogin(browser, true, true)

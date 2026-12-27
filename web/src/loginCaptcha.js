@@ -59,7 +59,7 @@ export function loadLoginCaptcha() {
 /**
  * 打开登录滑块验证码；验证成功回调 ticket，关闭/失败回调 onClose。
  */
-export async function openLoginCaptcha({ container, onSuccess, onClose, onFail }) {
+export async function openLoginCaptcha({ container, onSuccess, onClose }) {
   closeLoginCaptcha()
   const TianAiCaptcha = await loadLoginCaptcha()
   if (!container.isConnected) return
@@ -102,7 +102,6 @@ export async function openLoginCaptcha({ container, onSuccess, onClose, onFail }
     },
     validFail: (_response, _captcha, tac) => {
       if (settled || !host.isConnected) return
-      onFail()
       tac.reloadCaptcha()
     },
     btnCloseFun: () => finish(onClose),
@@ -110,7 +109,10 @@ export async function openLoginCaptcha({ container, onSuccess, onClose, onFail }
   }
 
   try {
-    instance = new TianAiCaptcha(config, { logoUrl: null })
+    instance = new TianAiCaptcha(config, {
+      logoUrl: null,
+      i18n: { slider_title: '拖动小应完成安全验证' },
+    })
     active = { instance, host }
     instance.init()
   } catch (failure) {

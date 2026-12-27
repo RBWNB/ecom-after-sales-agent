@@ -43,41 +43,50 @@
 .sky-motes i:nth-child(9){right:24%;bottom:4%;--size:40px}
 .sky-motes i:nth-child(10){right:12%;bottom:8%}
 .sign-in-sheet {
-  position:relative; background:color-mix(in srgb,var(--paper) 82%,transparent);
-  backdrop-filter:blur(16px);border:1px solid #fffffff0;
-  box-shadow:0 22px 55px #86391c1a,0 5px 12px #a9482510,inset 0 1px 0 #fffa;
+  position:relative; background:rgba(255,250,245,.72);
+  backdrop-filter:blur(22px) saturate(120%);border:1px solid #ffffffa8;
+  box-shadow:0 18px 50px #9e542010,inset 0 1px 0 #fff7;
 
   transition:transform .32s var(--ease);
 }
 .sign-in-sheet[style*="--rx"] {transform:perspective(950px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg))}
-.sign-in-sheet::before {content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;box-shadow:0 16px 36px #da6c2929;opacity:.6}
-html.dark .sign-in-sheet {border-color:#ffdcaf38;box-shadow:0 18px 48px #0004}
+.sign-in-sheet::before {content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;box-shadow:0 16px 36px #da6c2912;opacity:.6}
+html.dark .sign-in-sheet {background:rgba(41,35,31,.72);border-color:#ffdcaf38;box-shadow:0 18px 48px #0004}
 html.dark .login-sky {opacity:.38}
 .echo-brand {width:200px;height:80px;position:relative;margin:auto}
-.echo-brand svg {position:absolute;inset:0;color:#ffb35999}
+.echo-brand svg {position:absolute;inset:0;color:#eda65866}
 .echo-brand i {position:absolute;left:25px;top:0;width:15px;height:15px;background:var(--gold)}
 .echo-brand i:last-child {left:auto;right:14px;top:65%}
 .credential label {display:flex;align-items:center;gap:10px}
 .credential label svg {width:20px;fill:var(--muted)}
-.credential input {text-align:right;padding-right:12px;font-size:16px}
-.credential:focus-within {outline:1.5px solid var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 10%,transparent)}
+.credential input {text-align:left;padding-right:12px;font-size:16px}
+.sign-in .credentials {border:0;background:#fffaf676;box-shadow:inset 0 0 0 1px #af73451a}
+html.dark .sign-in .credentials {background:#fff4df0b}
+.sign-in .credential + .credential {border-color:#ad79542b}
+.sign-in .credential:focus-within {outline:none;box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 24%,transparent),0 0 13px #c4573524}
+.credential input:autofill {box-shadow:0 0 0 50px var(--canvas) inset;-webkit-text-fill-color:var(--ink)}
 .credential:focus-within label svg {fill:var(--accent)}
 .sign-in-action {position:relative;overflow:hidden;background:linear-gradient(#ffffff19,transparent 60%),var(--accent);box-shadow:inset 0 1px 2px #fff6,0 5px 12px #ad4a311a}
 .sign-in-action::after {content:'';position:absolute;inset:0;background:linear-gradient(110deg,transparent 32%,#fff4,transparent 68%);transform:translateX(-110%)}
 .login-dots {display:inline-flex;gap:4px;margin-right:9px}
 .login-dots i {width:6px;height:6px;background:currentColor;border-radius:50%}
 .login-friend {
-  position:absolute;right:-86px;bottom:-9px;width:99px;padding:0;background:none;
-  filter:drop-shadow(0 6px 6px #9c461b26);
+  position:absolute;right:-76px;bottom:-9px;width:99px;padding:0;background:none;
+  filter:drop-shadow(0 5px 8px #c67f262a);
 }
+.login-friend::before {content:'';position:absolute;inset:-12px;z-index:-1;background:radial-gradient(#ffcc6270,transparent 70%)}
+.login-friend .portrait,html.dark .login-friend svg {display:none}
+html.dark .login-friend .portrait {display:inline-block;margin:18px 0 16px}
+html.dark .login-friend::before {background:radial-gradient(#66daa742,transparent 70%)}
+html.dark .login-friend .hello {background:#30483d;color:#fff2ce;border-color:#b7e3c94a}
 .login-friend svg {display:block;transform-origin:bottom left}
-.login-friend span {
+.login-friend .hello {
   position:absolute;right:26px;top:calc(100% + 8px);white-space:nowrap;
   background:#fff9ee;color:#854721;padding:7px 14px;
   font-size:14px;font-weight:500;border:1px solid white;border-radius:24px 5px 24px 24px;
   opacity:0;transform:translateY(-5px) scale(.96);pointer-events:none;
 }
-.login-friend:is(:focus-visible,:hover) span,.login-friend span.greeting {opacity:1;transform:none}
+.login-friend:is(:focus-visible,:hover) .hello,.login-friend .hello.greeting {opacity:1;transform:none}
 .check-back {background:none;color:var(--muted);font-size:14px;padding:0 8px}
 .check-back:hover {color:var(--accent)}
 .check-host {display:flex;justify-content:center;min-height:318px;outline:none}
@@ -87,17 +96,6 @@ html.dark .login-sky {opacity:.38}
 .login-flash {position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle,var(--paper),var(--apricot-glow));transform-origin:50% calc(50% + 125px);border-radius:50%;scale:2.6}
 /* 保留 Tianai 的坐标系和拖动事件，仅替换外观。 */
 .login-captcha-host {flex:none;width:318px}
-.login-captcha-host #tianai-captcha-parent {box-shadow:none;border-radius:16px;background:var(--paper)}
-.login-captcha-host #tianai-captcha-parent #tianai-captcha-bg-img {background:var(--paper)}
-.login-captcha-host #tianai-captcha-parent .slider-tip {color:var(--ink)}
-.login-captcha-host #tianai-captcha.tianai-captcha-slider .slider-move-track {border-radius:18px;background:#ffb45421 !important;border:1px solid #ffb45466 !important;overflow:hidden}
-.login-captcha-host #tianai-captcha-slider-move-track-mask {background:#ffc47266 !important;border-color:#ffc472 !important;border-radius:18px}
-.login-captcha-host #tianai-captcha #tianai-captcha-slider-move-btn {
-  touch-action:none;cursor:grab;border-radius:15px;
-  background: url("data:image/svg+xml,%3Csvg width='27' height='27' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.7' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M2 10 22 2 14 22 10 14ZM10 14 22 2'/%3E%3C/svg%3E") no-repeat center,linear-gradient(135deg,#ffcd86,#f39149) !important;
-  box-shadow:0 3px 8px #ee862c44;
-}
-.login-captcha-host #tianai-captcha .slider-move-btn:active {cursor:grabbing;box-shadow:-10px 0 0 #ffae5133,-18px 0 0 #ffae511c}
 .verifying .sign-in-sheet {padding-block:22px 12px}
 .verifying .echo-brand,.verifying .sign-in-logo {height:58px}
 .verifying .sign-in-logo {width:58px}
@@ -108,7 +106,8 @@ html.dark .login-sky {opacity:.38}
   .sign-in {padding:60px 18px 110px}
   .sign-in-sheet {padding:34px clamp(16px,6vw,30px) 30px}
   .login-friend {bottom:-64px;right:4px;width:78px}
-  .login-friend span {top:50%;right:100%}
+  html.dark .login-friend .mascot {font-size:52px}
+  .login-friend .hello {top:50%;right:100%}
   .sky-motes i:nth-child(9) {bottom:2%;right:9%}
   .credential {padding-left:12px}
   .credential label {padding-right:6px;gap:6px}
@@ -121,13 +120,6 @@ html.dark .login-sky {opacity:.38}
   .sign-in h1 {margin:8px 0 18px}
   .sign-in-action {margin-top:16px}
 }
-.login-captcha-host #tianai-captcha .slider-move-track::before {
-  content:'向右滑动完成拼图';padding-left:38px;color:var(--muted);font-size:13px;
-}
-.login-captcha-host #tianai-captcha-parent .slider-bottom {display:flex;justify-content:flex-end;align-items:center;gap:16px;margin-top:5px}
-.login-captcha-host #tianai-captcha-parent .slider-bottom > * {margin:0}
-html.dark .login-captcha-host #tianai-captcha-parent .slider-bottom {filter:invert(1)}
-html.dark .login-captcha-host #tianai-captcha-parent .slider-tip span {color:var(--ink) !important}
 @media(max-height:680px) and (max-width:620px) {
   .verifying .echo-brand,.verifying .login-friend {display:none}
   .sign-in.verifying {padding-block:54px 10px}
@@ -147,7 +139,7 @@ html.dark .login-captcha-host #tianai-captcha-parent .slider-tip span {color:var
   .login-friend svg {animation:yy-bob 3.8s ease-in-out infinite}
   .friend-eyes {transform-box:fill-box;transform-origin:center;animation:yy-blink 5.3s infinite}
   .login-friend:is(:hover,:active) svg,.login-friend:has(.greeting) svg {animation:yy-hop .4s var(--ease), yy-bob 3.8s .4s infinite}
-  .login-friend span {transition:opacity .16s,transform .18s var(--ease)}
+  .login-friend .hello {transition:opacity .16s,transform .18s var(--ease)}
   .sign-in :is(.echo-brand,h1,.credentials,.sign-in-action,.sign-in-hint,.check-stage,.check-ok) {
     animation:yy-login-in .32s var(--ease) backwards;
   }
@@ -189,3 +181,74 @@ html.dark .login-captcha-host #tianai-captcha-parent .slider-tip span {color:var
 @keyframes yy-eye {from{transform:rotate(-22deg) scale(.8)}}
 @keyframes yy-shine {to{transform:translateX(110%)}}
 @keyframes yy-spread {from{opacity:.2;transform:scale(.01)}to{opacity:1;transform:scale(1)}}
+
+/* SDK 按原图像素采样，手柄和拼图外层的 transform 由 SDK 独占。 */
+.login-captcha-host #tianai-captcha-parent,
+.login-captcha-host #tianai-captcha-parent #tianai-captcha-bg-img {background:transparent !important;box-shadow:none}
+.login-captcha-host #tianai-captcha .slider-tip {text-align:center;font-weight:500}
+.login-captcha-host #tianai-captcha .slider-tip span {color:var(--ink) !important}
+.login-captcha-host #tianai-captcha .content {border-radius:15px;overflow:hidden}
+.login-captcha-host #tianai-captcha-slider-move-img {filter:drop-shadow(0 1px 3px #79311170);transform-origin:center}
+.login-captcha-host #tianai-captcha.tianai-captcha-slider .slider-move-track {
+  border-radius:20px;background:#ffdfac45 !important;border:1px solid #df9e683d !important;overflow:hidden;
+}
+.login-captcha-host #tianai-captcha .slider-move-track::before {
+  content:'向右滑动，让小应完成回应…';padding-left:48px;color:var(--muted);font-size:13px;
+}
+.dragging .slider-move-track::before,.check-stage:has(.tianai-captcha-tips-on) .slider-move-track::before {opacity:0}
+.login-captcha-host #tianai-captcha .slider-move-shadow {display:none}
+.login-captcha-host #tianai-captcha-parent #tianai-captcha-slider-move-track-mask {
+  background:linear-gradient(90deg,#ffce67,#c96744) !important;border:none !important;opacity:.76;border-radius:18px;
+}
+.login-captcha-host #tianai-captcha #tianai-captcha-slider-move-btn {
+  touch-action:none;cursor:grab;border-radius:24px;background:transparent !important;box-shadow:none;border:0;
+}
+#tianai-captcha-slider-move-btn::before {
+  content:'';position:absolute;inset:2px 6px;border-radius:52% 52% 52% 18%;
+  background:radial-gradient(ellipse 2px 3px at 34% 43%,#643418 90%,transparent),
+    radial-gradient(ellipse 2px 3px at 66% 43%,#643418 90%,transparent),
+    radial-gradient(circle at 40% 25%,#fff7bb,#ffd06b 60%,#eda13b);
+  box-shadow:inset 0 2px 2px #fffc,0 3px 9px #c076294d;
+}
+#tianai-captcha-slider-move-btn::after {
+  content:'';position:absolute;left:calc(50% - 5px);top:55%;width:10px;height:5px;
+  border:2px solid #643418;border-top:0;border-radius:0 0 8px 8px;box-sizing:border-box;
+}
+.login-captcha-host #tianai-captcha #tianai-captcha-slider-move-btn:active {cursor:grabbing}
+.dragging #tianai-captcha-slider-move-btn::before {box-shadow:0 0 14px #ffca55,-12px 0 #ffb65b44,-20px 0 #ffb65b1c}
+.login-captcha-host #tianai-captcha-parent .slider-bottom {display:flex;justify-content:flex-end;align-items:center;gap:4px;margin-top:9px}
+.login-captcha-host #tianai-captcha-parent .slider-bottom :is(.close-btn,.refresh-btn) {
+  width:36px;height:36px;margin:0;display:grid;place-items:center;background:none;border-radius:50%;color:var(--muted);cursor:pointer;
+}
+.login-captcha-host #tianai-captcha-parent .slider-bottom :is(.close-btn,.refresh-btn):hover {background:#ebaa6b26}
+.slider-bottom .close-btn::before {content:'×';font:24px/1 sans-serif}
+.slider-bottom .refresh-btn::before {content:'↻';font:22px/1 sans-serif}
+.login-captcha-host #tianai-captcha .content .tianai-captcha-tips {
+  font-size:0;transition:none;bottom:0;opacity:0;background:#913e29ed !important;color:#fff;
+}
+.login-captcha-host #tianai-captcha .content .tianai-captcha-tips-on {opacity:1}
+.login-captcha-host #tianai-captcha .content .tianai-captcha-tips-success {background:#436953ef !important}
+.tianai-captcha-tips-error::after {content:'差一点点，再试一次';font-size:14px}
+.tianai-captcha-tips-success::after {content:'验证通过 · 小应正在为你开门';font-size:14px}
+.check-stage:has(.tianai-captcha-tips-error) .content::after {
+  content:'';position:absolute;inset:0;pointer-events:none;background:#f6734026;border-radius:inherit;
+}
+@media(prefers-reduced-motion:no-preference) {
+  #app .sign-in .login-friend {transform-origin:bottom center;transition:transform .18s var(--ease)}
+  .slider-move-track::before {transition:opacity .14s}
+  #tianai-captcha-slider-move-img {transition:transform .16s var(--ease)}
+  .sign-in.dragging .login-friend {transform:rotate(-9deg) translateY(-3px)}
+  .sign-in-sheet:has(.tianai-captcha-tips-error) .login-friend {animation:yy-support .65s ease}
+  .sign-in-sheet:has(.tianai-captcha-tips-success) .login-friend {animation:yy-hop .5s var(--ease)}
+  .sign-in-sheet:has(.tianai-captcha-tips-success) .login-friend::after {
+    content:'';position:absolute;inset:0;border:2px solid #83bb90;border-radius:50%;animation:yy-check .7s ease-out forwards;
+  }
+  .sign-in:not(.dragging) .slider-move-btn::before {animation:yy-ready 3.6s ease-in-out infinite}
+  .sign-in.dragging #tianai-captcha-slider-move-img {transform:scale(1.025);filter:drop-shadow(0 0 6px #ffda7c)}
+  .check-stage:has(.tianai-captcha-tips-success) #tianai-captcha-slider-move-img {animation:yy-fit .28s var(--ease)}
+  .check-stage:has(.tianai-captcha-tips-error) .slider-move {animation:yy-retry .3s ease-out}
+  @keyframes yy-ready {50%{transform:scale(1.045)}}
+  @keyframes yy-support {50%{transform:rotate(10deg)}}
+  @keyframes yy-fit {from{transform:scale(1.045)}60%{transform:scale(.975)}}
+  @keyframes yy-retry {25%,75%{transform:translateX(-3px)}50%{transform:translateX(3px)}}
+}

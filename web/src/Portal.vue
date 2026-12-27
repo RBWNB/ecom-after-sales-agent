@@ -19,6 +19,14 @@ const showPassword = ref(false)
 const challenge = ref(null)
 const verifying = ref(false)
 const passed = ref(false)
+const dragging = ref(false)
+// 只观察手势，不拦截或改写验证码组件的轨迹采样。
+function startDrag(event) {
+  if (event.target.closest('.slider-move-btn')) dragging.value = true
+}
+function stopDrag() {
+  dragging.value = false
+}
 const leaving = ref(false)
 const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
 function lean(event) {
@@ -43,6 +51,7 @@ function shake(element) {
   if (!reduce.matches) element?.animate([0,-4,3,-2,0].map(x => ({transform:`translateX(${x}px)`})), 260)
 }
 function cancelCheck(failure) {
+  stopDrag()
   closeLoginCaptcha()
   verifying.value = busy.value = false
   if (failure) error.value = '安全验证加载失败，请稍后重试。'
@@ -93,7 +102,6 @@ async function login(event) {
     challenge.value.focus()
     await openLoginCaptcha({
       container: challenge.value,
-      onFail: () => shake(challenge.value),
       onSuccess: ticket => submitLogin(username, password, ticket, form),
       onClose: cancelCheck,
     })
@@ -138,10 +146,16 @@ async function logout() {
 }
 
 onMounted(() => {
+  window.addEventListener('pointerup', stopDrag, true)
+  window.addEventListener('pointercancel', stopDrag, true)
+  window.addEventListener('blur', stopDrag)
   window.addEventListener(SESSION_ENDED, sessionEnded)
   initialize()
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('pointerup', stopDrag, true)
+  window.removeEventListener('pointercancel', stopDrag, true)
+  window.removeEventListener('blur', stopDrag)
   window.removeEventListener(SESSION_ENDED, sessionEnded)
   closeLoginCaptcha()
 })
@@ -149,7 +163,7 @@ onBeforeUnmount(() => {
 
 <template>
   <App v-if="mode === 'demo'" />
-  <main v-else-if="!ready || !mode || !profile" class="portal-entry sign-in" :class="{ verifying, leaving }"
+  <main v-else-if="!ready || !mode || !profile" class="portal-entry sign-in" :class="{ verifying, leaving, dragging }"
     @pointermove="drift" @keydown.esc="verifying && !passed && cancelCheck()">
     <div class="login-sky" aria-hidden="true">
       <div class="echo-orbits"><i/><i/><i/></div>
@@ -165,7 +179,7 @@ onBeforeUnmount(() => {
         <i/><i/>
         <img class="sign-in-logo" src="/project-logo-256.png" width="80" height="80" alt="">
       </div>
-      <h1 id="login-heading"><strong>有应</strong>登录售后工作台</h1>
+      <h1 id="login-heading"><strong>有应</strong>欢迎回来，有求必应</h1>
       <p v-if="!ready" role="status">正在连接售后服务…</p>
       <template v-else-if="!mode">
         <p role="alert">{{ error }}</p>
@@ -195,9 +209,9 @@ onBeforeUnmount(() => {
           {{ busy ? '登录中…' : '登录' }}
         </button>
         <div v-if="verifying" class="check-stage">
-          <div v-if="passed" role="status" class="check-ok"><CircleCheckFilled/>验证通过，正在登录…</div>
+          <div v-if="passed" role="status" class="check-ok"><CircleCheckFilled/>验证通过 · 小应正在为你开门</div>
           <template v-else>
-            <div ref="challenge" tabindex="-1" class="check-host" aria-label="滑块验证"/>
+            <div ref="challenge" tabindex="-1" class="check-host" @pointerdown.capture="startDrag" aria-label="滑块验证"/>
             <button type="button" class="check-back" @click="cancelCheck()">返回修改账号或口令</button>
           </template>
         </div>

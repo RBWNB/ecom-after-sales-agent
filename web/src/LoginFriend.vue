@@ -1,6 +1,8 @@
 <script setup>
 import { ref, onBeforeUnmount, onMounted } from 'vue'
 
+import Xiaoying from './customer/Xiaoying.vue'
+
 const greeting = ref(false)
 let timer
 function greet() {
@@ -16,6 +18,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 <template>
   <button type="button" class="login-friend" aria-label="和小应打招呼" @click="greet">
+    <Xiaoying/>
     <svg viewBox="0 0 112 116" fill="none" aria-hidden="true">
       <defs>
         <radialGradient id="honey" cx=".35" cy=".2" r=".85">
@@ -33,6 +36,6 @@ onBeforeUnmount(() => clearTimeout(timer))
       <g fill="url(#honey)" stroke="#ffd082"><circle cx="12" cy="59" r="8"/><circle cx="18" cy="95" r="8"/></g>
       <path d="m72 13 5-10m4 15 7-6" stroke="#ffb44e" stroke-width="4" stroke-linecap="round"/>
     </svg>
-    <span :class="{greeting}">有求必应，随时待命</span>
+    <span class="hello" :class="{greeting}">小应在，随时待命</span>
   </button>
 </template>

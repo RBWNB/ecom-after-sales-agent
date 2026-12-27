@@ -12,7 +12,7 @@ async function verify(page, phase) {
     'empty-client': process.env.PORTAL_EMPTY_PASSWORD,
   }
   const login = async username => {
-    await page.getByRole('heading', { name: '登录售后工作台' }).waitFor()
+    await page.getByRole('heading', { name: '欢迎回来，有求必应' }).waitFor()
     await page.getByLabel('账号', { exact: true }).fill(username)
     await page.getByLabel('口令', { exact: true }).fill(passwords[username])
     await button('登录').click()
@@ -45,7 +45,7 @@ async function verify(page, phase) {
     await new Promise(resolve => setTimeout(resolve, remaining + 500))
     assert.equal((await page.request.get(new URL('/api/auth/me', page.url()).href)).status(), 401)
     await page.reload()
-    await page.getByRole('heading', { name: '登录售后工作台' }).waitFor()
+    await page.getByRole('heading', { name: '欢迎回来，有求必应' }).waitFor()
     await login('client-b')
     await page.getByText('订单 OD20261201002', { exact: true }).waitFor()
     return { ttl_seconds: 4, reauthenticated: true }

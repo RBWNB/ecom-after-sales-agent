@@ -12,7 +12,7 @@
 |---|---|
 | [pom.xml](../java-business-api/pom.xml) | 仅引入 `cloud.tianai.captcha:tianai-captcha:1.5.6` core，不引 starter |
 | [application.yml](../java-business-api/src/main/resources/application.yml) | `after-sales.auth.captcha.enabled` 默认 true；`type=SLIDER`；`store=local|redis`；ticket TTL 120 秒 |
-| `LoginCaptchaConfiguration` | 条件装配 `ImageCaptchaApplication`；默认资源 + `META-INF/cut-image/resource/1.jpg`；本地或 Redis `CacheStore` |
+| `LoginCaptchaConfiguration` | 条件装配 `ImageCaptchaApplication`；[暖光阅读桌底图和两套拼图模板](../java-business-api/src/main/resources/captcha/)；本地或 Redis `CacheStore` |
 | `CaptchaRedisCacheStore` | Lettuce + Jackson；`GETDEL` 消费；`PSETEX` TTL；PING 就绪探测；Redis 错误向上抛出 |
 | `LoginCaptcha` | 生成/校验、一次性 ticket、登录前原子消费、关闭时 no-op、Redis 故障 fail-closed |
 | `LoginCaptchaController` | 匿名 `POST /api/auth/captcha/generate` 与 `/check`；阻塞调用调度到 boundedElastic |

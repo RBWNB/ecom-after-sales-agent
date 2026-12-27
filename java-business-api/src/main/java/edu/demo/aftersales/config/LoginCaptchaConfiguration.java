@@ -8,7 +8,9 @@ import cloud.tianai.captcha.application.TACBuilder;
 import cloud.tianai.captcha.cache.CacheStore;
 import cloud.tianai.captcha.cache.impl.LocalCacheStore;
 import cloud.tianai.captcha.common.constant.CaptchaTypeConstant;
+import cloud.tianai.captcha.common.constant.CommonConstant;
 import cloud.tianai.captcha.resource.common.model.dto.Resource;
+import cloud.tianai.captcha.resource.common.model.dto.ResourceMap;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.demo.aftersales.service.portal.CaptchaRedisCacheStore;
 import org.springframework.beans.factory.annotation.Value;
@@ -60,9 +62,18 @@ public class LoginCaptchaConfiguration {
         properties.getExpire().put("default", ticketTtlSeconds * 1000L);
         return TACBuilder.builder()
                 .setCacheStore(cacheStore)
-                .addDefaultTemplate()
-                .addResource(CaptchaTypeConstant.SLIDER, new Resource("classpath", "META-INF/cut-image/resource/1.jpg"))
+                .addTemplate(captchaType, puzzle(1))
+                .addTemplate(captchaType, puzzle(2))
+                .addResource(CaptchaTypeConstant.SLIDER, new Resource("classpath", "captcha/reading.jpg"))
                 .setProp(properties)
                 .build();
+    }
+
+    // 只替换图层，保留原图和模板尺寸，由 Tianai 随机定位、裁切并校验。
+    private static ResourceMap puzzle(int variant) {
+        ResourceMap images = new ResourceMap(CommonConstant.DEFAULT_TAG, 2);
+        images.put("fixed.png", new Resource("classpath", "captcha/gap" + variant + ".png"));
+        images.put("active.png", new Resource("classpath", "captcha/piece" + variant + ".png"));
+        return images;
     }
 }
