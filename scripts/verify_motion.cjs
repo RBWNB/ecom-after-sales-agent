@@ -49,6 +49,13 @@ async function screen(browser, role, mobile = false, reduced = false) {
       return file.startsWith(dist + path.sep) ? route.fulfill({path:file}) : route.abort()
     }
     if (role === 'login' && p === '/api/auth/me') return route.fulfill({status:401})
+    if (p === '/api/customer/cart/checkout') {
+      assert.deepEqual(req.postDataJSON(),{revision:cart.revision,versions:{'0':1}})
+      cart.products[0].quantity=0
+      cart.balance='901.00'
+      cart.revision++
+      return route.fulfill({json:cart})
+    }
     if (p === '/api/customer/cart') {
       if (req.method() === 'POST') {
         const change = req.postDataJSON()
@@ -217,6 +224,68 @@ async function checkShopping(browser, mobile, reduced) {
   await page.locator('.store').waitFor({state:'detached'})
   await page.close()
 }
+async function checkCheckout(browser) {
+  const page=await screen(browser,'CUSTOMER')
+  await page.locator('.rail a[href="#mall"]').click()
+  await button(page,'加入购物车 机械键盘').click()
+  await page.getByText('已加入购物车').waitFor()
+  await page.locator('.rail a[href="#cart"]').click()
+  await page.getByLabel('选择 机械键盘').check()
+  const pay=page.locator('.summary .pay')
+  await pay.click()
+  const dialog=page.getByRole('dialog',{name:'确认支付'})
+  await dialog.getByText('支付后余额 ¥901.00').waitFor()
+  assert.equal(await button(dialog,'取消').evaluate(el=>getComputedStyle(el).outlineStyle),'none')
+  await button(dialog,'取消').click()
+  await page.route('**/api/customer/cart/checkout',route=>route.fulfill({status:409,json:{}}),{times:1})
+  await pay.click()
+  await button(dialog,'确认支付').click()
+  await page.getByText('购物车或商品已变化，请重新核对。').waitFor()
+  await page.getByRole('dialog').waitFor({state:'hidden'})
+  assert.ok(page.url().endsWith('#cart'))
+  await pay.click()
+  await button(dialog,'确认支付').click()
+  await page.getByText('模拟支付成功',{exact:true}).waitFor()
+  await page.getByText(/已生成 1 笔订单，售后保障已建立/).waitFor()
+  await page.close()
+}
+
+async function checkCheckoutSample(browser) {
+  const page=await screen(browser,'CUSTOMER')
+  await page.goto('https://motion.test/prototype/checkout/index.html')
+  const dialog=page.getByRole('dialog')
+  const capture=async name=>{
+    if (process.env.CHECKOUT_PREVIEW) await page.screenshot({path:process.env.CHECKOUT_PREVIEW+name+'.png',animations:'disabled'})
+  }
+  await dialog.getByText('支付后余额 ¥4870.10').waitFor()
+  await dialog.locator('img').evaluate(el=>el.decode())
+  for (const [width,height] of [[1024,800],[390,844],[320,568]]) {
+    await page.setViewportSize({width,height})
+    assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().bottom<=innerHeight))
+    assert.ok(await dialog.locator('.total').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+    await capture(width)
+  }
+  await button(dialog,'取消').click()
+  await button(page,'余额不足').click()
+  assert.ok(await button(dialog,'确认支付').isDisabled())
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({width:390,height:844})
+  await page.locator('.theme-toggle').click()
+  await page.locator('html.dark:not(.theme-switching)').waitFor()
+  await button(page,'多件商品').click()
+  await dialog.getByText('支付后余额 ¥4432.10').waitFor()
+  await capture('multiple')
+  await button(dialog,'确认支付').click()
+  await dialog.getByText('小应正在确认…').waitFor()
+  await page.keyboard.press('Escape')
+  assert.ok(await dialog.isVisible())
+  await dialog.getByText('模拟支付成功',{exact:true}).waitFor()
+  await capture('success')
+  await dialog.waitFor({state:'hidden'})
+  await page.close()
+}
+
 async function checkLogin(browser, mobile, reduced) {
   const page = await screen(browser, 'login', mobile, reduced)
   const ticket = '123e4567-e89b-12d3-a456-426614174000'
@@ -308,6 +377,13 @@ async function checkProductActions(staff) {
 async function main() {
   const browser = await chromium.launch({channel:'chrome',headless:true})
   try {
+    if (process.argv.includes('--checkout')) {
+      await checkCheckoutSample(browser)
+      await checkCheckout(browser)
+      assert.deepEqual(errors,[])
+      console.log('Checkout passed')
+      return
+    }
     if (process.argv.includes('--products')) {
       await checkProductActions(await screen(browser,'AGENT'))
       assert.deepEqual(errors,[])

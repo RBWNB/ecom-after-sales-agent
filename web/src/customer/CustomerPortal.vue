@@ -54,7 +54,7 @@ async function refreshCart() {
   }
 }
 
-async function updateCart(change, onAdded) {
+async function updateCart(change, onSuccess) {
   if (busy.value || !cart.value) return
   busy.value = true
   refreshing.value = false
@@ -66,11 +66,12 @@ async function updateCart(change, onAdded) {
       method: 'POST', body: { revision: cart.value.revision, ...change },
     })
     if (checkout) {
-      await load()
+      // 仅在结算成功后播放反馈，同时拉取订单，避免预览占用额外等待时间。
+      await Promise.all([load(), onSuccess?.()])
       location.hash = 'orders'
       hash.value = 'orders'
-      notice.value = '模拟支付成功，已生成 ' + Object.keys(change.versions).length + ' 笔订单。'
-    } else if (tab.value === 'mall') onAdded?.()
+      notice.value = '模拟支付成功，已生成 ' + Object.keys(change.versions).length + ' 笔订单，售后保障已建立。'
+    } else if (tab.value === 'mall') onSuccess?.()
   } catch (e) {
     notice.value = e.status === 409 ? '购物车或商品已变化，请重新核对。'
       : e.status === 422 ? '模拟余额不足，请减少购买数量。'
@@ -230,7 +231,7 @@ onBeforeUnmount(() => {
       <div v-if="contacts.length" class="rail-recents"><h2>最近联系</h2><button v-for="c in contacts" :key="c.order.shop" class="rail-shop" @click="rememberChat($event.currentTarget,c.order.id); choose(c.order,c.thread_id)"><span class="seal" :class="shops[c.order.shop].color">{{ shops[c.order.shop].monogram }}<UnreadDot :show="c.unread"/></span>{{ c.order.shopName }}</button></div>
     </aside>
     <Transition :css="false" @leave="leavePage">
-    <ShoppingDesk :refreshing="refreshing" v-if="tab === 'mall' || tab === 'cart'" :tab="tab" :cart="cart" :busy="busy"
+    <ShoppingDesk :recipient="account.display_name" :refreshing="refreshing" v-if="tab === 'mall' || tab === 'cart'" :tab="tab" :cart="cart" :busy="busy"
       :failed="cartFailed" :photos="photos" :media="account.media_enabled" :notice="notice" @refresh="refreshCart" @update="updateCart" />
     <CustomerOrderChat v-else-if="active" v-model:draft="draft" :key="hash" :shop-mode="account.shop_mode" :order="active" :shop="shops[active.shop]" :shop-orders="orders.filter(o => o.shop === active.shop)" :thread="thread" @loaded="inbox.loaded" @displayed="inbox.displayed" @choose="choose" @refresh="refreshHistory" />
     <main v-else-if="hash.startsWith('chat/')" class="empty"><h1>未找到本人订单</h1><a class="contact" href="#orders">返回我的订单</a></main>

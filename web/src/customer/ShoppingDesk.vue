@@ -1,5 +1,6 @@
 <script setup>
 import { center, particle, leavePage } from './echo.js'
+import CheckoutDialog from './CheckoutDialog.vue'
 import EchoState from './EchoState.vue'
 import Xiaoying from './Xiaoying.vue'
 import { motionEnabled, play, vAmount } from '../motion.js'
@@ -8,11 +9,12 @@ import { Box, Delete, Minus, Plus, Shop, ShoppingCart } from '@element-plus/icon
 import ManagedImage from '../ManagedImage.vue'
 
 const props = defineProps({
-  tab: String, refreshing:Boolean, cart: Object, photos: Object, media: Boolean, failed: Boolean, busy: Boolean, notice: String,
+  recipient:String, tab: String, refreshing:Boolean, cart: Object, photos: Object, media: Boolean, failed: Boolean, busy: Boolean, notice: String,
 })
 const emit = defineEmits(['update', 'refresh'])
 const selected = ref([])
 const dialog = ref(null)
+const payment = ref(null)
 const pendingRemoval = ref(null)
 const products = computed(() => props.cart?.products || [])
 const listed = computed(() => products.value.filter(p => p.listed))
@@ -142,13 +144,18 @@ function confirmRemoval(p) {
   pendingRemoval.value = p
   dialog.value.showModal()
 }
-function confirmAction() {
+function removeItem() {
   dialog.value.close()
   if (pendingRemoval.value) change(pendingRemoval.value, 0)
-  else emit('update', { versions: Object.fromEntries(chosen.value.map(p => [p.product_id, p.version])) })
+}
+function checkout() {
+  if (!count.value || props.busy || props.refreshing) return
+  const versions = Object.fromEntries(chosen.value.map(p => [p.product_id, p.version]))
+  emit('update', {versions}, () => payment.value?.success())
 }
 watch([() => props.cart, () => props.tab], () => {
   dialog.value?.close()
+  payment.value?.dismiss()
   selected.value = chosen.value.map(p => p.product_id)
 })
 </script>
@@ -219,23 +226,17 @@ watch([() => props.cart, () => props.tab], () => {
       <footer v-if="items.length" class="summary">
         <label><input type="checkbox" :checked="checked(available)" :disabled="!available.length" @change="toggle(available, $event.target.checked)">全选</label>
         <div><small>合计</small> <strong v-amount="total">{{ money(total) }}</strong></div>
-        <button class="pay" :class="{ 'has-selection': count > 0 }" :disabled="busy || !count" @click="pendingRemoval = null; dialog.showModal()">去结算 ({{ count }})</button>
+        <button class="pay" :class="{ 'has-selection': count > 0 }" :disabled="busy || refreshing || !count" @click="payment.open()">去结算 ({{ count }})</button>
       </footer>
     </template>
+    <CheckoutDialog ref="payment" :items="chosen" :total="total" :balance="cart ? cents(cart.balance) : 0"
+      :recipient="recipient" :source="source" :photos="photos" :busy="busy" @confirm="checkout"/>
     <dialog ref="dialog" aria-labelledby="confirm-heading">
-      <h2 id="confirm-heading">{{ pendingRemoval ? '移出购物车？' : '确认模拟支付' }}</h2>
+      <h2 id="confirm-heading">移出购物车？</h2>
       <p v-if="pendingRemoval">{{ pendingRemoval.name }} × {{ pendingRemoval.quantity }}</p>
-      <template v-else-if="cart">
-        <p v-for="p in chosen" :key="p.product_id">{{ p.name }} × {{ p.quantity }} <b>{{ money(cents(p.price) * p.quantity) }}</b></p>
-        <p>模拟余额 <b>¥{{ cart.balance }}</b></p>
-        <p>合计 · {{ chosen.length }} 笔订单 <strong>{{ money(total) }}</strong></p>
-        <p v-if="total > cents(cart.balance)" role="alert">模拟余额不足，请减少购买数量。</p>
-      </template>
       <footer>
         <button class="secondary" autofocus @click="dialog.close()">取消</button>
-        <button class="pay" :disabled="busy || (!pendingRemoval && (!count || total > cents(cart.balance)))" @click="confirmAction">
-          {{ pendingRemoval ? '确认删除' : '确认支付' }}
-        </button>
+        <button class="pay" :disabled="busy" @click="removeItem">确认删除</button>
       </footer>
     </dialog>
   </main>

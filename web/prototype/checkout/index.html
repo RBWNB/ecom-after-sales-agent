@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>模拟结算 · 有应售后</title>
+  <script src="/theme.js"></script>
+</head>
+<body class="customer-app">
+  <div id="app"></div>
+  <script type="module">
+    import {createApp} from 'vue'
+    import '../customer/customer.css'
+    import '../../src/theme.css'
+    import Preview from './Preview.vue'
+    createApp(Preview).mount('#app')
+  </script>
+</body>
+</html>
