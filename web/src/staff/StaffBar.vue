@@ -42,7 +42,7 @@ onBeforeUnmount(()=>{
 <template>
   <header class="seat-head">
     <div class="seat-brand"><img src="/project-logo-256.png" alt="">有应 <span>· 坐席工作台</span></div>
-    <span class="seat-env">{{ demo ? '答辩演示 · 独立样例' : '演示环境 · 数据模拟' }}</span>
+    <span v-if="demo" class="seat-env">答辩演示 · 独立样例</span>
     <ThemeToggle/>
     <component :is="profile.media_enabled ? 'button' : 'div'" class="seat-person"
       :aria-label="profile.media_enabled ? '编辑我的头像' : undefined" @click="profile.media_enabled && $emit('avatar')">
