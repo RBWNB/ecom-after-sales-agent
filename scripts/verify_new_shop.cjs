@@ -43,10 +43,9 @@ async function setup(browser) {
   const admin = await login(browser, 'admin', env.NEW_ADMIN)
   await button(admin, '新建账号').click()
   const dialog = admin.locator('dialog[open]')
-  for (const [label, value] of [['角色', '坐席'], ['负责店铺', '岚屿户外']]) {
-    await dialog.getByRole('combobox', { name: label }).press('Enter')
-    await dialog.getByRole('option', { name: value }).click()
-  }
+  await button(dialog, '坐席').click()
+  await dialog.getByRole('combobox', { name: '负责店铺' }).press('Enter')
+  await dialog.getByRole('option', { name: '岚屿户外' }).click()
   await dialog.getByLabel('账号', { exact: true }).fill('lanyu-one')
   await dialog.getByLabel('显示名称').fill('林舟')
   await dialog.getByLabel('初始口令').fill(env.NEW_SEAT)

@@ -15,6 +15,7 @@ export default defineConfig({
         checkoutPrototype: fileURLToPath(new URL('./prototype/checkout/index.html', import.meta.url)),
         echoPrototype: fileURLToPath(new URL('./prototype/echo/index.html', import.meta.url)),
         logsPrototype: fileURLToPath(new URL('./prototype/logs/index.html', import.meta.url)),
+        accountsPrototype: fileURLToPath(new URL("./prototype/accounts/index.html", import.meta.url)),
         staffPrototype: fileURLToPath(new URL('./prototype/staff/index.html', import.meta.url)),
       },
     },
