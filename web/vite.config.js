@@ -13,6 +13,7 @@ export default defineConfig({
         customer: fileURLToPath(new URL('./customer/index.html', import.meta.url)),
         customerPrototype: fileURLToPath(new URL('./prototype/customer/index.html', import.meta.url)),
         checkoutPrototype: fileURLToPath(new URL('./prototype/checkout/index.html', import.meta.url)),
+        soundPrototype: fileURLToPath(new URL('./prototype/sound/index.html', import.meta.url)),
         echoPrototype: fileURLToPath(new URL('./prototype/echo/index.html', import.meta.url)),
         logsPrototype: fileURLToPath(new URL('./prototype/logs/index.html', import.meta.url)),
         accountsPrototype: fileURLToPath(new URL("./prototype/accounts/index.html", import.meta.url)),
