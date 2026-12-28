@@ -138,11 +138,11 @@ function Case({row:o,ctx}) {
     {mode==='detail' && <div className="sl-detail">
       <Reference name={o.kind+'号'} id={o.id}/><p>最近更新　{date(o.updated,true)}</p>
       {o.description && <p>{o.description}</p>}
-      {o.conclusion && <p>{o.conclusion}</p>}
+      {o.conclusion && <p><strong>{refund?'审核说明':'处理结论'}</strong>　<span>{o.conclusion}</span></p>}
       {!ctx.demo && <Evidence kind={refund?'refund':'ticket'} id={o.id} version={o.version}/>}
       {pending && refund && <button className="danger" onClick={()=>set('confirm')}>撤销退款</button>}
     </div>}
-    {!ctx.demo && (mode==='confirm'||mode==='proof') && <CaseForm row={o} ctx={ctx} action={mode==='confirm'?'withdraw':refund?'refund':'ticket'} close={()=>set('')}/>}
+    {live && !ctx.demo && (mode==='confirm'||mode==='proof') && <CaseForm row={o} ctx={ctx} action={mode==='confirm'?'withdraw':refund?'refund':'ticket'} close={()=>set('')}/>}
     {ctx.demo && mode==='confirm' && <div className="sl-detail">确认撤销这笔演示退款？<div className="sl-actions"><button onClick={()=>set('detail')}>保留申请</button><button className="cta" onClick={()=>{ctx.cancel(o);set('')}}>确认撤销</button></div></div>}
   </article>
 }

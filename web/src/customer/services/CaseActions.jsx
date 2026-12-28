@@ -31,6 +31,8 @@ export function CaseForm({action,row,ctx,close}) {
   const [error,fail]=useState(''),[busy,setBusy]=useState(false)
   const form=useRef(null)
   useEffect(()=>{form.current?.scrollIntoView({block:'nearest'})},[])
+  // 顾客确认时沿用打开表单时的审核版本。
+  const version=useRef(row.version).current
   const attempt=useRef(null)
   const proof=['ticket','refund'].includes(action),withdraw=action==='withdraw'
   const id=proof||withdraw?row.id:row.order_id
@@ -52,7 +54,7 @@ export function CaseForm({action,row,ctx,close}) {
         photo=(await res.json()).attachment_id
       }
       await portalRequest(base+'/cases/'+encodeURIComponent(id),{method:'POST',
-        body:{request,action,note:note.trim(),version:row.version,photo}})
+        body:{request,action,note:note.trim(),version,photo}})
       close()
       ctx.completed(message)
     }catch(err){

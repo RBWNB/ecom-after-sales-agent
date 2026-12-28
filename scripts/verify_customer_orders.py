@@ -636,6 +636,7 @@ def main():
                 seats = {}
                 for shop in ("muchuan","qinghe"):
                     name, pwd = shop+"-cases", secrets.token_urlsafe(16)
+                    passwords[name] = pwd
                     admin.post("/api/admin/accounts",json={"username":name,"display_name":name,
                         "role":"AGENT","shop_id":shop,"password":pwd}).raise_for_status()
                     seats[shop] = client()
@@ -648,6 +649,7 @@ def main():
                 assert zhou.post(path+"/cases/test-refund",json=stale).status_code == 404
                 subprocess.run([node,str(ROOT/"scripts/verify_customer_assets.cjs")],cwd=run,check=True,
                     env={**base,"STORE_WEB":web,"STORE_PASSWORD":passwords["buyer-lin"],
+                         "REVIEW_PASSWORD":passwords["muchuan-cases"],"TICKET_PASSWORD":passwords["qinghe-cases"],
                          "CHECK_ADDRESS_MAP":os.environ.get("CHECK_ADDRESS_MAP",""),
                          "S6_PLAYWRIGHT_MODULE":os.environ["S6_PLAYWRIGHT_MODULE"],
                          "S6_CHROMIUM_EXECUTABLE":os.environ["S6_CHROMIUM_EXECUTABLE"]})

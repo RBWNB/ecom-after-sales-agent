@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ArrowRight, Bell, MagicStick, CircleCheckFilled, Close, Document, Location, Lock, Service, SwitchButton, Tickets, Wallet, Medal, Present, ChatDotRound } from '@element-plus/icons-vue'
 import AddressBook from './AddressBook.vue'
 import CustomerAssets from './CustomerAssets.vue'
@@ -31,6 +31,35 @@ function toggle() {
 }
 const assets = ref(props.demo?.samples||null), error = ref(''), busy = ref(false)
 const controller = new AbortController()
+let background
+// 静默读取不占用表单的 busy，用户主动操作优先，旧响应不能覆盖提交后的状态。
+async function syncCases() {
+  if (props.demo || document.hidden || !assets.value || busy.value || background) return
+  const request=background=new AbortController()
+  try {
+    const data=await portalRequest('/api/customer/assets',{signal:request.signal})
+    if (!request.signal.aborted) assets.value=data
+  } catch {
+    // 网络暂时中断时保留现有记录，下一轮再读。
+  } finally {
+    if (request===background) background=null
+  }
+}
+function stopSync() {
+  background?.abort()
+  background=null
+}
+watch(panel,(name,_,cleanup)=>{
+  if (props.demo || name!=='售后进度与工单') return
+  syncCases()
+  const timer=setInterval(syncCases,5000)
+  document.addEventListener('visibilitychange',syncCases)
+  cleanup(()=>{
+    clearInterval(timer)
+    document.removeEventListener('visibilitychange',syncCases)
+    stopSync()
+  })
+})
 async function refresh(order,kind) {
   if (busy.value) return
   if (props.demo) {
@@ -40,6 +69,7 @@ async function refresh(order,kind) {
     } : {invoice:'INV-'+order,invoice_date:new Date().toISOString()})
     return
   }
+  stopSync()
   busy.value=true
   error.value=''
   const signal=controller.signal
