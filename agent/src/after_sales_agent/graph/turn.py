@@ -198,6 +198,8 @@ def goal_outcomes(state, result):
         records.append(record)
         if route == "clarify":
             record["answered"] = bool(result.get("pending_question"))
+        elif route == "service_chat":
+            record["answered"] = bool(answer)
         elif route == "guide":
             record["answered"] = bool(flags.get("reply") and flags["reply"] in answer)
         elif route == "faq":

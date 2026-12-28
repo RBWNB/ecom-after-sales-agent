@@ -109,16 +109,18 @@ class _ChatCompletionsAdapter:
         schema = TurnIntent if intent_protocol.get() == 2 else TaskPlan
         from after_sales_agent.tools.semantic import SemanticIntent, PROMPT as semantic_prompt
         from after_sales_agent.tools.actions import ActionIntent, PROMPT as action_prompt
-        from after_sales_agent.tools.reception import ReceptionIntent, PROMPT as reception_prompt
+        from after_sales_agent.tools.reception import (
+            CHAT_PROMPT, PROMPT as reception_prompt, ReceptionIntent, ServiceChatIntent, use_chat_schema,
+        )
         if intent_protocol.get() == 5:
-            schema = ReceptionIntent
+            schema = ServiceChatIntent if use_chat_schema.get() else ReceptionIntent
         elif intent_protocol.get() == 4:
             schema = ActionIntent
         elif intent_protocol.get() == 3:
             schema = SemanticIntent
         strict = schema is not TaskPlan and self.model == "qwen4-max"
-        if schema in (SemanticIntent, ActionIntent, ReceptionIntent):
-            prompt = {ActionIntent: action_prompt, ReceptionIntent: reception_prompt,
+        if schema in (SemanticIntent, ActionIntent, ReceptionIntent, ServiceChatIntent):
+            prompt = {ActionIntent: action_prompt, ReceptionIntent: reception_prompt, ServiceChatIntent: CHAT_PROMPT,
                       SemanticIntent: semantic_prompt}[schema]
             if not strict:
                 prompt += "\nJSON schema:" + json.dumps(schema.model_json_schema(), ensure_ascii=False)

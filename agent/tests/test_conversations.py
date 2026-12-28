@@ -206,6 +206,84 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("idempotency_key", encoded)
         self.assertNotIn("private-preview-", encoded)
 
+    @patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",
+                RECEPTION_INTENT_ENABLED="true", SERVICE_CHAT_ENABLED="true")
+    async def test_service_chat_reentry_and_busy_sessions(self):
+        from after_sales_agent.graph.service_chat import REPLIES
+        thread = await self.create()
+        with patch.object(self.service, "handoffs", AsyncMock()) as human:
+            human.request.return_value = {"status": "ACTIVE"}
+            with self.assertRaises(SessionBusy):
+                await self.chat(thread, "你好")
+        first = await self.chat(thread, "你好")
+        replies = [event["content"] for event in first if event["type"] == "assistant_message"]
+        self.assertEqual(len(replies), 1)
+        self.assertIn(replies[0], REPLIES["greet"])
+        self.assertFalse(self.java.requests)
+        await self.chat(thread, "查询物流")
+        self.assertEqual(self.java.count("/logistics/query"), 1)
+        last = await self.chat(thread, "谢谢")
+        self.assertEqual(len(self.java.requests), 2)
+        self.assertIn(next(e["content"] for e in last if e["type"] == "assistant_message"), REPLIES["thanks"])
+        await self.chat(thread, "我要申请退款")
+        self.assertTrue((await self.detail(thread))["approval"])
+        with self.assertRaises(SessionBusy):
+            await self.chat(thread, "你好")
+        self.assertFalse(self.java.refunds)
+
+    @patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",
+                RECEPTION_INTENT_ENABLED="true", SERVICE_CHAT_ENABLED="true", AFTER_SALES_AUTH_MODE="sa-token")
+    async def test_chat_interjection_preserves_bound_question_across_restart(self):
+        from test_actions import goal
+        thread = await self.create()
+        config = self.service.config(thread)
+        proposal = dict(relation="new", goals=[goal("COMPLAINT_RECEPTION_UNCLEAR", evidence="我要投诉")])
+        with patch.object(MockModelAdapter, "plan", new_callable=AsyncMock, return_value=proposal):
+            await self.chat(thread, "我要投诉")
+        original = await self.detail(thread)
+        question = original["question"]["question_id"]
+        binding = dict(question_id=question, version=original["session"]["state_version"])
+        await self.close()
+        await self.open()
+        with patch.dict("os.environ", SERVICE_CHAT_ENABLED="false"):
+            await self.chat(thread, "谢谢", **binding)
+            current = await self.detail(thread)
+            self.assertEqual(current["question"]["question_id"], question)
+            state = (await self.graph.aget_state(config)).values
+            self.assertEqual(state["turn_intent"]["chat_kind"], "thanks")
+            self.assertFalse(self.java.requests or state["semantic_grants"])
+            with self.assertRaises(VersionConflict):
+                await self.chat(thread, "只登记", **binding)
+            binding["version"] = current["session"]["state_version"]
+            only = dict(relation="continue", goals=[goal("COMPLAINT_ONLY", source="bound_reply", evidence="只登记")])
+            with patch.object(MockModelAdapter, "plan", new_callable=AsyncMock, return_value=only):
+                await self.chat(thread, "只登记", **binding)
+            self.assertEqual(self.java.count("/tickets"), 1)
+            await self.chat(thread, "谢谢")
+            self.assertNotIn("chat_kind", (await self.graph.aget_state(config)).values["turn_intent"])
+
+    @patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",
+                RECEPTION_INTENT_ENABLED="true", SERVICE_CHAT_ENABLED="true")
+    async def test_declined_application_cannot_leave_a_confirmable_draft(self):
+        from test_actions import goal
+        thread = await self.create()
+        text = "帮我问问能退吗，先不要申请"
+        proposal = dict(relation="new", goals=[goal(action, evidence=text)
+                                              for action in ("REFUND_ELIGIBILITY", "REFUND_DECLINE")])
+        with patch.object(MockModelAdapter, "plan", new_callable=AsyncMock, return_value=proposal):
+            await self.chat(thread, text)
+        current = await self.detail(thread)
+        self.assertFalse(current["approval"])
+        self.assert_public(current)
+        self.assertEqual(self.java.count("/refunds/preview"), 1)
+        self.assertFalse(self.java.count("/refunds/cancel") or self.java.refunds)
+        await self.chat(thread, "谢谢")
+        self.assertIsNone((await self.detail(thread))["approval"])
+        await self.chat(thread, "我要申请退款")
+        self.assertTrue((await self.detail(thread))["approval"])
+        self.assertEqual(self.java.count("/refunds/preview"), 2)
+        self.assertFalse(self.java.refunds)
+
     async def test_default_routes_ticket_and_refund_to_distinct_steps(self):
         import os
         with patch.dict(os.environ):

@@ -32,8 +32,9 @@ class MockModelAdapter:
             # 仅测试固定入口，不模拟口语泛化。
             action = {"我要投诉": "COMPLAINT_FILE", "我要申请退款": "REFUND_APPLY",
                       "转人工": "HANDOFF_NOW", "查询物流": "LOGISTICS"}.get(query, "GENERAL")
-            from after_sales_agent.tools.reception import ACTIONS, ReceptionIntent
+            from after_sales_agent.tools.reception import ACTIONS, ReceptionIntent, ServiceChatIntent, use_chat_schema
             schema = ReceptionIntent if intent_protocol.get() == 5 else ActionIntent
+            extra = {}
             if schema is ReceptionIntent:
                 # 默认协议也要覆盖离线演示的固定入口，不调用旧版授权逻辑。
                 from after_sales_agent.tools.tool_registry import READ_GOALS
@@ -48,7 +49,14 @@ class MockModelAdapter:
                 fixtures.update({label: by_label[f"{kind}/query/{detail}"]
                                  for (kind, detail), (_, label) in READ_GOALS.items()})
                 action = fixtures.get(query, action)
-            return schema(relation="new", goals=[dict(action=action, source="self",
+                if use_chat_schema.get():
+                    schema = ServiceChatIntent
+                    extra["chat_kind"] = {
+                        "你好": "greet", "在吗": "greet", "你是谁": "identity", "你能做什么": "capability",
+                        "谢谢": "thanks", "再见": "bye", "你也要上夜班吗": "banter",
+                        "你们服务太差了": "empathy", "帮我写代码": "redirect",
+                    }.get(query, "none")
+            return schema(relation="new", **extra, goals=[dict(action=action, source="self",
                 condition="always", depends_on=None, target="current_order", target_hint="",
                 matter_relation="unspecified", evidence=query[:500])])
         if intent_protocol.get() == 3:

@@ -18,7 +18,7 @@ C146 在第五版提示中先区分普通工单与明确投诉，再决定投诉
 
 2026-12-23 · C148 [会话入口](../agent/src/after_sales_agent/memory/conversations.py)和[店铺启动器](../scripts/storefront_dev.py)均默认 RECEPTION_INTENT_ENABLED=true。新任务在统一意图与业务子图开启时选 semantic_version=5，图和意图版本仍为 2。关闭第五版后按第四、第三、第二版顺序选择。已有待答或待审批任务沿用检查点。关闭 UNIFIED_INTENT_ENABLED 才切回旧规划。模型失败不在同轮回退。历史评测出现过误建单和投诉接待偏差，本次仅验证离线流程，没有重测完整真实模型准确率。[启动及回退](../README.md)
 
-2026-12-28 · U23 [有限闲聊与业务澄清](BOUNDED_CHAT_PLAN.md)待确认。当前第五版在 interpret 内处理纯寒暄、单纯不满和澄清，尚无独立闲聊子图。建议仅将明确的非业务对话交给无工具子图，保留父图对待答、业务授权和异常的处理。
+2026-12-28 · C161 [有限闲聊与业务澄清](BOUNDED_CHAT_PLAN.md#7-实施与离线验证)已实施。第五版新任务默认启用 SERVICE_CHAT_ENABLED。一次语义规划附带 chat_kind，父图验证单一目标和整句证据后，仅向 [service_chat](../agent/src/after_sales_agent/graph/service_chat.py) 传类别及入口范围，publish_chat 统一发布本地短句。待答插话保留原问题，未决操作不进入闲聊。独立关闭后恢复原第五版分类与路由，旧待答任务缺少开关时沿用原协议。第五版拒绝申请并查询资格时仍经 Java 预检，不挂出确认草稿。仅离线验证。
 
 Java 启动模式与数据源见[配置速查表](JAVA_CONFIGURATION.md)。内存演示不创建 JDBC 数据源。业务与持久化验证共用 `mysql.yml`，`dev` 只从本机配置取得开发库连接，跳过演示连接段。
 

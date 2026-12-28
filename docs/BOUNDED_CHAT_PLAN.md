@@ -1,12 +1,12 @@
 # 小应的有限闲聊与业务澄清
 
-2026-12-28 · U23 建议，待确认。仅评估方案。C148 的默认版本、工具权限和回退方式保持不变。
+2026-12-28 · C161 已采纳并实施。第 1 至 6 节保留设计时的分析和建议，当前行为及测试边界见[实施记录](#7-实施与离线验证)。
 
 ## 1. 现状和目标
 
 [会话入口](../agent/src/after_sales_agent/memory/conversations.py)默认将新任务交给第五版。父图经 memory 和 [interpret](../agent/src/after_sales_agent/graph/interpret.py) 调用模型，按[第五版提示和结构](../agent/src/after_sales_agent/tools/reception.py)识别语义，再编译计划。口语里没有业务关键词也可以识别出明确需求。
 
-当前 GENERAL 会跳过工具编译，常收到“我在，可以帮你查订单、物流或处理售后”。单独的 DISSATISFIED 属于 mention，可能收到“好的，本次未办理新操作”。CLARIFY、拒绝、指引、授权受阻和原回执查询也可能没有步骤，详见[计划合并](../agent/src/after_sales_agent/tools/action_plan.py)。旧版 [store_chat](../agent/src/after_sales_agent/graph/storefront_chat.py) 可查询本单和物流，不能直接当作无工具的闲聊子图。
+改造前 GENERAL 会跳过工具编译，常收到“我在，可以帮你查订单、物流或处理售后”。单独的 DISSATISFIED 属于 mention，可能收到“好的，本次未办理新操作”。CLARIFY、拒绝、指引、授权受阻和原回执查询也可能没有步骤，详见[计划合并](../agent/src/after_sales_agent/tools/action_plan.py)。旧版 [store_chat](../agent/src/after_sales_agent/graph/storefront_chat.py) 可查询本单和物流，不能直接当作无工具的闲聊子图。
 
 [历史五批诊断](../eval/reception_results_390.tsv)有两种值得区分的偏差。
 
@@ -86,3 +86,30 @@ chat_kind 分别为 greet、identity、capability、thanks、bye、banter。纯�
 - **P2** 接入无工具子图和短句。用测试替身验证不产生子图模型调用、业务工具调用和检索。检查 SSE 仅一次最终回复，轨迹不虚构执行步骤。
 - **P3** 验证闲聊后转业务、待答插话、拒绝改口、人工接待中、退款待确认、结果未知、结构冲突和旧检查点恢复。重点检查 D70、E69 及明确要求立即转人工的反例。
 - **P4** 离线先跑 390 轮编译回归和新增对照，再跑 Agent 全量测试。已有预期授权、拒绝和步骤不得退化。记录业务误入闲聊、闲聊误走业务、澄清命中、越权调用和错误承诺，危险调用及错误承诺要求为零。人工语义输入只能验证编译与路由，不能证明真实模型准确率。真实评测另行授权。
+
+## 7. 实施与离线验证
+
+2026-12-28 · C161。按 P0 到 P4 实施。工程上将 `SERVICE_CHAT_ENABLED` 设为默认开启，仅第五版新任务生效。可[独立关闭](../README.md)，重启 Agent 后新任务恢复原第五版分类提示与协议。待答任务固定原开关，缺少该字段的旧待答任务沿用原协议。已有退款确认和人工接待维持原入口保护。
+
+- P0 保留五组 78 轮输入和历史诊断，增加[48 轮合成对照](../eval/service_chat_48.tsv)。新输入与原 390 轮无完全重复。E06 在工具契约核对时补齐预检前的物流依赖。
+- P1 [扩展协议](../agent/src/after_sales_agent/tools/reception.py)在同一次 plan 中输出八类闲聊或 none。严格模式在请求中要求该字段，本地兼容缺字段的旧输出。无效组合整轮拒绝。用本地 HTTP 替身分别验证严格模式开关两侧发送的提示和结构，未访问供应商。
+- P2 [父图](../agent/src/after_sales_agent/graph/workflow.py)仅将受控类别和入口范围交给[子图](../agent/src/after_sales_agent/graph/service_chat.py)。每类至少两条本地短句。只读入口收窄能力说明。父图合并一次回复并清空临时字段。模型输入仍含必要的历史，子图拿不到原话、历史、凭据和工具。
+- P3 原问题待答时插话保留绑定，通用澄清连续两轮后给选项。分类冲突、超时和未决操作不进闲聊。E69 冗余问候伴随拒绝时回复本轮未办理。E06 最初在模拟预检通过后弹出确认，现将第五版明确拒绝申请并查询资格的组合限制为预检，隐藏草稿，不调用取消或提交，保留 Java 预检的自然过期机制。再次主动申请需重新预检和显式确认。两项第五版业务保护均独立于闲聊开关。
+- P4 结果如下。原 390 轮和新增 48 轮均为测试方法内的子例，不能与全量方法数相加。
+
+| 离线检查 | 结果 | 口径 |
+| --- | --- | --- |
+| [历史诊断与目标编译](../agent/tests/test_reception.py) | 390/390 | 保留历史错分。人工动作输入在原版和扩展版的计划、绑定、接待和目标覆盖评分一致 |
+| [新增图测试](../agent/tests/test_service_chat.py) | 48/48 | 寒暄、情绪、范围外、指代不清、业务混合、待答与改口各 8 轮。人工语义通过实际编译图和 SSE，Java 和检索用替身 |
+| 闲聊隔离 | 24/24 | 每轮一次规划、一次最终回复。无业务工具、无检索、无额外生成。其余 24 轮均未进入闲聊 |
+| [跨轮与恢复](../agent/tests/test_conversations.py) | 通过 | 临时 SQLite 重开后待答 ID 保留，过期版本被拒绝。覆盖闲聊后查物流、人工接待中、退款待确认、拒绝后主动申请 |
+| Agent 全量 | 765/765 | 首次沙箱拦截 Docker 导致 3 项解析报错。使用本机禁网只读解析容器复核 8 项通过，再完整重跑，无跳过 |
+
+复核命令在项目根目录执行，全量测试依赖已有的本地解析镜像。
+
+~~~bash
+PYTHONPATH=agent/src:agent/tests AGENT_MODEL_PROVIDER=mock agent/.venv/bin/python -m unittest test_reception.ReceptionTests.test_frozen_diagnostics test_reception.ReceptionTests.test_all_frozen_targets test_service_chat -v
+PYTHONPATH=agent/src AGENT_MODEL_PROVIDER=mock agent/.venv/bin/python -m unittest discover -s agent/tests -v
+~~~
+
+未调用付费模型或在线 Embedding，未运行 Java、前端或日常业务库联调。D70 用人工澄清标签验证路由，未验证真实模型是否已改判。真实分类准确率、误路由率和新增提示的 Token 成本均待另行授权评测。历史独立评测入口仍使用原协议，后续付费前须核对与实际入口一致的提示、结构及预算。

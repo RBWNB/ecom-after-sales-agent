@@ -39,6 +39,7 @@ from .events import _event
 from .faq import build_faq_nodes
 from .operations import build_operations_nodes
 from .interpret import build_interpret_node
+from .service_chat import ChatInput, build_service_chat, publish_chat
 from .planning import build_planning_nodes
 from .refunds import build_refunds_nodes
 from .responses import append_deferred, build_responses_nodes
@@ -114,6 +115,10 @@ def build_graph(
 
     graph = StateGraph(AgentState)
     graph.add_node("interpret", scoped_node("interpret", build_interpret_node(adapter, session_store)))
+    graph.add_node("service_chat", build_service_chat(), input_schema=ChatInput)
+    graph.add_node("publish_chat", scoped_node("publish_chat", publish_chat))
+    graph.add_edge("service_chat", "publish_chat")
+    graph.add_edge("publish_chat", END)
     graph.add_node("memory", scoped_node("memory", memory_node))
     graph.add_node("replan", scoped_node("replan", replan_node))
     graph.add_node("route_plan", scoped_node("route_plan", route_plan_node))
@@ -227,6 +232,8 @@ def build_graph(
     def after_interpret(state):
         if state.get("final_answer"):
             return END
+        if state.get("chat_kind", "none") != "none":
+            return "service_chat"
         if not state.get("faq_query_required"):
             return "business_guard"
         if storefront_chat.get() or order_lookup_only.get():
@@ -255,7 +262,7 @@ def build_graph(
     graph.add_node("knowledge_domain", knowledge_domain(
         scoped_node("search_faq", search_faq_node), scoped_node("evidence_check", evidence_check_node)))
     graph.add_conditional_edges("knowledge_domain", lambda s: "business_guard", {"business_guard": "business_guard"})
-    targets = {"knowledge_domain", END, "business_guard", "search_faq", "shop_unavailable"}
+    targets = {"knowledge_domain", "service_chat", END, "business_guard", "search_faq", "shop_unavailable"}
     if knowledge_retriever is not None:
         targets.add(legacy_start)
     targets.update(set(starts) & {"shop_knowledge", "store_documents"})

@@ -57,6 +57,9 @@ def compile_reception(intent, text, *, lookup_only, live, continuation, bound_or
                 and any(not separate_evidence(text, p.evidence, goal.evidence) for p in policy)):
             blocked[str(i)] = "eligibility_scope_unclear"
     bind_actions(intent, text, flags, prior, live, bound_order, lookup_only, refunds_only=True)
+    # 资格预检与拒绝申请可以并存，后者禁止把合格回执变成待确认申请。
+    if flags.get("refund_detail") == "eligibility" and any(g.action == "REFUND_DECLINE" for g in intent.goals):
+        flags["preview_only"] = True
     bind_ticket(intent.goals, flags, text, prior, live, bound_order, lookup_only)
     # 在展开依赖、签发授权之前移除尚待选择的普通建单，保留独立读取。
     if (recent_ticket_read and flags.get("ticket_action") == "TICKET_CREATE"
@@ -69,6 +72,11 @@ def compile_reception(intent, text, *, lookup_only, live, continuation, bound_or
         flags["ticket_choice"] = True
     routes = list(goal_routes(intent.goals, flags))
     plan, flags = merge(intent, text, flags)
+    # 冗余问候不改变拒绝的语义，也不声称已经撤销此前的操作。
+    substantive = [g for g in intent.goals if g.action != "GENERAL"]
+    if (len(substantive) != len(intent.goals) and any(g.act == "decline" for g in substantive)
+            and all(g.act in ("mention", "decline") for g in substantive)):
+        flags["reply"] = "好的，本次未办理新操作。"
     flags["goal_routes"] = ["clarify" if str(i) in flags["blocked"] else route
                             for i, route in enumerate(routes)]
     prompt = None

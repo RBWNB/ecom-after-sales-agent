@@ -221,6 +221,7 @@ def build_operations_nodes(call_java, session_store):
             return {"tool_call_queue": []}
         call = queue.pop(0)
         name = call["name"]
+        preview_only = name == "refund_preview" and state.get("intent_flags", {}).get("preview_only")
         args = dict(call.get("args") or {})
         # The authenticated demo context is authoritative; model arguments cannot switch identity/order.
         args["user_id"] = state["user_id"]
@@ -324,11 +325,15 @@ def build_operations_nodes(call_java, session_store):
             else:
                 if name == "refund_preview":
                     default_reason = "顾客申请模拟退款" if state.get("intent_version") == 2 else "物流长时间未更新"
-                    args["reason"] = str((call.get("args") or {}).get("reason", default_reason))[:60]
+                    args["reason"] = ("顾客仅查询模拟退款资格" if preview_only else
+                                      str((call.get("args") or {}).get("reason", default_reason))[:60])
                     args["notes"] = str((call.get("args") or {}).get("notes", ""))[:200]
                 result, execution_updates, timing = await traced_execute(
                     REGISTRY.get(name), args, state=state, call=call_java, store=session_store)
 
+        if preview_only:
+            # Java 预检按原协议到期，不公开草稿，也不自动发起取消或提交。
+            result = {k: v for k, v in result.items() if k != "draft"}
         if name in READ_NAMES and result.get("ok"):
             if state.get("semantic_version") in GRANT_VERSIONS:
                 from .ticket_matters import resolve_read
@@ -375,7 +380,7 @@ def build_operations_nodes(call_java, session_store):
                 )
             )
             update["events"] = event_list
-            if result.get("eligible"):
+            if result.get("eligible") and not preview_only:
                 update["refund_draft"] = result.get("draft", {})
                 update["pending_approval"] = True
         return update

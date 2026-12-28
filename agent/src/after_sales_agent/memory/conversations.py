@@ -17,6 +17,7 @@ from after_sales_agent.telemetry.run_metadata import FALLBACKS, fallback_codes
 from after_sales_agent.telemetry.call_logging import call_context
 from after_sales_agent.tools.execution import execution_window, order_lookup_only, storefront_chat, reply_preview
 from after_sales_agent.tools.intent import enabled, graph_version
+from after_sales_agent.tools.reception import service_chat_enabled
 from after_sales_agent.tools.business_routing import requested_ticket_kind
 from after_sales_agent.graph import approval_has_pending_complaint, has_pending_interrupt, stream_graph
 from after_sales_agent.memory.history_projection import project_approval, project_operation
@@ -301,7 +302,9 @@ class Conversations:
                 raise VersionConflict()
             scope = [owner, thread_id, order, values.get("turn_id")]
             recent = (semantic_id == 5 and all(scope) and values.get("ticket_read_scope") == scope)
-            graph_input = {"ticket_read_scope": scope if recent else [],
+            chat_enabled = semantic_id == 5 and (
+                values.get("service_chat_enabled", False) if continuing else service_chat_enabled())
+            graph_input = {"ticket_read_scope": scope if recent else [], "service_chat_enabled": chat_enabled,
                 "semantic_version": semantic_id, "semantic_grants": {}, "schema_version": 2, "messages": Overwrite([*history, HumanMessage(content=message)]),
                 "events": Overwrite([]), "user_id": owner, "order_id": order, "thread_id": thread_id,
                 "turn_id": turn_id, "task_id": task_id, "task_goal": question.get("goal", query) if continuing else query,

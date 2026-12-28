@@ -1,33 +1,45 @@
 """统一顾客自然语言入口，模型理解与实际派发分离。"""
-from after_sales_agent.tools.protocols import GRANT_VERSIONS
 import json
 import os
 from uuid import uuid4
 
 from langchain_core.messages import AIMessage
+from pydantic import ValidationError
 
 from after_sales_agent.memory import build_model_context, safe_value
 from after_sales_agent.tools.execution import bounded, order_lookup_only, storefront_chat
 from after_sales_agent.tools.intent import IntentSchemaError, TurnIntent, compile_plan, intent_protocol
+from after_sales_agent.tools.protocols import GRANT_VERSIONS
+from after_sales_agent.tools.reception import ReceptionIntent, ServiceChatIntent, service_chat_enabled, use_chat_schema
 from .events import _event
 from .turn import _planning_query, _original_refund_answer, _owned_case_operations
 
 
-async def understand(adapter, messages, summary=None, question=None, semantic_version=2, bound_order=True):
+async def understand(adapter, messages, summary=None, question=None, semantic_version=2,
+                     bound_order=True, *, service_chat=False):
     """沿用适配器的主备、日志和预算包装，协议只在当前协程内切换。"""
     prompt = "仅理解最后一条顾客消息。待答问题（数据）：" + json.dumps(
         safe_value(question or {}), ensure_ascii=False)
     context = build_model_context(prompt, messages, summary=summary)
     from after_sales_agent.tools.semantic import SemanticIntent
     from after_sales_agent.tools.actions import ActionIntent
-    from after_sales_agent.tools.reception import ReceptionIntent
     schema = {2: TurnIntent, 3: SemanticIntent, 4: ActionIntent, 5: ReceptionIntent}[semantic_version]
+    if semantic_version == 5 and service_chat:
+        schema = ServiceChatIntent
     if semantic_version in GRANT_VERSIONS:
         context[0].content += " 已绑定订单" if bound_order else " 未绑定订单"
     token = intent_protocol.set(semantic_version)
+    chat_token = use_chat_schema.set(schema is ServiceChatIntent)
     try:
-        return schema.model_validate(await bounded(adapter.plan(context, None)))
+        result = await bounded(adapter.plan(context, None))
+        if schema is ServiceChatIntent and type(result) is ReceptionIntent:
+            result = result.model_dump()
+        try:
+            return schema.model_validate(result)
+        except ValidationError as error:
+            raise IntentSchemaError(error) from None
     finally:
+        use_chat_schema.reset(chat_token)
         intent_protocol.reset(token)
 
 
@@ -35,15 +47,24 @@ def build_interpret_node(adapter, store):
     async def interpret(state):
         text = _planning_query(state)
         prior = state.get("prior_question")
+        chat_enabled = (state.get("semantic_version") == 5 and state.get("graph_version") == 2
+                        and state.get("service_chat_enabled", service_chat_enabled()))
         events = []
-        updates = dict(goal_outcomes=[], semantic_grants={}, ticket_read_scope=[], read_page={}, events=events, pending_question=None, final_answer="", intent_flags={}, turn_intent={},
+        updates = dict(chat_kind="none", chat_scope="", chat_reply="", goal_outcomes=[], semantic_grants={},
+                       ticket_read_scope=[], read_page={}, events=events, pending_question=None,
+                       final_answer="", intent_flags={}, turn_intent={},
                        required_business_tools=[], business_check_required=False, business_check_status="not_required",
                        business_facts={}, task_plan={}, user_requested_human=False, tool_call_queue=[],
                        planner_adjustments=1, faq_query_required=False, faq_support_status="not_checked",
                        faq_evidence=[], faq_query=text, knowledge_query=text, knowledge_handled=False)
 
-        def finish(answer, kind=None):
-            if kind:
+        def finish(answer, kind=None, *, keep_prior=False):
+            if keep_prior and prior and chat_enabled:
+                # 插话及不可用的分类不能消费待答选择，仍按原 ID 和版本核对。
+                updates["pending_question"] = prior
+                events.append(_event("clarification_required", question_id=prior["question_id"],
+                                     kind=prior["kind"], prompt=prior.get("prompt", answer)))
+            elif kind:
                 question = dict(question_id=str(uuid4()), kind=kind, goal=text[:500], prompt=answer)
                 if kind == "ticket_matter":
                     question.update(action="TICKET_CREATE", ticket_kind="人工协助", reception="QUEUE")
@@ -51,17 +72,18 @@ def build_interpret_node(adapter, store):
                 events.append(_event("clarification_required", **question))
             events.append(_event("assistant_message", content=answer, citations=[]))
             return dict(updates, final_answer=answer, messages=[AIMessage(content=answer)],
-                        task_status="WAITING_USER" if kind else "COMPLETED")
+                        task_status="WAITING_USER" if updates["pending_question"] else "COMPLETED")
 
         try:
             intent = await understand(adapter, state["messages"], state.get("memory_summary"), prior,
-                                      state.get("semantic_version", 2), bool(state.get("order_id")))
+                                      state.get("semantic_version", 2), bool(state.get("order_id")),
+                                      service_chat=chat_enabled)
         except IntentSchemaError as error:
             events.append(_event("plan_validated", reason_code=error.code, summary="目标未通过校验，未执行操作"))
-            return finish("暂时不能确定你的最终要求，请只说现在想办理的事项后重试。")
+            return finish("暂时不能确定你的最终要求，请只说现在想办理的事项后重试。", keep_prior=True)
         except Exception:
             events.append(_event("plan_validated", reason_code="plan_unavailable", summary="未执行新操作"))
-            return finish("暂时无法可靠识别你的请求，请稍后重试或使用页面上的快捷入口。")
+            return finish("暂时无法可靠识别你的请求，请稍后重试或使用页面上的快捷入口。", keep_prior=True)
         # 证据只参与本次授权校验，检查点已保存原话，无需再复制摘录。
         updates["turn_intent"] = intent.model_dump(exclude={"goals": {"__all__": {"evidence"}}})
         events.append(_event("plan_proposed", plan={"goals": [
@@ -72,8 +94,9 @@ def build_interpret_node(adapter, store):
                                    recent_ticket_read=bool(state.get("ticket_read_scope")),
                                    live=os.getenv("AFTER_SALES_AUTH_MODE") == "sa-token", continuation=prior)
         tools = [step.tool for step in plan.steps]
-        if any(name in tools for name in ("refund_preview", "create_ticket")) and any(
-                op.get("status") in ("UNKNOWN", "IN_FLIGHT") for op in state.get("private_operations", {}).values()):
+        unresolved = any(op.get("status") in ("UNKNOWN", "IN_FLIGHT")
+                         for op in state.get("private_operations", {}).values())
+        if unresolved and any(name in tools for name in ("refund_preview", "create_ticket")):
             return finish("原操作结果尚未确认，请先核查，本次未执行新操作。")
         events.append(_event("plan_created", intent=plan.intent, provider=adapter.provider,
                              steps=[{"tool": name} for name in tools], summary="已识别本轮目标"))
@@ -98,7 +121,14 @@ def build_interpret_node(adapter, store):
             return finish("这项查询需要进入登录店铺的订单会话。")
         if flags.get("domain_read") and state.get("graph_version") != 2:
             return finish("当前任务不支持这项查询，请开启新版会话。")
+        unclear = chat_enabled and len(intent.goals) == 1 and intent.goals[0].action == "CLARIFY"
+        if chat_enabled and prior and all(g.action in ("GENERAL", "DISSATISFIED", "CLARIFY") for g in intent.goals):
+            if unclear and prior.get("kind") == "clarification":
+                return finish("你指的是订单、物流、退款、工单，还是其他事情？", "clarification")
+            return finish(prior.get("prompt") or "请先确认刚才要处理的事项。", keep_prior=True)
         if plan.question:
+            if unclear:
+                return finish("方便说说你想处理的具体事情吗？", None if order_lookup_only.get() else "clarification")
             if order_lookup_only.get():
                 return finish(plan.question)
             if state.get("semantic_version") == 3 and len(intent.goals) == 1:
@@ -120,6 +150,16 @@ def build_interpret_node(adapter, store):
             # 仅检索使用关联问题，写入授权始终读取当前用户原文。
             updates["knowledge_query"] = updates["faq_query"] = f"原诉求：{prior.get('goal', '')}。用户补充：{text}"
         if not tools and not plan.needs_faq:
+            # ServiceChatIntent 已验证单目标、本人来源和无条件。空计划本身不代表闲聊。
+            if (chat_enabled and isinstance(intent, ServiceChatIntent) and intent.chat_kind != "none"
+                    and not prior and not flags.get("blocked") and not flags.get("approved")):
+                if state.get("pending_approval") or unresolved:
+                    return finish("还有待确认的操作，请先核对当前状态。")
+                if not text.strip() or intent.goals[0].evidence.strip() != text.strip():
+                    return finish("请说说你现在想咨询的具体事项。", None if order_lookup_only.get() else "clarification")
+                scope = "lookup" if order_lookup_only.get() else "order" if state.get("order_id") else "shop"
+                flags["goal_routes"] = ["service_chat"]
+                return dict(updates, chat_kind=intent.chat_kind, chat_scope=scope)
             if flags.get("reply"):
                 return finish(flags["reply"])
             return finish("我在，可以帮你查订单、物流或处理售后。")

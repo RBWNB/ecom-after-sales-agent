@@ -133,7 +133,7 @@ class ReceptionTests(TestCase):
     def test_all_frozen_targets(self):
         import runpy
         from test_actions import EVAL
-        from after_sales_agent.tools.reception import ACTIONS, ReceptionIntent
+        from after_sales_agent.tools.reception import ACTIONS, ReceptionIntent, ServiceChatIntent
         fixture = runpy.run_path(str(EVAL.parent/"scripts/spoken_intent_cases.py"))
         score = fixture["score"]
         inverse = {v: k for k, v in ACTIONS.items()}
@@ -160,6 +160,10 @@ class ReceptionTests(TestCase):
                                           source="bound_reply" if choice else "self",
                                           depends_on=int(ref) if ref else None))
                     result = score(r, ReceptionIntent(relation="new", goals=goals))
+                    # 同一份人工语义同时验证旧、扩展两份协议，不改变历史标注及评分分母。
+                    chat_kind = {"general/mention": "empathy", "general/query": "thanks"}.get(r["goals"], "none")
+                    extended = ServiceChatIntent(relation="new", goals=goals, chat_kind=chat_kind)
+                    self.assertEqual(score(r, extended), result)
                     self.assertTrue(result["both"] and result["binding_ok"] and result["mode_ok"], result["failed"])
                     audit = fixture["coverage"](r, result)
                     self.assertEqual(audit["missing_goals"], [])
