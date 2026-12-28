@@ -493,7 +493,7 @@ def main():
         with ExitStack() as stack:
             attachment_env = {"CHAT_ATTACHMENTS_ENABLED":"true", "CHAT_ATTACHMENTS_STORAGE":"local",
                               "CHAT_ATTACHMENTS_LOCAL_ROOT":str(run/"photos"),
-                              "AFTER_SALES_CHAT_ATTACHMENTS_CLEANUP_MS":"1000"} if args.attachments else {}
+                              "AFTER_SALES_CHAT_ATTACHMENTS_CLEANUP_MS":"1000"} if args.attachments or args.assets else {}
             if args.oss_attachment_env:
                 attachment_env.update(oss_only_settings(args.oss_attachment_env))
                 attachment_env.update(CHAT_ATTACHMENTS_STORAGE="oss",
@@ -562,7 +562,7 @@ def main():
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             proc = stack.enter_context(launch(run / "java.log", ["java", "-jar", str(jar)], java_env, run))
             ready(api + "/api/auth/mode", proc)
-            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "32"
+            assert sql("SELECT MAX(version+0) FROM flyway_schema_history") == "33"
             if args.reviews:
                 with httpx.Client(base_url=api,headers={"X-After-Sales-Request":"1"},trust_env=False) as actor:
                     sign("review-upgrade",pwd)
@@ -619,7 +619,7 @@ def main():
                     sql(f"""INSERT INTO ticket_main(ticket_id,customer_id,order_id,issue_type,priority,status,
                         customer_goal,context_snapshot,idempotency_key,request_hash,created_at,updated_at)
                         VALUES('test-{state}','store-customer-a','MC12010462','人工协助','NORMAL','{state}',
-                        'fixture',JSON_OBJECT(),UUID(),SHA2(UUID(),256),UTC_TIMESTAMP(),UTC_TIMESTAMP())""")
+                        'fixture',JSON_OBJECT('schema_version',1,'facts',JSON_ARRAY()),UUID(),SHA2(UUID(),256),UTC_TIMESTAMP(),UTC_TIMESTAMP())""")
                 sql("""INSERT INTO refund_preview(preview_id,customer_id,order_id,eligible,amount_snapshot,rule_version,
                         reason,notes,token_hash,preview_status,created_at,expires_at)
                         VALUES('test-preview','store-customer-a','MC12010462',1,219,'test','fixture','',SHA2(UUID(),256),
@@ -627,14 +627,63 @@ def main():
                         INSERT INTO refund_application(refund_id,preview_id,customer_id,order_id,reason,notes,amount,
                         application_status,idempotency_key,request_hash,created_at,updated_at)
                         VALUES('test-refund','test-preview','store-customer-a','MC12010462','fixture','',219,'PENDING',
-                        UUID(),SHA2(UUID(),256),UTC_TIMESTAMP(),UTC_TIMESTAMP())""")
+                        UUID(),SHA2(UUID(),256),UTC_TIMESTAMP(),UTC_TIMESTAMP());
+                        UPDATE refund_application SET review_status='PENDING_REVIEW',review_source='AI',review_version=1,
+                        revision=1,review_created_at=UTC_TIMESTAMP() WHERE refund_id='test-refund';
+                        INSERT INTO refund_revision VALUES('test-refund',1,'test-preview',219,'fixture','',1,UTC_TIMESTAMP())""")
                 assert not zhou.get(path).raise_for_status().json()["cases"]
                 assert len(lin.get(path).raise_for_status().json()["cases"]) == 4
+                seats = {}
+                for shop in ("muchuan","qinghe"):
+                    name, pwd = shop+"-cases", secrets.token_urlsafe(16)
+                    admin.post("/api/admin/accounts",json={"username":name,"display_name":name,
+                        "role":"AGENT","shop_id":shop,"password":pwd}).raise_for_status()
+                    seats[shop] = client()
+                    login(seats[shop],name,pwd)
+                review = "/api/staff/refund-reviews/test-refund"
+                assigned = seats["muchuan"]
+                assigned.post(review+"/claim",json=dict(request_id=str(uuid4()),version=1)).raise_for_status()
+                stale = dict(action="withdraw",version=1,request=str(uuid4()))
+                assert lin.post(path+"/cases/test-refund",json=stale).status_code == 409
+                assert zhou.post(path+"/cases/test-refund",json=stale).status_code == 404
                 subprocess.run([node,str(ROOT/"scripts/verify_customer_assets.cjs")],cwd=run,check=True,
                     env={**base,"STORE_WEB":web,"STORE_PASSWORD":passwords["buyer-lin"],
                          "CHECK_ADDRESS_MAP":os.environ.get("CHECK_ADDRESS_MAP",""),
                          "S6_PLAYWRIGHT_MODULE":os.environ["S6_PLAYWRIGHT_MODULE"],
                          "S6_CHROMIUM_EXECUTABLE":os.environ["S6_CHROMIUM_EXECUTABLE"]})
+                result = lin.get(path).raise_for_status().json()["cases"]
+                assert {row["service_kind"] for row in result if row.get("service_kind")} == {"repair","exchange"}
+                assert sql("SELECT application_status FROM refund_application WHERE refund_id='test-refund'") == "CANCELLED"
+                assert sql("SELECT COUNT(*) FROM refund_application WHERE pending_order_id IS NOT NULL") == "0"
+                assert sql("SELECT COUNT(*) FROM case_evidence") == "2"
+                assert assigned.get(review).raise_for_status().json()["status"] == "CANCELLED"
+                assert assigned.post(review+"/decisions",json=dict(version=2,request_id=str(uuid4()),
+                        action="reject",opinion="迟到的审核")).status_code == 409
+                evidence = "/api/tickets/evidence/refund/test-refund"
+                photo = assigned.get(evidence).raise_for_status().json()[0]["photo"]
+                assert assigned.get(evidence+"/"+photo).raise_for_status().headers["content-type"].startswith("image/")
+                assert seats["qinghe"].get(evidence+"/"+photo).status_code == 404
+                assert zhou.get(path+"/evidence/refund/test-refund/"+photo).status_code == 404
+                assert len(seats["qinghe"].get("/api/tickets").raise_for_status().json()) == 2
+                assert len(assigned.get("/api/tickets").raise_for_status().json()) == 3
+                action = dict(action="repair",note="测试",request=str(uuid4()))
+                assert lin.post(path+"/cases/QH12050318",json=action).status_code==409
+                assert zhou.post(path+"/cases/QH12050318",json=action).status_code==404
+                assert lin.post(path+"/cases/MC12010462",json=action).status_code==409
+                case = path+"/cases/test-PENDING"
+                extra = dict(action="ticket",note="追加凭证",request=str(uuid4()))
+                for _ in range(2):
+                    lin.post(case,json=extra).raise_for_status()
+                assert sql("SELECT COUNT(*) FROM case_evidence") == "3"
+                assert assigned.get("/api/tickets/evidence/ticket/test-PENDING").json()[0]["note"]=="追加凭证"
+                assert lin.post(path+"/cases/test-RESOLVED",json={**extra,"request":str(uuid4())}).status_code==409
+                repair = next(row["id"] for row in result if row.get("service_kind")=="repair")
+                for status in ("PROCESSING","RESOLVED"):
+                    seats["qinghe"].patch("/api/tickets/"+repair+"/status",
+                        json=dict(status=status,conclusion="已完成演示维修")).raise_for_status()
+                finished = next(row for row in lin.get(path).json()["cases"] if row["id"]==repair)
+                assert finished["status"]=="RESOLVED" and finished["conclusion"]=="已完成演示维修"
+                print("5173 退款撤销、照片与文字补证、维修换货工单、跨店访问及重复写入验证通过",flush=True)
                 assert sql("SELECT COUNT(*) FROM customer_service_asset WHERE redeemed_at IS NOT NULL") == "1"
                 assert sql("""SELECT COUNT(*) FROM order_main WHERE customer_id='store-customer-a'
                     AND wallet_debit=209 AND paid_amount=209 AND coupon_discount=10
@@ -963,7 +1012,7 @@ def main():
                 print("两端照片、跨店隔离、重试与清理验收通过。",flush=True)
             if not any(live_modes) and not args.attachments:
                 verify_cart(lin, zhou, qinghe, sql, browser_command, browser_env, run)
-            print("V32、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
+            print("V33、两名顾客归属、同店换单、Chrome 查询与会话恢复通过。", flush=True)
             if args.serve and not args.live_shop_rag:
                 # 给实际预览保留一笔可从头操作的订单，已验收的申请和历史继续可查。
                 sql("""SET @demo_order=concat('O',date_format(utc_timestamp()+interval 8 hour,'%Y%m%d'),'-',upper(left(replace(uuid(),'-',''),16)));

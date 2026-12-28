@@ -108,6 +108,7 @@ public class RefundReviews {
         return jdbc.queryForList("""
                 select h.event_id,h.created_at,a.refund_id,h.to_status,
                        case h.action
+                         when 'WITHDRAW' then '顾客已撤销退款申请。'
                          when 'APPROVE' then concat('模拟退款申请审核通过。',coalesce(h.opinion,''))
                          when 'REJECT' then concat('退款申请已驳回。',coalesce(h.opinion,''))
                          when 'REQUEST_INFO' then concat('退款申请待补充资料。',coalesce(h.opinion,''))
@@ -116,7 +117,7 @@ public class RefundReviews {
                        end as content
                 from refund_review_history h join refund_application a on a.refund_id=h.refund_id
                 where a.customer_id=? and a.agent_thread_id=? and h.event_id>?
-                    and h.action in ('SUBMIT','SUPPLEMENT','APPROVE','REJECT','REQUEST_INFO')
+                    and h.action in ('SUBMIT','SUPPLEMENT','WITHDRAW','APPROVE','REJECT','REQUEST_INFO')
                 order by h.event_id limit 100
                 """, customer, thread, after);
     }
@@ -358,7 +359,7 @@ public class RefundReviews {
 
     boolean rejectedAfter(RefundPreview preview) {
         return !jdbc.queryForList("""
-                select refund_id from refund_application where order_id=? and application_status='REJECTED'
+                select refund_id from refund_application where order_id=? and application_status IN ('REJECTED','CANCELLED')
                     and updated_at>=? limit 1 for update
                 """, preview.orderId, preview.createdAt).isEmpty();
     }

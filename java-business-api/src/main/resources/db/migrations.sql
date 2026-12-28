@@ -1144,3 +1144,21 @@ CREATE TABLE review_notice (
 ) ENGINE=InnoDB COMMENT='顾客会话内的审核结果通知';
 ALTER TABLE customer_message_read MODIFY source_type ENUM('AI','AGENT','REVIEW') NOT NULL;
 -- @end
+
+-- @migration portal V33__customer_case_actions.sql
+ALTER TABLE refund_application MODIFY review_status ENUM('PENDING_REVIEW','NEEDS_INFO','APPROVED','REJECTED','CANCELLED');
+ALTER TABLE ticket_main ADD service_kind ENUM('repair','exchange'),
+    ADD active_service VARCHAR(60) GENERATED ALWAYS AS
+      (IF(status IN ('PENDING','PROCESSING'),CONCAT(order_id,':',service_kind),NULL)) STORED,
+    ADD UNIQUE KEY uk_active_service(active_service);
+
+CREATE TABLE case_evidence (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    kind ENUM('ticket','refund') NOT NULL,
+    case_id VARCHAR(40) NOT NULL,
+    note VARCHAR(400) NOT NULL,
+    photo VARCHAR(36) UNIQUE,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    KEY idx_case_evidence(kind,case_id,id)
+) ENGINE=InnoDB COMMENT='顾客追加的售后凭证，保留原申请和确认版本';
+-- @end

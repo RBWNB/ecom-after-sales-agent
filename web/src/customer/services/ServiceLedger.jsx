@@ -1,3 +1,5 @@
+import {CaseForm,Evidence} from './CaseActions.jsx'
+import '../../caseEvidence.css'
 import React,{useState,useEffect} from 'react'
 import {createRoot} from 'react-dom/client'
 import {active,short,date,coverage,groupProducts,couponState} from './ledger.js'
@@ -96,6 +98,7 @@ function Invoice({row:o,ctx}) {
   </article>
 }
 function Warranty({row:o,ctx}) {
+  const [action,choose]=useState('')
   const {days,end,percent}=coverage(o)
   const covered=!!o.covered && o.state!=='refunded' && days!==0
   return <article className="sl-warranty">
@@ -105,30 +108,42 @@ function Warranty({row:o,ctx}) {
       <div className="sl-bar" role="meter" aria-label="剩余保修比例" aria-valuenow={covered?Math.round(percent):0} aria-valuemin="0" aria-valuemax="100"><i style={{width:(covered?percent:0)+'%'}}/></div>
       <div className="sl-dates"><span>签收日 {date(o.signed)}</span><span>到期日 {date(end)}</span></div>
     </div>
-    <details className="sl-terms"><summary>一年保修 · 换货咨询　查看条款</summary><p>演示保修期自签收起一年，已退款商品不享受保障。维修范围与换货资格由店铺核实。</p></details>
-    <div className="sl-actions"><Ask ctx={ctx} row={o}/>{covered && <Ask ctx={ctx} row={o} text="申请换货 / 维修" prompt={'我想申请这件'+o.product.name+'的换货或维修，请帮我核实条件和所需凭证。'}/>}</div>
+    <details className="sl-terms"><summary>一年保修 · 换货与维修　查看条款</summary><p>演示保修期自签收起一年，已退款商品不享受保障。维修范围与换货资格由店铺核实。</p></details>
+    <div className="sl-actions"><Ask ctx={ctx} row={o}/>{ctx.demo && covered && <Ask ctx={ctx} row={o} text="申请换货 / 维修" prompt={'我想申请这件'+o.product.name+'的换货或维修，请帮我核实条件和所需凭证。'}/>}
+      {!ctx.demo && covered && o.state==='ready' && ['exchange','repair'].map(key=>{
+        const live=ctx.cases.some(c=>active(c)&&c.service_kind===key&&c.order_id===o.order_id)
+        return <button key={key} disabled={ctx.busy||live} onClick={()=>choose(key)}>{live?'':'申请'}{key==='repair'?'维修':'换货'}{live?'处理中':''}</button>
+      })}
+    </div>
+    {covered && o.state==='review' && <small>退款审核结束后可重新核对保修资格。</small>}
+    {action && <CaseForm key={action} row={o} ctx={ctx} action={action} close={()=>choose('')}/>}
   </article>
 }
 function Case({row:o,ctx}) {
   const [mode,set]=useState('')
   const refund=o.kind==='退款',live=active(o),pending=o.status==='PENDING'
-  const status=pending&&refund?'待审核':labels[o.status]||'待核对'
-  const steps=['已提交',ctx.demo?'小应核验':'已受理',refund?'待审核':'处理中',live?'完成':status]
+  const service=o.service_kind==='repair'?'维修工单':o.service_kind==='exchange'?'换货工单':o.kind
+  const status=o.review==='NEEDS_INFO'?'待补充':pending&&refund?'待审核':labels[o.status]||'待核对'
+  const steps=['已提交',ctx.demo?'小应核验':'已受理',refund&&live?status:refund?'待审核':'处理中',live?'完成':status]
   const current=!live?3:!refund&&pending?1:2
   return <article>
-    <Product row={o} badge={o.kind+' · '+status} tone={live?'gold':'green'}/>
+    <Product row={o} badge={service+' · '+status} tone={live?'gold':'green'}/>
     <ol className="sl-steps" aria-label="处理进度">{steps.map((s,i)=><li key={i} className={i<=current?'reached':''} aria-current={i===current?'step':undefined}>{s}</li>)}</ol>
-    <div className="sl-follow">{live?(refund?'退款申请已提交，等待店铺核对。':pending?'工单已登记，等待坐席接手。':'坐席正在处理，可补充问题说明。'):'本次'+o.kind+status+'。'}
+    <div className="sl-follow">{o.review==='NEEDS_INFO'?'请核对店铺的补充要求。':live?(refund?'退款申请已提交，等待店铺核对。':pending?'工单已登记，等待坐席接手。':'坐席正在处理，可补充问题说明。'):'本次'+o.kind+status+'。'}
       {live && <small>{ctx.demo?'预计 1 个工作日内更新（演示）':'更新时间以店铺回复为准'}</small>}</div>
     <div className="sl-actions"><button onClick={()=>set(mode==='detail'?'':'detail')}>{mode==='detail'?'收起详情':'查看详情'}</button>
-      {live && <Ask ctx={ctx} row={o} text="补充凭证" prompt={'我想为'+o.kind+' '+o.id+' 补充凭证，请帮我核对。'}/>}
+      {live && !ctx.demo && <button onClick={()=>set('proof')}>补充凭证</button>}
+      {live && ctx.demo && <Ask ctx={ctx} row={o} text="补充凭证"  prompt={'我想为'+o.kind+' '+o.id+' 补充凭证，请帮我核对。'}/>}
       <Ask ctx={ctx} row={o} text="联系小应"/></div>
     {mode==='detail' && <div className="sl-detail">
       <Reference name={o.kind+'号'} id={o.id}/><p>最近更新　{date(o.updated,true)}</p>
-      {pending && refund && (ctx.demo?<button className="danger" onClick={()=>set('confirm')}>撤销退款</button>:
-        <Ask ctx={ctx} row={o} text="咨询撤销退款" prompt="这笔待审核退款是否还能撤销？请帮我联系店铺。"/>)}
+      {o.description && <p>{o.description}</p>}
+      {o.conclusion && <p>{o.conclusion}</p>}
+      {!ctx.demo && <Evidence kind={refund?'refund':'ticket'} id={o.id} version={o.version}/>}
+      {pending && refund && <button className="danger" onClick={()=>set('confirm')}>撤销退款</button>}
     </div>}
-    {mode==='confirm' && <div className="sl-detail">确认撤销这笔演示退款？<div className="sl-actions"><button onClick={()=>set('detail')}>保留申请</button><button className="cta" onClick={()=>{ctx.cancel(o);set('')}}>确认撤销</button></div></div>}
+    {!ctx.demo && (mode==='confirm'||mode==='proof') && <CaseForm row={o} ctx={ctx} action={mode==='confirm'?'withdraw':refund?'refund':'ticket'} close={()=>set('')}/>}
+    {ctx.demo && mode==='confirm' && <div className="sl-detail">确认撤销这笔演示退款？<div className="sl-actions"><button onClick={()=>set('detail')}>保留申请</button><button className="cta" onClick={()=>{ctx.cancel(o);set('')}}>确认撤销</button></div></div>}
   </article>
 }
 function Ledger(ctx) {
@@ -154,7 +169,7 @@ function Ledger(ctx) {
     notify(action==='coupon'?'领取成功，结算时可抵扣 ¥10。':'模拟发票已开具，可查看或下载。')
     track(null)
   },[rows,issuing,ctx.error])
-  const actions={...ctx,issue:(o,action)=>{track([o.order_id,action]);ctx.issue(o,action)}}
+  const actions={...ctx,cases,completed:msg=>{notify(msg);ctx.issue()},issue:(o,action)=>{track([o.order_id,action]);ctx.issue(o,action)}}
   if (ctx.error) return <p role="alert">{ctx.error}<button onClick={()=>ctx.issue()}>重新查询</button></p>
   if (ctx.loading) return <p role="status">正在整理服务记录…</p>
   const waiting=rows.filter(o=>o.state==='waiting')

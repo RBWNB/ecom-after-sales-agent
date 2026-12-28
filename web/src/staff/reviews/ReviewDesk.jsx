@@ -1,3 +1,5 @@
+import {Evidence} from '../../customer/services/CaseActions.jsx'
+import '../../caseEvidence.css'
 import React, {useState, useEffect, useRef} from 'react'
 import {createRoot} from 'react-dom/client'
 import {reviewStatus} from '../../refundReviewTransport.js'
@@ -10,8 +12,8 @@ import './reviews.css'
 
 const photos = {lamp, earbuds, keyboard}
 const source = {AI:'智能客服', STAFF:'人工表单', LEGACY:'历史申请'}
-const labels = {waiting:'待领取',active:'审核中',approved:'已通过',rejected:'已驳回',info:'待补证'}
-const done = row => ['approved','rejected'].includes(row.state)
+const labels = {cancelled:'已撤销',waiting:'待领取',active:'审核中',approved:'已通过',rejected:'已驳回',info:'待补证'}
+const done = row => ['approved','rejected','cancelled'].includes(row.state)
 const paths = {
   refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',
   clock:'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18M12 7v5l3 2',
@@ -137,6 +139,7 @@ function ReviewDetail({row,act,busy,back,refresh,assistance,runAssist}) {
       </div>
       {refund ? <>
         {row.reason && <div><b>退款原因</b>　{row.reason}{row.notes && <p>{row.notes}</p>}</div>}
+        {realRefund && row.assigned && <Evidence staff id={row.id} version={row.version} kind="refund"/>}
         {row.demo && <Proof row={row}/>}
       </> : <>
         <div className="rv-compare">

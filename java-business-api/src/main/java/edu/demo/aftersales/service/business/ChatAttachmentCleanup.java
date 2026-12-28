@@ -41,6 +41,12 @@ public class ChatAttachmentCleanup {
     }
 
     void sweep() {
+        // 上传后未提交或遇到案件终态的暂存照片，宽限一天后复用对象清理队列。
+        jdbc.update("""
+            UPDATE media_chat_attachment a SET state='DELETE',retry_at=UTC_TIMESTAMP(6)
+            WHERE state='READY' AND thread_id LIKE 'proof:%' AND published_at<UTC_TIMESTAMP(6)-INTERVAL 1 DAY
+            AND NOT EXISTS(SELECT 1 FROM case_evidence e WHERE e.photo=a.attachment_id) LIMIT 20
+            """);
         var rows = jdbc.queryForList("""
                 select attachment_id,object_key from media_chat_attachment
                 where retry_at<=utc_timestamp(6) and state in ('UPLOADING','FAILED','DELETE')

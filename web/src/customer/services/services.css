@@ -54,8 +54,8 @@
 .sl-terms p,.sl-follow,.sl-detail {background:var(--light);padding:11px 13px;border-radius:12px;font-size:13px}
 .sl-follow small {margin-top:3px}
 .sl-actions {justify-content:flex-end;border-top:1px solid var(--edge);padding-top:8px;margin-top:9px}
-.sl-actions button:last-child {background:var(--rose)}
-.sl-actions button:not(:last-child) {color:var(--muted)}
+.sl-actions button:last-child:not(.cta) {background:var(--rose)}
+.sl-actions button:not(:last-child):not(.cta) {color:var(--muted)}
 .sl-steps {display:flex;padding:9px 0 13px;list-style:none}
 .sl-steps li {position:relative;flex:1;text-align:center;font-size:12px;color:var(--muted)}
 .sl-steps li::before {content:'';display:block;width:10px;height:10px;background:var(--edge);border-radius:50%;margin:0 auto 7px}
@@ -84,3 +84,9 @@
   html:not([data-quiet]) .sl-list {animation:sl-arrive .22s ease-out}
 }
 @keyframes sl-arrive {from{opacity:0;transform:translateY(5px)}}
+.sl .case-form{display:grid;gap:10px;padding:14px;background:var(--light);border-radius:16px}
+.sl .case-form textarea{box-sizing:border-box;width:100%;min-height:88px;padding:11px 12px;color:inherit;background:var(--paper,#fff);font:inherit;resize:vertical;border:1px solid var(--edge);border-radius:12px;outline:none}
+.sl .case-form textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 15%,transparent)}
+.sl .case-form button{overflow-wrap:anywhere;white-space:normal}
+.sl .case-form input[hidden]{display:none}
+.sl .case-form [role=alert]{color:var(--accent)}

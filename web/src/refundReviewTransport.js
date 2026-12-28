@@ -21,6 +21,7 @@ export function reviewStatus(status) {
     PENDING_REVIEW: '待客服审核',
     NEEDS_INFO: '待补充资料',
     APPROVED: '模拟退款申请审核通过',
+    CANCELLED: '退款申请已撤销',
     REJECTED: '退款申请已驳回',
   }[status] || '待核对'
 }

@@ -48,7 +48,7 @@ public class ReviewQueue {
                r.review_version version,r.reviewer_id IS NOT NULL assigned,r.review_created_at created_at,
                r.order_id,d.item_name,d.photo_key,d.variant,c.display_name name,v.amount,
                CASE WHEN r.review_status='APPROVED' THEN 'approved' WHEN r.review_status='REJECTED' THEN 'rejected'
-                    WHEN r.review_status='NEEDS_INFO' THEN 'info'
+                    WHEN r.review_status='CANCELLED' THEN 'cancelled' WHEN r.review_status='NEEDS_INFO' THEN 'info'
                     WHEN r.reviewer_id IS NULL THEN 'waiting' ELSE 'active' END bucket,
                CASE WHEN r.review_status='NEEDS_INFO' THEN '等待顾客补证'
                     WHEN v.confirmed AND d.paid_amount=v.amount THEN '确认齐全 · 待复验'
@@ -68,7 +68,7 @@ public class ReviewQueue {
     public Map<String,Object> summary(PortalAccount actor, boolean address) {
         return jdbc.queryForMap("""
             SELECT COUNT(IF(bucket='waiting',1,NULL)) waiting, COUNT(IF(bucket='active',1,NULL)) active,
-                   COUNT(IF(bucket='info',1,NULL)) info, COUNT(IF(bucket IN ('approved','rejected'),1,NULL)) history,
+                   COUNT(IF(bucket='info',1,NULL)) info, COUNT(IF(bucket IN ('approved','rejected','cancelled'),1,NULL)) history,
                    COUNT(IF(bucket IN ('waiting','active','info'),1,NULL)) open_count FROM (
             """ + scope(actor,address) + ") q", actor.id(),actor.id());
     }
@@ -77,7 +77,7 @@ public class ReviewQueue {
         String query = "WITH visible AS (" + scope(actor,address) + ") SELECT * FROM visible WHERE " + switch(status) {
             case "all" -> "TRUE";
             case "open" -> "bucket IN ('waiting','active','info')";
-            case "history" -> "bucket IN ('approved','rejected')";
+            case "history" -> "bucket IN ('approved','rejected','cancelled')";
             case "waiting","active","info","approved","rejected" -> "bucket='" + status + "'";
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         };

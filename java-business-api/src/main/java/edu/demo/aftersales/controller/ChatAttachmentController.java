@@ -23,6 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
+import edu.demo.aftersales.service.business.CustomerCases;
 
 /**
  * @author FlnyXx
@@ -38,9 +39,11 @@ public class ChatAttachmentController {
     private final ChatAttachmentService attachments;
     private final WebClient agent;
     private final Scheduler io;
+    private final CustomerCases cases;
 
     public ChatAttachmentController(ChatAttachmentService attachments, WebClient agentWebClient,
-                                    Scheduler attachmentIoScheduler) {
+                                    Scheduler attachmentIoScheduler, CustomerCases cases) {
+        this.cases=cases;
         this.attachments = attachments;
         this.agent = agentWebClient;
         this.io = attachmentIoScheduler;
@@ -51,8 +54,28 @@ public class ChatAttachmentController {
             @PathVariable String order, @PathVariable String thread, @RequestParam UUID request_id,
             @RequestBody Flux<DataBuffer> body) {
         var scope = new Scope(actor.customerId(), order, thread);
-        return verify(scope, true)
-                .then(DataBufferUtils.join(body, ChatAttachmentService.MAX_BYTES))
+        return verify(scope, true).then(bytes(body))
+                .flatMap(data -> work(() -> attachments.upload(scope, request_id, data)));
+    }
+
+    private static final String PROOF="/api/customer/assets/evidence/{kind:ticket|refund}/{id}";
+    private static final String STAFF_PROOF="/api/tickets/evidence/{kind:ticket|refund}/{id}";
+
+    @PostMapping(value=PROOF,consumes=MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    public Mono<Map<String,Object>> uploadProof(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
+            @PathVariable String kind,@PathVariable String id,@RequestParam UUID request_id,@RequestBody Flux<DataBuffer> body) {
+        return work(() -> cases.uploadScope(actor,kind,id)).flatMap(scope -> bytes(body)
+                .flatMap(data -> work(() -> attachments.upload(scope,request_id,data))));
+    }
+
+    @GetMapping({PROOF+"/{photo}",STAFF_PROOF+"/{photo}"})
+    public Mono<ResponseEntity<byte[]>> photo(@RequestAttribute(PortalAccessFilter.ACTOR) PortalAccount actor,
+            @PathVariable String kind,@PathVariable String id,@PathVariable String photo) {
+        return work(() -> send(attachments.download(cases.photoScope(actor,kind,id,photo),photo)));
+    }
+
+    private Mono<byte[]> bytes(Flux<DataBuffer> body) {
+        return DataBufferUtils.join(body, ChatAttachmentService.MAX_BYTES)
                 .switchIfEmpty(Mono.error(new ResponseStatusException(HttpStatus.BAD_REQUEST, "请先选择图片")))
                 .onErrorMap(DataBufferLimitException.class, error ->
                         new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "图片超过 5 MB"))
@@ -64,8 +87,7 @@ public class ChatAttachmentController {
                     } finally {
                         DataBufferUtils.release(buffer);
                     }
-                })
-                .flatMap(bytes -> work(() -> attachments.upload(scope, request_id, bytes)));
+                });
     }
 
     @GetMapping(CUSTOMER)

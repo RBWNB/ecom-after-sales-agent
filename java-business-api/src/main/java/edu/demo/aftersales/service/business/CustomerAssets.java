@@ -54,11 +54,11 @@ public class CustomerAssets {
             WHERE o.customer_id=? AND o.shop_id IS NOT NULL ORDER BY o.paid_at DESC,o.order_id
             """, customer);
         var cases = jdbc.queryForList("""
-            SELECT ticket_id AS id,order_id,'工单' AS kind,status,
+            SELECT ticket_id AS id,order_id,'工单' AS kind,status,service_kind,customer_goal AS description,conclusion,NULL AS version,NULL AS review,
                 DATE_FORMAT(updated_at,'%Y-%m-%d %H:%i') AS updated
             FROM ticket_main WHERE customer_id=?
             UNION ALL
-            SELECT refund_id,order_id,'退款',application_status,DATE_FORMAT(updated_at,'%Y-%m-%d %H:%i')
+            SELECT refund_id,order_id,'退款',application_status,NULL,reason,customer_message,review_version,review_status,DATE_FORMAT(updated_at,'%Y-%m-%d %H:%i')
             FROM refund_application WHERE customer_id=?
             ORDER BY updated DESC,id
             """, customer,customer);

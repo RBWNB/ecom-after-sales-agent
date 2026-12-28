@@ -1,5 +1,6 @@
 <script setup>
 import { vGlide, vRefresh, vArrival } from './motion.js'
+import TicketEvidence from './staff/TicketEvidence.vue'
 import TicketAssistant from './TicketAssistant.vue'
 import ThemeToggle from './ThemeToggle.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -725,6 +726,7 @@ watch(selectedTicketId, (id, previous) => {
               <dt>已完成</dt><dd>{{ selectedTicket.completed_actions || '已记录顾客诉求' }}</dd>
             </dl>
           </div>
+          <TicketEvidence v-if="isStaff" :id="selectedTicket.ticket_id" :updated="selectedTicket.updated_at"/>
           <section v-if="ticketSupplements.length" class="ticket-supplements" aria-labelledby="ticket-supplements-title">
             <h2 id="ticket-supplements-title">后续补充记录</h2>
             <article v-for="record in ticketSupplements" :key="record.supplement_id" class="summary-card">

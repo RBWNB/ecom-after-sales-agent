@@ -31,8 +31,8 @@ export function snapshotRows(raw) {
 
 const refunds = '/api/staff/refund-reviews'
 const addresses = '/api/staff/address-requests'
-const labels = { CLAIM:'领取审核', RELEASE:'释放领取', SUBMIT:'已提交', SUPPLEMENT:'已补充', APPROVE:'通过', REJECT:'驳回', REQUEST_INFO:'退回补充' }
-const status = { APPROVED:'approved', REJECTED:'rejected', NEEDS_INFO:'info' }
+const labels = { WITHDRAW:'顾客撤销', EVIDENCE:'顾客追加凭证', CLAIM:'领取审核', RELEASE:'释放领取', SUBMIT:'已提交', SUPPLEMENT:'已补充', APPROVE:'通过', REJECT:'驳回', REQUEST_INFO:'退回补充' }
+const status = { CANCELLED:'cancelled', APPROVED:'approved', REJECTED:'rejected', NEEDS_INFO:'info' }
 
 const base = kind => kind==='address'?addresses:refunds
 function normalize(kind,row) {

@@ -48,6 +48,18 @@ public final class TicketPayloads {
                         String requestHash, String agentThreadId, String matterId,
                         String matterAction, String turnId, String refundId, String reception) {}
 
+    /** 个人中心明确提交的独立事项，无聊天会话，不进入实时接待队列。 */
+    Draft warranty(String customer,String order,String key,String service,String note) {
+        String goal="申请"+service+" · "+note;
+        String snapshot=encode(Map.of("schema_version",2,
+                "facts",List.of(Map.of("source","query_order","summary","订单 "+order+" 已签收，处于演示保修期",
+                        "obtained_at",Instant.now().toString(),"turn_id",key)),
+                "completed_actions",List.of("顾客已提交"+service+"申请"),
+                "unresolved_issues",List.of(note),"next_action","核实"+service+"条件并告知顾客处理方案"));
+        return new Draft(customer,order,"HUMAN_ASSISTANCE","NORMAL",goal,snapshot,key,
+                digest(customer,order,goal,key),null,null,null,null,null,null);
+    }
+
     public Draft draft(Map<String, Object> request) {
         requireCustomer(request);
         return draft(request, CUSTOMER_ID);
