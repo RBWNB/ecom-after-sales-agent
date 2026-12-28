@@ -98,3 +98,9 @@ html[data-quiet] .customer-app *::after {
 }
 html[data-quiet] #app .rail nav > .active,
 html[data-quiet] #app .order-filters button.chosen {background:var(--rose)}
+
+@media (max-width:700px) {
+  .customer-app .tabbar a {flex:1 1 0;min-width:0}
+  .customer-app .chat-shell .conversation {height:var(--keyboard-height,100dvh);position:relative;top:var(--keyboard-top,0px)}
+  .customer-app :is(input:not([type=checkbox],[type=radio]),textarea,select) {font-size:16px}
+}

@@ -1,3 +1,4 @@
+import './mobile.js'
 import { createApp } from 'vue'
 import { ElButton, ElInput, ElTag } from 'element-plus'
 import 'element-plus/theme-chalk/base.css'

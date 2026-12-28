@@ -112,8 +112,8 @@ html.dark .login-friend .hello {background:#30483d;color:#fff2ce;border-color:#b
   .credential {padding-left:12px}
   .credential label {padding-right:6px;gap:6px}
   .password-toggle {padding:0}
-  .verifying {padding-inline:clamp(0px,50vw - 160px,18px)}
-  .verifying .sign-in-sheet {padding-inline:0}
+  .portal-entry.sign-in.verifying {padding-inline:clamp(0px,50vw - 160px,16px)}
+  .sign-in.verifying .sign-in-sheet {padding-inline:0}
 }
 @media(max-height:680px) {
   .sign-in:not(.verifying) .sign-in-sheet {padding-block:22px}
@@ -251,4 +251,15 @@ html.dark .login-friend .hello {background:#30483d;color:#fff2ce;border-color:#b
   @keyframes yy-support {50%{transform:rotate(10deg)}}
   @keyframes yy-fit {from{transform:scale(1.045)}60%{transform:scale(.975)}}
   @keyframes yy-retry {25%,75%{transform:translateX(-3px)}50%{transform:translateX(3px)}}
+}
+
+@media (max-width:700px), (pointer:coarse) {
+  .portal-entry.sign-in {min-height:100dvh}
+  .portal-entry.sign-in:not(.verifying) {
+    padding-top:calc(60px + env(safe-area-inset-top));
+    padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right));
+    padding-bottom:calc(84px + env(safe-area-inset-bottom));
+  }
+  .portal-entry.sign-in .theme-toggle {top:calc(10px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right))}
+  .sign-in .credential input {font-size:16px;scroll-margin-block:72px}
 }

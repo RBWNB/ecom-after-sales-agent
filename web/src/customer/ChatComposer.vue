@@ -12,6 +12,28 @@ const emit = defineEmits(['send','choosePhoto','discardPhoto','sendPhoto'])
 const editor = ref(null)
 const picker = ref(null)
 let observer
+// iOS 软键盘只缩小可视区域。缩放手势仍交给浏览器处理。
+const viewport = window.visualViewport
+function fitKeyboard() {
+  const shell = editor.value?.closest('.chat-shell')
+  if (!shell || !viewport) return
+  if (viewport.scale === 1 && window.innerHeight - viewport.height > 90) {
+    shell.style.setProperty('--keyboard-height',viewport.height+'px')
+    shell.style.setProperty('--keyboard-top',viewport.offsetTop+'px')
+  } else {
+    shell.style.removeProperty('--keyboard-height')
+    shell.style.removeProperty('--keyboard-top')
+  }
+}
+onMounted(()=>{
+  fitKeyboard()
+  viewport?.addEventListener('resize',fitKeyboard)
+  viewport?.addEventListener('scroll',fitKeyboard)
+})
+onBeforeUnmount(()=>{
+  viewport?.removeEventListener('resize',fitKeyboard)
+  viewport?.removeEventListener('scroll',fitKeyboard)
+})
 
 // 旧浏览器没有 field-sizing 时，也要响应预填草稿、发送清空和窗口变窄。
 function fit() {
@@ -74,7 +96,7 @@ defineExpose({
         </svg>
       </button>
     </template>
-    <textarea ref="editor" v-model="draft" rows="1" maxlength="2000" aria-label="咨询内容"
+    <textarea ref="editor" enterkeyhint="send" v-model="draft" rows="1" maxlength="2000" aria-label="咨询内容"
       :placeholder="placeholder || '问问小应...'" @input="fit" @keydown.enter="enter" />
     <button class="send" type="submit" aria-label="发送消息" :disabled="disabled || !draft.trim()">
       <svg viewBox="0 0 24 24" aria-hidden="true">

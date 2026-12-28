@@ -499,6 +499,11 @@ async function checkSound(browser,mobile) {
   const toggle = name => settings.getByRole('switch',{name:new RegExp(name)})
   if (mobile) await page.setViewportSize({width:320,height:568})
   await tab('me').waitFor()
+  if (mobile) {
+    const bounds = await page.locator('.tabbar a').evaluateAll(links=>links.map(a=>a.getBoundingClientRect().toJSON()))
+    assert.equal(bounds.length,5)
+    assert.ok(bounds.every(r=>r.left>=0 && r.right<=320 && r.width>=44 && r.height>=44))
+  }
   assert.deepEqual(await sounds(),[])
   if (mobile) await tab('me').tap()
   else await tab('me').click()
@@ -533,6 +538,20 @@ async function checkSound(browser,mobile) {
     ]
     await route.fulfill({contentType:'text/event-stream',body:events.map(e=>'data: '+JSON.stringify(e)+'\n\n').join('')})
   })
+  if (mobile) {
+    await editor.focus()
+    // 模拟 iOS 布局视口不缩小、键盘占据可视区域的情况。
+    const visible = await page.evaluate(()=>{
+      const viewport=window.visualViewport
+      Object.defineProperty(viewport,'height',{value:330,configurable:true})
+      viewport.dispatchEvent(new Event('resize'))
+      const r=document.querySelector('.chat-entry textarea').getBoundingClientRect()
+      delete viewport.height
+      viewport.dispatchEvent(new Event('resize'))
+      return r.top>=0 && r.bottom<=330
+    })
+    assert.ok(visible,'keyboard covers composer')
+  }
   await editor.fill('测试消息')
   await editor.press('Enter')
   await page.waitForFunction(()=>window.soundStarts.includes(208),null,{timeout:4000})

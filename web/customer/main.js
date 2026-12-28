@@ -1,3 +1,4 @@
+import '../src/mobile.js'
 import { createApp } from 'vue'
 import CustomerPortal from '../src/customer/CustomerPortal.vue'
 import '../prototype/customer/customer.css'

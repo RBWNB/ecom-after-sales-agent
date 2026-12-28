@@ -223,6 +223,18 @@ agent/.venv/bin/dotenv -f agent/.env run -- \
 
 模型结合本店候选问题组织开场白、选取推荐。仅通过校验的结果进入 Java 单实例内存。Java 重启或来源变化后重新生成本地版本，需要模型文案时另行授权执行。
 
+### 手机扫码演示
+
+在同一可信 Wi-Fi 内，保持店铺开发环境正常运行。macOS 需要 Node 24、OpenSSL 3 和 Swift 命令行工具。在仓库根目录执行以下命令，网卡默认为 en0。该命令只监听所选私网 IPv4 的 8443，沿用 IDEA 的 8080、Agent 和原有地图代理。请勿多次并行启动。
+
+```bash
+web/runtime/node/bin/node scripts/h5.mjs en0
+```
+
+用手机系统相机扫描 `work/h5/youying.png`，在 Safari 或 Chrome 用顾客演示账号登录。二维码包含临时入口，请勿公开。证书为本地自签名，首次访问可能出现警告。可在电脑用 `openssl x509 -in work/h5/cert.pem -noout -fingerprint -sha256` 核对手机显示的指纹。只在可信网络上使用，勿输入真实账号或安装全局根证书。部分浏览器可能限制定位等能力。手机和电脑须允许局域网互访。
+
+前台运行时用 Ctrl+C 关闭。后台运行时先用 `lsof -nP -iTCP:8443 -sTCP:LISTEN` 及 `ps -p "$(cat work/h5/pid)" -o args=` 核对进程，确认是本次 H5 服务再执行 `kill -TERM "$(cat work/h5/pid)"`。地址变更、证书过期或更新源码后重新启动并扫描新二维码。
+
 ### 发布演示
 
 #### 1. 初始化配置与凭据
