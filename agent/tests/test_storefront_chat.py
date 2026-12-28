@@ -140,6 +140,26 @@ class StorefrontChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer["order_receipt"]["amount"], "199.00")
         self.assertNotIn("付款时间", answer["content"])
 
+    def test_logistics_summary_keeps_event_details(self):
+        from after_sales_agent.graph.storefront_chat import format_receipt
+        from after_sales_agent.graph.turn import _direct_fact_answer
+        order = dict(ok=True, order_id=ORDER, item="耳机", status="待收货", paid_amount=199, paid_at="2026-10-10")
+        for status, summary, expected in (
+            ("IN_TRANSIT", "模拟包裹运输中。", "你的模拟包裹正在运输中。"),
+            ("运输中", "模拟包裹运输中，已到达杭州", "你的模拟包裹正在运输中，已到达杭州。"),
+            ("运输中", "模拟包裹已到达配送站，正在派送", "你的模拟包裹已到达配送站，正在派送。"),
+            ("运输中", "模拟包裹已送达，请确认收货", "你的模拟包裹已送达，请确认收货。"),
+            ("运输中断", "包裹运输中断，物流轨迹已连续 5 天未更新", "包裹运输中断，物流轨迹已连续 5 天未更新。"),
+            ("STALLED", "物流连续5天未更新", "包裹运输中断，物流连续5天未更新。"),
+            ("DELIVERED", "模拟包裹已签收", "你的模拟包裹已签收。"),
+            ("已签收", "包裹已签收，前台代收", "包裹已签收，前台代收。"),
+        ):
+            with self.subTest(status=status, summary=summary):
+                facts = dict(query_order=order, query_logistics=dict(ok=True, order_id=ORDER,
+                                                                    status=status, summary=summary))
+                self.assertEqual(format_receipt("查到了。{结果}。", facts, ""), "查到了。" + expected)
+                self.assertTrue(_direct_fact_answer(ORDER, facts).endswith(expected))
+
     async def test_receipt_progress_uses_verified_status(self):
         from after_sales_agent.tools.execution import model_progress, reply_preview
         output = []

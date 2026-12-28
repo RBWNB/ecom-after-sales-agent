@@ -5,6 +5,7 @@ from after_sales_agent.tools.business_routing import resolve_business_plan
 from after_sales_agent.tools.execution import bounded, model_progress, reply_preview
 from after_sales_agent.memory import build_model_context
 from after_sales_agent.models import TOOLS
+from .turn import logistics_sentence
 
 READ_TOOLS = [tool for tool in TOOLS if tool["function"]["name"] in {"query_order", "query_logistics"}]
 GREETING = re.compile(r"(?:你好呀?|您好呀?|嗨|哈[喽啰]|在吗|早上好|下午好|晚上好|谢谢你?|多谢|hello|hi)[呀啊呢嘛~！!？?。，,\s]*", re.I)
@@ -96,11 +97,7 @@ def format_receipt(text, facts, fallback):
     order = facts["query_order"]
     logistics = facts.get("query_logistics")
     if logistics:
-        status = {"STALLED": "运输中断", "DELIVERED": "已签收", "IN_TRANSIT": "运输中"}.get(
-            logistics["status"], logistics["status"])
-        summary = logistics["summary"].rstrip("。")
-        detail = "" if status in summary and "签收" in status else f"，{summary}"
-        outcome = f"物流显示，包裹{status}{detail}。"
+        outcome = logistics_sentence(logistics["status"], logistics["summary"])
     else:
         status = {"DELIVERED": "已签收", "WAITING_FOR_DELIVERY": "待收货", "CANCELLED": "已取消"}.get(
             order["status"], order["status"])

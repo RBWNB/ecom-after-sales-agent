@@ -74,7 +74,12 @@ def compile_reception(intent, text, *, lookup_only, live, continuation, bound_or
     plan, flags = merge(intent, text, flags)
     # 冗余问候不改变拒绝的语义，也不声称已经撤销此前的操作。
     substantive = [g for g in intent.goals if g.action != "GENERAL"]
-    if (len(substantive) != len(intent.goals) and any(g.act == "decline" for g in substantive)
+    refusal = substantive[0] if len(substantive) == 1 else None
+    if (refusal and refusal.action == "HANDOFF_DECLINE" and not blocked
+            and refusal.source == "self" and refusal.target == "current_order"
+            and refusal.condition == "always" and refusal.evidence.strip() and refusal.evidence in text):
+        flags["reply"] = "好的，这次不为你转接人工。有需要随时告诉我。"
+    elif (len(substantive) != len(intent.goals) and any(g.act == "decline" for g in substantive)
             and all(g.act in ("mention", "decline") for g in substantive)):
         flags["reply"] = "好的，本次未办理新操作。"
     flags["goal_routes"] = ["clarify" if str(i) in flags["blocked"] else route

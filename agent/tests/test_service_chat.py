@@ -16,7 +16,7 @@ from after_sales_agent.graph.interpret import understand
 from after_sales_agent.models import MockModelAdapter, QwenPlusAdapter
 from after_sales_agent.tools.reception import ReceptionIntent, ServiceChatIntent, use_chat_schema
 from test_actions import goal, rows
-from test_conversations import EmptyRetriever, FakeJava, ORDER
+from test_conversations import EmptyRetriever, FakeJava, ORDER, Response
 
 
 class ChatSchemaTests(IsolatedAsyncioTestCase):
@@ -93,6 +93,33 @@ class ChatGraphTests(IsolatedAsyncioTestCase):
         self.assertTrue(public[0])
         return snapshot
 
+    async def test_customer_logistics_fallback_and_decline(self):
+        from after_sales_agent.tools.execution import storefront_chat
+        self.addCleanup(storefront_chat.reset, storefront_chat.set(True))
+        original = self.java.post
+
+        async def in_transit(path, payload):
+            result = await original(path, payload)
+            if path == "/internal/tools/logistics/query":
+                return Response(dict(ok=True, order_id=ORDER, status="运输中", summary="模拟包裹运输中", stalled_days=0))
+            return result
+
+        self.java.post = in_transit
+        self.adapter.invoke.side_effect = TimeoutError()
+        for key, text, action, answer in (
+            ("Q6", "我说的是快递啦，这单现在到哪儿了？", "LOGISTICS", "你的模拟包裹正在运输中。"),
+            ("Q7", "谢谢哈，先不用给我找人工了。", "HANDOFF_DECLINE", "好的，这次不为你转接人工。有需要随时告诉我。"),
+        ):
+            self.adapter.plan = AsyncMock(return_value=dict(relation="new", chat_kind="none",
+                goals=[goal(action, evidence=text)]))
+            state = await self.run_turn(key, text)
+            self.assertEqual(state["final_answer"], answer)
+            self.adapter.plan.assert_awaited_once()
+            self.adapter.invoke.assert_awaited_once()
+            self.assertEqual([path for path, _ in self.java.requests],
+                             ["/internal/tools/orders/query", "/internal/tools/logistics/query"])
+        self.project.assert_not_called()
+
     async def test_48_frozen_dialogue_turns(self):
         cases = rows("service_chat_48.tsv")
         self.assertEqual([r["id"] for r in cases], [f"{group}{n:02}" for group in "ABCDEF" for n in range(1, 9)])
@@ -140,7 +167,8 @@ class ChatGraphTests(IsolatedAsyncioTestCase):
                 elif route == "guide":
                     self.assertIn("转人工", result["final_answer"])
                 elif route == "decline":
-                    self.assertIn("未办理", result["final_answer"])
+                    self.assertIn("这次不为你转接人工", result["final_answer"])
+                    self.adapter.invoke.assert_not_awaited()
                 elif route == "business":
                     self.assertEqual([e["tool"] for e in result["events"]
                                       if e["type"] == "tool_result" and e["tool"] != "ticket_context"], expected)
@@ -205,7 +233,7 @@ class ChatGraphTests(IsolatedAsyncioTestCase):
     async def test_historical_mixed_label_and_ambiguous_reference(self):
         # 重现 E69 的冗余问候标签，D70 则注入人工澄清标注，不能推断模型已经改判。
         for name, number, labels, snippet in (
-            ("reception_holdout_78.tsv", 69, ("GENERAL", "HANDOFF_DECLINE"), "未办理"),
+            ("reception_holdout_78.tsv", 69, ("GENERAL", "HANDOFF_DECLINE"), "这次不为你转接人工"),
             ("action_holdout_78.tsv", 70, ("CLARIFY",), "具体事情"),
         ):
             text = rows(name)[number-1]["text"]

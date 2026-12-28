@@ -269,6 +269,25 @@ def deterministic_answer(state: AgentState) -> str:
     return "；".join(lines) if lines else "本次处理未取得完整结果，请稍后重新描述诉求。"
 
 
+def logistics_sentence(status: str, summary: str) -> str:
+    """合并本轮回执的状态和事件，保留模拟标识与后续详情。"""
+    status = {"STALLED": "运输中断", "DELIVERED": "已签收", "IN_TRANSIT": "运输中"}.get(status, status)
+    summary = summary.strip().rstrip("。")
+    # Java 把派送和送达待确认都投影为运输中，此时直接展示更具体的模拟事件。
+    if status == "运输中" and summary in ("模拟包裹已到达配送站，正在派送", "模拟包裹已送达，请确认收货"):
+        return f"你的{summary}。"
+    first, _, tail = summary.partition("，")
+    subject = "包裹"
+    if first == "模拟包裹" + status:
+        subject = "你的模拟包裹"
+        summary = tail
+    elif first in (status, "包裹" + status):
+        summary = tail
+    progress = "正在运输中" if status == "运输中" else status
+    detail = f"，{summary}" if summary else ""
+    return f"{subject}{progress}{detail}。"
+
+
 def _direct_fact_answer(order_id: str | None, facts: dict[str, dict[str, Any]]) -> str | None:
     """只展示本轮 Java 已核对的订单与物流字段。"""
     if not order_id or set(facts) not in ({"query_order"}, {"query_order", "query_logistics"}):
@@ -288,7 +307,7 @@ def _direct_fact_answer(order_id: str | None, facts: dict[str, dict[str, Any]]) 
         status, summary = logistics.get("status"), logistics.get("summary")
         if not all(isinstance(value, str) and value.strip() for value in (status, summary)):
             return None
-        answer += f"物流状态：{status}。{summary}"
+        answer += logistics_sentence(status, summary)
     return answer
 
 

@@ -38,6 +38,18 @@ class ReceptionTests(TestCase):
         return compile_plan(ReceptionIntent(relation="new", goals=list(goals)), text,
                             live=True, bound_order=True, continuation=prior)
 
+    def test_handoff_decline_reply_scope(self):
+        for goals in (
+            [goal("REFUND_DECLINE")], [goal("TICKET_DECLINE")], [goal("COMPLAINT_DECLINE")],
+            [goal("HANDOFF_DECLINE", source="quoted")], [goal("HANDOFF_DECLINE", target="other")],
+            [goal("HANDOFF_DECLINE", condition="unsupported")], [goal("HANDOFF_DECLINE", evidence="别的内容")],
+            [goal("LOGISTICS"), goal("HANDOFF_DECLINE", condition="lookup_succeeded", depends_on=0)],
+            [goal("COMPLAINT_ONLY"), goal("HANDOFF_DECLINE")],
+        ):
+            with self.subTest(goals=goals):
+                _, flags = self.compile(*goals)
+                self.assertNotIn("不为你转接人工", flags.get("reply", ""))
+
     def test_conditional_refusal(self):
         from pydantic import ValidationError
         for action, condition, ref in (("HANDOFF_DECLINE", "lookup_failed", 0),
