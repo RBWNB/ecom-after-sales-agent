@@ -1,4 +1,5 @@
 <script setup>
+import { playSound } from '../sound/feedback.js'
 import { center, particle, leavePage } from './echo.js'
 import CheckoutDialog from './CheckoutDialog.vue'
 import EchoState from './EchoState.vue'
@@ -65,6 +66,7 @@ function drag(event) {
 function release(cancelled=false) {
   if (!cancelled && pull.value>=48 && props.tab==='mall' && !props.busy && !props.refreshing) {
     pulled.value=true
+    playSound('fly')
     emit('refresh')
     nextTick(()=>{ if (!props.refreshing) pulled.value=false })
   }

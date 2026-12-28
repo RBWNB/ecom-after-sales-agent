@@ -1,4 +1,5 @@
 <script setup>
+import { playSound } from '../sound/feedback.js'
 import PortalSelect from '../PortalSelect.vue'
 import { useAgentTrace } from './useAgentTrace.js'
 import { suggestedDraft } from './serviceGuide.js'
@@ -19,7 +20,7 @@ import ShopChatLayout from './ShopChatLayout.vue'
 import { attachmentTime, uploadChatAttachment, useChatAttachments } from '../chatAttachmentTransport.js'
 
 const props = defineProps({ order: Object, shopMode:Boolean, shop: Object, shopOrders: Array, thread: String })
-const emit = defineEmits(['choose','refresh','loaded','displayed'])
+const emit = defineEmits(['choose','refresh','loaded','displayed','reply'])
 const draft = defineModel('draft', { type:String, required:true })
 const composerInput = ref(null)
 const error = ref('')
@@ -35,6 +36,8 @@ async function suggest(text) {
   composerInput.value?.focus()
 }
 const flow = useConversations({ storage: null, onLiveEvent(event) {
+  if (event.type === 'assistant_message') emit('reply',threadId.value,event.sequence)
+  if (event.type === 'error') playSound('retry')
   // 历史回放不再次调用记录卡片的接口。仅使用本会话成功的物流回执。
   if (event.type === 'tool_result' && event.tool === 'query_logistics' && event.ok === true) {
     void showShipment(false)
@@ -114,12 +117,14 @@ async function sendPhoto() {
   photoError.value = ''
   try {
     await uploadChatAttachment(attachmentPath.value,photoDraft.value.file,photoDraft.value.request)
+    if (!disposed) playSound('send')
     discardPhoto()
     await refreshPhotos()
     followRequest.value++
     await flow.refreshCurrent({quiet:true})
     emit('refresh')
   } catch (failure) {
+    if (!disposed) playSound('retry')
     photoError.value = failure.message
   } finally { sendingPhoto.value = false }
 }
@@ -144,8 +149,10 @@ async function refreshAddress() {
 async function applyAddress(stop) {
   try {
     await portalRequest(orderPath + '/address',{method:'POST',body:{...(typeof stop==='object'?stop:{stop}),threadId:threadId.value}})
+    if (!disposed) playSound('success')
     await refreshAddress()
   } catch (e) {
+    if (!disposed) playSound('retry')
     error.value = e.status === 409 ? '订单或改址申请已变化，请核对最新状态。' : e.message
     await refreshAddress()
   }
@@ -269,15 +276,23 @@ async function send(text) {
   if (sendingPhoto.value) return
   error.value = ''
   if (human.value) {
-    if (handoff.send(text)) draft.value = ''
+    if (handoff.send(text)) {
+      draft.value = ''
+      playSound('send')
+    } else playSound('retry')
     return
   }
   if (!canChat.value || !text.trim()) return
   const thread = threadId.value
   draft.value = ''
   followRequest.value++
-  const sent = await flow.sendMessage(text)
+  playSound('send')
+  const thinking = setTimeout(() => {
+    if (!disposed && thread === threadId.value && flow.streaming.value && progress.value && !preview.value) playSound('think')
+  }, 411)
+  const sent = await flow.sendMessage(text).finally(() => clearTimeout(thinking))
   if (!sent && !disposed && thread === threadId.value && !draft.value) {
+    playSound('retry')
     draft.value = text
     error.value = '发送结果待核对，已保留草稿。请先查看会话记录，避免重复发送。'
   }

@@ -1,6 +1,7 @@
 <script setup>
+import { sound, configure, playSound } from '../sound/feedback.js'
 import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
-import { ArrowRight, Bell, MagicStick, CircleCheckFilled, Close, Document, Location, Lock, Service, SwitchButton, Tickets, Wallet, Medal, Present, ChatDotRound } from '@element-plus/icons-vue'
+import { ArrowRight, Headset, Bell, MagicStick, CircleCheckFilled, Close, Document, Location, Lock, Service, SwitchButton, Tickets, Wallet, Medal, Present, ChatDotRound } from '@element-plus/icons-vue'
 import AddressBook from './AddressBook.vue'
 import CustomerAssets from './CustomerAssets.vue'
 import { portalRequest } from '../portalTransport.js'
@@ -74,10 +75,14 @@ async function refresh(order,kind) {
   error.value=''
   const signal=controller.signal
   try {
-    if (order) await portalRequest('/api/customer/assets/'+encodeURIComponent(order)+'/'+kind,{method:'POST',signal})
+    if (order) {
+      await portalRequest('/api/customer/assets/'+encodeURIComponent(order)+'/'+kind,{method:'POST',signal})
+      if (!signal.aborted) playSound('success')
+    }
     assets.value=await portalRequest('/api/customer/assets',{signal})
   } catch (e) {
     if (signal.aborted) return
+    if (order) playSound('retry')
     assets.value=null
     error.value=e.status===409?'订单状态已变化，请刷新后核对。':'暂时无法读取服务记录，请重新查询。'
   } finally { busy.value=false }
@@ -96,11 +101,21 @@ const shipping = computed(()=>props.orders.filter(o=>['待收货','待发货','�
 const records = computed(()=>props.history.map(row=>({...row,order:props.orders.find(o=>o.id===row.order_id)})).filter(row=>row.order))
 const focusOrder = computed(()=>pending.value[0] || shipping.value[0] || records.value[0]?.order || signed.value[0] || props.orders[0])
 const payments = computed(()=>props.orders.filter(o=>o.simulated || props.demo))
+const channels = [
+  ['actions','操作反馈','登录、切换页面、加购和结算'],
+  ['messages','消息收发','发送消息、收到回复和审核通知'],
+  ['mascot','小应互动','打招呼、咨询和等待回复'],
+]
+function toggleSound(field) {
+  configure(field,!sound[field])
+  if (sound[field]) playSound('switch',true)
+}
 const services = computed(()=>[
   ['售后进度与工单',Tickets,count.value==null?fallback.value:count.value?count.value+' 件进行中':'查看记录'],
   ['收货与取件地址',Location,assets.value?.book?.length?assets.value.book.length+' 个地址':'地址管理'],
   ['发票与保修卡',Document,covered.value==null?fallback.value:covered.value+' 件保修中'],
   ['服务通知设置',Bell,reminders.value?'已开启':'已关闭'],
+  ...(props.demo ? [] : [['声音设置',Headset,sound.enabled && sound.volume ? sound.volume+'%' : '静音']]),
   ['账号与安全',Lock,'已登录'],
 ])
 const cards = computed(()=>[
@@ -190,7 +205,24 @@ function consult(order,question) {
     <dialog :class="{ledger}" ref="dialog" @close="panel=''" aria-labelledby="personal-heading" @click.self="dialog.close()">
       <section>
         <header><h2 id="personal-heading">{{ panel==='发票与保修卡'?'保修与换货':panel }} <small v-if="ledger">演示数据</small></h2><button aria-label="关闭" @click="dialog.close()"><Close/></button></header>
-        <template v-if="panel===cards[0][0]">
+        <div v-if="panel==='声音设置'" class="sound-settings" data-silent>
+          <button class="entry" role="switch" :aria-checked="sound.enabled" @click="toggleSound('enabled')">
+            <span><b>界面音效</b><small>在此浏览器的登录页和用户端生效</small></span><i/>
+          </button>
+          <div class="volume">
+            <label for="sound-volume">音量 <output>{{ sound.volume }}%</output></label>
+            <input id="sound-volume" type="range" min="0" max="100" :disabled="!sound.enabled"
+              :value="sound.volume" @input="configure('volume',Number($event.target.value))" @change="playSound('tab',true)">
+          </div>
+          <button v-for="[field,title,hint] in channels" :key="field" class="entry" role="switch"
+            :aria-checked="sound[field]" :disabled="!sound.enabled" @click="toggleSound(field)">
+            <span>{{ title }}<small>{{ hint }}</small></span><i/>
+          </button>
+          <button class="listen" :disabled="!sound.enabled || !sound.volume" @click="playSound('hello',true)">
+            <Headset/>试听小应回应
+          </button>
+        </div>
+        <template v-else-if="panel===cards[0][0]">
           <strong class="amount">¥{{ balance ?? '—' }}</strong>
           <p>余额仅用于模拟购物。以下按订单列出模拟支付和退款。</p>
           <p v-if="!payments.length">暂无模拟交易记录</p>

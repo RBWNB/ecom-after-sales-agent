@@ -52,9 +52,7 @@ export function createPlayer(){
     gain.gain.setTargetAtTime(0,context.currentTime,.002)
     source.stop(context.currentTime+.012)
   }
-  async function start(samples,level,onStart,onEnd){
-    stop()
-    const token=revision
+  async function unlock(level){
     if(!context){
       const Audio=window.AudioContext||window.webkitAudioContext
       context=new Audio()
@@ -63,6 +61,11 @@ export function createPlayer(){
       output.connect(context.destination)
     }
     if(context.state!=='running')await context.resume()
+  }
+  async function start(samples,level,onStart,onEnd){
+    stop()
+    const token=revision
+    await unlock(level)
     if(token!==revision)return
     volume(level)
     const buffer=context.createBuffer(1,samples.length,rate)
@@ -76,11 +79,11 @@ export function createPlayer(){
       gain.disconnect()
       if(token!==revision)return
       active=null
-      onEnd()
+      onEnd?.()
     }
     const at=context.currentTime
     source.start(at)
-    onStart(()=>1000*(context.currentTime-at))
+    onStart?.(()=>1000*(context.currentTime-at))
   }
-  return {start,stop,volume,dispose(){stop();context?.close()}}
+  return {unlock,start,stop,volume,dispose(){stop();context?.close()}}
 }

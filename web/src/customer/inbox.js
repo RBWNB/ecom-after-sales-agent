@@ -5,15 +5,37 @@ const path = '/api/customer/inbox'
 const key = p => p.source_type + ':' + p.source_id
 
 // 每次进入只冻结一次全店快照。后续轮询只能确认当前会话实际显示过的回复。
-export function createInbox(request = portalRequest, visible = () => !document.hidden) {
+export function createInbox(request = portalRequest, visible = () => !document.hidden, onIncoming = () => {}) {
   const items = shallowRef(null)
   const error = ref('')
   const unread = computed(() => items.value?.some(row => row.unread) ?? false)
   let visit, version=0, stopped=false
   const snapshot = shop => items.value?.find(row => row.shop_id===shop)?.read_snapshot ?? []
 
+  // 保留各消息源的最高序号，已读回执和重复轮询都不会再次响铃。
+  const latest = new Map()
+  let silent = true
+  function silenceNext() { silent = true }
+  function remember(p) {
+    if (!Number.isSafeInteger(p.sequence) || p.sequence <= (latest.get(key(p)) ?? 0)) return false
+    latest.set(key(p),p.sequence)
+    return true
+  }
+  // 实时回复与收件箱共享提醒去重，提醒不代表用户已读。
+  function liveReply(thread,sequence) {
+    if (stopped || !thread) return
+    if (remember({source_type:'AI',source_id:thread,sequence}) && visible()) onIncoming('AI')
+  }
   function apply(data) {
     if (!Array.isArray(data?.items)) throw new Error('invalid inbox')
+    let incoming
+    for (const row of data.items) {
+      for (const p of row.read_snapshot ?? []) {
+        if (remember(p)) incoming ??= p.source_type
+      }
+    }
+    if (incoming && !silent && visible()) onIncoming(incoming)
+    silent = !visible()
     items.value = data.items
     error.value = ''
   }
@@ -107,5 +129,5 @@ export function createInbox(request = portalRequest, visible = () => !document.h
     visit=null
     ++version
   }
-  return { items, unread, error, enter, loaded, displayed, refresh, dispose }
+  return { liveReply, silenceNext, items, unread, error, enter, loaded, displayed, refresh, dispose }
 }

@@ -1,4 +1,5 @@
 <script setup>
+import { playSound, vLoginSound } from './sound/feedback.js'
 import LoginFriend from './LoginFriend.vue'
 import ThemeToggle from './ThemeToggle.vue'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -22,7 +23,7 @@ const passed = ref(false)
 const dragging = ref(false)
 // 只观察手势，不拦截或改写验证码组件的轨迹采样。
 function startDrag(event) {
-  if (event.target.closest('.slider-move-btn')) dragging.value = true
+  if (event.target.closest('.slider-move-btn')) { dragging.value = true; playSound('switch') }
 }
 function stopDrag() {
   dragging.value = false
@@ -54,6 +55,7 @@ function cancelCheck(failure) {
   stopDrag()
   closeLoginCaptcha()
   verifying.value = busy.value = false
+  playSound(failure ? 'retry' : 'back')
   if (failure) error.value = '安全验证加载失败，请稍后重试。'
   nextTick(() => document.getElementById('login-password')?.focus())
 }
@@ -103,6 +105,7 @@ async function login(event) {
     await openLoginCaptcha({
       container: challenge.value,
       onSuccess: ticket => submitLogin(username, password, ticket, form),
+      onRetry: () => playSound('retry'),
       onClose: cancelCheck,
     })
   } catch {
@@ -113,17 +116,20 @@ async function login(event) {
 async function submitLogin(username, password, ticket, form) {
   try {
     passed.value = Boolean(ticket)
+    if (ticket) playSound('verify')
     await portalRequest('/api/auth/login', {
       method: 'POST',
       body: { username, password, ...(ticket ? { captcha_ticket: ticket } : {}) },
     })
     const actor = await portalRequest('/api/auth/me')
+    playSound('success')
     if (!reduce.matches) {
       leaving.value = true
       await new Promise(resolve => setTimeout(resolve, 360))
     }
     profile.value = actor
   } catch (failure) {
+    playSound('retry')
     verifying.value = false
     await nextTick()
     shake(form.querySelector('.credentials'))
@@ -163,7 +169,7 @@ onBeforeUnmount(() => {
 
 <template>
   <App v-if="mode === 'demo'" />
-  <main v-else-if="!ready || !mode || !profile" class="portal-entry sign-in" :class="{ verifying, leaving, dragging }"
+  <main v-else-if="!ready || !mode || !profile" v-login-sound class="portal-entry sign-in" :class="{ verifying, leaving, dragging }"
     @pointermove="drift" @keydown.esc="verifying && !passed && cancelCheck()">
     <div class="login-sky" aria-hidden="true">
       <div class="echo-orbits"><i/><i/><i/></div>

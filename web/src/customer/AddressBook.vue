@@ -1,4 +1,5 @@
 <script setup>
+import { playSound } from '../sound/feedback.js'
 import {ref} from 'vue'
 import {Plus, Location, Check} from '@element-plus/icons-vue'
 import {portalRequest} from '../portalTransport.js'
@@ -22,10 +23,12 @@ async function change(row,action) {
     const path='/api/customer/assets/addresses'
     if (action) await portalRequest(path+'/'+row.id+'/'+row.revision+'/'+action,{method:'POST'})
     else await portalRequest(path,{method:'POST',body:{...row,phone:row.phone||null}})
+    playSound('success')
     draft.value=null
     removing.value=null
     emit('refresh')
   } catch(e) {
+    playSound('retry')
     error.value=e.status===409?'地址已变更，请重新打开地址簿。':e.status===400?'请核对收货人、手机号与地址。':'暂时无法保存，请刷新后核对。'
   } finally {busy.value=false}
 }

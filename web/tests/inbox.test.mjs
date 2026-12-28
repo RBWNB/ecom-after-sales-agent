@@ -127,3 +127,46 @@ test('a read failure preserves the last known list and background polling stays 
   assert.ok(state.error.value)
   assert.ok(state.unread.value)
 })
+
+test('sound reports only new visible replies, once per batch, never the initial or restored backlog',async()=>{
+  let data=inbox(position(5)), visible=true
+  const played=[]
+  const state=createInbox(async()=>data,()=>visible,type=>played.push(type))
+  await state.enter()
+  await state.refresh()
+  data=inbox(position(6),staff)
+  await state.refresh()
+  data=inbox()
+  await state.refresh()
+  data=inbox(staff)
+  await state.refresh()
+  assert.deepEqual(played,['AI'])
+  visible=false
+  state.silenceNext()
+  data=inbox(position(7))
+  await state.refresh()
+  visible=true
+  await state.refresh()
+  data=inbox({...staff,sequence:4})
+  await state.refresh()
+  assert.deepEqual(played,['AI','AGENT'])
+})
+
+test('a live reply and the same inbox sequence give one notification in either order without a receipt',async()=>{
+  let data=inbox()
+  const played=[]
+  const state=createInbox(async path=>{
+    assert.equal(path,'/api/customer/inbox')
+    return data
+  },()=>true,type=>played.push(type))
+  await state.enter()
+  state.liveReply('chat',2)
+  data=inbox(position(2))
+  await state.refresh()
+  assert.deepEqual(played,['AI'])
+  data=inbox(position(3))
+  await state.refresh()
+  state.liveReply('chat',3)
+  assert.deepEqual(played,['AI','AI'])
+  assert.equal(state.unread.value,true)
+})

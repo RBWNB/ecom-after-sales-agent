@@ -20,6 +20,13 @@ async function screen(browser, role, mobile = false, reduced = false) {
   })
   // 记录真实 Web Animation 的启动，避免依赖 CI 截图时机。
   await page.addInitScript(() => {
+    // 只记录运行中音频上下文的采样长度，仍走浏览器原生播放。
+    const start = AudioBufferSourceNode.prototype.start
+    window.soundStarts = []
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      start.apply(this,args)
+      if (this.context.state === 'running') window.soundStarts.push(Math.round(this.buffer.duration*1000))
+    }
     const animate = Element.prototype.animate
     window.productFlights = 0
     window.addFlights = 0
@@ -208,6 +215,7 @@ async function checkShopping(browser, mobile, reduced) {
   assert.equal(await page.evaluate(()=>window.addFlights),0)
   await button(page,'加入购物车 机械键盘').click()
   await page.getByText('已加入购物车').waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.soundStarts.slice(-2)),[309,750])
   assert.equal(await page.evaluate(()=>window.addFlights),reduced ? 0 : 1)
   await page.locator(nav + ' a[href="#cart"]').click()
   await page.getByLabel('选择 机械键盘').check()
@@ -345,6 +353,8 @@ async function checkLogin(browser, mobile, reduced) {
   }
   if (!reduced) await page.locator('.login-flash').waitFor()
   await page.getByText('暂无可查询的订单').waitFor()
+  const played = await page.evaluate(()=>window.soundStarts)
+  for (const ms of [510,122,309,378,600]) assert.ok(played.includes(ms),JSON.stringify(played))
   assert.deepEqual(submissions.map(row => row.captcha_ticket),[ticket,ticket])
   await page.close()
 }
@@ -479,9 +489,94 @@ async function checkShopReviews(browser) {
   await page.close()
 }
 
+async function checkSound(browser,mobile) {
+  const page = await screen(browser,'CUSTOMER',mobile,mobile)
+  const nav = mobile ? '.tabbar' : '.rail'
+  const tab = name => page.locator(nav+' a[href="#'+name+'"]')
+  const sounds = () => page.evaluate(()=>window.soundStarts)
+  const open = () => page.locator('.menu button').filter({hasText:'声音设置'}).click()
+  const settings = page.locator('.sound-settings')
+  const toggle = name => settings.getByRole('switch',{name:new RegExp(name)})
+  if (mobile) await page.setViewportSize({width:320,height:568})
+  await tab('me').waitFor()
+  assert.deepEqual(await sounds(),[])
+  if (mobile) await tab('me').tap()
+  else await tab('me').click()
+  await page.waitForFunction(()=>window.soundStarts.includes(105))
+  await open()
+  assert.ok(await settings.evaluate(el=>el.scrollWidth<=el.clientWidth && el.closest('dialog').getBoundingClientRect().right<=innerWidth))
+  const range = page.locator('#sound-volume')
+  assert.equal(await range.inputValue(),'30')
+  await range.press('ArrowRight')
+  assert.equal(await range.inputValue(),'31')
+  await settings.locator('.listen').click()
+  await page.waitForFunction(()=>window.soundStarts.includes(510))
+  await toggle('操作反馈').click()
+  await page.keyboard.press('Escape')
+  const before = await sounds()
+  await tab('mall').click()
+  await page.locator('.catalog').waitFor()
+  assert.deepEqual(await sounds(),before)
+  await tab('me').click()
+  await open()
+  await toggle('操作反馈').click()
+  await page.keyboard.press('Escape')
+  await tab('orders').click()
+  await page.locator('.order-card .contact').first().click()
+  const editor = page.getByLabel('咨询内容')
+  await page.route('**/api/agent/chat',async route=>{
+    await new Promise(resolve=>setTimeout(resolve,560))
+    const events = [
+      {type:'assistant_preview',content:'您好'},
+      {type:'assistant_message',sequence:2,thread_id:'local-test',content:'您好！'},
+      {type:'done'},
+    ]
+    await route.fulfill({contentType:'text/event-stream',body:events.map(e=>'data: '+JSON.stringify(e)+'\n\n').join('')})
+  })
+  await editor.fill('测试消息')
+  await editor.press('Enter')
+  await page.waitForFunction(()=>window.soundStarts.includes(208),null,{timeout:4000})
+  assert.deepEqual((await sounds()).slice(-3),[172,380,208])
+  if (mobile) await page.locator('.chat-header .back').click()
+  await tab('me').click()
+  await open()
+  await toggle('消息收发').click()
+  await toggle('小应互动').click()
+  await toggle('界面音效').click()
+  assert.ok(await range.isDisabled())
+  await page.reload()
+  await open()
+  assert.equal(await range.inputValue(),'31')
+  for (const name of ['界面音效','消息收发','小应互动']) {
+    assert.equal(await toggle(name).getAttribute('aria-checked'),'false')
+  }
+  assert.deepEqual(await sounds(),[])
+  await page.route('**/api/auth/me', route=>route.fulfill({status:401}))
+  await page.goto('https://motion.test/')
+  await page.locator('.login-friend').click()
+  assert.deepEqual(await sounds(),[])
+  await page.addInitScript(()=>{
+    localStorage.clear()
+    window.AudioContext = window.webkitAudioContext = undefined
+  })
+  await page.reload()
+  await page.locator('.password-toggle').click()
+  assert.equal(await page.locator('#login-password').getAttribute('type'),'text')
+  await page.close()
+}
 async function main() {
   const browser = await chromium.launch({channel:'chrome',headless:true})
   try {
+    if (process.argv.includes('--sound')) {
+      for (const mobile of [false,true]) {
+        await checkSound(browser,mobile)
+        await checkShopping(browser,mobile,mobile)
+        await checkLogin(browser,mobile,mobile)
+      }
+      assert.deepEqual(errors,[])
+      console.log('Sound checks passed')
+      return
+    }
     if (process.argv.includes('--checkout')) {
       await checkCheckoutSample(browser)
       await checkCheckout(browser)

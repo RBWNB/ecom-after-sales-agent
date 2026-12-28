@@ -1,4 +1,5 @@
 <script setup>
+import { playSound, listenForSound } from '../sound/feedback.js'
 import { serviceGuide } from './serviceGuide.js'
 import { vGlide, vAmount } from '../motion.js'
 import { echo, leavePage, rememberChat, setQuiet } from './echo.js'
@@ -65,6 +66,9 @@ async function updateCart(change, onSuccess) {
     cart.value = await portalRequest('/api/customer/cart' + (checkout ? '/checkout' : ''), {
       method: 'POST', body: { revision: cart.value.revision, ...change },
     })
+    if (checkout) playSound('success')
+    else if (onSuccess && tab.value === 'mall') playSound('shopping')
+    else if (change.quantity === 0) playSound('back')
     if (checkout) {
       // 仅在结算成功后播放反馈，同时拉取订单，避免预览占用额外等待时间。
       selectedCoupon.value=''
@@ -74,6 +78,7 @@ async function updateCart(change, onSuccess) {
       notice.value = '模拟支付成功，已生成 ' + Object.keys(change.versions).length + ' 笔订单，售后保障已建立。'
     } else if (tab.value === 'mall') onSuccess?.()
   } catch (e) {
+    playSound('retry')
     notice.value = e.status === 409 ? (change.coupon || change.addressId ? '商品、地址或优惠券状态已变化，请重新结算。' : '购物车或商品已变化，请重新核对。')
       : e.status === 422 ? '模拟余额不足，请减少购买数量。'
       : '操作结果待确认，请刷新购物车和订单后核对。'
@@ -93,13 +98,14 @@ const shops = computed(() => Object.fromEntries(orders.value.map(o => [o.shop, {
 const active = computed(() => orders.value.find(o => 'chat/' + encodeURIComponent(o.id) === hash.value.split('/').slice(0, 2).join('/')))
 const thread = computed(() => hash.value.split('/')[2] || '')
 const tab = computed(() => hash.value.startsWith('chat/') ? 'messages' : navigation.some(n => n.id === hash.value) ? hash.value : 'orders')
-const inbox = createInbox()
+const inbox = createInbox(undefined, undefined, type => playSound(type === 'AI' ? 'reply' : 'notice'))
 const { unread, error:inboxError } = inbox
 const messageTime = new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 watch([hash,ready,()=>active.value?.shop], ()=>{
   if (ready.value) void inbox.enter(active.value?.shop)
 }, {flush:'pre'})
-function syncInbox() {
+function syncInbox(event) {
+  if (event?.type === 'visibilitychange') inbox.silenceNext()
   if (ready.value) void inbox.refresh()
 }
 function retryMessages() {
@@ -204,7 +210,9 @@ async function load() {
     await refreshHistory()
   } catch (e) { error.value = e.message }
 }
+let detachSound
 onMounted(() => {
+  detachSound = listenForSound(document)
   document.addEventListener('visibilitychange',syncInbox)
   inboxTimer = setInterval(syncInbox,15000)
   timer = setInterval(() => {
@@ -213,6 +221,7 @@ onMounted(() => {
   }, 5000)
   window.addEventListener('hashchange', route); window.addEventListener(SESSION_ENDED, signIn); load() })
 onBeforeUnmount(() => {
+  detachSound()
   clearInterval(inboxTimer)
   document.removeEventListener('visibilitychange',syncInbox)
   inbox.dispose()
@@ -239,7 +248,7 @@ onBeforeUnmount(() => {
     <Transition :css="false" @leave="leavePage">
     <ShoppingDesk :selected-coupon="selectedCoupon" :recipient="account.display_name" :refreshing="refreshing" v-if="tab === 'mall' || tab === 'cart'" :tab="tab" :cart="cart" :busy="busy"
       :failed="cartFailed" :photos="photos" :media="account.media_enabled" :notice="notice" @refresh="refreshCart" @update="updateCart" />
-    <CustomerOrderChat v-else-if="active" v-model:draft="draft" :key="hash" :shop-mode="account.shop_mode" :order="active" :shop="shops[active.shop]" :shop-orders="orders.filter(o => o.shop === active.shop)" :thread="thread" @loaded="inbox.loaded" @displayed="inbox.displayed" @choose="choose" @refresh="refreshHistory" />
+    <CustomerOrderChat v-else-if="active" v-model:draft="draft" :key="hash" :shop-mode="account.shop_mode" :order="active" :shop="shops[active.shop]" :shop-orders="orders.filter(o => o.shop === active.shop)" :thread="thread" @reply="inbox.liveReply" @loaded="inbox.loaded" @displayed="inbox.displayed" @choose="choose" @refresh="refreshHistory" />
     <main v-else-if="hash.startsWith('chat/')" class="empty"><h1>未找到本人订单</h1><a class="contact" href="#orders">返回我的订单</a></main>
     <OrderDirectory @ask="ask" v-else-if="tab === 'orders'" :notice="shippingError || notice" @refresh="syncOrders" :orders="orders" :shops="shops" @choose="choose" />
     <main key="messages" v-else-if="tab === 'messages'" class="workspace"><div class="page-heading"><h1>客服消息</h1></div>
