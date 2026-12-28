@@ -1,6 +1,6 @@
 # S7 基础设施与应用手动启动
 
-本文用于历史 S7 命名卷实例及其备份。日常开发见 [店铺开发](../README.md#店铺开发)，只启动共享基础设施。发布版安装见 [发布演示](../README.md#发布演示)。
+本文用于历史 S7 命名卷实例及其备份。日常开发见 [店铺开发](LOCAL_SETUP.md#店铺开发)，只启动共享基础设施。发布版安装见 [发布演示](LOCAL_SETUP.md#发布演示)。
 
 Compose 管理本机 MySQL 8.4.13、Chroma 1.5.9 和 Redis 7.4.12。Vue、Java、Agent 分别在宿主机手动启动。SQLite 会话和 LangGraph checkpoint 仍由 Agent 写入本地文件。所有端口只绑定回环，演示使用 Mock，FAQ 同步关闭。[S7 环境确认](S7_PLAN.md)
 

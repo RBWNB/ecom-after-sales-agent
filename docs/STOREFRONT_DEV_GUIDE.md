@@ -23,7 +23,7 @@
    npm --prefix web ci
    ```
 
-4. 启动共享基础设施，再生成店铺开发配置。MySQL、Chroma、Redis 已就绪时，可以直接运行第二条命令。两套环境并行运行时，在[发布演示](../README.md#发布演示)的 `.env` 中配置另一组端口。
+4. 启动共享基础设施，再生成店铺开发配置。MySQL、Chroma、Redis 已就绪时，可以直接运行第二条命令。两套环境并行运行时，在[发布演示](LOCAL_SETUP.md#发布演示)的 `.env` 中配置另一组端口。
 
    ```bash
    python3 scripts/s7.py up --infrastructure-only
@@ -36,7 +36,7 @@
 
 1. 按 **⌘⇧P** 打开命令面板，输入并选择 **Tasks: Run Task**。也可从顶部菜单 **Terminal → Run Task…** 进入。
 2. 选择 **Storefront Dev · Web + Agent**。VS Code 会打开两个任务终端。只重启其中一个服务时，分别选择 **Storefront Dev · Web (5173)** 或 **Storefront Dev · Agent (8000)**。
-3. 前端终端出现 `http://127.0.0.1:5173/`，Agent 终端出现 `Uvicorn running on http://127.0.0.1:8000` 后，打开 [Agent 健康检查](http://127.0.0.1:8000/health)，确认返回 `status: ok`。`model_provider` 会显示当前 Agent 使用的模式，VS Code 启动任务沿用本机[真实或离线模式](../README.md#店铺开发切换真实模型)。5173 的 API 请求由 Vite 转发到 Java 8080。
+3. 前端终端出现 `http://127.0.0.1:5173/`，Agent 终端出现 `Uvicorn running on http://127.0.0.1:8000` 后，打开 [Agent 健康检查](http://127.0.0.1:8000/health)，确认返回 `status: ok`。`model_provider` 会显示当前 Agent 使用的模式，VS Code 启动任务沿用本机[真实或离线模式](LOCAL_SETUP.md#店铺开发切换真实模型)。5173 的 API 请求由 Vite 转发到 Java 8080。
 
 ### 3. 在 IDEA 启动 Java
 

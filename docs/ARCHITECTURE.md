@@ -130,7 +130,7 @@ MySQL 迁移集中在一个 [db/migrations.sql](../java-business-api/src/main/re
 
 登录模式使用小写英文和下划线，按业务模块统一前缀。V23 用一条 MySQL RENAME TABLE 语句同时改名 24 张表，随后逐表写入 36 条中文表注释。Flyway 自管的 `flyway_schema_history` 保持原样。字段、业务编号、接口及原有显式约束名称不变。MySQL 可随表名更新自动生成的外键和检查约束名称。
 
-固定身份演示和持久化冒烟库继续使用 V1–V7。共享 Mapper 在固定身份模式用 MyBatis-Plus 表名处理器映射回 V7 的六个旧表名。该处理器不作用于 JdbcTemplate，新增跨模式查询时要分别验证两个库。历史评测证据保留原键名。升级要求见 [README](../README.md#v23-升级)。
+固定身份演示和持久化冒烟库继续使用 V1–V7。共享 Mapper 在固定身份模式用 MyBatis-Plus 表名处理器映射回 V7 的六个旧表名。该处理器不作用于 JdbcTemplate，新增跨模式查询时要分别验证两个库。历史评测证据保留原键名。升级要求见 [运行手册](LOCAL_SETUP.md#v23-升级)。
 
 | V22 表名 | V23 表名 | MySQL 表注释 |
 |---|---|---|
@@ -508,7 +508,7 @@ Java 在 `java-business-api/` 启动，Spring 的 `dev` 配置组启用 `busines
 
 ### 店铺开发文档检索（2026-12-13）
 
-Java 的 dev 配置组开启文档、索引与搜索。离线模式使用独立的 `knowledge_k2_verify_storefront_dev` 集合，解析与分块沿用现有实现。店铺聊天中的资料问题和订单文档查询接口共用单轮检索器。订单上下文覆盖目录读取、候选核验及返回前复核。离线测试向量不能独立产生来源，要求 BM25 词项命中。资料无依据时不生成政策结论。普通聊天的 failover、受控付费检索和多跳回答保持各自边界。开发库不自动导入资料，发布流程见 [README](../README.md#文档知识能力开关)。
+Java 的 dev 配置组开启文档、索引与搜索。离线模式使用独立的 `knowledge_k2_verify_storefront_dev` 集合，解析与分块沿用现有实现。店铺聊天中的资料问题和订单文档查询接口共用单轮检索器。订单上下文覆盖目录读取、候选核验及返回前复核。离线测试向量不能独立产生来源，要求 BM25 词项命中。资料无依据时不生成政策结论。普通聊天的 failover、受控付费检索和多跳回答保持各自边界。开发库不自动导入资料，发布流程见 [运行手册](LOCAL_SETUP.md#文档知识能力)。
 
 真实开发模式通过本机 `runtime/dev/config/knowledge.properties` 同时选择 Java 与店铺 Agent 的 `store-live` 目标。新确认文档使用 text-embedding-v4、1024 维、独立的 shop_rag_live_v1 集合。文档与查询分别指定 document 与 query。语义与 BM25 候选交由 Java 校验后合并，生成适配器只收到问题与最多四个已核验段落，不提供业务工具。回答返回前逐条检查引文、来源编号和当前版本。检查能确认原文存在，不能代替语义正确性评测。
 
@@ -645,4 +645,4 @@ C162。独立试听入口 `/prototype/sound/`、登录页和顾客端复用 `web
 
 C163。顾客 H5 在 macOS 上使用 `scripts/h5.mjs` 构建独立静态目录并监听选定私网 IPv4 的 8443。每次启动生成新的随机入口和一天有效的自签名证书。扫码后由 HttpOnly、Secure Cookie 保留入口权限，仍须经过 Java 滑块验证和账号登录。只转发顾客所需的 API 和 WebSocket，SSE 按流返回，地图走现有回环代理的指定路径。开发服务、数据库和 Agent 不直接面向局域网。此入口只适用于可信网络临时演示，不用于公网发布。
 
-启动和扫码说明见 [README](../README.md#手机扫码演示)。二维码、证书、私钥和构建目录留在本地 work/h5。未实施 PWA 安装或离线缓存。
+启动和扫码说明见 [运行手册](LOCAL_SETUP.md#手机扫码演示)。二维码、证书、私钥和构建目录留在本地 work/h5。未实施 PWA 安装或离线缓存。
