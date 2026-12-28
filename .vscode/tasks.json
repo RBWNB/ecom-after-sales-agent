@@ -11,7 +11,8 @@
         "env": {
           "PATH": "${workspaceFolder}/web/runtime/node/bin:${env:PATH}",
           "VITE_JAVA_PROXY": "http://127.0.0.1:8080",
-          "S5_VITE_DISABLE_DOTENV": "1"
+          "S5_VITE_DISABLE_DOTENV": "1",
+          "STOREFRONT_H5": "1"
         }
       },
       "problemMatcher": []

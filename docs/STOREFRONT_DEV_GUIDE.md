@@ -38,6 +38,8 @@
 2. 选择 **Storefront Dev · Web + Agent**。VS Code 会打开两个任务终端。只重启其中一个服务时，分别选择 **Storefront Dev · Web (5173)** 或 **Storefront Dev · Agent (8000)**。
 3. 前端终端出现 `http://127.0.0.1:5173/`，Agent 终端出现 `Uvicorn running on http://127.0.0.1:8000` 后，打开 [Agent 健康检查](http://127.0.0.1:8000/health)，确认返回 `status: ok`。`model_provider` 会显示当前 Agent 使用的模式，VS Code 启动任务沿用本机[真实或离线模式](LOCAL_SETUP.md#店铺开发切换真实模型)。5173 的 API 请求由 Vite 转发到 Java 8080。
 
+Web 任务还会在私网 8443 启动顾客 H5。点击电脑登录页右上角「手机体验」扫码。请只在可信网络使用，关闭方法及环境要求见[手机扫码演示](LOCAL_SETUP.md#手机扫码演示)。
+
 ### 3. 在 IDEA 启动 Java
 
 1. 选 **File → Open…**，打开仓库里的 `java-business-api/`，等待 IDEA 导入 Maven 项目并解析依赖。

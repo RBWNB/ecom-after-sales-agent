@@ -124,15 +124,16 @@ agent/.venv/bin/dotenv -f agent/.env run -- \
 
 ### 手机扫码演示
 
-在同一可信 Wi-Fi 内，保持店铺开发环境正常运行。macOS 需要 Node 24、OpenSSL 3 和 Swift 命令行工具。在仓库根目录执行以下命令，网卡默认为 en0。该命令只监听所选私网 IPv4 的 8443，沿用 IDEA 的 8080、Agent 和原有地图代理。请勿多次并行启动。
+macOS 开发机需要 Node 24、OpenSSL 3 和 Swift 命令行工具。手机和电脑连接同一个允许设备互访的可信 Wi-Fi。不要在公共网络上运行手机演示。只需电脑端时，将 Web 任务的 `STOREFRONT_H5` 设为 `0` 后重启任务。
 
-```bash
-web/runtime/node/bin/node scripts/h5.mjs en0
-```
+1. 保留 IDEA 管理的 Java 8080，运行 VS Code 的 **Storefront Dev · Web + Agent**。若 Agent 已运行，只启动 **Storefront Dev · Web (5173)**。Web 任务自动管理私网 8443，停止 Web 任务时一起停止。若 8443 已占用，服务不会替你终止其他进程。
+2. 打开[电脑登录页](http://127.0.0.1:5173/)，点右上角「手机体验」。从普通命令行启动的 Vite 默认不开启手机监听，可在弹窗内手动启动。生产构建和手机页面不显示此入口。
+3. 用手机系统相机扫码，在 Safari 或 Chrome 使用顾客演示账号登录。二维码含临时入口，请勿转发。首次访问可能出现本地自签名证书提示，可在电脑用 `openssl x509 -in work/h5/cert.pem -noout -fingerprint -sha256` 对照手机显示的指纹。不要输入真实账号或安装全局根证书。部分浏览器可能限制定位等能力。
+4. 前端内容变化时自动重新构建，成功后在手机刷新。更新失败继续使用上次成功版本。更换私网 IP、证书更新或重启前端后，请重新打开弹窗扫码。网络不可用时电脑登录仍可使用。
 
-用手机系统相机扫描 `work/h5/youying.png`，在 Safari 或 Chrome 用顾客演示账号登录。二维码包含临时入口，请勿公开。证书为本地自签名，首次访问可能出现警告。可在电脑用 `openssl x509 -in work/h5/cert.pem -noout -fingerprint -sha256` 核对手机显示的指纹。只在可信网络上使用，勿输入真实账号或安装全局根证书。部分浏览器可能限制定位等能力。手机和电脑须允许局域网互访。
+如需指定网卡单独运行，可关闭自动启动后在仓库根目录运行 `web/runtime/node/bin/node scripts/h5.mjs en0`，扫描 `work/h5/youying.png`，使用 Ctrl+C 停止。独立模式不会跟随 Web 任务监听源码。两种模式勿同时使用。
 
-前台运行时用 Ctrl+C 关闭。后台运行时先用 `lsof -nP -iTCP:8443 -sTCP:LISTEN` 及 `ps -p "$(cat work/h5/pid)" -o args=` 核对进程，确认是本次 H5 服务再执行 `kill -TERM "$(cat work/h5/pid)"`。地址变更、证书过期或更新源码后重新启动并扫描新二维码。
+本机 Web 任务就绪后，设置 Playwright 模块路径 `S6_PLAYWRIGHT_MODULE`，执行 `node scripts/verify_h5.cjs --dev` 验证电脑二维码弹窗、手机登录页和验证码。验证只生成临时挑战，不提交口令。
 
 ### 发布演示
 

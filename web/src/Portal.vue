@@ -2,13 +2,15 @@
 import { playSound, vLoginSound } from './sound/feedback.js'
 import LoginFriend from './LoginFriend.vue'
 import ThemeToggle from './ThemeToggle.vue'
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Hide, Lock, User, View, CircleCheckFilled } from '@element-plus/icons-vue'
 import App from './App.vue'
 import AdminWorkspace from './AdminWorkspace.vue'
 import { portalRequest, SESSION_ENDED } from './portalTransport.js'
 import { closeLoginCaptcha, openLoginCaptcha } from './loginCaptcha.js'
 
+const PhonePreview = import.meta.env.DEV && ['localhost','127.0.0.1'].includes(location.hostname)
+  ? defineAsyncComponent(() => import('./PhonePreview.vue')) : null
 const mode = ref(null)
 const profile = ref(null)
 const busy = ref(false)
@@ -175,6 +177,7 @@ onBeforeUnmount(() => {
       <div class="echo-orbits"><i/><i/><i/></div>
       <div class="sky-motes"><i v-for="n in 10" :key="n"/></div>
     </div>
+    <PhonePreview v-if="PhonePreview" />
     <ThemeToggle />
     <section class="sign-in-sheet" aria-labelledby="login-heading"
       @pointermove="lean" @pointerleave="resetTilt" @focusin="resetTilt">

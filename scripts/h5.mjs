@@ -3,11 +3,14 @@ import { createServer } from 'node:https'
 import { request } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
-import { execFileSync } from 'node:child_process'
-import { createReadStream, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { once } from 'node:events'
+import { createReadStream, mkdirSync, readFileSync, statSync, writeFileSync, mkdtempSync, rmSync, copyFileSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+const run = promisify(execFile)
 const root = fileURLToPath(new URL('../',import.meta.url))
 const folder = resolve(root,'work/h5')
 const dist = resolve(folder,'dist')
@@ -46,7 +49,7 @@ function proxy(req,res,map) {
   req.pipe(target)
 }
 
-export function gateway(tls,host,pass) {
+export function gateway(tls,host,pass,buildDir=()=>dist) {
   const origin = 'https://'+host
   const allowed = req => req.headers.host===host && cookie(req,'__Host-yyDemo')===pass &&
     (!req.headers.origin || req.headers.origin===origin)
@@ -71,6 +74,7 @@ export function gateway(tls,host,pass) {
     if (mapPath.test(path)) return proxy(req,res,true)
     const name = pages.get(path) || path.slice(1)
     if (!pages.has(path) && !/^(assets\/|vendor\/tianai\/|project-logo[\w-]*\.png$|theme\.js$)/.test(name)) return deny(404)
+    const dist = buildDir()
     const file = resolve(dist,name)
     const type = types[name.split('.').pop()]
     if (!file.startsWith(dist+sep) || !type || !statSync(file,{throwIfNoEntry:false})?.isFile()) return deny(404)
@@ -100,25 +104,152 @@ export function gateway(tls,host,pass) {
   return server
 }
 
-if (import.meta.url===pathToFileURL(process.argv[1]).href) {
-  process.umask(0o077)
-  const ip = networkInterfaces()[process.argv[2] || 'en0']?.find(i=>i.family==='IPv4' &&
-    /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i.address))?.address
-  if (!ip) throw Error('请指定连接可信局域网的网卡')
-  const host=ip+':8443', pass=randomBytes(18).toString('base64url')
-  mkdirSync(folder,{recursive:true})
-  const run=(cmd,args,options={})=>execFileSync(cmd,args,{cwd:folder,stdio:'inherit',...options})
-  run(process.execPath,[resolve(root,'web/node_modules/vite/bin/vite.js'),'build','--outDir',dist,'--emptyOutDir'],
-    {cwd:resolve(root,'web'),env:{...process.env,VITE_AMAP_SERVICE_HOST:'https://'+host+'/_AMapService'}})
-  run('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN='+ip,
-    '-addext','subjectAltName=IP:'+ip,'-addext','basicConstraints=critical,CA:FALSE',
-    '-keyout','key.pem','-out','cert.pem'],{stdio:['ignore','ignore','pipe']})
-  const url='https://'+host+'/open/'+pass
-  const server=gateway({key:readFileSync(resolve(folder,'key.pem')),cert:readFileSync(resolve(folder,'cert.pem'))},host,pass)
-  server.listen(8443,ip,()=>{
-    writeFileSync(resolve(folder,'url.txt'),url)
-    writeFileSync(resolve(folder,'pid'),String(process.pid))
-    run('swift',[resolve(root,'scripts/h5-qr.swift')])
-    console.log('有应 H5 已启动，扫码图片位于 work/h5/youying.png，按 Ctrl+C 关闭。')
+// 默认只选物理网络，避免将 VPN、Docker 或回环接口作为二维码地址。
+export function lanAddress(networks,preferred) {
+  const names = preferred ? [preferred] : Object.keys(networks).filter(n=>/^en\d+$/.test(n)).sort()
+  for (const name of names) {
+    const ip=networks[name]?.find(i=>!i.internal && i.family==='IPv4' &&
+      /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i.address))
+    if (ip) return ip.address
+  }
+}
+
+export async function buildPhone(host,dir,signal) {
+  await run(process.execPath,[resolve(root,'web/node_modules/vite/bin/vite.js'),'build','--outDir',dir,'--logLevel','error'],{
+    cwd:resolve(root,'web'), signal, timeout:90000,
+    env:{...process.env,NODE_ENV:'production',STOREFRONT_H5:'0',VITE_AMAP_SERVICE_HOST:'https://'+host+'/_AMapService'},
   })
+}
+
+async function credentials(ip,dir,signal) {
+  const pass=randomBytes(18).toString('base64url')
+  const options={cwd:dir,signal,timeout:60000}
+  writeFileSync(resolve(dir,'url.txt'),'https://'+ip+':8443/open/'+pass,{mode:0o600})
+  await run('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN='+ip,
+    '-addext','subjectAltName=IP:'+ip,'-addext','basicConstraints=critical,CA:FALSE',
+    '-keyout','key.pem','-out','cert.pem'],options)
+  await run('swift',[resolve(root,'scripts/h5-qr.swift')],options)
+  return {pass,qr:readFileSync(resolve(dir,'youying.png')).toString('base64'),
+    tls:{key:readFileSync(resolve(dir,'key.pem')),cert:readFileSync(resolve(dir,'cert.pem'))}}
+}
+
+// Vite 和单独运行的脚本共用生命周期。源码变化只切换构建目录，保留当前证书、入口和连接。
+export function phoneDemo({address=()=>lanAddress(networkInterfaces()),directory=folder,
+  build=buildPhone,issue=credentials,serve=gateway,port=8443,standalone=false}={}) {
+  let current, previous, pending, timer, debounce, failedIp, dirty=false, stopped=false
+  let status={phase:'starting'}
+  function discard(dir) {
+    if (dir) {
+      try { rmSync(dir,{recursive:true,force:true}) }
+      catch { console.warn('[H5] 临时目录未能清理') }
+    }
+  }
+  function retire() {
+    if (!current) return
+    current.server.close()
+    for (const socket of current.sockets) socket.destroy()
+    discard(current.dir)
+    discard(previous)
+    previous=current=null
+  }
+  function refresh(force=false) {
+    if (stopped) return
+    const ip=address()
+    if (current && (ip!==current.ip || Date.now()>=current.renewAt)) retire()
+    if (pending) {
+      if (ip!==pending.ip) pending.controller.abort()
+      dirty ||= force
+      return pending.done
+    }
+    if (!ip) {
+      failedIp=undefined
+      status={phase:'offline'}
+      return
+    }
+    if (!force && (current || ip===failedIp)) return
+    failedIp=undefined
+    status=current?{...status,phase:'updating'}:{phase:'starting'}
+    const job={ip,controller:new AbortController()}
+    pending=job
+    job.done=update(job).catch(error=>{
+      if (!stopped && !job.controller.signal.aborted) {
+        failedIp=ip
+        status=current?{...status,phase:'stale'}:{phase:error.code==='EADDRINUSE'?'occupied':'failed'}
+        console.warn('[H5]',status.phase,error.code || '请检查构建、OpenSSL 和 Swift')
+      }
+    }).finally(()=>{
+      pending=null
+      if (!stopped && (dirty || job.controller.signal.aborted || ip!==address())) {
+        dirty=false
+        refresh(true)
+      }
+    })
+    return job.done
+  }
+  async function update({ip,controller}) {
+    const {signal}=controller
+    mkdirSync(directory,{recursive:true,mode:0o700})
+    const dir=mkdtempSync(resolve(directory,'build-'))
+    const host=ip+':'+port
+    let server
+    try {
+      await build(host,dir,signal)
+      if (signal.aborted || address()!==ip) return
+      if (current) {
+        discard(previous)
+        previous=current.dir
+        current.dir=dir
+        status={...status,phase:'ready'}
+        return
+      }
+      const {pass,qr,tls}=await issue(ip,dir,signal)
+      if (signal.aborted || address()!==ip) return
+      const sockets=new Set()
+      server=serve(tls,host,pass,()=>current.dir)
+      server.on('connection',socket=>{
+        sockets.add(socket)
+        socket.on('close',()=>sockets.delete(socket))
+      })
+      server.listen(port,ip)
+      await once(server,'listening')
+      if (signal.aborted || address()!==ip) return
+      for (const file of ['url.txt','cert.pem','youying.png']) copyFileSync(resolve(dir,file),resolve(directory,file))
+      if (standalone) writeFileSync(resolve(directory,'pid'),String(process.pid))
+      else rmSync(resolve(directory,'pid'),{force:true})
+      current={server,ip,dir,sockets,renewAt:Date.now()+23*3600000}
+      status={phase:'ready',host,qr}
+      console.log('[H5] 手机体验已就绪',host)
+    } finally {
+      if (dir!==current?.dir) {
+        server?.close()
+        discard(dir)
+      }
+    }
+  }
+  return {
+    status:()=>status,refresh,
+    start() {
+      if (!timer) timer=setInterval(()=>refresh(),5000)
+      return refresh()
+    },
+    changed() {
+      clearTimeout(debounce)
+      debounce=setTimeout(()=>refresh(true),350)
+    },
+    stop() {
+      stopped=true
+      clearInterval(timer)
+      clearTimeout(debounce)
+      pending?.controller.abort()
+      retire()
+      status={phase:'stopped'}
+    },
+  }
+}
+
+if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
+  const demo=phoneDemo({address:()=>lanAddress(networkInterfaces(),process.argv[2]),standalone:true})
+  process.once('SIGTERM',demo.stop)
+  process.once('SIGINT',demo.stop)
+  demo.start()
 }
