@@ -18,6 +18,8 @@ C146 在第五版提示中先区分普通工单与明确投诉，再决定投诉
 
 2026-12-23 · C148 [会话入口](../agent/src/after_sales_agent/memory/conversations.py)和[店铺启动器](../scripts/storefront_dev.py)均默认 RECEPTION_INTENT_ENABLED=true。新任务在统一意图与业务子图开启时选 semantic_version=5，图和意图版本仍为 2。关闭第五版后按第四、第三、第二版顺序选择。已有待答或待审批任务沿用检查点。关闭 UNIFIED_INTENT_ENABLED 才切回旧规划。模型失败不在同轮回退。历史评测出现过误建单和投诉接待偏差，本次仅验证离线流程，没有重测完整真实模型准确率。[启动及回退](../README.md)
 
+2026-12-28 · U23 [有限闲聊与业务澄清](BOUNDED_CHAT_PLAN.md)待确认。当前第五版在 interpret 内处理纯寒暄、单纯不满和澄清，尚无独立闲聊子图。建议仅将明确的非业务对话交给无工具子图，保留父图对待答、业务授权和异常的处理。
+
 Java 启动模式与数据源见[配置速查表](JAVA_CONFIGURATION.md)。内存演示不创建 JDBC 数据源。业务与持久化验证共用 `mysql.yml`，`dev` 只从本机配置取得开发库连接，跳过演示连接段。
 
 正式实施根目录现为 `ecom-after-sales-agent`；S1按源文件摘要一致迁入，S2/S3增量开发；依赖锁和V1—V4保持原基线，S3追加V5。S1环境入口和历史复现证据见[S1报告](S1_REPORT.md)。
