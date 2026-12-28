@@ -2,7 +2,7 @@
 
 > 基于大语言模型与 LangGraph 的电商售后客服系统：AI 负责理解诉求、检索政策、编排工具，业务规则和数据安全由 Java 服务端把关，退款等关键操作必须经用户确认后才执行。
 
-![v1.4.0](https://img.shields.io/badge/release-v1.4.0-blue)
+![v1.5.0](https://img.shields.io/badge/release-v1.5.0-blue)
 ![Java 21](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-6DB33F?logo=springboot&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
@@ -365,6 +365,7 @@ MYSQL_ENV_FILE="$PWD/.env.mysql.verify" ./scripts/verify-mysql-persistence.sh
 - `v1.2.0`　文档知识库与 Redis 父段缓存
 - `v1.3.0`　我的订单与店铺客服、聊天照片与商品图 / 头像、登录滑块验证码、模型故障转移、OpenAPI 接口文档与暖纸色新视觉
 - `v1.4.0`　商城购物车与模拟结算、店铺语料与真实文档问答、工单 AI 辅写与接待订单上下文、日志诊断 / 导出 / 运行时间线、逐轮处理轨迹与店铺欢迎语、明暗主题记忆、Monorepo 与 Agent 子包重构、V22/V23 表迁移
+- `v1.5.0`　结算重设计与优惠券 / 地址簿原子结算、顾客案件 / 保修 / 发票面板与店铺未读标记、高德物流视图、坐席持久审核队列与文档版本管理、Agent 域子图与第五代意图规划（语义授权回执）、知识索引按代重建
 
 ## 更多文档
 
