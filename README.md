@@ -77,12 +77,90 @@ docker compose up -d --wait --wait-timeout 120
 
 打开 [有应](http://127.0.0.1:5173/)，用 `admin` 登录，初始口令保存在本机 `data/secrets/admin_password`。按[演示流程](docs/LOCAL_SETUP.md#默认账号与演示流程)创建顾客和坐席账号，体验从申请退款到人工审核的全过程。
 
+<details>
+<summary>查看小应的 LangGraph 工作流　父图调度、领域子图与人工确认</summary>
+
 ```mermaid
-flowchart LR
-    V[Vue 前端] --> J[Java 业务服务] --> A[Python 智能体]
-    J -->|MySQL / Redis| D[(数据存储)]
-    A -->|Chroma| D
+flowchart TD
+    START([用户输入]) --> M[Memory<br/>会话记忆]
+    M --> I[Interpret<br/>语义理解与任务编译]
+
+    I -->|纯闲聊| CHAT
+    I -->|信息不足| Q[业务澄清]
+    I -->|知识咨询| KR
+    I -->|业务办理| G
+    I -->|直接答复| END1
+
+    subgraph ChatLayer[闲聊交互层]
+        CHAT[Service Chat 子图]
+        CHAT --> CV[类别与能力范围校验]
+        CV --> CS[本地短句选择]
+        CS --> CP[Publish Chat]
+    end
+
+    CP --> END1([结束])
+    Q --> WAIT([等待用户补充])
+
+    subgraph KnowledgeLayer[知识处理层]
+        KR{知识路由}
+        KR --> FAQ[FAQ 知识子图]
+        KR --> SHOP[店铺知识子图]
+        KR --> DOC[通用文档知识图]
+        FAQ --> EV[检索与证据核验]
+    end
+
+    EV --> G
+    SHOP -->|混合任务| G
+    DOC -->|混合任务| G
+    SHOP -->|已完成| END1
+    DOC -->|已完成| END1
+
+    G{Business Guard<br/>业务守卫与任务调度}
+
+    subgraph BusinessLayer[业务执行层]
+        O[Order Domain<br/>订单物流子图]
+        R[Refund Domain<br/>退款子图]
+        T[Ticket Domain<br/>工单接待子图]
+        A[Address Domain<br/>改址子图]
+        TOOLS[共享工具执行器]
+    end
+
+    G --> O
+    G --> R
+    G --> T
+    G --> A
+    G --> TOOLS
+
+    O --> G
+    T --> G
+    A --> G
+    TOOLS --> G
+    R -->|查询结果| G
+    R -->|需要确认| H
+
+    subgraph HITL[人机协同层]
+        H{{Approval<br/>人工确认}}
+        H -->|Confirm| S[提交模拟退款]
+        H -->|Cancel| C[取消退款]
+    end
+
+    S --> G
+    C --> G
+
+    G -->|业务完成| AG[Agent<br/>生成最终答复]
+    G -->|核验失败| F[失败处理]
+    AG --> G
+    G -->|答复完成| END1
+    F --> END1
+
+    style I fill:#dbeafe,stroke:#2563eb,color:#222
+    style G fill:#fef3c7,stroke:#d97706,color:#222
+    style H fill:#fee2e2,stroke:#dc2626,color:#222
+    style CHAT fill:#ede9fe,stroke:#7c3aed,color:#222
+    style AG fill:#dcfce7,stroke:#16a34a,color:#222
 ```
+
+</details>
 
 ## 文档导航
 

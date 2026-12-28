@@ -15,7 +15,7 @@
 | Agent | `22e2ba100163` |
 | MySQL 8.4.13 | `8c233bad33d52` |
 
-独立源码快照 SHA-256 为 `2ec8461ac8b8fa3457ef1081e90d6b06066e20b435138dae4aa9e49ae6c32db0`。当时的镜像引用和 Compose 配置见 [C89 全栈编排](../deploy/s7/compose.full.yml)。完整镜像 ID 与文件校验和见本机快照 manifest。
+独立源码快照 SHA-256 为 `2ec8461ac8b8fa3457ef1081e90d6b06066e20b435138dae4aa9e49ae6c32db0`。当时的镜像引用和 Compose 配置记录于 C89 历史文件 `deploy/s7/compose.full.yml`（已退役）。完整镜像 ID 与文件校验和见本机快照 manifest。
 
 ## 目标机验收
 
@@ -42,7 +42,7 @@ C86 正式覆盖 26/60（43.33%），低于 48/60。安全封存通过 8/20，40
 
 ## C90 基础设施与应用手动启动
 
-Compose 启动独立 MySQL 8.4.13 和 Chroma 1.5.9，默认端口分别为回环 3309、8001。Vue、Java、Agent 由用户在宿主机启动。Agent FAQ 检索、同步、索引核对和重建使用 HTTP 客户端。无 `FAQ_CHROMA_URL` 的原演示和受控评测仍使用嵌入式索引。保留源记录、指纹和删除复核规则。[S7 编排](../compose.s7.yml) · [S7 操作手册](S7_RUNBOOK.md)
+Compose 启动独立 MySQL 8.4.13 和 Chroma 1.5.9，默认端口分别为回环 3309、8001。Vue、Java、Agent 由用户在宿主机启动。Agent FAQ 检索、同步、索引核对和重建使用 HTTP 客户端。无 `FAQ_CHROMA_URL` 的原演示和受控评测仍使用嵌入式索引。保留源记录、指纹和删除复核规则。原 `compose.s7.yml` 已并入[统一编排](../docker-compose.yml) · [S7 操作手册](S7_RUNBOOK.md)
 
 隔离运行 `8f6079664a` 只启动两个数据容器。实测宿主机回环连接、Chroma 假向量的写入与检索、重启持久化、现有集合拒绝重建、来源删除后拒绝召回，以及 MySQL、Chroma、SQLite 备份恢复到新实例。零供应商调用，应用进程由用户自行启动。C89 全栈浏览器结果保留为历史证据。[复验脚本](../scripts/verify_s7_infrastructure.py)
 

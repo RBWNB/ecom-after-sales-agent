@@ -4,7 +4,7 @@
 
 ## 第一阶段：修 T22、S10 和已有规则漏答
 
-**T22 先区分当前描述、旧事项指代和歧义。** 「把这件事记进去」在明确建单语境下可以指本轮刚描述的事情。只有本轮明确授权、没有旧单编号或明确续办描述、会话没有已知旧事项，且 Java 成功返回真正的空列表，才按新事项建单。存在旧候选时，应继续按明确指代核验，弱指代有歧义则澄清。「新事项」与旧单号同时出现时，也要求澄清。Java 查询失败或返回格式异常时不建单。组合路径继续先预检，显式确认后才提交模拟退款，再处理已授权投诉。已有的取消、复用、幂等和未知结果保护继续参与回归。见 [事项选择](../agent/src/after_sales_agent/ticket_matters.py)、[建单守卫](../agent/src/after_sales_agent/graph.py)、[LangGraph 中断与幂等](https://docs.langchain.com/oss/python/langgraph/interrupts#side-effects-called-before-interrupt-must-be-idempotent)和[Rasa 流程设计](https://rasa.com/docs/reference/primitives/flows)。
+**T22 先区分当前描述、旧事项指代和歧义。** 「把这件事记进去」在明确建单语境下可以指本轮刚描述的事情。只有本轮明确授权、没有旧单编号或明确续办描述、会话没有已知旧事项，且 Java 成功返回真正的空列表，才按新事项建单。存在旧候选时，应继续按明确指代核验，弱指代有歧义则澄清。「新事项」与旧单号同时出现时，也要求澄清。Java 查询失败或返回格式异常时不建单。组合路径继续先预检，显式确认后才提交模拟退款，再处理已授权投诉。已有的取消、复用、幂等和未知结果保护继续参与回归。见 [事项选择](../agent/src/after_sales_agent/graph/ticket_matters.py)、[建单守卫](../agent/src/after_sales_agent/graph/workflow.py)、[LangGraph 中断与幂等](https://docs.langchain.com/oss/python/langgraph/interrupts#side-effects-called-before-interrupt-must-be-idempotent)和[Rasa 流程设计](https://rasa.com/docs/reference/primitives/flows)。
 
 **S10 针对提问要点核对证据，再发布回答。** 封存候选已包含原文「由用户明确确认后提交模拟申请」。模型选中的片段只讲待处理状态与 Java 复验，不能回答投诉记录是否等同确认。建议给少数已确认规则定义“提问要点对应的原文片段”，例如明确确认的必要性。只使用本轮候选中的连续原文，发布前再由 Java 核对来源版本、内容哈希和有效状态。在证据足够时直接回答「投诉工单和退款申请是独立记录。退款预检合格后，仍需用户显式确认才能提交模拟申请。」只有部分证据时说明缺在哪一项，权威来源不可用时仍是核验失败。只读示例和引述触发零个案查询、零预检、零申请、零建单。该规则在发出 `evidence_check_result` 前判断，避免界面留下错误的“支持”事件。同一规则可处理 C20 问到的「预检是否等于申请」。见 [现有演示政策正文](../outputs/模拟电商售后政策语料-S4-v0.2.json)和 [ALCE 引文评测论文与实现](https://github.com/princeton-nlp/ALCE)。
 

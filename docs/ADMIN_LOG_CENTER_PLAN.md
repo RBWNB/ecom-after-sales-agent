@@ -21,8 +21,8 @@
 
 - [PortalController](../java-business-api/src/main/java/edu/demo/aftersales/controller/PortalController.java)、[PortalAccounts](../java-business-api/src/main/java/edu/demo/aftersales/service/portal/PortalAccounts.java)、[PortalAccessFilter](../java-business-api/src/main/java/edu/demo/aftersales/config/PortalAccessFilter.java)。
 - [SysOperationLog](../java-business-api/src/main/java/edu/demo/aftersales/entity/SysOperationLog.java)、[V8](../java-business-api/src/main/resources/db/migrations.sql)、[RefundReviews](../java-business-api/src/main/java/edu/demo/aftersales/service/business/RefundReviews.java)。
-- [AiLlmCallLog](../java-business-api/src/main/java/edu/demo/aftersales/entity/AiLlmCallLog.java)、[LlmCallLogController](../java-business-api/src/main/java/edu/demo/aftersales/controller/LlmCallLogController.java)、[call_logging.py](../agent/src/after_sales_agent/call_logging.py)。
-- [conversations.py](../agent/src/after_sales_agent/conversations.py)、[session_store.py](../agent/src/after_sales_agent/session_store.py)、[AdminWorkspace.vue](../web/src/AdminWorkspace.vue)。
+- [AiLlmCallLog](../java-business-api/src/main/java/edu/demo/aftersales/entity/AiLlmCallLog.java)、[LlmCallLogController](../java-business-api/src/main/java/edu/demo/aftersales/controller/LlmCallLogController.java)、[call_logging.py](../agent/src/after_sales_agent/telemetry/call_logging.py)。
+- [conversations.py](../agent/src/after_sales_agent/memory/conversations.py)、[session_store.py](../agent/src/after_sales_agent/memory/session_store.py)、[AdminWorkspace.vue](../web/src/AdminWorkspace.vue)。
 
 这里预留的是接口、数据表和部分采集能力。现有内部模型日志接口只有批量写入和轮次计数，不能直接给浏览器当管理查询接口使用。
 

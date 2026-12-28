@@ -1,5 +1,7 @@
 # Agent 业务核验与 FAQ 证据分离路由契约 v1
 
+> **历史资料**　原图展示 FAQ 与业务核验分离的设计来源。当前默认路径包含统一语义入口、有限闲聊和领域调度，见[工作流](../docs/ARCHITECTURE.md#3-当前-agent-流程及目标差距)。
+
 **日期：** 2026-10-21；实现进展更新于 2026-10-22  
 **阶段：** 路由、FAQ 检索和证据核验已接入 LangGraph MVP；FAQ/Java 联合答复及来源展示已接入原型界面（2026-10-23）
 **关联决策：** FAQ/RAG `partial` 边界、退款 Java 预检和提交前 HITL 已由用户确认
@@ -129,8 +131,8 @@ flowchart TD
 
 ## 当前实现与边界（2026-10-22）
 
-- [AgentState 与 LangGraph 主图](../agent/src/after_sales_agent/graph.py)已增加 `faq_query_required`、`faq_support_status`、`faq_evidence`、`business_check_required`、必需工具、业务核验状态和结构化 `business_facts`。每轮业务事实只从最后一条用户消息之后的工具结果计算，避免沿用上一轮查询结果。
-- [业务路由规则](../agent/src/after_sales_agent/business_routing.py)依据原始用户请求生成初版确定性计划：通用退款期限/条件问题不读取订单；当前订单或物流查询补齐 Java 工具；个案退款按 `query_order → query_logistics → refund_preview` 排序；工单只由明确的转人工/建单请求触发，单纯投诉不自动建单。
+- [AgentState 与 LangGraph 主图](../agent/src/after_sales_agent/graph/workflow.py)已增加 `faq_query_required`、`faq_support_status`、`faq_evidence`、`business_check_required`、必需工具、业务核验状态和结构化 `business_facts`。每轮业务事实只从最后一条用户消息之后的工具结果计算，避免沿用上一轮查询结果。
+- [业务路由规则](../agent/src/after_sales_agent/tools/business_routing.py)依据原始用户请求生成初版确定性计划：通用退款期限/条件问题不读取订单；当前订单或物流查询补齐 Java 工具；个案退款按 `query_order → query_logistics → refund_preview` 排序；工单只由明确的转人工/建单请求触发，单纯投诉不自动建单。
 - LLM 只收到本轮路由允许的工具集合；其工具计划会与代码强制项合并、去重，并按固定依赖顺序执行。守卫以当前轮 `ToolMessage` 检查必需工具；工具失败时停止后续工具并给出安全答复。订单/用户身份仍由可信会话上下文覆盖工具参数。
 - 本节记录 2026-10-22 的实现状态；FAQ 已接入的更新见下方 2026-10-23。
 - 退款路径保留 Java 预检、表单 `interrupt`、用户确认后再提交的 HITL；退款预检中的令牌不进入公开工具结果。人工工单仍要求用户明确请求。

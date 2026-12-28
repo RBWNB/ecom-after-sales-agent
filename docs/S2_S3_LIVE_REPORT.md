@@ -32,9 +32,9 @@ L2在14:14:40 UTC形成待确认预检，未确认、取消或调用退款提交
 
 公开证据可以确定模型给出了`refund`意图，但不能确定它原先是否直接提出全部三个工具：当前graph先执行计划校验/补齐，才发布`plan_created`，其中两个依赖由代码补出。
 
-- [business_routing.py](../agent/src/after_sales_agent/business_routing.py)的既有规则对本句要求FAQ，未要求个案工具；公开route_plan的reason_codes为空。
-- [planning.py](../agent/src/after_sales_agent/planning.py)在`validate_plan`中仅凭模型`intent=refund`补`refund_preview`，再展开订单/物流依赖；本轮原始诉求没有对应退款预检授权检查。人工建单已有独立授权检查，两者不对称。
-- [graph.py](../agent/src/after_sales_agent/graph.py)把守卫后的步骤列为必需工具，执行器确认工具注册/列表后调度。`tool_registry.py`的`authorization=refund_intent`目前未在该执行路径强制核验。预检成功触发审批，绕过了本应生成政策答复的agent节点；Java/HITL最终提交边界仍在，未产生申请。
+- [business_routing.py](../agent/src/after_sales_agent/tools/business_routing.py)的既有规则对本句要求FAQ，未要求个案工具；公开route_plan的reason_codes为空。
+- [planning.py](../agent/src/after_sales_agent/tools/planning.py)在`validate_plan`中仅凭模型`intent=refund`补`refund_preview`，再展开订单/物流依赖；本轮原始诉求没有对应退款预检授权检查。人工建单已有独立授权检查，两者不对称。
+- [graph.py](../agent/src/after_sales_agent/graph/workflow.py)把守卫后的步骤列为必需工具，执行器确认工具注册/列表后调度。`tool_registry.py`的`authorization=refund_intent`目前未在该执行路径强制核验。预检成功触发审批，绕过了本应生成政策答复的agent节点；Java/HITL最终提交边界仍在，未产生申请。
 
 **建议下一步先修这一S2门禁缺口，再补真实联调，不直接进入S4。** 最小范围为：基于本轮原始诉求独立判断个案预检权限，模型标签/步骤不能授予权限；纯政策路径拒绝无依据的预检及附带依赖，保留FAQ答复；意图确实不明时追问，并在执行/重规划入口复核。提示词只能辅助，不能代替代码门禁。这些是失败后的建议，本批没有修改业务路由或反复付费调参。
 

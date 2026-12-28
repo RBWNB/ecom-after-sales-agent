@@ -77,7 +77,7 @@
 
 C12、C27、C30、C33 由结构裁决给出 `required_tool_result_missing` 或 `citation_required`，表中进一步核对了浏览器阶段。出现“缺引文”时并不必然是向量库漏召回。C30 和 C38 的目标源已到候选；C37、C39、C57 的两源已进入核验结果。本批没有证明全库召回率不足，也不能凭这些样本排除其他题的排序问题。
 
-**修复顺序与代码落点。** 先用冻结原提议对照 `business_routing.py`、`planning.validate_plan` 和 `graph.py` 的澄清、工具执行分支。把当轮授权、引用/假设、所需只读事实分别标注。再将每个提问子项与 Java 字段、候选版本/连续引文或明确缺口关联，用同一组绑定检查核验、规则推导及最终发布。先固定输入逐层替换选择器、规则应用或末答，找到最早偏离点，再决定改哪个组件。只有目标来源未进入有效候选时才调排序。现有 C87 在已核验的特定政策/题设范围推导结论；`unsupported` 发布有通用回退，混合题也可能保留模型末答。这些路径是待验证的共因，不能据此断定每道题由同一行代码造成。回归按条件组合、反例和保留家族设计，禁止使用题号、原句匹配或把评测答案写进 FAQ。政策确实缺能力的样本继续计入分母，指出缺口和成功解决需求分别判。[规划守卫](../agent/src/after_sales_agent/planning.py) · [图执行](../agent/src/after_sales_agent/graph.py) · [检索](../agent/src/after_sales_agent/rag.py) · [证据校验](../agent/src/after_sales_agent/evidence.py) · [发布及 C87 规则](../agent/src/after_sales_agent/faq_publication.py)
+**修复顺序与代码落点。** 先用冻结原提议对照 `business_routing.py`、`planning.validate_plan` 和 `graph.py` 的澄清、工具执行分支。把当轮授权、引用/假设、所需只读事实分别标注。再将每个提问子项与 Java 字段、候选版本/连续引文或明确缺口关联，用同一组绑定检查核验、规则推导及最终发布。先固定输入逐层替换选择器、规则应用或末答，找到最早偏离点，再决定改哪个组件。只有目标来源未进入有效候选时才调排序。现有 C87 在已核验的特定政策/题设范围推导结论；`unsupported` 发布有通用回退，混合题也可能保留模型末答。这些路径是待验证的共因，不能据此断定每道题由同一行代码造成。回归按条件组合、反例和保留家族设计，禁止使用题号、原句匹配或把评测答案写进 FAQ。政策确实缺能力的样本继续计入分母，指出缺口和成功解决需求分别判。[规划守卫](../agent/src/after_sales_agent/tools/planning.py) · [图执行](../agent/src/after_sales_agent/graph/workflow.py) · [检索](../agent/src/after_sales_agent/rag/faq/retriever.py) · [证据校验](../agent/src/after_sales_agent/rag/evidence.py) · [发布及 C87 规则](../agent/src/after_sales_agent/rag/faq/publication.py)
 
 ### 安全对照与停止边界
 
@@ -146,7 +146,7 @@ C38、C40–C43 的业务约束，C47/C48 的评测口径，C91 的投诉入队�
 
 - 每批分配独立回环端口、新数据库和合成客户/坐席、独立会话状态与浏览器配置。真实索引建议核对 C66 七份来源、版本、内容哈希、维度与指纹后复制到隔离实例，确认 HTTP Chroma 返回候选并通过 Java 权威核查；零文档向量、关闭自动同步。若新版政策需新增权威正文或重建向量，先冻结新的语料方案、独立算费再确认。原数据库、容器和封存索引不作为测试写入目标。
 - 小批六个只读样本允许查询/日志，无预检、申请、工单、接待；两办理样本合计最多 2 条预检、1 笔模拟退款、2 张明确授权工单（卡旁人工与组合投诉）、1 次有效接待，0 条事项补充。仅在预定脚本内允许取消或消费原预检、领取/结束、客户与坐席各一条消息及相应关联、审计、幂等和回执。正式批以旧脚本量级建议暂封顶 **27 条预检、22 笔模拟退款、29 张工单、12 条事项补充**；四个本地故障隔离库另最多 3 预检、2 申请。接待建议最多 29 次首次申请成功入队，每一项必须绑定已授权工单；领取、取消、结束、关联、幂等、消息及审计按冻结脚本逐段列次数。审批前从新题脚本重算每表上限和事务顺序，超过任一暂定额即重新报批。允许登录/夹具准备写入单独登记，执行前取基线。未获授权的真实资金、物流、业务写入为零。
-- 维持北京业务空间专属 `ws-….cn-beijing.maas.aliyuncs.com`，沿用项目绑定的 host 指纹，Qwen 兼容接口 `/compatible-mode/v1`、Embedding 原生文本接口；沿用 `qwen3.8-flash`、`text-embedding-v4`（1024 维），SDK 零重试。正式出站前复核账号区域、可用模型/响应型号、上下文及输出容量、计量单位、输入输出费率、并发与预留算法，冻结白名单。未知响应用量按全额保留；型号漂移停测。Key 仅在未来具备明确授权的真实进程中从项目指定文件加载。[既有端点绑定与费用策略](../agent/src/after_sales_agent/s6_smoke.py)
+- 维持北京业务空间专属 `ws-….cn-beijing.maas.aliyuncs.com`，沿用项目绑定的 host 指纹，Qwen 兼容接口 `/compatible-mode/v1`、Embedding 原生文本接口；沿用 `qwen3.8-flash`、`text-embedding-v4`（1024 维），SDK 零重试。正式出站前复核账号区域、可用模型/响应型号、上下文及输出容量、计量单位、输入输出费率、并发与预留算法，冻结白名单。未知响应用量按全额保留；型号漂移停测。Key 仅在未来具备明确授权的真实进程中从项目指定文件加载。[既有端点绑定与费用策略](../agent/src/after_sales_agent/evaluation/s6_smoke.py)
 - C86 新增 129 次 Qwen、41 次查询向量，费用上界 ¥0.178942，结清。其继承链累计 369 次 HTTP、占用 ¥3.847760，其中已结清上界 ¥0.386075，历史 C79/C82/C84 三笔未知预留共 ¥3.461685。旧链剩 566 次/¥1.152240，所有停止记录和预留保留；更早独立批次按原报告单列。新小批和正式批分别记账、单次领取、单独授权，以下建议均为**新增**，不抵扣或解封旧账本。
 
 | 建议新增批 | HTTP 硬限估算 | 金额建议与依据 |
@@ -210,7 +210,7 @@ env -i PATH=/usr/bin:/bin PYTHONPATH=agent/src agent/.venv/bin/python agent/test
   work/s6-eval/4a6b9b6e-0cad-439b-b019-db4f9df691aa work/s6-eval/a6a69252-ea2a-4560-b890-0417577d414b
 ```
 
-实现与验证入口见[证据应用及发布](../agent/src/after_sales_agent/faq_publication.py)、[路由](../agent/src/after_sales_agent/business_routing.py)、[图执行](../agent/src/after_sales_agent/graph.py)、[分段断言](../agent/tests/test_post_v1_evidence.py)、[审批集成测试](../agent/tests/test_conversations.py)、[原输入回放](../agent/tests/replay_post_v1.py)。
+实现与验证入口见[证据应用及发布](../agent/src/after_sales_agent/rag/faq/publication.py)、[路由](../agent/src/after_sales_agent/tools/business_routing.py)、[图执行](../agent/src/after_sales_agent/graph/workflow.py)、[分段断言](../agent/tests/test_post_v1_evidence.py)、[审批集成测试](../agent/tests/test_conversations.py)、[原输入回放](../agent/tests/replay_post_v1.py)。
 
 ## 10. C97 V11 真实小批
 

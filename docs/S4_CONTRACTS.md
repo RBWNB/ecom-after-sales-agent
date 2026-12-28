@@ -1,5 +1,7 @@
 # S4工程契约（C44实施基线）
 
+> **适用范围**　以下为固定身份 V7 基线。登录模式下，待处理和已批准的全额退款均阻止重复申请。顾客补充资料产生新版本，驳回后须重新预检并确认。详见[统一审核契约](STAFF_REFUND_REVIEW_REPORT.md#数据与接口契约)与[模拟入账](ARCHITECTURE.md#模拟配送与退款入账v24)。
+
 日期：2026-11-05。业务依据C38—C43，实施授权C44。字段/码名是工程实现，不冒充用户逐字段指定。实际结果见[S4报告](S4_REPORT.md)。
 
 - Java时钟UTC；规则版本`STALLED-72H-2`。资格顺序为订单归属→待收货→正实付→物流事实完整→STALLED且最后事件非未来→时差>=72小时→无PENDING申请。稳定结果码：ELIGIBLE、ORDER_STATUS、UNPAID、FACTS_UNAVAILABLE、LOGISTICS_STATUS、STALLED_TOO_SHORT、ALREADY_HAS_PENDING；事实缺失是不可核验错误，不入不合格预检。

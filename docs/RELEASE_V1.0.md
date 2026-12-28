@@ -1,6 +1,6 @@
 # v1.0 本机演示与阶段交付
 
-2026-12-02，从已核对的远端主分支 `main` 提交 `cdd95529177a8e31aa5f70abb6d83fa40c25bc0e` 创建 `release/v1.0`。本次归档保留业务源码和测试、锁文件、迁移、脚本、测试夹具与历史报告。启动、账号和恢复命令见 [README](../README.md#v10-首次配置与启动)。
+2026-12-02，从已核对的远端主分支 `main` 提交 `cdd95529177a8e31aa5f70abb6d83fa40c25bc0e` 创建 `release/v1.0`。本次归档保留业务源码和测试、锁文件、迁移、脚本、测试夹具与历史报告。启动、账号和恢复命令见 [运行手册](LOCAL_SETUP.md#发布演示)。
 
 ## 功能范围
 
@@ -28,7 +28,7 @@
 | 归档边界 | 实际导出 Docker 构建上下文复核，保留锁文件与 V9 迁移，排除了本地数据、备份、配置、虚拟环境、依赖与构建目录。 |
 | 供应商 | Mock，启动入口清除供应商 Key，自动 FAQ 同步关闭。Chroma 验收直接提交合成向量，业务场景供应商请求为零。发布库 AI 调用日志表为零行。 |
 
-复跑入口为 [门户验收](../scripts/verify_portal.py) 与 [实时接待验收](../scripts/verify_live_handoff.py)，依赖和 Chrome/Playwright 配置见 [README](../README.md#复跑登录模式完整验收) 与 [接待复验](LIVE_HANDOFF_REPORT.md#复验入口)。本机脱敏结果与合成证据留在独立工作树的 `work/`，重启与恢复摘要为 `work/release-restart.json`、`work/release-restore.json`，快照在 `backups/v1-acceptance.tar.gz`。
+复跑入口为 [门户验收](../scripts/verify_portal.py) 与 [实时接待验收](../scripts/verify_live_handoff.py)，依赖和 Chrome/Playwright 配置见 [接待复验](LIVE_HANDOFF_REPORT.md#复验入口)。本机脱敏结果与合成证据留在独立工作树的 `work/`，重启与恢复摘要为 `work/release-restart.json`、`work/release-restore.json`，快照在 `backups/v1-acceptance.tar.gz`。
 
 ## S6 历史结果与版本边界
 

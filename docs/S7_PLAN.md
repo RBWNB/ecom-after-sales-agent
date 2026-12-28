@@ -1,6 +1,6 @@
 # S7 环境对齐与部署方案草案
 
-**当前运行方式按 C90。** Compose 仅启动 MySQL 与 Chroma，Vue、Java 和 Agent 由用户手动启动，SQLite 随 Agent。以下全栈方案与验收作为 C89 历史。实际命令见 [S7 操作手册](S7_RUNBOOK.md)。
+**历史方案**　C89 为早期全栈验收，C90 改由宿主机启动应用。C107 后使用[统一 Compose](../docker-compose.yml)运行 MySQL、Chroma、Redis。实际命令见 [S7 操作手册](S7_RUNBOOK.md)。
 
 2026-12-01 · **C89 已确认环境并完成本机实施与验收**。使用现有 macOS ARM 电脑，16 GiB 内存，磁盘充足，具备安装权限与 Docker Compose。仅本机回环 HTTP，不配置域名或证书。使用新的合成库和会话，历史数据迁移留待另议。S7 聚焦部署、演示、恢复和交付证据。下列调查保留为设计时基线，远程和原生备选为设计记录。[C89 决策](DECISIONS.md#1-已确认决策) · [S7 操作手册](S7_RUNBOOK.md) · [实施与验收](S7_REPORT.md)
 
@@ -19,7 +19,7 @@
 | 对话、索引及日志 | checkpoint、公开会话目录/消息和私有操作共同位于 `AGENT_CHECKPOINT_DB`，应用表使用 SQLite WAL，本机脚本默认 `agent/data/agent-checkpoints.sqlite`。MySQL 保存订单、回执、工单、审计、FAQ 权威源及启用时的 `ai_llm_call_log`。Chroma 以本机 `PersistentClient` 保存于 `FAQ_CHROMA_PATH`，默认 `work/faq-index/chroma`。本机启动日志在 `work/*.log`，验收产物在独立 `work/s6-eval/<运行号>/`。 | 挂载独立持久目录和部署日志，验证文件权限、重启、备份以及由源记录恢复索引的路径。已验证的应用恢复来自独立本机 SQLite/MySQL。 |
 | 本机启动依赖 | `run-demo.sh` 使用仓库相对路径、`agent/.venv`、`work/cache/maven-home`、`work/cache/m2`、本机 Java/Node，并把 `agent/.env` 当 Shell 源加载。`run-mysql-demo.sh` 默认读取 `.env.mysql` 后调用 MySQL Compose，再交给 `run-demo.sh`。`work/tooling` 是本机运行时。`verify_portal.py` 依赖离线 Maven 缓存、固定回环端口及 Chrome/Playwright 本机路径。 | 生产启动与本地脚本分开。干净构建通过锁文件、Wrapper 及可访问的依赖源完成。禁止把本机配置、缓存、旧运行时或测试证据打进构建上下文。测试脚本作为场景和断言来源。 |
 
-调查入口见 [README 启动及验收命令](../README.md#本地启动) · [项目架构](ARCHITECTURE.md) · [现有 MySQL Compose](../compose.mysql.yml)。
+调查入口见 [README 启动及验收命令](../README.md#本地启动) · [项目架构](ARCHITECTURE.md) · 原 `compose.mysql.yml`（现用[统一编排](../docker-compose.yml)）。
 
 ## 2. U11 待确认问题
 
@@ -61,7 +61,7 @@
 | Chroma 卷 | 独立 Agent 可写目录，例如 `/data/chroma`。Java/Python 对齐 `FAQ_COLLECTION_NAME`、`FAQ_EMBEDDING_MODEL`、`FAQ_EMBEDDING_DIMENSION`，维护来源版本和索引指纹。 |
 | 配置、输出版和日志 | 代理配置及静态资产只读，日志走容器 stdout/stderr 并设置轮转与保留。备份单独保存，访问权限与源数据相同。业务日志、应用日志和测试证据按环境标记。 |
 
-首发 Mock 默认可用管理员页面维护合成 FAQ 权威记录，同步关闭。六条固定演示源若纳入交付，在部署目标服务里使用带内部认证的显式幂等初始化。现有 `seed_demo_faq.py` 调用 `/internal/faqs/seed` 时使用无凭据的客户端，登录模式会拒绝。S7 应复用受认证的内部客户端并验证固定 ID、重复运行及已删除记录不复活。种子需要受版本管理的 Markdown 来源文件。若只需验证 FAQ 维护，也可通过管理员界面显式创建和删除合成源。[FAQ 维护与恢复](../README.md#faq维护与索引恢复)
+首发 Mock 默认可用管理员页面维护合成 FAQ 权威记录，同步关闭。六条固定演示源若纳入交付，在部署目标服务里使用带内部认证的显式幂等初始化。现有 `seed_demo_faq.py` 调用 `/internal/faqs/seed` 时使用无凭据的客户端，登录模式会拒绝。S7 应复用受认证的内部客户端并验证固定 ID、重复运行及已删除记录不复活。种子需要受版本管理的 Markdown 来源文件。若只需验证 FAQ 维护，也可通过管理员界面显式创建和删除合成源。[FAQ 维护与恢复](S3_REPORT.md#2-生效删除与恢复契约)
 
 Chroma 从权威源和目标配置派生。无付费时可用独立 Fake 索引验证恢复链路，或者让空索引明确显示 FAQ 核验不可用。真实索引恢复需先核对已备份且兼容的索引及来源回执。涉及新向量时，另获授权后在新目录、新集合显式重建，校验 manifest、来源 revision、墓碑与指纹，再停服一起切换 Java/Python 配置并按已有契约逐条完成目标确认。
 
@@ -84,7 +84,7 @@ Java `/api/agent/chat` 与 `/api/agent/resume` 是 POST SSE，代理状态码和
 
 日常 S7 基线显式使用 `AGENT_MODEL_PROVIDER=mock`、无 `DASHSCOPE_API_KEY`、两个进程都设 `FAQ_INDEX_SYNC_ENABLED=false`。运行环境可用出口限制把供应商请求排除在 Mock 容器之外。启动和验收只启用合成夹具，索引同步、重试和重建保留为独立人工操作入口。验证时使用脱敏的出口事件及日志计数核对零供应商请求。
 
-启用真实模型需要另行确认部署目标、地域/端点、确切模型、允许的场景、费用及请求上限。Key 只交给 Agent，先验证目标机 DNS/TLS 和受控出站，再按新授权使用相应预算门禁与日志对账。普通应用启动没有 S6 专用账本保护。即使聊天用 Mock，只要配置有效 Key，FAQ 查询也可能调用查询 Embedding；关闭同步只禁用自动文档向量化，显式重建仍能产生费用。公开用户可用的真实模式需要另定出站预算边界。历史 Key 加载授权和 S6 账本按原批范围保留。[真实联调与费用边界](../README.md#小规模真实联调先无付费准备)
+启用真实模型需要另行确认部署目标、地域/端点、确切模型、允许的场景、费用及请求上限。Key 只交给 Agent，先验证目标机 DNS/TLS 和受控出站，再按新授权使用相应预算门禁与日志对账。普通应用启动没有 S6 专用账本保护。即使聊天用 Mock，只要配置有效 Key，FAQ 查询也可能调用查询 Embedding；关闭同步只禁用自动文档向量化，显式重建仍能产生费用。公开用户可用的真实模式需要另定出站预算边界。历史 Key 加载授权和 S6 账本按原批范围保留。[真实联调与费用边界](S2_S3_LIVE_PREPARATION_REPORT.md)
 
 ## 4. 建议实施顺序及验收
 

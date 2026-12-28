@@ -1,34 +1,8 @@
 # 项目交接：架构与技术基线
 
-整理日期：2026-10-30（2026-12-10 增补登录验证码）。以下区分**用户确认的方向/选型**和**当前代码锁定的版本/实现细节**，不是重新选择技术栈，也未进行新一轮联网版本查询。历史来源见 [讨论记录](../outputs/毕业设计-设计讨论与技术选型记录.md)，决策状态见 [DECISIONS](DECISIONS.md)。
+[功能概览](OVERVIEW.md) · [系统分层](#2-系统分层与数据流) · [Agent 流程](#3-当前-agent-流程及目标差距) · [状态恢复](#4-状态记忆与标识) · [知识检索](#7-rag-与证据门控) · [源码导航](#agent-子包导航)
 
-2026-12-21 · C120–C123 统一顾客自然语言入口已实现。Agent 开启 `UNIFIED_INTENT_ENABLED=true` 后，新任务在检索和工具前统一调用 interpret，模型理解语义，代码校验授权并编译计划。C127 起默认开启，显式设置 `UNIFIED_INTENT_ENABLED=false` 后重启 Agent 可让新任务回退，已有待办沿用原版本。[默认切换与复测](DOMAIN_SUBGRAPHS_REPORT.md#默认切换与复测)新版工单接待选择纳入 Java 幂等摘要。[实施与验证边界](UNIFIED_INTENT_REPORT.md)
-
-C130 统一入口按本轮最终有效目标编译，口语授权在规划和派发时复核。短答接待授权绑定当前待答问题，冲突计划拒绝执行，校验失败使用脱敏诊断码。[原题及新题结果](SPOKEN_RETEST.md)
-
-C133 引入独立的 `SEMANTIC_AUTHORIZATION_ENABLED`，默认 false。关闭第五、第四版，打开此开关并保留统一意图和业务子图后，新任务使用 semantic_version=3，intent_version 和 graph_version 仍为 2。待答和恢复沿用检查点，关闭开关只影响新任务。模型一次理解请求、否定、来源、对象及条件。Python 校验证据和目标组合，将预检与建单步骤绑定到私有检查点，派发前复核身份、任务、对象、回执及未决操作。模型失败不在同轮降级到旧授权正则。Java 继续控制业务事实和事务，退款提交仍须显式确认。详见[设计](SEMANTIC_AUTHORIZATION_PLAN.md)和[验收记录](SEMANTIC_AUTHORIZATION_REPORT.md)。
-
-C135 已实施[规范动作方案](SEMANTIC_OPTIMIZATION_PLAN.md)。统一意图和业务子图均开启且第五版关闭时，ACTION_INTENT_ENABLED=true 让新任务使用 semantic_version=4，优先于第三版开关。两者默认均关闭，已有任务按检查点恢复。第四版沿用父图和现有工具，模型一次输出动作，Python 映射旧标签、独立编译读取，按动作校验证据、待答及依赖。Java 工单协议仍为 2。已观察到遗漏拒绝接待导致计划排队，禁止将试验结果视为上线通过，见[第四版报告](ACTION_INTENT_REPORT.md)。
-
-C138 已实施[接待方式与条件分支方案](RECEPTION_CONDITION_PLAN.md)。统一意图和业务子图开启时，RECEPTION_INTENT_ENABLED=true 让新任务优先使用 semantic_version=5。C138 实施时默认关闭，C148 起默认开启。保留原任务版本。模型一次选择普通投诉、投诉并接人、仅登记或接待待定。接待待定时须绑定原问题并明确选择。Python 保留合法独立读取，检查拒绝作用范围、条件依赖、重复登记与业务冲突，派发前核对授权中的共同目标、证据和回执。未增加工具或改变 Java 写入契约。仍有误建单计划，见[第五版报告](RECEPTION_INTENT_REPORT.md)。
-
-C144 已在第五版实施[目标覆盖及授权保护](INTENT_GOAL_COVERAGE_PLAN.md)。上轮核验工单进度后，独立普通建单先绑定事项选择。政策和本单资格并列时需要可分离的本轮证据。直接目标、前置依赖和回执分开核对，私有 goal_outcomes 记录可验证的答复覆盖。未改变 Java 协议、旧版任务和默认开关。D78 存在普通工单误判为投诉的风险，见[专项结果](INTENT_GOAL_COVERAGE_REPORT.md)。
-
-C146 在第五版提示中先区分普通工单与明确投诉，再决定投诉接待方式。沿用原图、动作协议、Java 权限和默认配置。[九题复测](TICKET_KIND_RETEST.md)已验证 D78，保留前批错分和停测记录。
-
-2026-12-23 · C148 [会话入口](../agent/src/after_sales_agent/memory/conversations.py)和[店铺启动器](../scripts/storefront_dev.py)均默认 RECEPTION_INTENT_ENABLED=true。新任务在统一意图与业务子图开启时选 semantic_version=5，图和意图版本仍为 2。关闭第五版后按第四、第三、第二版顺序选择。已有待答或待审批任务沿用检查点。关闭 UNIFIED_INTENT_ENABLED 才切回旧规划。模型失败不在同轮回退。历史评测出现过误建单和投诉接待偏差，本次仅验证离线流程，没有重测完整真实模型准确率。[启动及回退](../README.md)
-
-2026-12-28 · C161 [有限闲聊与业务澄清](BOUNDED_CHAT_PLAN.md#7-实施与离线验证)已实施。第五版新任务默认启用 SERVICE_CHAT_ENABLED。一次语义规划附带 chat_kind，父图验证单一目标和整句证据后，仅向 [service_chat](../agent/src/after_sales_agent/graph/service_chat.py) 传类别及入口范围，publish_chat 统一发布本地短句。待答插话保留原问题，未决操作不进入闲聊。独立关闭后恢复原第五版分类与路由，旧待答任务缺少开关时沿用原协议。第五版拒绝申请并查询资格时仍经 Java 预检，不挂出确认草稿。仅离线验证。
-
-Java 启动模式与数据源见[配置速查表](JAVA_CONFIGURATION.md)。内存演示不创建 JDBC 数据源。业务与持久化验证共用 `mysql.yml`，`dev` 只从本机配置取得开发库连接，跳过演示连接段。
-
-正式实施根目录现为 `ecom-after-sales-agent`；S1按源文件摘要一致迁入，S2/S3增量开发；依赖锁和V1—V4保持原基线，S3追加V5。S1环境入口和历史复现证据见[S1报告](S1_REPORT.md)。
-
-2026-11-05按C44增量实现[S4工程契约](S4_CONTRACTS.md)。既有真实联调以[报告第10节](S2_S3_LIVE_REPORT.md#10-最终独立复核与本次结论2026-11-05)为准，S6效果和性能仍未验收。
-
-2026-10-29按C22—C25授权完成S2实现及Mock验证；下文描述当前代码，实际验收和真实模型未覆盖边界见[S2报告](S2_REPORT.md)，完整工程契约见[S2计划](S2_PLAN.md)。
-
-2026-10-30用户先确认U03方向（C26—C28），再以“可以开始执行”授权[S3计划](S3_PLAN.md)，中断后要求从断点继续（C29）。FAQ权威源/API、异步索引恢复、维护页和删除复核已有实现及Fake验证。V5仅在S3独立库执行，原演示库不迁移/测试；实际验证与尚未覆盖项目见[S3报告](S3_REPORT.md)，未调用付费模型。
+2026-12-28 核对默认工作流和存储边界。下文以登录店铺为主，固定身份演示、历史验收和可选配置单独说明。用户确认的选择见[决策记录](DECISIONS.md)，环境参数见[运行手册](LOCAL_SETUP.md)与[Java 配置表](JAVA_CONFIGURATION.md)。
 
 ## 1. 技术栈及选择理由
 
@@ -65,33 +39,26 @@ Java 启动模式与数据源见[配置速查表](JAVA_CONFIGURATION.md)。内�
 
 ~~~mermaid
 flowchart LR
-    UI[Vue：聊天 / HITL / 时间线 / 坐席 / FAQ维护] -->|HTTP，聊天SSE回传| J[Java 接口层：WebFlux]
-    J -->|HTTP，SSE 代理| A[Python 接口：FastAPI]
-    A --> G[LangGraph 编排与业务守卫]
-    G --> M[模型适配层：Qwen / Mock]
-    M --> Q[百炼 Qwen Plus]
-    G -->|工具 HTTP| B[Java 业务规则与事务]
-    J -->|工单 REST| B
-    B -->|阻塞池内 JDBC / MyBatis-Plus| DB[(MySQL 业务 / FAQ源 / 审计 / 调用日志)]
-    G --> R[RAG 检索与证据核验]
-    R --> E[Embedding V4 / 1024]
-    R --> C[(Chroma 派生索引)]
-    R -->|候选及答复前来源校验| B
-    B --> F[源事务外持久同步扫描器]
-    F -->|HTTP增量同步| A
-    A -->|按FAQ串行写入| C
-    G --> S[(SQLite checkpoint)]
-    M --> L[Python 有界日志队列]
-    E --> L
-    L -->|后台批量 HTTP| B
+    UI["顾客 / 坐席 / 管理员"] -->|HTTP · SSE · WebSocket| J["Java · WebFlux"]
+    J -->|对话与恢复| A["Python · LangGraph"]
+    A -->|工具调用与来源复核| J
+    J -->|JDBC 阻塞线程池| DB[(MySQL)]
+    J -->|父段缓存与验证码| R[(Redis)]
+    J -->|附件与图片| O[(本地对象存储或 OSS)]
+    A -->|检查点与会话| S[(SQLite)]
+    A -->|向量检索| C[(Chroma)]
+    A -->|关键词检索| B[文档 BM25 索引]
+    A -.->|按配置启用| M[模型与嵌入服务]
 ~~~
+
+顾客对话经 Java 代理 SSE，人工接待通过 Java WebSocket 传递消息。Java 校验身份、店铺和订单归属。Agent 只通过内部 HTTP 使用业务能力，实际模型调用的日志通过有界队列批量送回 Java。
 
 - **接口服务层**：Vue只调用Java；Java代理Agent SSE，提供业务、坐席及FAQ维护接口。Python提供图运行/恢复和仅供服务间调用的派生索引同步入口，维护动作不进入模型工具目录。
 - **业务规则层**：Java 是订单归属、业务事实、退款资格/金额、幂等与业务事务的权威端。Python 里的守卫约束调用流程，不复制最终业务判定权。
 - **Agent 编排层**：维护图状态、拆分 FAQ 与业务事实需求、调用允许工具、检查结果、进入 HITL 和组织答复。
 - **模型适配层**：包装 provider/model、消息、工具调用、能力声明、usage、结束原因及异常，降低图对供应商的依赖。当前公共类型仍含 LangChain AIMessage，不是完全脱离 LangChain 的自定义消息协议。
 - **RAG子系统**：Java/MySQL保存在线权威政策正文，Markdown为种子来源档案；向量索引是可重建派生物。候选与输出前均核对Java来源快照，证据支持度仍独立于Java业务许可。
-- **部署层**：S7 使用独立 Docker Compose 项目，MySQL 与 Chroma 仅发布回环端口。Vite 在宿主机同源转发 `/api` 至 Java，Java 代理 Agent。Java 访问 MySQL，Agent 经 HTTP 查询 Chroma，并经内部认证的 Java 接口核对 FAQ 来源。[S7 操作手册](S7_RUNBOOK.md)
+- **部署层**　[发布演示](LOCAL_SETUP.md#发布演示)用 Compose 启动 MySQL、Chroma 和 Redis，应用在宿主机运行。[店铺开发](LOCAL_SETUP.md#店铺开发)可复用基础设施，店铺文档索引使用独立目录。S7 命名卷的备份和恢复见[操作手册](S7_RUNBOOK.md)。
 
 ### 毕业后台登录模式
 
@@ -101,11 +68,11 @@ flowchart LR
 
 Web 入口 [Portal.vue](../web/src/Portal.vue) 用 Vue 实现「有应」登录页，沿用顾客与坐席端的暖白底、砖红主色。表单按系统偏好切换深浅色，口令可临时显示，提交时恢复遮挡。各角色页使用同一透明方形标志，门户和顾客入口都声明 32px PNG favicon。
 
-`AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8–V24。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。默认演示入口仍使用独立的固定身份与 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
+`AFTER_SALES_AUTH_MODE=sa-token` 在 MySQL 模式下追加独立 Flyway V8–V33。Java 签发 Sa-Token 登录会话并持久校验账号角色；Web 通过 Java 访问业务和管理 API。Java 绑定当前客户及其归属订单，Python 校验会话归属，业务请求仍由 Java 的订单、退款与工单事务落库。跨用户查阅使用单独的管理员接口，Agent 返回公开消息，Java 完成逐次读取审计。Java 与 Python 内部接口通过共享服务凭据相互认证。固定身份演示仍使用 V1–V7 迁移。[后台交付](RBAC_SELECTION_PROPOSAL.md#14-sa-token-实现与验证)
 
 登录页默认使用 SLIDER 滑块拼图。Java 提供匿名的 `POST /api/auth/captcha/generate` 和 `/api/auth/captcha/check`，两者仍要求 `X-After-Sales-Request`；校验成功后签发 120 秒一次性 ticket，登录接口在密码校验前消费 ticket。挑战数据和 ticket 由 `after-sales.auth.captcha.store=local|redis` 选择存储；S7 手动模式使用 Redis，C89 全栈回放显式关闭。Redis 异常按 fail-closed 返回 503；Sa-Token 会话仍在 Java 内存，不构成多实例会话共享。[实施记录](CAPTCHA_REPORT.md)
 
-MySQL 迁移集中在一个 [db/migrations.sql](../java-business-api/src/main/resources/db/migrations.sql)。Flyway 按分段标记读取 SQL 正文，以原迁移名分别解析、校验和执行。每版的中文说明放在段外。演示和持久化冒烟模式读取 V1–V7，Sa-Token 业务模式额外读取 V8–V24，已有库可按原历史升级。新增迁移应追加新段，并使用 `base` 或 `portal` 标明模式。
+MySQL 迁移集中在一个 [db/migrations.sql](../java-business-api/src/main/resources/db/migrations.sql)。Flyway 按分段标记读取 SQL 正文，以原迁移名分别解析、校验和执行。每版的中文说明放在段外。演示和持久化冒烟模式读取 V1–V7，Sa-Token 业务模式额外读取 V8–V33，已有库可按原历史升级。新增迁移应追加新段，并使用 `base` 或 `portal` 标明模式。
 
 ### 登录模式的业务表合并（V22）
 
@@ -173,46 +140,60 @@ MySQL 迁移集中在一个 [db/migrations.sql](../java-business-api/src/main/re
 
 ## 3. 当前 Agent 流程及目标差距
 
+[会话入口](../agent/src/after_sales_agent/memory/conversations.py)为新任务选择协议。店铺默认使用统一意图和领域子图（`intent_version=2`、`graph_version=2`），语义协议为第五版。模型提供本轮目标和证据，[interpret](../agent/src/after_sales_agent/graph/interpret.py) 校验并编译步骤。图中实线表示控制流，虚线表示顾客下一次请求。
+
 ~~~mermaid
 flowchart TD
-    START[读取会话 / 加载checkpoint] --> MEM[近期完整轮次与历史摘要投影]
-    MEM --> PLAN[适配器提出结构化TaskPlan]
-    PLAN --> VALIDATE[校验工具 / 参数 / 依赖 / 本轮授权]
-    VALIDATE -->|需补信息| ASK[保存追问 / 等待用户]
-    VALIDATE --> FAQ[按需检索 / 独立证据核验]
-    FAQ --> GUARD[代码业务守卫]
-    GUARD -->|缺必需结果| TOOL[统一执行器 / Java工具]
-    TOOL -->|确定结果| GUARD
-    TOOL -->|写入未知| UNKNOWN[保留原键与请求 / 暂停]
-    GUARD -->|查询失败 / 预算允许| REPLAN[有限调整一次]
-    REPLAN --> GUARD
-    GUARD -->|预检通过| HITL[绑定原审批 / interrupt]
-    HITL -->|显式确认| SUBMIT[Java复验并幂等写模拟申请]
-    HITL -->|取消| CANCEL[Java条件转换并记录取消结果]
-    SUBMIT -->|结果确定| GUARD
-    CANCEL -->|结果确定| GUARD
-    SUBMIT -->|结果未知| UNKNOWN
-    CANCEL -->|结果未知| UNKNOWN
-    GUARD -->|明确授权的待办| MATTER[Java按事项建单或复用]
-    MATTER -->|结果确定| ANSWER[基于可核实结果答复]
-    MATTER -->|结果未知| UNKNOWN
-    GUARD -->|核验完成| ANSWER
-    GUARD -->|不可继续| SAFE[说明已知结果与缺口]
+    M[会话记忆] --> I{语义理解与计划编译}
+    I -->|纯闲聊| C[校验类别和入口范围 · 选择本地短句]
+    C --> P[publish_chat] --> E([本轮结束])
+    I -->|需要补充| Q[保存待答问题]
+    Q -.->|绑定问题的回复| M
+    I -->|直接答复| E
+    I -->|知识咨询| K[按入口选择 FAQ、店铺或通用文档]
+    K -->|已独立答复| E
+    K -->|FAQ 证据或混合任务| G{业务守卫}
+    I -->|业务办理| G
+    G -->|下一步| D[订单物流 / 退款 / 工单接待 / 改址 / 共享工具]
+    D -->|步骤回执| G
+    D -->|需明确事项| Q
+    D -->|合格退款草稿| H{{等待确认}}
+    F[坐席表单确认入口] --> H
+    H -.->|确认| S[提交模拟申请]
+    H -.->|取消| X[取消预检]
+    S --> R{确定结果的去向}
+    X --> R
+    R -->|普通对话| G
+    R -->|坐席表单| E
+    G -->|失败或写入未决| U[说明缺口 · 未知写入保留原操作] --> E
+    G -->|需要答复| A[整理事实与引文] --> G
+    G -->|答复完成| E
 ~~~
 
-Qwen适配器通过结构化输出生成TaskPlan；Mock仍按确定性规则生成替代计划。计划先于工具执行，守卫补齐必检依赖，检查人工授权并限制可执行工具；Java与HITL决定最终写入许可。新任务重新查询本轮事实，摘要不能替代Java核验。真实Qwen的口语规划与调整效果尚未验收，Fake规划用例只证明计划确实连接到执行路径。
+- **闲聊**　C161 默认开启。父图确认单目标、整句证据、无待办冲突后，只向 [service_chat](../agent/src/after_sales_agent/graph/service_chat.py) 传类别和入口范围。子图不再调用模型，由父图统一发布回复。空计划本身不能触发闲聊。[离线验证](BOUNDED_CHAT_PLAN.md#7-实施与离线验证)
+- **业务**　[父图](../agent/src/after_sales_agent/graph/workflow.py)串行调度。[领域子图](../agent/src/after_sales_agent/graph/domains.py)校验当前授权步骤并复用执行器。[守卫](../agent/src/after_sales_agent/graph/operations.py)按步骤编号和工具名核对回执。独立扩展查询可以部分成功，明确投诉才可按对应授权建单。
+- **退款**　Java 预检通过才展示草稿。父图负责[中断与恢复](../agent/src/after_sales_agent/graph/refunds.py)。确认后提交申请，取消不建申请。结果确定后可继续同一任务中已授权的投诉。写入结果未知时保留原键，禁止自动重放。坐席审核与顾客确认分开，见[退款审核](STAFF_REFUND_REVIEW_REPORT.md)。
+- **兼容**　旧任务保留原协议。统一入口将 `planner_adjustments` 初始化为 1，常规失败不会触发旧图的 `replan`。模型失败不会在同轮自动改用旧授权逻辑。第五版关闭后按第四、第三、第二版顺序看配置，详见[启动和回退](LOCAL_SETUP.md#店铺开发)。
+
+历史依据按问题查阅：[统一入口](UNIFIED_INTENT_REPORT.md) · [子图切换](DOMAIN_SUBGRAPHS_REPORT.md) · [口语复测](SPOKEN_RETEST.md) · [语义授权](SEMANTIC_AUTHORIZATION_REPORT.md) · [第四版](ACTION_INTENT_REPORT.md) · [第五版](RECEPTION_INTENT_REPORT.md) · [D78 错分及复测](INTENT_GOAL_COVERAGE_REPORT.md)。定向复测不能替代全量准确率。
 
 `tool_registry.py`的ToolSpec统一schema、输出模型、路径、依赖、副作用和模型可见性，`execution.py`集中派发和预算。启动时注册并检查重复/缺依赖/循环；不是运行时热加载插件。`submit_refund`只供HITL后的专用节点，不能由模型计划选择。
 
-当前默认同任务8次工具调用，同一只读步骤最多2次尝试；格式修正/重规划合计1次；每段执行90秒deadline，图recursion_limit=60，答复节点还有12次防循环上限。预检为副作用操作，不自动重试，并为确认保留调用额度。Qwen SDK的max_retries=1包含在该段deadline内，日志按适配器调用而非底层HTTP重试记数。
+当前默认同任务8次工具调用，同一只读步骤最多2次尝试；旧规划路径的格式修正和重规划合计最多 1 次；每段执行90秒deadline，图recursion_limit=60，答复节点还有12次防循环上限。预检为副作用操作，不自动重试，并为确认保留调用额度。Qwen SDK的max_retries=1包含在该段deadline内，日志按适配器调用而非底层HTTP重试记数。
 
 ## 4. 状态、记忆与标识
+
+[服务启动](../agent/src/after_sales_agent/api.py)时，`AsyncSqliteSaver` 和 [SessionStore](../agent/src/after_sales_agent/memory/session_store.py) 打开同一个 SQLite 文件。店铺开发默认在 `agent/runtime/dev/checkpoints.sqlite`，发布演示在 `data/agent/checkpoints.sqlite`。以下以顾客确认退款为例。
+
+1. 父图在执行步边界保存状态。按 `thread_id` 找会话，`checkpoint_ns` 区分父图和子图调用，`checkpoint_id` 定位快照。`writes` 保存任务写入，行数不能用来统计业务办理次数。
+2. 审批节点调用 `interrupt` 暂停。刷新只读取可公开的表单，不能凭历史消息恢复授权。
+3. 收到确认后重新核对身份、订单、会话版本、审批编号和预检有效性。用 `Command(resume=...)` 恢复原任务。Java 用幂等键和事务防止重复申请，最终业务状态以 MySQL 为准。
 
 - 图schema_version=2；缺版本按legacy兼容，未知版本/不明归属只读隔离。保留旧节点、turn和原操作键，不清空重建旧任务。
 - thread标识会话，task连接追问及HITL续接，turn区分请求，operation/approval/question/event各有独立标识。图中原turn的幂等键在HITL恢复时保留，请求日志可使用新的turn。
 - `conversations.py`负责命令互斥、版本/归属、后台执行、公开事件先存后发及读取投影。断开流的显示不取消可能已提交的业务请求；新请求并发/旧表单冲突返回409。
-- `memory.py`保留近期8轮完整对话和约1500字符结构化历史摘要；输入含系统提示/工具目录受12000保守字符预算限制。不可在裁剪时拆开工具调用/结果；必要当前轮超预算则安全退出。摘要只记录历史目标/动作ID，不继承授权或升级成当前事实。
-- 同一配置SQLite中，LangGraph自管checkpoint/writes；应用独立管理app_schema_version、app_sessions、app_public_events、app_operations、app_approval_bindings、app_deleted_sessions。私有操作有原键/固定payload/摘要；公开历史白名单投影，不暴露凭据或完整请求。
+- [记忆投影](../agent/src/after_sales_agent/memory/context.py)保留近期8轮完整对话和约1500字符结构化历史摘要；输入含系统提示/工具目录受12000保守字符预算限制。不可在裁剪时拆开工具调用/结果；必要当前轮超预算则安全退出。摘要只记录历史目标/动作ID，不继承授权或升级成当前事实。
+- 同一配置SQLite中，LangGraph自管checkpoints/writes；应用独立管理app_schema_version、app_sessions、app_public_events、app_inbox_ai、app_operations、app_approval_bindings、app_deleted_sessions。私有操作有原键/固定payload/摘要；公开历史白名单投影，不暴露凭据或完整请求。
 - 出站前记录IN_FLIGHT；重启将残留写入转UNKNOWN，不自动重放或生成新键。启动先核对已有checkpoint的中断表单，修复目录保护，再运行清理；确定成功回执缺公开结果时只补本地投影。
 - 旧状态登记前做一次SQLite备份；缺活动时间用首次登记时间。DELETING/已删除墓碑不能被旧checkpoint重导入。SQLite/备份仍含私有状态，不提交Git。
 - `retention.py`启动及每小时扫描闲置30天候选；历史GET/列表不续期，用户动作与执行结束续期。同thread锁下重查，DELETING提交→saver删除提交→应用清理；失败重启继续。活动、HITL、IN_FLIGHT/UNKNOWN、隔离状态受保护。不是跨库原子事务，也未验证多worker。
@@ -305,13 +286,17 @@ C157 以店铺为展示单位，以登录顾客和消息来源为已读记录单
 
 ## 6. 存储、物理表及事务
 
-### 三类存储
+### 存储职责
 
 | 数据 | 存储 | 权威边界 |
 |---|---|---|
-| 订单/物流/退款/工单/业务审计/AI 调用元数据 | MySQL after_sales_demo | Java 负责读写 |
-| 图状态/会话历史/HITL/未决操作 | SQLite | LangGraph与应用自管表分工；含私有状态，公开接口只返回安全投影 |
-| FAQ/政策正文与派生索引 | 登录库 `faq_global` 或固定身份库 `faq_document`，另有 Chroma 派生索引 | Java/MySQL为在线权威源，Python经HTTP取源及核验；Markdown保留来源档案，Chroma可重建 |
+| 订单、物流、工单、退款、知识版本、操作审计 | MySQL | Java 读写，登录库和固定身份库分开迁移 |
+| 图状态、人工确认、会话历史、未决操作 | SQLite | 用户只能读取公开投影 |
+| FAQ 与文档检索 | Chroma、文档 BM25 | 派生索引可重建，候选资格与引用须经 Java 复核 |
+| 版本父段、验证码挑战和一次性票据 | Redis | 父段可回源，验证码不可用时拒绝登录 |
+| 附件、商品图、头像 | 本地对象存储或 OSS | Java 校验访问范围 |
+
+登录库按[迁移清单](../java-business-api/src/main/resources/db/migrations.sql)核对。V22 合并业务表，V23 更名，V26 引入物流事件，V27 增加知识版本控制，V32、V33 分别扩展审核工作台和顾客售后操作。下表和早期报告中的 V7 表名仅适用于固定身份模式。
 
 原演示库仍为Flyway V1—V4九表。S3独立库追加V5后为十表，S4代码追加V6和V7后为十三表。V1部分表由business-mysql复用，V1—V5脚本保留原样。
 
@@ -359,11 +344,31 @@ InnoDB、utf8mb4/utf8mb4_0900_ai_ci；UTC DATETIME(6)，UI 按本地时区展示
 
 ## 7. RAG 与证据门控
 
-C151（2026-12-23）更新导入流程。新页面先提交原件和草稿选项，PDF 可选择由 Python 调用 MinerU 云端精准解析，其他格式或关闭云端时走 C100。Qwen 预填可独立关闭。Java 以 metadata_json 暂存建议和原文依据，按店校验商品，确认时按版本、上传请求标识与不可变快照摘要冻结最终字段并创建 INDEX 任务。无单独草稿修改接口。分块、整版发布和删除契约不变。详见[清洗实施记录](RAG_DOCUMENT_CLEANING_PLAN.md)。以下保留早期阶段范围。
+C151（2026-12-23）更新导入流程。新页面先提交原件和草稿选项，PDF 可选择由 Python 调用 MinerU 云端精准解析，其他格式或关闭云端时走 C100。云端解析和 Qwen 预填默认关闭，可独立选择。Java 以 metadata_json 暂存建议和原文依据，按店校验商品，确认时按版本、上传请求标识与不可变快照摘要冻结最终字段并创建 INDEX 任务。无单独草稿修改接口。分块、整版发布和删除契约不变。详见[清洗实施记录](RAG_DOCUMENT_CLEANING_PLAN.md)。
 
-C99/C100 新增登录版可选知识导入，默认关闭；门户迁移追加 V12 的文档/版本/块/任务四表。Java 保存原件索引与规范化快照，Python 经认证 HTTP 回取原件，禁网 Linux 短时容器负责 TXT/MD/DOCX/文字型 PDF 解析。管理员确认进入INDEX_PENDING；C104 K2已完成段落父/2–3句子块、不可变暂存、只对子块构建独立Fake向量与BM25、双清单核对后原子发布及退役清理。默认知识/索引/检索开关均关闭，READY仅表示索引发布。C105 K3另接只读单轮检索节点：文档与FAQ适配、向量/BM25两路先Java核验后RRF、同版父段/6000本地token预算及代码引文来源卡，歧义先追问；混合业务分支保留原核验/HITL。Java独占Redis版本父段缓存，MySQL每次决定资格，故障回源/删除复核。C108 K4新增可选Mock知识子图、明确证据关系补查、共享硬限与结构化逐结论门禁，Java最终复核后代码绑定引文。默认回答/多跳关闭，K5未实施，真实语义与注入效果未验收。[实际边界与证据](KNOWLEDGE_RAG_REPORT.md)
+**店铺文档的单轮检索**
 
-2026-12-05 C98调研时核对：`rag.py` 仍为单轮向量召回，`graph.py` 未实现基于前轮证据的再次检索；受管契约限制演示 FAQ，当时尚不支持长文上传与整版分块发布，后续K1/K2结果以本节前段及报告为准。[店铺文档知识库与受控多跳方案](KNOWLEDGE_RAG_PROPOSAL.md)建议复用本节权威校验与删除契约，这些发布/混合检索/循环门禁在当时尚待确认，后由C99采纳。本段不改变以下实际架构与历史验收性质。
+~~~mermaid
+flowchart LR
+    D[确认后的文档快照] --> P[父段保留原文和定位]
+    P --> C[按句组或结构生成子块]
+    C --> V[向量召回]
+    C --> B[BM25 召回]
+    V --> J[Java 分路核验]
+    B --> J
+    J --> F[RRF 排序]
+    F --> H[回取同版本父段并去重]
+    H --> T[证据预算与逐字引文]
+    T --> A[输出前复核来源]
+~~~
+
+[分块器](../agent/src/after_sales_agent/rag/documents/split.py)每个源块建立一个父段。普通段落通常两三句成组，短段允许单句，列表按项处理。子块不跨父段、无重叠，默认上限 600 Token，超限句组或表格行会被拒绝。仅子块进入[文档索引](../agent/src/after_sales_agent/rag/documents/index.py)。
+
+[检索器](../agent/src/after_sales_agent/rag/documents/retrieval.py)合并两路候选后校验父子绑定与内容哈希，同一父段只计一次。默认证据预算 6000 Token，放不下的整段跳过。Java 负责 Redis 父段缓存及 MySQL 资格核验。离线测试向量需词法命中才能展示店铺文档。
+
+店铺单轮检索与可选的[通用多跳知识图](../agent/src/after_sales_agent/rag/documents/graph.py)分开配置。K5 已有离线验收和受限真实小批，结论见[实施记录第 11 至 15 节](KNOWLEDGE_RAG_REPORT.md#11-c110c111-k5无付费验收与离线真实接线准备2026-12-0506)。[早期设计依据](KNOWLEDGE_RAG_PROPOSAL.md) · [导入与开关](LOCAL_SETUP.md#文档知识能力)
+
+**FAQ 检索与核验**
 
 受管FAQ由Java权威源记录提供，六条旧演示FAQ通过显式种子脚本导入，保留原ID/版本及逐字正文。仍按一问一答切片，标题、分类、常见问法、答复、标签参与索引；Chroma在有界候选窗口内检索，再经Java权威校验形成至多3条有效候选。来源版本`version`与记录内容版`content_version=1`分开，删除同步revision不冒充正文版本。FAQ仍无独立政策生效日期；文档分块与整版发布属上述K2，尚未接入这条FAQ检索路径。
 
@@ -407,6 +412,8 @@ Python CallTimer 记录 AGENT_CHAT、EVIDENCE_CHECK、QUERY_EMBEDDING、INDEX_EM
 
 ## 9. 显式真实验收控制（C31无付费准备）
 
+> 本节保留历史批次配置和停止记录。日常启动请看[本地运行手册](LOCAL_SETUP.md)，历史授权不延续到新批次。
+
 `live_config/live_budget/live_evidence/live_runtime/live_launcher/live_faults`提供独立验收工具。正常api生命周期没有runtime时仍用原模型/检索/同步工厂；只有显式受控入口绑定runtime后才注入预算transport、1536输出限额与同sink证据。CallContext可选call_id默认仍自动生成，不改变普通日志口径。
 
 预算记录使用独立本地SQLite，属于本批验收证据，不是新增业务数据库或日志持久outbox。适配器及供应商HTTP尝试分别出站前扣额，SDK一次重试累计；旧段必须导出并封存，新段不能清零。索引phase使用UUID关联目标，L4跨重启只汇总旧段已保存证据，不混算新sink与旧数据库计数。
@@ -435,17 +442,23 @@ C37真实L7的确定性建单回执无最终模型调用，原验收工具“每
 
 C37最终状态：L1—L7分批业务及日志独立复核闭环，284项Python通过；Qwen34/34、文档4/4、查询7/7、45HTTP，费用上界0.325583元。实际执行aed2800与复核67fbbac分开记录；原scene_evidence_failed/OPEN未改写。验收器修复后仅复核封存真实数据，不重跑付费/业务。当前证据不代表S6效果泛化、多实例或性能完成，见[报告第10节](S2_S3_LIVE_REPORT.md#10-最终独立复核与本次结论2026-11-05)。
 
-### C105–C107 当前接线补充
+## 基础设施与知识库阶段记录
+
+### C105–C107 接线补充
 
 Redis7.4.12镜像摘要、Lettuce6.6.0.RELEASE和redis-authx-core0.1.1-beta2锁定；原110项Java依赖无版本变化。同步Redis/JDBC只在jdbc-blocking任务访问，Python只经认证Java HTTP。独立Fake检索目标与真实FAQ/文档目标隔离。公开知识事件schema=1只有检索/来源核验状态，不暴露原件键、租约、全文或隐藏推理。
 
 根docker-compose.yml为唯一配置；scripts/compose_config.py以原生Compose解析并选择既有release/infra/mysql/full契约，私有临时JSON不是维护入口。S7默认命名卷/项目不变，一键管理MySQL/Chroma/Redis；旧C89嵌入式Chroma仍限full模式，禁止HTTP服务共挂其卷。实际验证与未覆盖边界见知识库报告第8/9节。
 
-### C108 K4当前接线
+### C108 K4 阶段配置
+
+> 以下为 K4 当时的实验配置。后续 K5 和店铺单轮路径见[知识检索](#7-rag-与证据门控)。
 
 LangGraph知识子图与主图共享受限checkpoint及调用额度，按prepare/retrieve/assess/draft/verify/publish处理。Java目录增加可信范围/方面词表和默认关闭的answer/multihop能力；同文档版本固定于本轮目录，不用元数据或相似度代替原文关系。结构化claim只选择本轮事实及关系ID，逐项复核实体/限定/组合后由代码从规范文本取连续引文，输出前再次Java验证。知识与业务上下文隔离，原HITL与权威写入规则不变。
 
 统一上限为3轮/6查询/60去重块/6000完整证据JSON本地token、plan3/draft1/verify1、min(60秒,原窗口剩余)，包含旧节点同类适配器尝试。knowledge_answer为schema=1白名单事件；没有公开自由推理链。真实模型在本轮配置阶段即拒绝，不把Mock标签当真实语义效果。具体默认、无付费证据与K5接续边界见知识库报告第10节。
+
+## 顾客对话与订单交互
 
 ### V13 顾客订单与会话
 
@@ -453,7 +466,7 @@ LangGraph知识子图与主图共享受限checkpoint及调用额度，按prepare
 
 Java 根据登录身份列出 `GET /api/customer/orders`。打开订单时用请求头 `X-After-Sales-Order` 指定候选订单，Java 按本人重新核对，再向 Agent 提供权威身份与订单。Agent 在一个 SQLite 写事务中打开或新建本单最近会话。历史查询先过滤顾客及订单再分页，详情继续核对两者。`GET /api/customer/recent` 将每笔订单最近会话与现有归属相交，页面按店展示入口。
 
-本阶段启用的工具为订单与物流只读查询，执行器在派发前按本轮模式限制。已有审批随原单公开快照恢复。分店人工与退款写入留到坐席权限切片。入口、复跑方式与演示凭据位置见 [README](../README.md#顾客多店订单联调)。
+V13 当时启用的工具为订单与物流只读查询，执行器在派发前按本轮模式限制。已有审批随原单公开快照恢复。后续扩展见[接待](LIVE_HANDOFF_REPORT.md)和[退款审核](STAFF_REFUND_REVIEW_REPORT.md)。入口、复跑方式与演示凭据位置见 [运行手册](LOCAL_SETUP.md#店铺开发)。
 
 2026-12-07 登录分店模式升级至 V14。Java 从已核验的订单确定接待所属店铺。领取与管理员调店都先锁坐席账号，领取再锁接待行。队列的 HTTP 和 WebSocket 使用同一服务查询，消息与上下文验证参与者。调店重排在办接待并释放在办退款审核。旧账号可由管理员补分店铺，归属无法确定的历史接待不进入分店队列。
 
@@ -521,6 +534,7 @@ Java 的 dev 配置组开启文档、索引与搜索。离线模式使用独立�
 | 维护任务 | 先看这里 |
 | --- | --- |
 | 修改工作流入口、路由与边 | [graph/workflow.py](../agent/src/after_sales_agent/graph/workflow.py) 组装节点，`state.py` 定义共享状态，`events.py` 输出公开事件 |
+| 修改统一入口、闲聊或授权 | [interpret.py](../agent/src/after_sales_agent/graph/interpret.py)、[service_chat.py](../agent/src/after_sales_agent/graph/service_chat.py)、[第五版计划编译](../agent/src/after_sales_agent/tools/reception_plan.py) |
 | 调整计划、业务核验、退款确认或回复 | `graph/planning.py`、`operations.py`、`refunds.py`、`responses.py`，本轮回执与上下文整理在 `turn.py` |
 | 注册工具、调整依赖和执行限制 | [tools/](../agent/src/after_sales_agent/tools/) 的 `tool_registry.py`、`planning.py`、`execution.py`、`business_routing.py` |
 | 处理文档、检索和引用 | [rag/documents/](../agent/src/after_sales_agent/rag/documents/) 的 `ingestion.py`、`split.py`、`index.py`、`retrieval.py`，店铺生成与引文复核在 `rag/shop_rag.py`，FAQ 在 `rag/faq/` |
@@ -532,7 +546,7 @@ Java 的 dev 配置组开启文档、索引与搜索。离线模式使用独立�
 
 `graph/documents.py` 是主图的单轮文档节点，`rag/documents/graph.py` 是独立知识子图。新增节点时在对应职责模块实现并在主图注册。保持已存检查点依赖的节点名和状态键稳定。仓库路径统一从 `after_sales_agent.PROJECT_ROOT` 获取。
 
-#### 顾客主图与子图边界（2026-12-21）
+### 顾客主图与子图边界（2026-12-21）
 
 [主图](../agent/src/after_sales_agent/graph/workflow.py)按配置组装。旧店铺入口可直接分流，新版任务先经过 memory 和 interpret，开关与验收限制见[统一意图报告](UNIFIED_INTENT_REPORT.md)。FAQ 的 [evidence_check 包装节点](../agent/src/after_sales_agent/graph/faq.py)在需要时调用[独立核验图](../agent/src/after_sales_agent/rag/evidence_graph.py)。通用文档问答在提供知识检索器并开启答案生成时将[编译后的知识子图](../agent/src/after_sales_agent/rag/documents/graph.py)直接注册为 knowledge。店铺 store_documents 使用单轮节点。订单、物流、工单与退款共用主图业务守卫和执行器，退款确认与提交、取消也是主图节点。
 
@@ -540,9 +554,11 @@ C125 在原主图内保留旧节点，服务端按任务保存 graph_version。�
 
 [工具注册表](../agent/src/after_sales_agent/tools/tool_registry.py)共 16 项，旧模型目录仍为四项，三项内部能力和九个新增只读工具均不开放模型直接调用。登录模式 Java V26 追加物流事件表，模拟建单和状态推进同事务记录。既有轨迹不回填。[实施及验收边界](DOMAIN_SUBGRAPHS_REPORT.md)
 
-统一入口的 [interpret](../agent/src/after_sales_agent/graph/interpret.py) 将语义目标编译为步骤。普通业务路径由 [business_guard](../agent/src/after_sales_agent/graph/operations.py) 核对回执、选择下一步。四个业务子图均为 validate → execute，共用执行器。主图保留 replan 边，但统一入口已将 planner_adjustments 置为 1，常规失败不再走这次调整。[子图测试](../agent/tests/test_domain_graph.py) 覆盖混合查询部分失败和退款确认跨 SQLite 重开恢复。
+四个业务子图均为 validate → execute。[子图测试](../agent/tests/test_domain_graph.py)覆盖混合查询部分失败和退款确认跨 SQLite 重开恢复。[闲聊测试](../agent/tests/test_service_chat.py)覆盖纯闲聊、待答冲突和版本回退。完整路径见[默认工作流](#3-当前-agent-流程及目标差距)。
 
 常用导入如 `from after_sales_agent.graph import build_graph` 保留。直接导入旧内部模块的外部脚本需更新，例如 `after_sales_agent.session_store` 现为 `after_sales_agent.memory.session_store`。冻结报告与历史授权清单保留当时的源码路径和摘要，旧批次不能直接套用重构后的代码。
+
+## 坐席工作台
 
 ### 坐席退款与改址审核
 
@@ -577,6 +593,8 @@ V32 为改址追加版本和历史，复用 sys_operation_receipt。order_destin
 V27 追加版本启停、问答许可、控制修订号、索引代次和时间字段。保留存量版本和原有非草稿导入的许可行为。坐席新上传的草稿须在发布后明确允许问答。停用可逆，保留原许可。停用或撤销许可后，目录、候选核验、引用复核和欢迎资料均排除本版。版本许可不覆盖全局检索、回答与来源门禁。
 
 主动重建只允许当前索引指纹，沿用原确认快照和分块清单。任务重新排队时提高代次，重建期间暂停引用。Agent 重新嵌入旧代向量，同代失败重试复用合法记录，重写关键词索引。Java 校验租约、代次、快照与双清单后才恢复发布，保留首次发布时间和版本开关。失败可按原任务重试。
+
+## 顾客服务
 
 ### 顾客个人中心
 
@@ -626,6 +644,8 @@ CustomerProfile 管理弹窗和资产请求，CustomerAssets 将订单商品资�
 - 文字及可选照片追加到 case_evidence，禁止替换已确认的退款资料。退款补证递增审核版本。照片沿用聊天附件存储驱动，在独立的凭证范围上传，最终提交再次验证顾客、订单、事项及请求号。一天后清理未绑定的暂存照片。顾客仅能读取本人凭证，工单凭证对本店坐席开放，退款凭证另需为对应审核人。前端不暴露对象键。
 
 顾客打开「售后进度与工单」时读取最新资产，页面可见期间每 5 秒刷新一次，从后台返回时立即核对。退出弹窗、卸载组件或开始主动请求时取消旧读取。网络中断保留上次成功结果，凭证和撤销表单固定使用打开时的审核版本，防止静默刷新替换确认依据。坐席退款审核列表仍通过刷新队列更新。
+
+## 管理端与跨端体验
 
 ### 2026-12-28 管理端账号与对话
 

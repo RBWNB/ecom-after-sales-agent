@@ -144,7 +144,7 @@ PYTHONPATH=agent/src agent/.venv/bin/python -m after_sales_agent.faq_index check
   --collection after_sales_faq_managed_v1
 ```
 
-检查命令沿用已加载的 `FAQ_CHROMA_URL`。HTTP 模式的显式重建必须使用未占用的集合和新的本地清单目录，真实文档向量须另行授权。部署启动不会自动索引、重建或调用模型。[FAQ 维护与恢复](../README.md#faq维护与索引恢复)
+检查命令沿用已加载的 `FAQ_CHROMA_URL`。HTTP 模式的显式重建必须使用未占用的集合和新的本地清单目录，真实文档向量须另行授权。部署启动不会自动索引、重建或调用模型。[FAQ 维护与恢复](S3_REPORT.md#2-生效删除与恢复契约)
 
 备份前手动退出 Vue、Java 和 Agent，给 MySQL、Chroma 和 SQLite 留出一致的快照时点。快照含账号哈希及私有会话，按私有数据保存。恢复到新实例和空卷，保持当时的门户账号与口令。选择恢复实例时，在手动启动命令中把 `demo` 换成对应实例名。
 
