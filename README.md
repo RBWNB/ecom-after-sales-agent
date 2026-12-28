@@ -9,25 +9,27 @@
 
 这是一个毕业设计演示系统，订单、物流和退款均为模拟数据，不接入真实支付或物流服务。
 
-[快速预览](#快速预览) · [本地启动](#本地启动) · [文档导航](#文档导航)
+[快速预览](#快速预览) · [系统展示](#系统展示) · [本地启动](#本地启动) · [文档导航](#文档导航)
 
 ## 快速预览
 
-无需登录即可预览顾客端和坐席端。准备好 Node.js 24.19.0 和 npm，在仓库根目录运行以下命令。
+只需 Node.js 24.19.0 和 npm。前端使用模拟数据，无需登录、后端或模型密钥。在仓库根目录运行以下命令。
 
 ```bash
 npm --prefix web ci
 npm --prefix web run dev
 ```
 
-打开 [小应聊天](http://127.0.0.1:5173/prototype/customer/?xiaoying)、[顾客订单](http://127.0.0.1:5173/prototype/customer/)、[坐席接待](http://127.0.0.1:5173/prototype/staff/#active) 或 [退款审核](http://127.0.0.1:5173/prototype/staff/#review)。这些独立演示使用模拟数据，无需后端或模型密钥。
+**顾客端**　[小应聊天](http://127.0.0.1:5173/prototype/customer/?xiaoying) · [顾客订单](http://127.0.0.1:5173/prototype/customer/)
+
+**坐席端**　[坐席接待](http://127.0.0.1:5173/prototype/staff/#active) · [退款审核](http://127.0.0.1:5173/prototype/staff/#review)
 
 ## 系统展示
 
 ![有应登录页，深色主题下的小应与登录表单](docs/login-demo.jpg)
 
 <details>
-<summary>查看顾客订单和小应欢迎页</summary>
+<summary>顾客端　从订单进入小应对话</summary>
 
 ![顾客在我的订单中查看商品、签收状态和联系店铺客服入口](docs/customer-orders-demo.jpg)
 
@@ -36,18 +38,14 @@ npm --prefix web run dev
 </details>
 
 <details>
-<summary>查看坐席接待界面</summary>
-
-坐席接手咨询时，可以同时看到顾客消息、订单状态和小应已经完成的核查。
+<summary>坐席接待　查看对话、订单和小应的交接摘要</summary>
 
 ![坐席接待演示，左侧为接待队列，中间为对话，右侧为订单和 AI 交接摘要](docs/staff-demo.jpg)
 
 </details>
 
 <details>
-<summary>查看退款审核界面</summary>
-
-坐席对照申请金额、物流凭证和小应的预审建议，决定如何处理申请。
+<summary>退款审核　核对申请金额、物流凭证和预审建议</summary>
 
 ![退款审核演示，展示待领取申请、物流停滞凭证和预审依据](docs/refund-demo.jpg)
 
@@ -67,102 +65,76 @@ test -e .env || cp deploy/release.env.example .env
 docker compose up -d --wait --wait-timeout 120
 ```
 
-在三个终端中依次启动服务，等上一个就绪后再启动下一个。
+在三个终端中分别运行以下命令，等上一个服务就绪后再启动下一个。
 
 ```bash
 ./scripts/release-v1.sh agent
+```
+
+```bash
 ./scripts/release-v1.sh java
+```
+
+```bash
 ./scripts/release-v1.sh web
 ```
 
 打开 [有应](http://127.0.0.1:5173/)，用 `admin` 登录，初始口令保存在本机 `data/secrets/admin_password`。按[演示流程](docs/LOCAL_SETUP.md#默认账号与演示流程)创建顾客和坐席账号，体验从申请退款到人工审核的全过程。
 
+## 文档导航
+
+[全部文档](docs/README.md) · [设计与实验资料](outputs/README.md) · [工作流详解](docs/ARCHITECTURE.md#3-当前-agent-流程及目标差距)
+
 <details>
-<summary>查看小应的 LangGraph 工作流　父图调度、领域子图与人工确认</summary>
+<summary>小应的 LangGraph 工作流　从理解问题到提交退款申请</summary>
+
+**会话路由**　小应如何区分闲聊、知识咨询和业务请求？
 
 ```mermaid
 flowchart TD
-    START([用户输入]) --> M[Memory<br/>会话记忆]
-    M --> I[Interpret<br/>语义理解与任务编译]
-
-    I -->|纯闲聊| CHAT
-    I -->|信息不足| Q[业务澄清]
-    I -->|知识咨询| KR
-    I -->|业务办理| G
-    I -->|直接答复| END1
-
-    subgraph ChatLayer[闲聊交互层]
-        CHAT[Service Chat 子图]
-        CHAT --> CV[类别与能力范围校验]
-        CV --> CS[本地短句选择]
-        CS --> CP[Publish Chat]
-    end
-
-    CP --> END1([结束])
-    Q --> WAIT([等待用户补充])
-
-    subgraph KnowledgeLayer[知识处理层]
-        KR{知识路由}
-        KR --> FAQ[FAQ 知识子图]
-        KR --> SHOP[店铺知识子图]
-        KR --> DOC[通用文档知识图]
-        FAQ --> EV[检索与证据核验]
-    end
-
-    EV --> G
+    START([用户输入]) --> M[会话记忆] --> I{语义理解与任务编译}
+    I -->|纯闲聊| CHAT[Service Chat 子图]
+    CHAT --> CV[校验类别与能力范围] --> CS[选择本地短句] --> CP[发布回复]
+    I -->|信息不足| Q[业务澄清] --> WAIT([等待顾客补充])
+    I -->|知识咨询| KR{知识路由}
+    KR --> FAQ[FAQ 子图] --> EV[检索与证据核验] --> G
+    KR --> SHOP[店铺知识子图]
+    KR --> DOC[通用文档知识图]
     SHOP -->|混合任务| G
     DOC -->|混合任务| G
-    SHOP -->|已完成| END1
-    DOC -->|已完成| END1
-
-    G{Business Guard<br/>业务守卫与任务调度}
-
-    subgraph BusinessLayer[业务执行层]
-        O[Order Domain<br/>订单物流子图]
-        R[Refund Domain<br/>退款子图]
-        T[Ticket Domain<br/>工单接待子图]
-        A[Address Domain<br/>改址子图]
-        TOOLS[共享工具执行器]
-    end
-
-    G --> O
-    G --> R
-    G --> T
-    G --> A
-    G --> TOOLS
-
-    O --> G
-    T --> G
-    A --> G
-    TOOLS --> G
-    R -->|查询结果| G
-    R -->|需要确认| H
-
-    subgraph HITL[人机协同层]
-        H{{Approval<br/>人工确认}}
-        H -->|Confirm| S[提交模拟退款]
-        H -->|Cancel| C[取消退款]
-    end
-
-    S --> G
-    C --> G
-
-    G -->|业务完成| AG[Agent<br/>生成最终答复]
-    G -->|核验失败| F[失败处理]
-    AG --> G
-    G -->|答复完成| END1
-    F --> END1
-
+    SHOP -->|已完成| E([本轮结束])
+    DOC -->|已完成| E
+    I -->|业务办理| G[业务守卫与任务调度]
+    I -->|直接答复| E
+    CP --> E
     style I fill:#dbeafe,stroke:#2563eb,color:#222
+    style CHAT fill:#ede9fe,stroke:#7c3aed,color:#222
+    style G fill:#fef3c7,stroke:#d97706,color:#222
+```
+
+**业务调度**　Java 预检通过后，顾客确认才会提交申请，后续由坐席审核。
+
+```mermaid
+flowchart TD
+    G{业务守卫与任务调度}
+    G <--> O[订单物流子图]
+    G <--> T[工单接待子图]
+    G <--> A[改址子图]
+    G <--> TOOLS[共享工具执行器]
+    G --> R[退款子图]
+    R -->|查询结果| G
+    R -->|预检通过| H{{顾客确认退款草稿}}
+    H -->|确认| S[提交模拟退款申请] --> G
+    H -->|取消| C[取消预检] --> G
+    G -->|业务完成| AG[生成最终答复] --> G
+    G -->|核验失败| F[失败处理] --> E([本轮结束])
+    G -->|答复完成| E
     style G fill:#fef3c7,stroke:#d97706,color:#222
     style H fill:#fee2e2,stroke:#dc2626,color:#222
-    style CHAT fill:#ede9fe,stroke:#7c3aed,color:#222
     style AG fill:#dcfce7,stroke:#16a34a,color:#222
 ```
 
 </details>
-
-## 文档导航
 
 | 我想了解 | 从这里开始 |
 | --- | --- |
