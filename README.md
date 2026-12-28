@@ -1,6 +1,6 @@
 # 有应 · 智能电商售后客服系统
 
-![v1.5.0](https://img.shields.io/badge/release-v1.5.0-blue)
+![v1.6.0](https://img.shields.io/badge/release-v1.6.0-blue)
 ![Java 21](https://img.shields.io/badge/Java-21-orange)
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
 ![Vue](https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs&logoColor=white)
