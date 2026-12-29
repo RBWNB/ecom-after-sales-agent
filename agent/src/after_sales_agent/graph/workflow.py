@@ -114,7 +114,7 @@ def build_graph(
         return run
 
     graph = StateGraph(AgentState)
-    graph.add_node("interpret", scoped_node("interpret", build_interpret_node(adapter, session_store)))
+    graph.add_node("interpret", scoped_node("interpret", build_interpret_node(adapter, session_store, call_java)))
     graph.add_node("service_chat", build_service_chat(), input_schema=ChatInput)
     graph.add_node("publish_chat", scoped_node("publish_chat", publish_chat))
     graph.add_edge("service_chat", "publish_chat")

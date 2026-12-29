@@ -200,6 +200,15 @@ flowchart TD
 - Vue通过Java分页读取历史，localStorage仅保存thread引用；刷新不运行业务图。选择新会话使旧请求/迟到SSE失效；确认绑定原thread/approval/version。Java只读预检状态决定valid/expired/unknown，后两者禁确认、允许取消。
 - MySQL的agent_thread_id仅业务关联，不对SQLite建外键；清理会话不删除MySQL业务/审计/日志，也不扫描Chroma、旧目录或S1资产。不承诺SQLite逻辑删除后文件立即缩小。
 
+### 同订单跨会话跟进
+
+C167 登录店铺顾客普通进入仍复用本单最近会话。空闲时点「新对话」通过 Java 的 `POST /api/agent/sessions?fresh=true` 创建同订单新会话。Java 从登录身份和订单头核验归属。历史下拉可返回原会话。新会话不继承审批、工单选择或排队授权。
+
+- 第五版 [interpret](../agent/src/after_sales_agent/graph/interpret.py) 在模型规划前对当前完整原话做[回访匹配](../agent/src/after_sales_agent/graph/followup.py)。例如「上次那件事怎么样了」「之前的退款呢」。有待答、待审批、结果未知或混合写入诉求时不走此分支。其他表达保留原流程。
+- 只读工具 `query_order_followup` 复用调用预算、重试和轨迹。[DomainReads](../java-business-api/src/main/java/edu/demo/aftersales/service/business/DomainReads.java) 校验本人订单和店铺关联，订单主键跨店唯一。按本人和本单查询退款、工单各最近十条供选择。多项时回复编号再查，不写入工单选择范围，不影响原会话查询及 C43 的合单边界。
+- 新会话首句「我的耳机还是不行，怎么办」等复发描述先经 Java 核验，再读取同人同单最近一个有效旧会话最多八条顾客消息。[固定词表](../agent/src/after_sales_agent/memory/episodes.py)仅识别部分设备问题、明确做过的操作，最多列三项，向顾客核对。无可靠线索就询问现象，不从客服建议或“都试过了”推断尝试。仅取 IDLE、WAITING_USER 且未受迁移保护、闲置不足 30 天的来源。
+- 按需提取，不另存聊天索引，不续期。来源删除后不再读取，已发到新会话的答复按新会话历史保留。MySQL 业务事实仍按业务生命周期查询。此路径无新增模型调用或数据库迁移。
+
 ## 5. HTTP / SSE 交互
 
 所有路由均为**已实现接口**，不代表完整鉴权已实现。

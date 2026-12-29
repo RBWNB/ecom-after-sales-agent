@@ -241,6 +241,25 @@ class SessionStore:
         async with self._db_lock:
             return self._session_dict(await self._session(thread_id, owner_id, include_deleting=include_deleting))
 
+    async def previous_issue(self, *, user_id: str, order_id: str, agent_thread_id: str) -> str | None:
+        """只读取同人同单最近一次有效旧会话，不续期、不建立独立记忆副本。"""
+        from .episodes import extract_issue
+        async with self._db_lock:
+            rows = await self._all("""
+                WITH previous AS (
+                    SELECT thread_id FROM app_sessions
+                    WHERE owner_id=? AND order_id=? AND thread_id<>? AND last_activity_at>?
+                      AND migration_protected=0 AND status IN ('IDLE','WAITING_USER')
+                      AND last_event_sequence>0
+                    ORDER BY last_activity_at DESC,thread_id DESC LIMIT 1
+                )
+                SELECT json_extract(event_json,'$.content') AS content
+                FROM app_public_events JOIN previous USING(thread_id)
+                WHERE json_extract(event_json,'$.type')='user_message'
+                ORDER BY sequence DESC LIMIT 8
+            """, (user_id, order_id, agent_thread_id, utc_text(utc_datetime(self.clock()) - timedelta(days=30))))
+        return extract_issue([row["content"] or "" for row in reversed(rows)])
+
     async def inbox_sessions(self, owner_id: str) -> list[dict]:
         """Return every live order thread, including old ones that can still receive staff replies."""
         async with self._db_lock:

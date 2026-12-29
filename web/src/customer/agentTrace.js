@@ -2,6 +2,7 @@ import { businessReceipt } from '../conversationTransport.js'
 
 // 轨迹只使用已发生的公开事件。模型计划中的工具、自由文本和参数不进入卡片。
 const labels = new Map(Object.entries({
+  query_order_followup:'核对本单历史售后事项',
   query_ticket_status:'查询工单或投诉进度',
   query_address_change_status:'查询改址审核进度',
   query_logistics_history:'查询物流轨迹',

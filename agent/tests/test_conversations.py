@@ -207,6 +207,28 @@ class ConversationsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private-preview-", encoded)
 
     @patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",
+                RECEPTION_INTENT_ENABLED="true", AFTER_SALES_AUTH_MODE="sa-token")
+    async def test_order_followup_after_restart(self):
+        from after_sales_agent.tools.execution import storefront_chat
+        self.addCleanup(storefront_chat.reset, storefront_chat.set(True))
+        original = await self.create()
+        await self.chat(original, "我的耳机左耳没有声音，我已经重新配对了")
+        await self.close()
+        await self.open()
+        fresh = await self.create()
+        self.assertNotEqual(original, fresh)
+        with patch.object(self.java, "post", AsyncMock(return_value=Response(
+                dict(ok=True, refunds=[], tickets=[])))) as read:
+            events = await self.chat(fresh, "还是不行")
+            read.assert_awaited_once_with("/internal/tools/read/query_order_followup",
+                dict(user_id=OWNER, order_id=ORDER, agent_thread_id=fresh))
+        reply, = [e["content"] for e in events if e["type"] == "assistant_message"]
+        self.assertIn("左耳没有声音", reply)
+        self.assertIn("重新配对", reply)
+        self.assert_public(await self.detail(fresh))
+        self.assertEqual(await self.store.list_operations(fresh), [])
+
+    @patch.dict("os.environ", UNIFIED_INTENT_ENABLED="true", DOMAIN_SUBGRAPHS_ENABLED="true",
                 RECEPTION_INTENT_ENABLED="true", SERVICE_CHAT_ENABLED="true")
     async def test_service_chat_reentry_and_busy_sessions(self):
         from after_sales_agent.graph.service_chat import REPLIES

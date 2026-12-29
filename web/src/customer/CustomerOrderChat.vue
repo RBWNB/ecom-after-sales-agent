@@ -48,6 +48,26 @@ const flow = useConversations({ storage: null, onLiveEvent(event) {
   return portalFetch(path, { ...options, headers })
 } })
 const { progress, preview, threadId, sessions, sessionCursor, hasMoreHistory, canChat, approval, question, busy, notice, syncError } = flow
+const starting = ref(false)
+const canStart = computed(() => props.shopMode && props.order.shopRegistered && canChat.value &&
+  !human.value && !pending.value && !question.value && !photoDraft.value && !sendingPhoto.value &&
+  !requesting.value && !starting.value && !welcome.value.loading && flow.session.value?.status === 'IDLE')
+async function startConversation() {
+  if (!canStart.value) return
+  starting.value = true
+  error.value = ''
+  try {
+    const created = await portalRequest('/api/agent/sessions?fresh=true', {
+      method:'POST', headers:{'X-After-Sales-Order':props.order.id}, body:{},
+    })
+    if (!created?.thread_id) throw new Error('未能打开新对话，请刷新本单历史。')
+    if (!disposed) emit('choose', props.order, created.thread_id)
+  } catch (failure) {
+    error.value = failure.message
+  } finally {
+    starting.value = false
+  }
+}
 const historyOptions = computed(() => sessions.value.map(session => ({
   value: session.thread_id,
   label: (session.title || '新对话') + ' · ' + (session.created_at?.slice(0,10) || '日期未知'),
@@ -338,11 +358,15 @@ onBeforeUnmount(() => {
     <template #reply="{line}"><OrderReply :text="line.text" :snapshot="line.snapshot" :order="order" /></template>
     <template #shipment="{ snapshot }"><LogisticsCard :snapshot="snapshot" :address="address" @apply="applyAddress" /></template>
     <template #history>
-      <div v-if="sessions.length > 1 || sessionCursor" class="history-choice">
-        本单历史
-        <PortalSelect label="本单历史" :model-value="threadId" :options="historyOptions"
-          @update:model-value="emit('choose', order, $event)"/>
-        <button v-if="sessionCursor" @click="flow.refreshSessions({append:true})">更多会话</button>
+      <div v-if="sessions.length > 1 || sessionCursor || (shopMode && order.shopRegistered && threadId)" class="history-choice">
+        <template v-if="sessions.length > 1 || sessionCursor">
+          本单历史
+          <PortalSelect label="本单历史" :model-value="threadId" :options="historyOptions"
+            @update:model-value="emit('choose', order, $event)"/>
+          <button v-if="sessionCursor" @click="flow.refreshSessions({append:true})">更多会话</button>
+        </template>
+        <button v-if="shopMode && order.shopRegistered" class="secondary new-chat" type="button"
+          :disabled="!canStart" @click="startConversation">{{ starting ? '正在打开…' : '新对话' }}</button>
       </div>
     </template>
     <template #earlier><button v-if="hasMoreHistory" class="secondary" @click="flow.refreshCurrent({append:true})">继续载入记录</button></template>
@@ -381,6 +405,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.history-choice { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:4px 12px; font-size:.85rem }
+.history-choice :deep(.portal-select) { min-width:0; max-width:48%; }
+.new-chat { margin-inline-start:auto; min-height:34px; padding:4px 10px; }
 .composer { padding-block:13px max(14px, env(safe-area-inset-bottom)); }
 .composer > p { margin-bottom:10px; }
 .context-strip .order-tools { display:flex; flex:none; flex-wrap:nowrap; gap:4px; }

@@ -160,6 +160,21 @@ class DomainResult(GenericResult):
     success_fields = ("summary",)
 
 
+class FollowupItem(BaseModel):
+    """仅允许展示本单编号和状态，禁止返回旧会话内容。"""
+    model_config = ConfigDict(extra="forbid")
+    ref: str = Field(pattern=r"^[A-Za-z0-9_:-]{1,80}$")
+    status: str = Field(pattern=r"^[A-Z_]{1,40}$")
+    category: Literal["complaint", "assistance"] | None = None
+
+
+class FollowupResult(GenericResult):
+    """两种记录都须明确返回，缺失不能当作空列表。"""
+    refunds: list[FollowupItem] | None = Field(None, max_length=11)
+    tickets: list[FollowupItem] | None = Field(None, max_length=11)
+    success_fields = ("refunds", "tickets")
+
+
 READ_GOALS = {
     ("after_sales", "history"): ("query_after_sales_history", "查询综合售后历史"),
     ("address", "eligibility"): ("check_address_change_eligibility", "查询能否改址"),
@@ -174,6 +189,8 @@ READ_GOALS = {
 READ_NAMES = frozenset(name for name, _ in READ_GOALS.values())
 
 REGISTRY = ToolRegistry([
+    ToolSpec("query_order_followup", "/internal/tools/read/query_order_followup", "只读核对本单跨会话售后事项",
+             model_visible=False, authorization="domain_read", output_model=FollowupResult),
     *(ToolSpec(name, "/internal/tools/read/" + name, label, dependencies=("query_order",),
                model_visible=False, output_model=DomainResult, authorization="domain_read")
       for name, label in READ_GOALS.values()),

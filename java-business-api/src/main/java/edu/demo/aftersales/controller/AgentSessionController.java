@@ -35,7 +35,9 @@ public class AgentSessionController {
     @PostMapping
     public Flux<DataBuffer> create(ServerWebExchange exchange) {
         var customer = PortalAccessFilter.customer(exchange);
-        String path = Boolean.TRUE.equals(exchange.getAttribute(PortalAccessFilter.STOREFRONT))
+        // 刷新与普通进入继续复用本单会话，仅显式新对话使用既有创建接口。
+        boolean fresh = "true".equals(exchange.getRequest().getQueryParams().getFirst("fresh"));
+        String path = !fresh && Boolean.TRUE.equals(exchange.getAttribute(PortalAccessFilter.STOREFRONT))
                 ? "/internal/storefront/open" : "/agent/sessions";
         return proxy(agentClient.post().uri(path)
                 .contentType(MediaType.APPLICATION_JSON)

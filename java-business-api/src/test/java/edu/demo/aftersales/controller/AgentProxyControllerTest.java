@@ -28,6 +28,22 @@ import reactor.core.publisher.Mono;
  */
 class AgentProxyControllerTest {
     @Test
+    void storefrontReopensUnlessCustomerExplicitlyStartsAnotherConversation() {
+        Probe probe = new Probe(HttpStatus.OK, MediaType.APPLICATION_JSON, "{}");
+        WebTestClient client = WebTestClient.bindToController(new AgentSessionController(probe.client()))
+                .webFilter((exchange, chain) -> {
+                    exchange.getAttributes().put(edu.demo.aftersales.config.PortalAccessFilter.STOREFRONT, true);
+                    return chain.filter(exchange);
+                }).build();
+        client.post().uri("/api/agent/sessions").exchange().expectStatus().isOk();
+        assertThat(probe.uri.get().getPath()).isEqualTo("/internal/storefront/open");
+        client.post().uri("/api/agent/sessions?fresh=true").bodyValue(Map.of("user_id", "other"))
+                .exchange().expectStatus().isOk();
+        assertThat(probe.uri.get().getPath()).isEqualTo("/agent/sessions");
+        assertThat(probe.body.get().path("user_id").asText()).isEqualTo("demo-user");
+    }
+
+    @Test
     void sessionCreationInjectsTrustedContextAndPreservesCreatedResponse() {
         Probe probe = new Probe(HttpStatus.CREATED, MediaType.APPLICATION_JSON, "{\"thread_id\":\"server-id\"}");
         WebTestClient client = WebTestClient.bindToController(new AgentSessionController(probe.client())).build();

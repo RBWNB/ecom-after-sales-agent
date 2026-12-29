@@ -12,6 +12,7 @@ from after_sales_agent.tools.intent import IntentSchemaError, TurnIntent, compil
 from after_sales_agent.tools.protocols import GRANT_VERSIONS
 from after_sales_agent.tools.reception import ReceptionIntent, ServiceChatIntent, service_chat_enabled, use_chat_schema
 from .events import _event
+from .followup import recall, request_scope
 from .turn import _planning_query, _original_refund_answer, _owned_case_operations
 
 
@@ -43,7 +44,7 @@ async def understand(adapter, messages, summary=None, question=None, semantic_ve
         intent_protocol.reset(token)
 
 
-def build_interpret_node(adapter, store):
+def build_interpret_node(adapter, store, call_java=None):
     async def interpret(state):
         text = _planning_query(state)
         prior = state.get("prior_question")
@@ -73,6 +74,9 @@ def build_interpret_node(adapter, store):
             events.append(_event("assistant_message", content=answer, citations=[]))
             return dict(updates, final_answer=answer, messages=[AIMessage(content=answer)],
                         task_status="WAITING_USER" if updates["pending_question"] else "COMPLETED")
+
+        if call_java and (scope := request_scope(state, text)):
+            return finish(await recall(state, scope, call_java, store, updates))
 
         try:
             intent = await understand(adapter, state["messages"], state.get("memory_summary"), prior,
