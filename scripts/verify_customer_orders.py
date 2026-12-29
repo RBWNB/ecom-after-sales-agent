@@ -287,9 +287,8 @@ def verify_product_media(node, run, sql, browser_env, passwords, live):
     env = {**browser_env, "STORE_ZHOU_PASSWORD": passwords["buyer-zhou"],
            "STORE_STAFF_PASSWORD": passwords["qinghe-one"], "STORE_OTHER_STAFF_PASSWORD": passwords["muchuan-one"],
            "STORE_LIVE_MEDIA": "1" if live else "0"}
-    try:
-        subprocess.run([node, str(ROOT / "scripts/verify_product_media.cjs")], check=True, cwd=run, env=env)
-    finally:
+    # 浏览器异常时仍按原范围回收，避免二次超时覆盖最初的断言。
+    def cleanup():
         if live:
             # 清理可能在浏览器异常后残留的本次专用前缀，先解除绑定以满足外键。
             scope = (f"object_key LIKE 'product-images/smoke/{run.name}/%' OR "
@@ -302,12 +301,22 @@ def verify_product_media(node, run, sql, browser_env, passwords, live):
                     UPDATE media_asset SET state='DELETE',retry_at=UTC_TIMESTAMP(6) WHERE {scope};
                     COMMIT;""")
         wait_until(lambda: sql("SELECT COUNT(*) FROM media_asset") == "0", "等待媒体对象删除回执", 35)
-    if not live:
-        assert not any(path.is_file() for path in (run / "media").rglob("*"))
+        if not live:
+            assert not any(path.is_file() for path in (run / "media").rglob("*"))
+
+    try:
+        subprocess.run([node, str(ROOT / "scripts/verify_product_media.cjs")], check=True, cwd=run, env=env)
+    except BaseException as original:
+        try:
+            cleanup()
+        except Exception as secondary:
+            original.add_note(f"媒体清理也失败，请核查独立运行目录：{type(secondary).__name__}")
+        raise
+    cleanup()
     print("商品图与头像的上传、读取、权限及对象清理通过。", flush=True)
 
 
-def verify_cart(buyer, other, staff, sql, browser_command, browser_env, run):
+def verify_cart(buyer, other, staff, sql, browser_command, browser_env, run, *, unified=False):
     """只在独立验收库检查顾客隔离、事务回滚、重复提交及售后入口。"""
     path = "/api/customer/cart"
     checkout = path + "/checkout"
@@ -372,7 +381,15 @@ def verify_cart(buyer, other, staff, sql, browser_command, browser_env, run):
     scope = {"X-After-Sales-Order": order}
     thread = buyer.post("/api/agent/sessions", headers=scope).raise_for_status().json()["thread_id"]
     assert "approval_required" in buyer.post("/api/agent/chat", headers=scope,
-            json={"thread_id":thread, "message":"帮我退款"}).raise_for_status().text
+            json={"thread_id":thread, "message":"我要申请退款" if unified else "帮我退款"}).raise_for_status().text
+    assert sql(f"SELECT COUNT(*) FROM refund_application WHERE order_id='{order}'") == "0"
+    if unified:
+        # 只读核对本次审批的真实检查点，防止旧协议也能回答同一句而造成假通过。
+        from langgraph.checkpoint.sqlite import SqliteSaver
+        with closing(sqlite3.connect((run / "store.sqlite").as_uri() + "?mode=ro", uri=True)) as connection:
+            saver = SqliteSaver(connection)
+            state = saver.get({"configurable":{"thread_id":thread}})["channel_values"]
+            assert (state["intent_version"], state["graph_version"], state["semantic_version"]) == (2, 2, 5)
     detail = buyer.get("/api/agent/sessions/"+thread, headers=scope).raise_for_status().json()
     buyer.post("/api/agent/resume", headers=scope, json={"thread_id":thread, "action":"confirm",
                "approval_id":detail["approval"]["approval_id"],
@@ -395,6 +412,7 @@ def verify_cart(buyer, other, staff, sql, browser_command, browser_env, run):
         assert buyer.get(path).json()["balance"] == result["balance"]
     assert buyer.post(shipping+"receive").status_code == 409
     assert sql(f"SELECT order_status FROM order_main WHERE order_id='{order}'") == "REFUNDED"
+    assert sql(f"SELECT COUNT(*) FROM refund_application WHERE order_id='{order}' AND review_status='APPROVED'") == "1"
     print("购物车、自动发货、本人签收、停滞、显式确认与审核重复提交只返还一次通过。", flush=True)
 
 
@@ -415,7 +433,7 @@ def main():
     parser.add_argument("--unified-intent", action="store_true", help="独立库 Mock 文字接待回归")
     parser.add_argument("--inbox", action="store_true", help="独立环境验证店铺未读和已读回执")
     parser.add_argument("--reviews", action="store_true", help="从 V31 升级审核队列并重启复核")
-    parser.add_argument("--assets", action="store_true", help="5173 页面连接隔离个人中心后端")
+    parser.add_argument("--assets", action="store_true", help="独立前端连接隔离个人中心后端")
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--base-port", type=int, default=18260)
     args = parser.parse_args()
@@ -685,7 +703,7 @@ def main():
                         json=dict(status=status,conclusion="已完成演示维修")).raise_for_status()
                 finished = next(row for row in lin.get(path).json()["cases"] if row["id"]==repair)
                 assert finished["status"]=="RESOLVED" and finished["conclusion"]=="已完成演示维修"
-                print("5173 退款撤销、照片与文字补证、维修换货工单、跨店访问及重复写入验证通过",flush=True)
+                print("隔离前端退款撤销、照片与文字补证、维修换货工单、跨店访问及重复写入验证通过",flush=True)
                 assert sql("SELECT COUNT(*) FROM customer_service_asset WHERE redeemed_at IS NOT NULL") == "1"
                 assert sql("""SELECT COUNT(*) FROM order_main WHERE customer_id='store-customer-a'
                     AND wallet_debit=209 AND paid_amount=209 AND coupon_discount=10
@@ -745,7 +763,7 @@ def main():
                         assert zhou.get(path).raise_for_status().json()["orders"][0]["valid_coupon"]
                     else:
                         assert result.json()["balance"] == "0.00"
-                print("5173 地址、用券、金额分摊、门槛、事务回滚、跨账号拦截及凭证幂等通过",flush=True)
+                print("隔离前端地址、用券、金额分摊、门槛、事务回滚、跨账号拦截及凭证幂等通过",flush=True)
                 return
             if args.inbox:
                 from verify_inbox import verify_inbox
@@ -806,14 +824,22 @@ def main():
                 assert sql("SELECT COUNT(*) FROM handoff_session") == "2"
                 assert sql("SELECT COUNT(*) FROM ticket_main") == "3"
                 assert sql("SELECT COUNT(*) FROM log_llm_call") == "0"
-                subprocess.run([node, str(ROOT / "scripts/verify_customer_orders.cjs"), "intent"],
-                               check=True, cwd=run, env={**base, "STORE_WEB": web,
-                               "STORE_PASSWORD": passwords["buyer-lin"],
+                browser_env = {**base, "STORE_WEB": web, "STORE_PASSWORD": passwords["buyer-lin"],
                                "S6_PLAYWRIGHT_MODULE": os.environ["S6_PLAYWRIGHT_MODULE"],
-                               "S6_CHROMIUM_EXECUTABLE": os.environ["S6_CHROMIUM_EXECUTABLE"]})
+                               "S6_CHROMIUM_EXECUTABLE": os.environ["S6_CHROMIUM_EXECUTABLE"]}
+                subprocess.run([node, str(ROOT / "scripts/verify_customer_orders.cjs"), "intent"],
+                               check=True, cwd=run, env=browser_env)
                 assert sql("SELECT COUNT(*) FROM handoff_session WHERE status='WAITING'") == "1"
                 assert sql("SELECT COUNT(*) FROM handoff_session") == "3"
-                print("统一意图 Mock 接待、取消后重排、仅登记投诉和隔离检查通过")
+                password = secrets.token_urlsafe(16)
+                admin.post("/api/admin/accounts", json={"username":"v5-review", "display_name":"验收坐席",
+                    "role":"AGENT", "shop_id":"qinghe", "password":password}).raise_for_status()
+                reviewer = client()
+                login(reviewer, "v5-review", password)
+                verify_cart(lin, zhou, reviewer, sql, [node, str(ROOT / "scripts/verify_customer_orders.cjs")],
+                            browser_env, run, unified=True)
+                assert sql("SELECT COUNT(*) FROM log_llm_call") == "0"
+                print("第五版 Mock 接待、取消后重排、仅登记投诉、结算和退款审核通过")
                 return
             historical = asyncio.run(seed_historical_card(run / "store.sqlite"))
             lamp = scope("MC12010462")

@@ -1,4 +1,4 @@
-// 5173 只提供前端，浏览器所有业务请求均送至验收脚本启动的独立库。
+// 页面和业务请求均使用本次独立验收服务。
 const assert=require('node:assert/strict')
 const {chromium}=require(process.env.S6_PLAYWRIGHT_MODULE)
 async function main(){
@@ -19,7 +19,7 @@ async function main(){
         await route.fulfill({response})
       })
       await page.routeWebSocket('**/api/**',ws=>ws.close())
-      await page.goto('http://127.0.0.1:5173/')
+      await page.goto(isolated.href)
       await page.locator('[name=username]').fill(user)
       await page.locator('[name=password]').fill(password)
       await page.getByRole('button',{name:'登录',exact:true}).click()

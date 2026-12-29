@@ -126,7 +126,7 @@ async function verify(browser) {
     await button(seat, '编辑我的头像').click()
     const dialog = seat.getByRole('dialog', {name: '我的头像'})
     await send(seat, dialog, '头像', raw)
-    await imageLoaded(seat, '.staff-avatar-button img[src*="/avatar?v="]')
+    await imageLoaded(seat, 'button[aria-label="编辑我的头像"] img[src*="/avatar?v="]')
     await button(dialog, '移除头像').click()
     await dialog.getByRole('status').filter({hasText: '已移除头像'}).waitFor()
     await button(dialog, '关闭').click()

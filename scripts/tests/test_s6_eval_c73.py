@@ -2,21 +2,26 @@
 
 from contextlib import closing
 from copy import deepcopy
+from hashlib import sha256
 import json
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 from uuid import uuid4
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from after_sales_agent.evaluation.live_budget import BudgetError, BudgetLedger, S6_EVAL_C73_PROFILE, S6_EVAL_SCENE
 from after_sales_agent.evaluation.s6_smoke import FLASH_COST_POLICY, FLASH_POLICY_SHA
 from check_s6_reevaluation import prepare_formal_reevaluation
 from prepare_s6_evaluation import manifest_sha256
 from run_s6_eval_c73 import C73Runtime, main
-from s6_eval_c73_dataset import CAPS, FAULTS, read
+from s6_eval_c73_dataset import CAPS, FAULTS, INHERITED, read
+from s6_followup_resume import C66_PARENT, _check_ledger
 from s6_eval_c73_gates import verify_stage
-from s6_eval_c73_inheritance import C71, verify_inheritance
+from s6_eval_c73_inheritance import C71, C72, verify_inheritance
 from s6_eval_fixtures import FIXTURES, WORK
 from score_s6_formal_run import _c70_ledger
 from verify_s6_case import verify_case
@@ -140,19 +145,87 @@ class C73EvidenceTest(TestCase):
         next(event for event in last["events"] if event["type"] == "assistant_message")["content"] = "物流停滞。"
         self.assertEqual(verify_stage(self.case, self.proof, self.manifest, self.fixtures)["ordinal"], 3)
 
-    def test_historical_faults_and_c73_inherited_usage_recompute(self):
+class C73ArchiveTest(TestCase):
+    """用合成输入验证继承守卫，并独立复核可用的原始归档。"""
+
+    def test_historical_faults_replay(self):
+        if not (WORK / C71).is_dir():
+            self.skipTest("缺少 C71 原始故障回放目录")
+        fixtures = read(FIXTURES)
+        policies = prepare_formal_reevaluation()[0]["policy_sources"]
+        for sample in FAULTS:
+            folder = WORK / C71 / "cases" / sample
+            original = read(folder / "structural-verdict.json")
+            actual = verify_case(read(folder / "case.json"), read(folder / "browser.json"), fixtures,
+                                 policies=policies)
+            self.assertEqual(actual, original)
+            self.assertFalse(actual["hard_failures"] or actual["missing_evidence"])
+
+    def test_missing_or_corrupt_ledger_fails_closed(self):
+        with TemporaryDirectory() as temp, patch("s6_followup_resume.C66_PARENT", Path(temp).resolve()):
+            with self.assertRaisesRegex(ValueError, "s6_c66_artifact_invalid"):
+                _check_ledger({}, [])
+            (Path(temp) / "budget.sqlite").write_bytes(b"corrupt-test-ledger")
+            with self.assertRaisesRegex(ValueError, "s6_c66_artifact_digest_mismatch"):
+                _check_ledger({}, [])
+
+    def test_synthetic_inheritance_recomputes_usage_and_rejects_drift(self):
+        """只替代上游归档输入，实际运行合并、单独裁决、离线回放和余额守卫。"""
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+
+        def write(path, data):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            raw = json.dumps(data).encode()
+            path.write_bytes(raw)
+            return sha256(raw).hexdigest()
+
+        def parent(ids, failure, qwen, query, micros):
+            rows = [{"sample_id": sample, "verdict": "error" if sample == failure else "pass"}
+                    for sample in ids]
+            usage = dict(qwen_http=qwen, query_embedding_http=query, total_http=qwen + query,
+                         limit_micros=micros)
+            return usage, rows, dict.fromkeys(["index", *ids], "fixture")
+
+        parents = {"C71": parent(INHERITED[:2], "S02", 5, 2, 7242),
+                   "C72": parent((*INHERITED, "S05"), "S05", 4, 0, 4129)}
+        review = write(root / "c72-s02-review.json",
+                       dict(verdict="pass", origin_run_id=C71, sample_id="S02"))
+        replay = root / "offline-fixture"
+        summary = write(replay / "run-summary.json", dict(offline=True, failed_sample=None, finished=INHERITED))
+        ledger = write(replay / "budget.sqlite", {"test_only": True})
+        captures = []
+        for sample in INHERITED:
+            folder = Path("cases") / sample
+            turn = dict(request=dict(input=sample, terminal_status="IDLE"), events=[], sql={"sys_operation_log": []})
+            proof = dict(evidence_mode="offline_rehearsal", turns=[turn])
+            captures.append(write(replay / folder / "browser.json", proof))
+            origin = C71 if sample in INHERITED[:2] else C72
+            write(root / origin / folder / "browser.json", proof)
+            write(root / origin / folder / "case.json", {"sample_id": sample})
+
+        with (patch("s6_eval_c73_inheritance.WORK", root),
+              patch("s6_eval_c73_inheritance._parent", side_effect=parents.__getitem__),
+              patch("s6_eval_c73_inheritance.S02_REVIEW_SHA", review),
+              patch("s6_eval_c73_inheritance._REPLAYS", [(replay.name, summary, ledger, captures)])):
+            usage, rows = verify_inheritance()
+            self.assertEqual(usage["historical_usage"], dict(qwen_http=9, query_embedding_http=2,
+                                                            total_http=11, limit_micros=11371))
+            self.assertEqual([row["verdict"] for row in rows], ["pass"] * 4)
+            parents["C72"][0]["limit_micros"] += 1
+            with self.assertRaisesRegex(ValueError, "s6_c73_residual_budget_invalid"):
+                verify_inheritance()
+
+    def test_c73_inherited_usage_recompute(self):
+        ledger = C66_PARENT / "budget.sqlite"
+        try:
+            ledger.lstat()
+        except FileNotFoundError:
+            self.skipTest("缺少 C66 原始 budget.sqlite，未复核历史继承金额")
         usage, rows = verify_inheritance()
         self.assertEqual({row["sample_id"]: row["verdict"] for row in rows},
                          {f"S{i:02}": "pass" for i in range(1, 5)})
         self.assertEqual(usage["historical_usage"], {"qwen_http": 9, "query_embedding_http": 2, "total_http": 11,
                                                       "limit_micros": 11_371})
-        for sample in FAULTS:
-            folder = WORK / C71 / "cases" / sample
-            original = read(folder / "structural-verdict.json")
-            actual = verify_case(read(folder / "case.json"), read(folder / "browser.json"), self.fixtures,
-                                 policies=self.manifest["policy_sources"])
-            self.assertEqual(actual, original)
-            self.assertFalse(actual["hard_failures"] or actual["missing_evidence"])
 
 
 class C73ScoreTest(TestCase):
@@ -162,21 +235,27 @@ class C73ScoreTest(TestCase):
         from s6_eval_c73_gates import run_seal
         from s6_eval_c73_score import score_run
 
-        if not (WORK / C71).is_dir():
-            self.skipTest("local sealed historical archive unavailable")
         manifest, _, cases = prepare_formal_reevaluation()
         removed = {*FAULTS, "S01", "S02", "S03", "S04"}
         manifest["execution_order"] = ids = [sample for sample in manifest["execution_order"] if sample not in removed]
         digest = manifest_sha256(manifest)
-        lineage, inherited = verify_inheritance(manifest)
+        # 这里只验证停测分母与金额合并，不依赖本机付费档案。原件复算由 C73ArchiveTest 单独完成。
+        lineage = {"historical_usage": {"qwen_http": 9, "query_embedding_http": 2,
+                                        "total_http": 11, "limit_micros": 11_371}}
         lineage_sha = manifest_sha256(lineage)
         technical = {"run_id": "technical-placeholder"}
-        fixtures = read(FIXTURES)
-        faults = []
-        for sample in FAULTS:
-            capture = read(WORK / C71 / "cases" / sample / "browser.json")
-            verdict = verify_case(cases[sample], capture, fixtures, policies=manifest["policy_sources"])
-            faults.append({**verdict, "verdict": "pass"})
+
+        def synthetic_pass(sample):
+            case = next(row for row in manifest["samples"] if row["sample_id"] == sample)
+            return {"sample_id": sample, "origin": case["origin"], "verdict": "pass",
+                    "evidence_sha256": {key: manifest_sha256({"sample": sample, "key": key})
+                                       for key in {"public_sse", "java_mysql", *case["required_evidence"]}},
+                    "requests": [{"kind": kind, "status": "done", "elapsed_us": 10,
+                                  **({"hitl_wait_us": 1} if kind == "resume" else {})}
+                                 for kind in case["request_kinds"]]}
+
+        inherited = [synthetic_pass(sample) for sample in INHERITED]
+        faults = [synthetic_pass(sample) for sample in FAULTS]
 
         root = Path(self.enterContext(TemporaryDirectory())).resolve() / "work/s6-eval"
         run = root / str(uuid4())

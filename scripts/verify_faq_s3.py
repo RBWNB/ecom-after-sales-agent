@@ -17,7 +17,7 @@ import httpx
 from after_sales_agent.rag.faq.contracts import content_hash
 
 
-async def verify(java_url: str, agent_url: str) -> dict:
+async def verify(java_url: str, agent_url: str, *, legacy: bool = False) -> dict:
     results = []
     async with httpx.AsyncClient(base_url=java_url, timeout=15) as java, httpx.AsyncClient(base_url=agent_url, timeout=10) as agent:
         stats = await agent.get("/__test__/stats")
@@ -45,8 +45,10 @@ async def verify(java_url: str, agent_url: str) -> dict:
             print(name + ": passed", flush=True)
 
         marker = "S3验收-" + uuid.uuid4().hex[:10]
+        # 第五版 Mock 只识别固定知识问句。随机标记保留在正文和来源中，仍须核对本次新建的精确版本。
+        question = marker + "政策如何处理？" if legacy else "这款耳机能防水吗？"
         draft = {"request_id": str(uuid.uuid4()), "title": marker + "演示政策",
-            "category": "验收", "questions": marker + "政策如何处理？",
+            "category": "验收", "questions": question,
             "answer": marker + "仅用于模拟演示，请保留材料后由坐席核查，不承诺真实退款。",
             "tags": "演示、验收", "source_name": "S3合成验收材料", "source_location": marker + "#规则",
             "version": "s3-fake-v1", "confirmed": True}
@@ -117,9 +119,10 @@ def main():
     parser.add_argument("--java-url", default="http://127.0.0.1:8080")
     parser.add_argument("--agent-url", default="http://127.0.0.1:8000")
     parser.add_argument("--allow-isolated-test-writes", action="store_true", required=True)
+    parser.add_argument("--legacy", action="store_true", help="搭配显式关闭统一意图的旧协议服务，沿用随机问句")
     parser.add_argument("--output", type=Path)
     options = parser.parse_args()
-    result = asyncio.run(verify(options.java_url, options.agent_url))
+    result = asyncio.run(verify(options.java_url, options.agent_url, legacy=options.legacy))
     encoded = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
     if options.output:
         options.output.write_text(encoded)

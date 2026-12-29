@@ -3,6 +3,7 @@ from contextlib import ExitStack, suppress
 import argparse
 import json
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -20,11 +21,25 @@ from run_s6_smoke import docker, wait_until  # noqa: E402
 from s6_eval_fixtures import WORK, provision_mysql  # noqa: E402
 
 
-def redis_container(port: int) -> str:
-    for line in docker("ps", "--format", "{{.Names}} {{.Ports}}").splitlines():
-        if f"->{port}/tcp" in line:
-            return line.split()[0]
-    raise RuntimeError(f"未找到发布 {port} 端口的 Redis 容器")
+def redis_container(port: int) -> tuple[str, int]:
+    """按宿主回环端口定位唯一运行容器，内部 Redis 端口可与宿主不同。"""
+    if not 1 <= port <= 65535:
+        raise ValueError("Redis 端口无效")
+    matches = []
+    for line in docker("ps", "--no-trunc", "--format", "{{.ID}} {{.Ports}}").splitlines():
+        container, _, ports = line.partition(" ")
+        for binding in ports.split(","):
+            match = re.fullmatch(rf"127\.0\.0\.1:{port}->([0-9]+)/tcp", binding.strip())
+            if match:
+                matches.append((container, int(match[1])))
+    if len(matches) != 1:
+        raise RuntimeError(f"预期唯一的 Redis 回环映射 127.0.0.1:{port}")
+    container, internal = matches[0]
+    if docker("port", container, f"{internal}/tcp") != f"127.0.0.1:{port}":
+        raise RuntimeError("Redis 端口映射已变化或存在额外绑定")
+    if docker("exec", container, "redis-cli", "-p", str(internal), "PING") != "PONG":
+        raise RuntimeError("独立 Redis 未就绪")
+    return container, internal
 
 
 def main() -> None:
@@ -33,7 +48,8 @@ def main() -> None:
     parser.add_argument("--java-port", type=int, default=0)
     parser.add_argument("--disabled", action="store_true", help="验证关闭验证码后的登录路径")
     args = parser.parse_args()
-    redis = redis_container(args.redis_port)
+    if not args.disabled:
+        redis, internal_port = redis_container(args.redis_port)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = args.java_port or probe.getsockname()[1]
@@ -113,7 +129,7 @@ def main() -> None:
 
                 generated = client.post("/api/auth/captcha/generate").raise_for_status().json()
                 challenge_id = generated["data"]["id"]
-                stored = json.loads(docker("exec", redis, "redis-cli", "--raw", "GET",
+                stored = json.loads(docker("exec", redis, "redis-cli", "-p", str(internal_port), "--raw", "GET",
                                            f"after-sales:captcha:challenge:{challenge_id}"))
                 width = generated["data"]["backgroundImageWidth"]
                 checked = client.post("/api/auth/captcha/check", json={"id": challenge_id, "data": {

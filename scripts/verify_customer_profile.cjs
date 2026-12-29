@@ -40,13 +40,19 @@ async function main() {
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
       if(width===1209) assert.ok(await page.locator('.service-grid').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
       const close=()=>page.getByRole('button',{name:'关闭',exact:true}).click()
-      for (const button of await page.locator('.asset, .menu button, .actions button:last-child').all()) {
+      // 减少动态效果时应隐藏动效设置。正常模式的开关行为由 verify_motion.cjs 单独覆盖。
+      const motion=page.locator('.menu .motion-setting')
+      assert.equal(await motion.count(),1)
+      assert.ok(await motion.isHidden())
+      const entries=page.locator('.asset, .menu button:not([role="switch"]), .actions button:last-child')
+      assert.ok(await entries.count()>0)
+      for (const button of await entries.all()) {
         await button.click()
         await page.getByRole('dialog').waitFor()
         await close()
       }
       await page.getByRole('button',{name:/服务通知设置/}).click()
-      const toggle=page.getByRole('switch')
+      const toggle=page.getByRole('dialog').getByRole('switch',{name:'个人中心进度提醒'})
       await toggle.click()
       assert.equal(await toggle.getAttribute('aria-checked'),'false')
       await toggle.click()
@@ -54,9 +60,11 @@ async function main() {
       console.log('profile and sticky header passed',width)
     }
     await page.goto(base+'/prototype/customer/#me')
-    await page.getByText('1 张',{exact:true}).waitFor()
+    await page.getByText('1 张可用',{exact:true}).waitFor()
+    // 原型第一笔进行中的售后是耳机退款，优先于运输中的台灯。
+    await page.locator('.assistant .item').filter({hasText:'云听 Air'}).waitFor()
     await page.getByRole('button',{name:'问问小应'}).click()
-    await page.waitForURL('**/#chat/MC12010462')
+    await page.waitForURL('**/#chat/QH12050318')
     assert.deepEqual(errors,[])
   } finally { await browser.close() }
 }
