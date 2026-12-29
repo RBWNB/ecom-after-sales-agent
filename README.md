@@ -88,11 +88,15 @@ docker compose up -d --wait --wait-timeout 120
 <details>
 <summary>小应的 LangGraph 工作流　从理解问题到提交退款申请</summary>
 
-**会话路由**　小应如何区分闲聊、知识咨询和业务请求？
+**会话路由**　登录顾客可在新对话中[跟进同一订单](docs/ARCHITECTURE.md#同订单跨会话跟进)。回访只读，历史消息不会授权新的退款或建单。
 
 ```mermaid
 flowchart TD
-    START([用户输入]) --> M[会话记忆] --> I{语义理解与任务编译}
+    START([用户输入]) --> M[会话记忆] --> FU{明确回访或紧接上轮的选择}
+    FU -->|命中只读规则| RO[核对允许范围与本单记录]
+    RO --> E
+    FU -->|进入规划| I{语义理解与任务编译}
+    I -->|语义回访| RO
     I -->|纯闲聊| CHAT[Service Chat 子图]
     CHAT --> CV[校验类别与能力范围] --> CS[选择本地短句] --> CP[发布回复]
     I -->|信息不足| Q[业务澄清] --> WAIT([等待顾客补充])

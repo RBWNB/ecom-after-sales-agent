@@ -22,6 +22,7 @@
 | 统一语义入口 | [统一入口](UNIFIED_INTENT_PLAN.md) | [实施与验证](UNIFIED_INTENT_REPORT.md) · [口语原题](SPOKEN_INTENT_REPORT.md) · [优化复测](SPOKEN_RETEST.md) |
 | 领域调度 | [父子图与九项查询](DOMAIN_SUBGRAPHS_PLAN.md) | [路由与回退](DOMAIN_SUBGRAPHS_REPORT.md) |
 | 语义授权和动作协议 | [授权校验](SEMANTIC_AUTHORIZATION_PLAN.md) · [回归分析](SEMANTIC_OPTIMIZATION_PLAN.md) | [第三版](SEMANTIC_AUTHORIZATION_REPORT.md) · [第四版](ACTION_INTENT_REPORT.md) |
+| 同订单回访与查询范围 | [实现与边界](ARCHITECTURE.md#同订单跨会话跟进) · [口语实测](MEMORY_QWEN_BROWSER_REPORT.md) · [拒查与范围](MEMORY_READ_SCOPE_REPORT.md) | [混合意图](MEMORY_MIXED_BROWSER_REPORT.md) · [修复复测](MEMORY_MIXED_FIX_REPORT.md) · [稳定性与并发](MEMORY_STABILITY_REPORT.md) |
 | 第五版接待与目标覆盖 | [接待条件](RECEPTION_CONDITION_PLAN.md) · [目标覆盖](INTENT_GOAL_COVERAGE_PLAN.md) | [五批评测](RECEPTION_INTENT_REPORT.md) · [错分与复测](INTENT_GOAL_COVERAGE_REPORT.md) |
 | 有限闲聊与澄清 | [业务澄清](BOUNDED_CHAT_PLAN.md) | [离线验证](BOUNDED_CHAT_PLAN.md#7-实施与离线验证) |
 | 登录及验证码 | [RBAC 与登录](RBAC_SELECTION_PROPOSAL.md) | [滑块验证码](CAPTCHA_REPORT.md) |
