@@ -10,9 +10,10 @@ from after_sales_agent.memory import build_model_context, safe_value
 from after_sales_agent.tools.execution import bounded, order_lookup_only, storefront_chat
 from after_sales_agent.tools.intent import IntentSchemaError, TurnIntent, compile_plan, intent_protocol
 from after_sales_agent.tools.protocols import GRANT_VERSIONS
+from after_sales_agent.tools.read_scope import allowed_after_decline
 from after_sales_agent.tools.reception import ReceptionIntent, ServiceChatIntent, service_chat_enabled, use_chat_schema
 from .events import _event
-from .followup import DECLINE_READ, recall, request_scope
+from .followup import recall, request_scope
 from .turn import _planning_query, _original_refund_answer, _owned_case_operations
 
 
@@ -93,17 +94,21 @@ def build_interpret_node(adapter, store, call_java=None):
         events.append(_event("plan_proposed", plan={"goals": [
             {"kind": g.kind, "act": g.act, "condition": g.condition} for g in intent.goals]},
             summary="已解析本轮语义目标"))
+        # 在普通查询与回访分流前核对本轮原话，不能依赖模型是否填了 followup。
+        allowed = allowed_after_decline(text) if state.get("semantic_version") == 5 else None
+        if allowed is not None and not any(g.action in allowed or g.act == "request"
+                                          or g.action == "KNOWLEDGE" for g in intent.goals):
+            events.append(_event("plan_validated", reason_code="followup_blocked", summary="本轮未查询业务记录"))
+            return finish("好的，这次不查历史记录。", keep_prior=True)
         if call_java and (scope := request_scope(state, text, intent)):
             events.append(_event("plan_validated", reason_code="semantic_followup", summary="识别到本单售后回访，仅核对历史"))
             return finish(await recall(state, scope, call_java, store, updates))
         if (call_java and storefront_chat.get() and not order_lookup_only.get() and not prior
                 and os.getenv("AFTER_SALES_AUTH_MODE") == "sa-token"
-                and getattr(intent, "followup", "none") != "none" and len(intent.goals) == 1
+                and allowed is None and getattr(intent, "followup", "none") != "none" and len(intent.goals) == 1
                 and intent.goals[0].action in ("AFTER_HISTORY", "REFUND_STATUS", "TICKET_STATUS", "GENERAL")):
             # 已标明是回访但未通过校验时，不退回普通查询。
             events.append(_event("plan_validated", reason_code="followup_blocked", summary="本轮未查询历史"))
-            if DECLINE_READ.search(text):
-                return finish("好的，这次不查历史记录。")
             return finish("请说明想了解本单的哪项售后记录，或描述目前的故障。", keep_prior=True)
         plan, flags = compile_plan(intent, text, lookup_only=order_lookup_only.get(),
                                    bound_order=bool(state.get("order_id")),

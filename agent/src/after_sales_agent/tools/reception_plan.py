@@ -1,6 +1,7 @@
 """第五版只合并兼容的业务效果，拒绝不能推导出其他分支获准。"""
 from .action_plan import validate_goals, compile_reads, merge, bind_actions, authorization_error
 from .reception import COMPLAINTS, CHOICE
+from .read_scope import allowed_after_decline, SUBJECTS
 
 
 def check_conditions(goals, blocked):
@@ -48,6 +49,11 @@ def goal_routes(goals, flags):
 def compile_reception(intent, text, *, lookup_only, live, continuation, bound_order, recent_ticket_read=False):
     prior = continuation or {}
     blocked = validate_goals(intent, text, prior)
+    allowed = allowed_after_decline(text)
+    if allowed is not None:
+        for i, goal in enumerate(intent.goals):
+            if goal.action in SUBJECTS and goal.action not in allowed:
+                blocked[str(i)] = "read_declined"
     check_conditions(intent.goals, blocked)
     flags = dict(approved={}, blocked=blocked, goal_tools={})
     compile_reads(intent, blocked, flags, bound_order, lookup_only, live)
@@ -70,6 +76,10 @@ def compile_reception(intent, text, *, lookup_only, live, continuation, bound_or
         for key in ("ticket_action", "ticket_kind", "reception", "handoff", "matter_relation", "matter_hint"):
             flags.pop(key, None)
         flags["ticket_choice"] = True
+    # 被顾客排除的读取已从工具计划移除，无需就它再向顾客追问。
+    refused = {i for i, reason in blocked.items() if reason == "read_declined"}
+    for i in refused:
+        del blocked[i]
     routes = list(goal_routes(intent.goals, flags))
     plan, flags = merge(intent, text, flags)
     # 冗余问候不改变拒绝的语义，也不声称已经撤销此前的操作。
@@ -82,7 +92,7 @@ def compile_reception(intent, text, *, lookup_only, live, continuation, bound_or
     elif (len(substantive) != len(intent.goals) and any(g.act == "decline" for g in substantive)
             and all(g.act in ("mention", "decline") for g in substantive)):
         flags["reply"] = "好的，本次未办理新操作。"
-    flags["goal_routes"] = ["clarify" if str(i) in flags["blocked"] else route
+    flags["goal_routes"] = ["decline" if str(i) in refused else "clarify" if str(i) in flags["blocked"] else route
                             for i, route in enumerate(routes)]
     prompt = None
     if flags.get("ticket_choice"):

@@ -35,4 +35,16 @@ class DomainFollowupTest {
         assertEquals(List.of(), result.get("refunds"));
         verify(db, times(2)).queryForList(contains("where customer_id=? and order_id=?"), eq("u"), eq("o"));
     }
+
+    @Test
+    void skipsExcludedTablesAndRejectsUnknownScopes() {
+        when(db.queryForObject(anyString(), eq(Boolean.class), eq("u"), eq("o"))).thenReturn(true);
+        for (String scope : List.of("tickets", "refunds", "unknown")) {
+            var result = reads.query("query_order_followup", "u", "o", "new", null, scope);
+            assertEquals(!scope.equals("unknown"), result.get("ok"));
+            verify(db, times(scope.equals("tickets") ? 1 : 0)).queryForList(contains("ticket_main"), eq("u"), eq("o"));
+            verify(db, times(scope.equals("refunds") ? 1 : 0)).queryForList(contains("refund_application"), eq("u"), eq("o"));
+            clearInvocations(db);
+        }
+    }
 }

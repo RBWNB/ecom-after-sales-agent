@@ -36,7 +36,7 @@ class OrderFollowupTest(unittest.IsolatedAsyncioTestCase):
         self.state = dict(user_id="u", order_id="o", thread_id="new",
                           graph_version=2, intent_version=2, semantic_version=5)
 
-    async def ask(self, query):
+    async def ask(self, query, scope=None):
         result = await self.graph.ainvoke(dict(self.state, messages=[HumanMessage(content=query)],
             planning_query=query, turn_id=query, task_id=query, execution_budget={}, final_answer=""),
             {"configurable": {"thread_id": "new"}})
@@ -44,7 +44,7 @@ class OrderFollowupTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.get("ticket_read_scope"))
         self.assertFalse(result.get("semantic_grants"))
         self.java.post.assert_awaited_with("/internal/tools/read/query_order_followup",
-            {"user_id": "u", "order_id": "o", "agent_thread_id": "new"})
+            {"user_id": "u", "order_id": "o", "agent_thread_id": "new", **({"scope": scope} if scope else {})})
         return result["final_answer"]
 
     async def test_selection_rechecks_status_without_grant(self):
@@ -55,16 +55,16 @@ class OrderFollowupTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("RF1", answer)
         self.data["tickets"][0]["status"] = "RESOLVED"
         self.assertIn("已解决", await self.ask("TK1"))
-        self.assertIn("待补充资料", await self.ask("之前的退款怎么样了"))
+        self.assertIn("待补充资料", await self.ask("之前的退款怎么样了", "refunds"))
         self.assertEqual(self.java.post.await_count, 3)
 
     async def test_empty_failure_and_invalid_receipt(self):
-        self.assertIn("没有匹配", await self.ask("上次工单呢"))
+        self.assertIn("没有匹配", await self.ask("上次工单呢", "tickets"))
         self.data.clear()
         self.data.update(ok=False)
-        self.assertIn("无法核实", await self.ask("上次退款呢"))
+        self.assertIn("无法核实", await self.ask("上次退款呢", "refunds"))
         self.data.update(ok=True, refunds=[dict(ref="用户原文", status="APPROVED")], tickets=[])
-        self.assertIn("无法核实", await self.ask("上次的退款怎么样了"))
+        self.assertIn("无法核实", await self.ask("上次的退款怎么样了", "refunds"))
 
     async def test_episode_is_scoped_and_expires(self):
         for thread, owner, order, issue in (("old", "u", "o", "我的蓝牙耳机左耳没有声音"),
@@ -179,3 +179,98 @@ class OrderFollowupTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("不查历史记录", result["final_answer"])
         self.assertTrue(any(e.get("reason_code") == "followup_blocked" for e in result["events"]))
         self.java.post.assert_not_awaited()
+
+    async def test_real_run_ticket_scope_without_model_followup(self):
+        from test_actions import goal
+        self.data["tickets"] = [dict(ref="TK1", status="PENDING")]
+        for i, query in enumerate(("前两天报上去的那张工单，走到哪一步啦？", "我那张老工单有人接手了没？")):
+            self.model.plan.return_value = dict(relation="new", followup="none", goals=[
+                goal("TICKET_STATUS", evidence=query, target="visible_ticket")])
+            state = dict(self.state, thread_id=str(i), messages=[HumanMessage(content=query)],
+                         planning_query=query, turn_id="t", task_id="s")
+            out = await self.graph.ainvoke(state, {"configurable": {"thread_id": str(i)}})
+            self.assertIn("TK1", out["final_answer"])
+            self.assertFalse(out.get("ticket_read_scope"))
+            self.assertFalse(out.get("semantic_grants"))
+            self.assertEqual(self.java.post.await_args.args[0], "/internal/tools/read/query_order_followup")
+
+    async def test_real_run_decline_even_without_model_followup(self):
+        from test_actions import goal
+        for i, (action, query) in enumerate([
+            ("REFUND_STATUS", "之前那单退款的进度先别查了哈。"),
+            ("TICKET_STATUS", "不用再帮我查之前的工单了"),
+            ("ORDER", "别看订单了"), ("GENERAL", "不用帮我翻以前的记录啦，我就随口一说。"),
+            ("AFTER_HISTORY", "退款别查，查一下售后记录"),
+            ("AFTER_HISTORY", "历史记录先别调出来"), ("LOGISTICS", "先别查物流")]):
+            self.model.plan.return_value = dict(relation="new", goals=[goal(action, evidence=query)])
+            state = dict(self.state, thread_id=str(i), messages=[HumanMessage(content=query)],
+                         planning_query=query, turn_id="t", task_id="s")
+            result = await self.graph.ainvoke(state, {"configurable": {"thread_id": str(i)}})
+            self.assertIn("不查", result["final_answer"])
+            self.java.post.assert_not_awaited()
+
+    def test_read_decline_keeps_only_independently_requested_goals(self):
+        from test_actions import goal
+        from after_sales_agent.tools.intent import compile_plan
+        from after_sales_agent.tools.reception import ReceptionIntent
+        for text in ("退款别查，只查物流", "帮我查快递，退款进度别看了", "别翻历史，只看快递"):
+            intent = ReceptionIntent(relation="new", goals=[
+                goal("REFUND_STATUS", evidence=text), goal("LOGISTICS", evidence=text)])
+            plan, flags = compile_plan(intent, text, live=True, bound_order=True)
+            self.assertEqual([s.tool for s in plan.steps], ["query_order", "query_logistics"])
+            self.assertFalse(flags.get("deferred_question"))
+            self.assertFalse(flags.get("approved"))
+
+    def test_visible_ticket_does_not_alone_authorize_wider_scope(self):
+        from test_actions import goal
+        from after_sales_agent.tools.reception import ReceptionIntent
+        for query in ("工单现在怎么样？", "刚才那张工单呢？", "帮我看看别人的老工单", "他说上次那张工单呢？"):
+            intent = ReceptionIntent(relation="new", goals=[
+                goal("TICKET_STATUS", evidence=query, target="visible_ticket")])
+            self.assertIsNone(request_scope(dict(self.state, messages=[HumanMessage(content=query)]), query, intent))
+
+    def test_mixed_scope_requires_history_in_the_requested_clause(self):
+        from test_actions import goal
+        from after_sales_agent.tools.reception import ReceptionIntent
+        for text, scope in [("退款先别查，只查上回那张工单", ("tickets", "")),
+                            ("老工单不用看了，我只想知道上次那笔退款批没批", ("refunds", "")),
+                            ("之前的退款别查，只查工单", None)]:
+            intent = ReceptionIntent(relation="new", goals=[
+                goal("REFUND_STATUS", evidence=text), goal("TICKET_STATUS", evidence=text)])
+            state = dict(self.state, messages=[HumanMessage(content=text)])
+            self.assertEqual(request_scope(state, text, intent), scope)
+
+    async def test_decline_and_status_from_browser_run(self):
+        """复用实测动作，未持久化的证据分别用完整分句和带标点分句重建。"""
+        from test_actions import goal
+        self.data.update(tickets=[dict(ref="TK1", status="PENDING")],
+                         refunds=[dict(ref="RF1", status="REJECTED")])
+        cases = [
+            ("退款的进度别查了，只查上回那张工单。", "REFUND_DECLINE", "TICKET_STATUS", "tickets", "TK1", "RF1"),
+            ("老工单不用看了，我只想知道上次那笔退款批没批。", "TICKET_DECLINE", "REFUND_STATUS", "refunds", "RF1", "TK1"),
+        ]
+        for text, decline, query, scope, found, hidden in cases:
+            first, last = text.split("，")
+            for evidence in (last, last[:-1], text):
+                thread = scope + str(len(evidence))
+                self.java.post.reset_mock()
+                self.model.plan.return_value = dict(relation="new", followup="none", goals=[
+                    goal(decline, evidence=first, target="visible_ticket" if scope == "refunds" else "current_order"),
+                    goal(query, evidence=evidence, target="visible_ticket" if scope == "tickets" else "current_order")])
+                state = dict(self.state, thread_id=thread, messages=[HumanMessage(content=text)],
+                             planning_query=text, turn_id="t", task_id="s")
+                result = await self.graph.ainvoke(state, {"configurable": {"thread_id": thread}})
+                self.java.post.assert_awaited_once_with("/internal/tools/read/query_order_followup",
+                    dict(user_id="u", order_id="o", agent_thread_id=thread, scope=scope))
+                self.assertIn(found, result["final_answer"])
+                self.assertNotIn(hidden, result["final_answer"])
+
+    def test_mixed_history_rejects_partial_and_unrelated_evidence(self):
+        from test_actions import goal
+        from after_sales_agent.tools.reception import ReceptionIntent
+        text = "退款别查，只查上回那张工单。"
+        state = dict(self.state, messages=[HumanMessage(content=text)])
+        for evidence in ("工单", "退款别查", "上回那张工单", "查一下老工单"):
+            intent = ReceptionIntent(relation="new", goals=[
+                goal("REFUND_DECLINE", evidence="退款别查"), goal("TICKET_STATUS", evidence=evidence)])
+            self.assertIsNone(request_scope(state, text, intent))

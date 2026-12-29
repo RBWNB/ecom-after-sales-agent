@@ -26,6 +26,11 @@ public class DomainReads {
 
     @Transactional(readOnly=true)
     public Map<String,Object> query(String name, String owner, String order, String thread, String cursor) {
+        return query(name, owner, order, thread, cursor, null);
+    }
+
+    @Transactional(readOnly=true)
+    public Map<String,Object> query(String name, String owner, String order, String thread, String cursor, String scope) {
         if (thread == null || thread.isBlank() || !Boolean.TRUE.equals(jdbc.queryForObject(
                 "select exists(select 1 from order_main where customer_id=? and order_id=? and shop_id is not null)",
                 Boolean.class, owner, order))) {
@@ -38,12 +43,15 @@ public class DomainReads {
         return switch (name) {
             // 只在明确回访时跨会话查本单。每类多读一条判定截断，不暴露历史会话、用户原文和内部备注。
             case "query_order_followup" -> {
-                var refunds = jdbc.queryForList("""
+                if (scope != null && !List.of("tickets", "refunds").contains(scope)) {
+                    yield Map.of("ok", false, "message", "请核对查询范围");
+                }
+                var refunds = "tickets".equals(scope) ? List.of() : jdbc.queryForList("""
                     select refund_id as ref,coalesce(review_status,application_status) as status
                     from refund_application where customer_id=? and order_id=?
                     order by updated_at desc,refund_id limit 11
                     """, owner, order);
-                var tickets = jdbc.queryForList("""
+                var tickets = "refunds".equals(scope) ? List.of() : jdbc.queryForList("""
                     select ticket_id as ref,status,case when issue_type='投诉' then 'complaint' else 'assistance' end as category
                     from ticket_main where customer_id=? and order_id=?
                     order by updated_at desc,ticket_id limit 11
