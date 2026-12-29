@@ -7,6 +7,7 @@
 | 你要做什么 | 建议阅读顺序 |
 |---|---|
 | 确认范围、验收目标和待决项 | [项目说明](PROJECT_BRIEF.md) → [决策记录](DECISIONS.md) → [阶段计划](../PLANS.md) |
+| 查看本轮隔离回归与失败项 | [第一阶段 Mock 回归报告](MOCK_REGRESSION_REPORT.md) |
 | 启动店铺或准备演示 | [开发指南](STOREFRONT_DEV_GUIDE.md) → [启动与迁移](LOCAL_SETUP.md) → [Java 配置](JAVA_CONFIGURATION.md) |
 | 跟踪一次顾客对话 | [默认工作流](ARCHITECTURE.md#3-当前-agent-流程及目标差距) → [检查点与恢复](ARCHITECTURE.md#4-状态记忆与标识) → [源码导航](ARCHITECTURE.md#agent-子包导航) |
 | 修改退款或工单 | [写入契约](S4_CONTRACTS.md) → [登录模式审核](STAFF_REFUND_REVIEW_REPORT.md) → [坐席工作台](ARCHITECTURE.md#坐席退款与改址审核) |
