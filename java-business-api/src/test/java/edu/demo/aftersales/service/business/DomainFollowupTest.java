@@ -40,11 +40,26 @@ class DomainFollowupTest {
     void skipsExcludedTablesAndRejectsUnknownScopes() {
         when(db.queryForObject(anyString(), eq(Boolean.class), eq("u"), eq("o"))).thenReturn(true);
         for (String scope : List.of("tickets", "refunds", "unknown")) {
-            var result = reads.query("query_order_followup", "u", "o", "new", null, scope);
+            var result = reads.query("query_order_followup", "u", "o", "new", null, scope, null);
             assertEquals(!scope.equals("unknown"), result.get("ok"));
             verify(db, times(scope.equals("tickets") ? 1 : 0)).queryForList(contains("ticket_main"), eq("u"), eq("o"));
             verify(db, times(scope.equals("refunds") ? 1 : 0)).queryForList(contains("refund_application"), eq("u"), eq("o"));
             clearInvocations(db);
         }
+    }
+
+    @Test
+    void exactReferenceRequiresMatchingCategoryOwnerAndOrder() {
+        when(db.queryForObject(anyString(), eq(Boolean.class), eq("u"), eq("o"))).thenReturn(true);
+        String ticket = "TK20261229-0000000000000003";
+        String refund = "RF20261229-0000000000000005";
+        assertEquals(false, reads.query("query_order_followup", "u", "o", "new", null, "refunds", ticket).get("ok"));
+        assertEquals(false, reads.query("query_order_followup", "u", "o", "new", null, null, refund).get("ok"));
+        reads.query("query_order_followup", "u", "o", "new", null, "tickets", ticket);
+        reads.query("query_order_followup", "u", "o", "new", null, "refunds", refund);
+        verify(db).queryForList(contains("customer_id=? and order_id=? and ticket_id=?"), eq("u"), eq("o"), eq(ticket));
+        verify(db).queryForList(contains("customer_id=? and order_id=? and refund_id=?"), eq("u"), eq("o"), eq(refund));
+        verify(db, times(4)).queryForObject(anyString(), eq(Boolean.class), eq("u"), eq("o"));
+        verifyNoMoreInteractions(db);
     }
 }

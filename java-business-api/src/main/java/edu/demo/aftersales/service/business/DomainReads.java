@@ -1,5 +1,6 @@
 package edu.demo.aftersales.service.business;
 
+import edu.demo.aftersales.service.BusinessNumber;
 import java.util.List;
 import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -26,11 +27,11 @@ public class DomainReads {
 
     @Transactional(readOnly=true)
     public Map<String,Object> query(String name, String owner, String order, String thread, String cursor) {
-        return query(name, owner, order, thread, cursor, null);
+        return query(name, owner, order, thread, cursor, null, null);
     }
 
     @Transactional(readOnly=true)
-    public Map<String,Object> query(String name, String owner, String order, String thread, String cursor, String scope) {
+    public Map<String,Object> query(String name, String owner, String order, String thread, String cursor, String scope, String ref) {
         if (thread == null || thread.isBlank() || !Boolean.TRUE.equals(jdbc.queryForObject(
                 "select exists(select 1 from order_main where customer_id=? and order_id=? and shop_id is not null)",
                 Boolean.class, owner, order))) {
@@ -45,6 +46,24 @@ public class DomainReads {
             case "query_order_followup" -> {
                 if (scope != null && !List.of("tickets", "refunds").contains(scope)) {
                     yield Map.of("ok", false, "message", "请核对查询范围");
+                }
+                // 编号精确查询不能受最近十条窗口影响，仍同时校验归属和类别。
+                if (ref != null) {
+                    if ("tickets".equals(scope) && BusinessNumber.matches(ref, "TK")) {
+                        var rows = jdbc.queryForList("""
+                            select ticket_id as ref,status,case when issue_type='投诉' then 'complaint' else 'assistance' end as category
+                            from ticket_main where customer_id=? and order_id=? and ticket_id=?
+                            """, owner, order, ref);
+                        yield Map.of("ok", true, "tickets", rows, "refunds", List.of());
+                    }
+                    if ("refunds".equals(scope) && BusinessNumber.matches(ref, "RF")) {
+                        var rows = jdbc.queryForList("""
+                            select refund_id as ref,coalesce(review_status,application_status) as status
+                            from refund_application where customer_id=? and order_id=? and refund_id=?
+                            """, owner, order, ref);
+                        yield Map.of("ok", true, "tickets", List.of(), "refunds", rows);
+                    }
+                    yield Map.of("ok", false, "message", "请核对售后编号");
                 }
                 var refunds = "tickets".equals(scope) ? List.of() : jdbc.queryForList("""
                     select refund_id as ref,coalesce(review_status,application_status) as status

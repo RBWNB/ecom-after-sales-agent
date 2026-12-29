@@ -12,6 +12,7 @@ class AgentState(TypedDict, total=False):
     knowledge_handled: bool
     knowledge_entities: dict[str, Any]
     read_page: dict[str, str]
+    followup_choices: dict[str, Any]  # 仅供紧接着的只读选择，不能授权建单。
     ticket_read_scope: list[str]  # 仅供下一轮普通建单的事项澄清，不是授权。
     graph_version: int
     semantic_version: int

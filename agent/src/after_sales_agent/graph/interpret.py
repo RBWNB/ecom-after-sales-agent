@@ -53,7 +53,7 @@ def build_interpret_node(adapter, store, call_java=None):
                         and state.get("service_chat_enabled", service_chat_enabled()))
         events = []
         updates = dict(chat_kind="none", chat_scope="", chat_reply="", goal_outcomes=[], semantic_grants={},
-                       ticket_read_scope=[], read_page={}, events=events, pending_question=None,
+                       ticket_read_scope=[], followup_choices={}, read_page={}, events=events, pending_question=None,
                        final_answer="", intent_flags={}, turn_intent={},
                        required_business_tools=[], business_check_required=False, business_check_status="not_required",
                        business_facts={}, task_plan={}, user_requested_human=False, tool_call_queue=[],
