@@ -202,6 +202,8 @@ flowchart TD
 
 ### 同订单跨会话跟进
 
+[独立 MySQL 与 Computer Use 实测](../outputs/毕业设计-设计讨论与技术选型记录.md#同订单记忆独立库实测)覆盖重启、同订单新会话、进度复查和隔离。第三个会话未跨过中间会话找回首轮故障，带商品名的追问也有漏召回。
+
 C167 登录店铺顾客普通进入仍复用本单最近会话。空闲时点「新对话」通过 Java 的 `POST /api/agent/sessions?fresh=true` 创建同订单新会话。Java 从登录身份和订单头核验归属。历史下拉可返回原会话。新会话不继承审批、工单选择或排队授权。
 
 - 第五版 [interpret](../agent/src/after_sales_agent/graph/interpret.py) 在模型规划前对当前完整原话做[回访匹配](../agent/src/after_sales_agent/graph/followup.py)。例如「上次那件事怎么样了」「之前的退款呢」。有待答、待审批、结果未知或混合写入诉求时不走此分支。其他表达保留原流程。
