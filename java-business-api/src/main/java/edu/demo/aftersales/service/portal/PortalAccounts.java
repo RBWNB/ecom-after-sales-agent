@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import cn.dev33.satoken.stp.StpUtil;
 import edu.demo.aftersales.entity.PortalAccount;
@@ -117,6 +118,46 @@ public class PortalAccounts {
                 LOG.warn("退出事件未入库: {}", failure.getClass().getSimpleName());
             }
         }
+    }
+
+    // 同一登录代次允许多个标签页。连接关闭时只撤回自己的在线标记。
+    private final java.util.Set<AtomicReference<String>> connections = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    public void connected(AtomicReference<String> socket) {
+        connections.add(socket);
+    }
+
+    public void disconnected(AtomicReference<String> socket) {
+        connections.remove(socket);
+    }
+
+    public Map<String, Object> activity(String id) {
+        var rows = jdbc.query("SELECT " + COLUMNS + " FROM user_account WHERE account_id=? AND role IN ('AGENT','CUSTOMER')",
+                (rs, n) -> account(rs), id);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        var target = rows.getFirst();
+        if (CUSTOMER.equals(target.role())) {
+            return jdbc.queryForMap("""
+                SELECT (SELECT COUNT(*) FROM ticket_main WHERE customer_id=?) +
+                       (SELECT COUNT(*) FROM refund_application WHERE customer_id=?) AS cases
+                """, target.customerId(), target.customerId());
+        }
+        // 工单为店铺共享。退款沿用审核队列的未完结口径，排除其他坐席已领取的申请。
+        var data = jdbc.queryForMap("""
+            SELECT a.shop_id,
+              (SELECT COUNT(*) FROM handoff_session h WHERE h.operator_id=a.account_id
+                AND h.status='ACTIVE' AND (?=false OR h.shop_id=a.shop_id)) AS serving,
+              (SELECT COUNT(*) FROM ticket_main t LEFT JOIN order_main o ON o.order_id=t.order_id
+                WHERE t.status IN ('PENDING','PROCESSING') AND (?=false OR o.shop_id=a.shop_id)) AS tickets,
+              (SELECT COUNT(*) FROM refund_application r JOIN order_main o ON o.order_id=r.order_id
+                JOIN refund_revision v ON v.refund_id=r.refund_id AND v.revision=r.revision
+                WHERE (r.reviewer_id IS NULL OR r.reviewer_id=a.account_id)
+                AND r.review_status IN ('PENDING_REVIEW','NEEDS_INFO')
+                AND (?=false OR o.shop_id=a.shop_id)) AS refunds
+            FROM user_account a WHERE a.account_id=?
+            """, customerOrdersEnabled, customerOrdersEnabled, customerOrdersEnabled, id);
+        data.put("online", target.enabled() && connections.stream().anyMatch(socket -> target.loginId().equals(socket.get())));
+        return data;
     }
 
     public List<PortalAccount> list(int offset, int limit) {

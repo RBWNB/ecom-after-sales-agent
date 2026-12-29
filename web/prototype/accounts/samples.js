@@ -14,6 +14,10 @@ const sessions=['台灯调光失灵，如何换货？','保温杯配送进度'].
 }))
 export async function sampleRequest(url,{body,method}={}) {
   const {pathname,searchParams}=new URL(url,location.origin)
+  if(pathname.endsWith('/activity')) {
+    const {cases,shop_id,online,serving,tickets,refunds}=rows.find(r=>r.id===pathname.split('/')[4])
+    return {cases,shop_id,online,serving,tickets,refunds}
+  }
   if(pathname.endsWith('/shops')) return shops
   if(pathname.endsWith('/unbound')) return [{customer_id:'D012',display_name:'李晴'}]
   if(method==='POST') {

@@ -17,7 +17,32 @@ async function directory(request,signal) {
   }
 }
 
-function Sheet({kind,row,close,save,busy,error,...props}) {
+function Sheet({kind,row:account,close,save,busy,error,...props}) {
+  const [metrics,update] = useState(null)
+  const [unavailable,mark] = useState(false)
+  const row = {...account,...metrics}
+  useEffect(()=>{
+    if(kind!=='shop' && kind!=='history') return
+    const controller = new AbortController()
+    const {signal} = controller
+    let timer
+    async function read() {
+      try {
+        const result = await props.request(base+'/'+encodeURIComponent(account.id)+'/activity',{signal})
+        if(signal.aborted) return
+        update(result)
+        mark(false)
+      } catch {
+        if(signal.aborted) return
+        update(null)
+        mark(true)
+      }
+      timer=setTimeout(read,5000)
+    }
+    read()
+    return ()=>{controller.abort(); clearTimeout(timer)}
+  },[kind,account?.id,props.request])
+  const changed = kind==='shop' && row.shop_id!==account.shop_id
   const ref = useRef(null)
   const title = {create:'新建账号',history:'会话记录',shop:row?.shop_id?'调整店铺':'分配店铺',status:row?.enabled?'停用账号':'启用账号'}[kind]
   useLayoutEffect(()=>{
@@ -28,6 +53,8 @@ function Sheet({kind,row,close,save,busy,error,...props}) {
   return <dialog className={'account-sheet ac-'+kind} ref={ref} aria-labelledby="ac-title"
     onCancel={e=>{e.preventDefault(); if(!busy) close()}}>
     <header className="ac-head"><h2 id="ac-title">{title}</h2><button className="ac-x" aria-label="关闭" disabled={busy} onClick={close}><Icon name="close"/></button></header>
+    {unavailable && <div role="alert">暂时无法读取统计，正在重试…</div>}
+    {changed && <div role="alert">店铺归属已变化，请刷新页面后再调整。</div>}
     {kind==='history'? <History row={row} request={props.request}/> :
       <form onSubmit={e=>{e.preventDefault();save(Object.fromEntries(new FormData(e.currentTarget)))}}>
         <div className="ac-body">
@@ -36,7 +63,7 @@ function Sheet({kind,row,close,save,busy,error,...props}) {
         </div>
         {error && <div role="alert">{error}</div>}
         <footer><button type="button" disabled={busy} onClick={close}>取消</button>
-          <button className="ac-main" disabled={busy || (kind==='shop' && (!props.shop || props.shop===row.shop_id))}>
+          <button className="ac-main" disabled={busy || changed || (kind==='shop' && (!props.shop || props.shop===row.shop_id))}>
             {busy?'正在保存…':kind==='shop'?'保存分配':kind==='create'?'创建账号':row.enabled?'确认停用':'确认启用'}</button></footer>
       </form>}
   </dialog>

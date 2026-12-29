@@ -37,6 +37,8 @@ async function check() {
     await page.keyboard.press('Escape')
     await button('调整店铺',row('林舟')).click()
     assert(await button('保存分配').isDisabled())
+    await dialog.getByText(/当前店铺.*在线$/).waitFor()
+    assert.deepEqual(await dialog.locator('.ac-profile > div:last-child strong').allTextContents(),['1','2','0'])
     await button('木川家居',dialog).click()
     await shot('shop')
     await button('保存分配').click()
@@ -85,6 +87,8 @@ async function check() {
       const {pathname,searchParams}=new URL(req.url())
       if(pathname==='/api/auth/mode') return route.fulfill({json:{mode:'sa-token'}})
       if(pathname==='/api/auth/me') return route.fulfill({json:{role:'ADMIN',display_name:'系统管理员',shop_mode:true}})
+      if(pathname==='/api/admin/accounts/20/activity') return route.fulfill({json:{cases:0}})
+      if(pathname.endsWith('/sessions')) return route.fulfill({json:{items:[]}})
       if(pathname==='/api/admin/accounts') {
         if(req.method()==='POST'){
           const {username,role,customer_id,shop_id,password}=req.postDataJSON()
@@ -101,6 +105,9 @@ async function check() {
     await portal.goto('http://127.0.0.1:5173/')
     await portal.getByLabel('搜索名称或账号').fill('buyer-20')
     await portal.getByText('顾客20').waitFor()
+    await button('查看对话',portal).click()
+    await portal.getByText(/累计售后 0 件/).waitFor()
+    await portal.keyboard.press('Escape')
     await button('新建账号',portal).click()
     await portal.getByLabel('账号',{exact:true}).fill('lin-02')
     await portal.getByLabel('显示名称').fill('林二')

@@ -91,9 +91,11 @@ public class HandoffSocket implements WebSocketHandler {
         var wake = Flux.merge(store.changes().filter(change -> id == null || id.equals(change)),
                                Flux.interval(Duration.ZERO, Duration.ofSeconds(3)).map(tick -> "tick"))
                            .onBackpressureLatest();
+        var connection = new java.util.concurrent.atomic.AtomicReference<String>();
         var updates = wake.concatMap(signal
                 -> Mono.fromCallable(() -> {
                            PortalAccount current = actor(token);
+                           if (PortalAccounts.AGENT.equals(current.role())) connection.set(current.loginId());
                            if (id == null)
                                return Map.<String, Object>of("queue", store.queue(current));
                            var page = store.page(current, id, cursor.get());
@@ -133,6 +135,9 @@ public class HandoffSocket implements WebSocketHandler {
                 throw new IllegalStateException(error);
             }
         }));
-        return Mono.firstWithSignal(send, receive).onErrorResume(error -> session.close(CloseStatus.POLICY_VIOLATION));
+        return Mono.firstWithSignal(send, receive)
+                .doOnSubscribe(subscription -> accounts.connected(connection))
+                .doFinally(signal -> accounts.disconnected(connection))
+                .onErrorResume(error -> session.close(CloseStatus.POLICY_VIOLATION));
     }
 }

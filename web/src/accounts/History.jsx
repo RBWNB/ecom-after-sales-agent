@@ -83,7 +83,7 @@ export function History({row,request}) {
   const results=sessions.filter(s=>[s.title,s.order_id,s.thread_id].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const active=results.includes(selected)?selected:results[0]
   return <div className="ac-body">
-    <div className="ac-summary"><Person row={row}/><small>{more?'已加载 ':''}{sessions.length} 个会话 · {new Set(sessions.map(s=>s.order_id).filter(Boolean)).size} 笔关联订单 · 售后 {row.cases??'—'}</small></div>
+    <div className="ac-summary"><Person row={row}/><small>{more?'已加载 ':''}{sessions.length} 个会话 · {new Set(sessions.map(s=>s.order_id).filter(Boolean)).size} 笔关联订单 · 累计售后 {row.cases??'—'} 件</small></div>
     {error && <p role="alert">{error}</p>}
     {sessions.length>0?<div className="ac-columns"><aside>
       <input aria-label="搜索会话或订单" placeholder="搜索会话或订单" value={query} onChange={e=>find(e.target.value)}/>

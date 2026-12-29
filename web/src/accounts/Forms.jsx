@@ -45,8 +45,8 @@ export function Create({shopMode,shops,profiles,rows,busy}) {
 
 export function Assignment({row,shops,shop,setShop,busy}) {
   return <><div className="ac-profile"><Person row={row}/>
-    <p>当前店铺 · {shops.find(s=>s.value===row.shop_id)?.label || '未分配'}　{row.online==null?'在线状态未提供':row.online?'在线':'离线'}</p>
-    <div className="tw:grid tw:grid-cols-3">{[['接待中',row.serving],['待处理工单',row.tickets],['待审核退款',row.refunds]].map(([name,n])=>
+    <p>当前店铺 · {shops.find(s=>s.value===row.shop_id)?.label || '未分配'}　{row.online==null?'在线状态 —':row.online?'在线':'离线'}</p>
+    <div className="tw:grid tw:grid-cols-3">{[['接待中',row.serving],['本店待处理工单',row.tickets],['待审退款（含补证）',row.refunds]].map(([name,n])=>
       <div key={name}><strong>{n??'—'}</strong><small>{name}</small></div>)}</div></div>
     <h3>负责店铺</h3>
     <div className="tw:grid tw:gap-2">{shops.map(s=><button className="ac-store" disabled={busy} key={s.value} type="button"

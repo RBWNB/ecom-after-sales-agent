@@ -129,6 +129,11 @@ public class PortalController {
         }).subscribeOn(scheduler);
     }
 
+    @GetMapping("/api/admin/accounts/{id}/activity")
+    public Mono<Map<String, Object>> activity(@PathVariable String id) {
+        return Mono.fromCallable(() -> accounts.activity(id)).subscribeOn(scheduler);
+    }
+
     @GetMapping("/api/admin/shops")
     public Mono<List<Map<String,Object>>> shops() {
         return Mono.fromCallable(accounts::shops).subscribeOn(scheduler);
