@@ -284,12 +284,26 @@ export function useConversations({
     let failure
     if (optimisticText) messages.value.push({ id: `pending-${crypto.randomUUID()}`, role: 'user', text: optimisticText, citations: [], transient: true })
     try {
+      const started = performance.now()
+      let firstResult = false
       const response = await fetchImpl(path, {
         method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...payload, thread_id: token.threadId }),
       })
       await consumeSse(response, event => {
-        if (event.type === 'done') finished = true
+        // 只保留最近一轮的浏览器计时，首个业务回执或已核验答复不包括进度帧。
+        const done = event.type === 'done'
+        if (done || (!firstResult && ['assistant_message', 'tool_result', 'approval_required',
+          'knowledge_answer', 'clarification_required'].includes(event.type))) {
+          const name = done ? 'shop:done' : 'shop:first-result'
+          const end = performance.now()
+          try {
+            performance.clearMeasures(name)
+            performance.measure(name, { start: started, end, detail: { turn_id: event.turn_id, run_id: event.run_id } })
+          } catch { /* 旧浏览器不支持 User Timing L3 时仍需消费回执。 */ }
+          firstResult = true
+        }
+        if (done) finished = true
         receiveEvent(event, token)
       }, event => selection.accepts(token, event) && !disposed)
     } catch (error) {

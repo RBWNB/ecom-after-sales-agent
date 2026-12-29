@@ -2,7 +2,7 @@
 
 [功能概览](OVERVIEW.md) · [系统分层](#2-系统分层与数据流) · [Agent 流程](#3-当前-agent-流程及目标差距) · [状态恢复](#4-状态记忆与标识) · [知识检索](#7-rag-与证据门控) · [源码导航](#agent-子包导航)
 
-默认工作流、存储边界及专项验证核对至 C173。下文以登录店铺为主，固定身份演示、历史验收和可选配置单独说明。用户确认的选择见[决策记录](DECISIONS.md)，环境参数见[运行手册](LOCAL_SETUP.md)与[Java 配置表](JAVA_CONFIGURATION.md)。
+默认工作流、存储边界及专项验证核对至 C174。下文以登录店铺为主，固定身份演示、历史验收和可选配置单独说明。用户确认的选择见[决策记录](DECISIONS.md)，环境参数见[运行手册](LOCAL_SETUP.md)与[Java 配置表](JAVA_CONFIGURATION.md)。
 
 ## 1. 技术栈及选择理由
 
@@ -388,6 +388,8 @@ flowchart LR
 
 [检索器](../agent/src/after_sales_agent/rag/documents/retrieval.py)合并两路候选后校验父子绑定与内容哈希，同一父段只计一次。默认证据预算 6000 Token，放不下的整段跳过。Java 负责 Redis 父段缓存及 MySQL 资格核验。离线测试向量需词法命中才能展示店铺文档。
 
+[C174 店铺单轮回答](SHOP_RAG_ANSWER_PLAN.md#6-c174-实施与验证)在开发目标开启回答时区分检索状态和证据状态。模型一次选择有据询问项、候选序号、连续引文和缺项。服务端校验后用原文与固定提示生成答复，按原订单复核。检索命中后仍可能没有可展示引用。混合业务走已有摘录与业务守卫，未改变个案判断。历史事件保存白名单计时、计数及稳定原因，不回写旧消息。
+
 店铺单轮检索与可选的[通用多跳知识图](../agent/src/after_sales_agent/rag/documents/graph.py)分开配置。K5 已有离线验收和受限真实小批，结论见[实施记录第 11 至 15 节](KNOWLEDGE_RAG_REPORT.md#11-c110c111-k5无付费验收与离线真实接线准备2026-12-0506)。[早期设计依据](KNOWLEDGE_RAG_PROPOSAL.md) · [导入与开关](LOCAL_SETUP.md#文档知识能力)
 
 **FAQ 检索与核验**
@@ -545,7 +547,7 @@ Java 在 `java-business-api/` 启动，Spring 的 `dev` 配置组启用 `busines
 
 Java 的 dev 配置组开启文档、索引与搜索。离线模式使用独立的 `knowledge_k2_verify_storefront_dev` 集合，解析与分块沿用现有实现。店铺聊天中的资料问题和订单文档查询接口共用单轮检索器。订单上下文覆盖目录读取、候选核验及返回前复核。离线测试向量不能独立产生来源，要求 BM25 词项命中。资料无依据时不生成政策结论。普通聊天的 failover、受控付费检索和多跳回答保持各自边界。开发库不自动导入资料，发布流程见 [运行手册](LOCAL_SETUP.md#文档知识能力)。
 
-真实开发模式通过本机 `runtime/dev/config/knowledge.properties` 同时选择 Java 与店铺 Agent 的 `store-live` 目标。新确认文档使用 text-embedding-v4、1024 维、独立的 shop_rag_live_v1 集合。文档与查询分别指定 document 与 query。语义与 BM25 候选交由 Java 校验后合并，生成适配器只收到问题与最多四个已核验段落，不提供业务工具。回答返回前逐条检查引文、来源编号和当前版本。检查能确认原文存在，不能代替语义正确性评测。
+真实开发模式通过本机 `runtime/dev/config/knowledge.properties` 同时选择 Java 与店铺 Agent 的 `store-live` 目标。新确认文档使用 text-embedding-v4、1024 维、独立的 shop_rag_live_v1 集合。文档与查询分别指定 document 与 query。语义与 BM25 候选交由 Java 校验后合并，生成适配器只收到问题、询问项与最多四个已核验段落，不提供业务工具。回答返回前逐条检查引文、来源编号和当前版本。检查能确认原文存在，不能代替语义正确性评测。
 
 开发 Embedding 账本与历史实验分开，按既有费率估算和预留，累计上限 5 元或 1000 次，未知用量停止后续派发。生成复用店铺聊天适配器与日志，费用不计入该 Embedding 上限。历史实验与多跳开关保持独立。切换配置不批量重建旧索引。
 

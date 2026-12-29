@@ -488,3 +488,20 @@ test('loss before first frame only accepts a new matching user record after the 
     assert.equal(await client.sendMessage('查物流'),isNew)
   }
 })
+
+test('browser measures first receipt and done separately without copying chat text', async t => {
+  const client = useConversations({ storage: storage(), fetchImpl: async url => {
+    if (url === '/api/agent/chat') return new Response(['agent_started', 'assistant_message', 'done']
+      .map(type => `data: ${JSON.stringify({ type, thread_id: 'a', turn_id: 't1', content: 'private' })}\n\n`).join(''))
+    if (url.startsWith('/api/agent/sessions?')) return json({ items: [] })
+    return json(snapshot('a'))
+  } })
+  t.after(() => client.dispose())
+  await client.selectSession('a')
+  await client.sendMessage('private')
+  const [first, done] = ['shop:first-result', 'shop:done'].map(name => performance.getEntriesByName(name).at(-1))
+  assert.equal(first.detail.turn_id, 't1')
+  assert.equal(first.startTime, done.startTime)
+  assert.ok(done.duration >= first.duration)
+  assert.ok(!JSON.stringify(first.detail).includes('private'))
+})

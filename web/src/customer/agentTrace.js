@@ -19,6 +19,7 @@ const labels = new Map(Object.entries({
 
 const evidenceLabels = new Map([
   ['supported','资料可支持答复'], ['partial','资料仅覆盖部分问题'], ['unsupported','未找到充分依据'],
+  ['budget_limited','资料超出核验范围'], ['clarification','需要确认查询对象'],
   ['verified_sources','已核验资料来源'], ['no_sources','没有可展示的资料来源'],
   ['verification_error','本次未能完成核验'], ['unavailable','暂时无法核验资料'],
 ])
@@ -50,7 +51,7 @@ function projectTurn(events, active, historical) {
         break
       case 'knowledge_evidence_result':
       case 'evidence_check_result':
-        add('核对资料依据', ['verification_error','unavailable'].includes(e.status) ? 'failed' : 'done',
+        add('核对资料依据', ['verification_error','unavailable','budget_limited'].includes(e.status) ? 'failed' : 'done',
           evidenceLabels.get(e.status))
         break
       case 'tool_start':

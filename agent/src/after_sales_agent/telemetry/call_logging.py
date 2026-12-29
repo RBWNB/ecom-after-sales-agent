@@ -25,6 +25,7 @@ from typing import Any, AsyncIterator, Iterator, Mapping
 import httpx
 
 from after_sales_agent.service_auth import java_client
+from after_sales_agent.telemetry.shop_timing import observe_adapter
 
 
 LOGGER = logging.getLogger(__name__)
@@ -150,6 +151,14 @@ class CallTimer:
             return
         if context.observe_call:
             context.observe_call()
+        input_tokens = _token_count(usage, "input_tokens")
+        if self.call_type.endswith("EMBEDDING") and input_tokens is None:
+            # text-embedding-v4 reports only total_tokens, which counts input text.
+            input_tokens = _token_count(usage, "prompt_tokens")
+            if input_tokens is None:
+                input_tokens = _token_count(usage, "total_tokens")
+        output_tokens = _token_count(usage, "output_tokens")
+        observe_adapter(self.call_type, input_tokens, output_tokens)
         sink = _active_sink
         if sink is None or not sink.enabled:
             return
@@ -159,12 +168,6 @@ class CallTimer:
         finished_at = _utc_now()
         if finished_at < self.started_at:
             finished_at = self.started_at
-        input_tokens = _token_count(usage, "input_tokens")
-        if self.call_type.endswith("EMBEDDING") and input_tokens is None:
-            # text-embedding-v4 reports only total_tokens, which counts input text.
-            input_tokens = _token_count(usage, "prompt_tokens")
-            if input_tokens is None:
-                input_tokens = _token_count(usage, "total_tokens")
         sink.publish(
             {
                 "call_id": context.call_id or str(uuid.uuid4()),
@@ -175,7 +178,7 @@ class CallTimer:
                 "model_name": self.model_name,
                 "call_type": self.call_type,
                 "input_tokens": input_tokens,
-                "output_tokens": _token_count(usage, "output_tokens"),
+                "output_tokens": output_tokens,
                 "duration_ms": max(
                     0, min(4_294_967_295, (time.perf_counter_ns() - self._started_ns) // 1_000_000)
                 ),

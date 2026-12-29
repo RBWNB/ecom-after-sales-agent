@@ -6,6 +6,7 @@ from uuid import uuid4
 from langchain_core.messages import AIMessage
 from pydantic import ValidationError
 
+from after_sales_agent.telemetry.shop_timing import current_metrics, measure
 from after_sales_agent.memory import build_model_context, safe_value
 from after_sales_agent.tools.execution import bounded, order_lookup_only, storefront_chat
 from after_sales_agent.tools.intent import IntentSchemaError, TurnIntent, compile_plan, intent_protocol
@@ -79,19 +80,24 @@ def build_interpret_node(adapter, store, call_java=None):
         if call_java and (scope := request_scope(state, text)):
             return finish(await recall(state, scope, call_java, store, updates))
 
+        metrics = {"planning_ms": 0}
+        scope = current_metrics.set(metrics)
         try:
-            intent = await understand(adapter, state["messages"], state.get("memory_summary"), prior,
-                                      state.get("semantic_version", 2), bool(state.get("order_id")),
-                                      service_chat=chat_enabled)
+            with measure("planning"):
+                intent = await understand(adapter, state["messages"], state.get("memory_summary"), prior,
+                                          state.get("semantic_version", 2), bool(state.get("order_id")),
+                                          service_chat=chat_enabled)
         except IntentSchemaError as error:
-            events.append(_event("plan_validated", reason_code=error.code, summary="目标未通过校验，未执行操作"))
+            events.append(_event("plan_validated", metrics=metrics, reason_code=error.code, summary="目标未通过校验，未执行操作"))
             return finish("暂时不能确定你的最终要求，请只说现在想办理的事项后重试。", keep_prior=True)
         except Exception:
-            events.append(_event("plan_validated", reason_code="plan_unavailable", summary="未执行新操作"))
+            events.append(_event("plan_validated", metrics=metrics, reason_code="plan_unavailable", summary="未执行新操作"))
             return finish("暂时无法可靠识别你的请求，请稍后重试或使用页面上的快捷入口。", keep_prior=True)
+        finally:
+            current_metrics.reset(scope)
         # 证据只参与本次授权校验，检查点已保存原话，无需再复制摘录。
         updates["turn_intent"] = intent.model_dump(exclude={"goals": {"__all__": {"evidence"}}})
-        events.append(_event("plan_proposed", plan={"goals": [
+        events.append(_event("plan_proposed", metrics=metrics, plan={"goals": [
             {"kind": g.kind, "act": g.act, "condition": g.condition} for g in intent.goals]},
             summary="已解析本轮语义目标"))
         # 在普通查询与回访分流前核对本轮原话，不能依赖模型是否填了 followup。

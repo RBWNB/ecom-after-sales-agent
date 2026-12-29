@@ -9,6 +9,8 @@ from typing import Any
 from langchain_core.messages import AIMessage
 
 from after_sales_agent.rag.documents.retrieval import resolve_entities
+from after_sales_agent.rag.documents.shop_evidence import ERROR
+from after_sales_agent.telemetry.shop_timing import current_metrics, measure
 from after_sales_agent.telemetry.call_logging import call_context
 from after_sales_agent.tools.business_routing import (
     resolve_business_plan,
@@ -36,8 +38,13 @@ def build_document_node(adapter, knowledge_retriever, shop_documents):
         events=[]
         live_docs = (library is shop_documents and shop_documents is not None
                      and getattr(getattr(library, "target", None), "development", False) is True)
+        metrics = dict(generation_attempted=False, sent_count=0, truncated=False)
+        search_status = None
+
         async def retrieve():
-            catalog=await library.authority.catalog()
+            nonlocal search_status
+            with measure("catalog"):
+                catalog = await library.authority.catalog()
             # 澄清后只用本轮回复重新确定商品，保留原问题用于检索。
             entity_query = query
             if 'shop_products' in catalog and (state.get("prior_question") or {}).get("kind") == "knowledge_entity":
@@ -57,37 +64,61 @@ def build_document_node(adapter, knowledge_retriever, shop_documents):
                 from after_sales_agent.rag.shop_rag import development_answer
                 with call_context(node_name="shop_document_search"):
                     result = await library.search(query, catalog, entities, include_context=True)
-                if not intended and not result["sources"]:
+                metrics.update(candidate_count=result.get("candidate_count", len(result["sources"])),
+                               context_tokens=result.get("tokens", 0), truncated=result["omitted"])
+                search_status = ("sources_found" if result["sources"] else
+                                 "budget_limited" if result["omitted"] else "no_sources")
+                if not intended and search_status == "no_sources":
                     return None, entities
                 if not mixed and result["sources"] and catalog.get("capabilities", {}).get("answer"):
                     generated = await development_answer(adapter, library, query, result, entities)
-                    if generated:
-                        result["answer"], result["sources"] = generated
-                    elif not intended:
+                    if not intended and generated["status"] == "unsupported":
                         return None, entities
-                    else:
-                        result["sources"] = []
+                    return generated, entities
+                if result["omitted"]:
+                    return dict(status="budget_limited", reason_code="context_truncated",
+                                sources=[], answer=ERROR), entities
             else:
                 result=await library.search(query,catalog,entities)
             result['status']='budget_limited' if result['omitted'] else 'verified_sources' if result['sources'] else 'no_sources'
             return result,entities
+        scope = current_metrics.set(metrics if live_docs else None)
         try:
             result,entities=await asyncio.wait_for(retrieve(),timeout=min(60,remaining_seconds()))
             if result is None: return base
-        except Exception:
+        except Exception as error:
             # Preserve independent business execution even if knowledge authority/retrieval fails.
             terms=os.getenv('KNOWLEDGE_INTENT_TERMS','资料,说明,材料,规格,参数,政策,保养,材质,成分,洗护,尺寸').split(',')
             if not unified and not events and not any(term and term in query for term in terms): return base
             if not events: events.append(_event('knowledge_search_started',schema=1,round=1,subquery_count=1))
-            result={'status':'unavailable','sources':[],'tokens':0};entities={'products':[],'materials':[],'question':''}
-        status=result['status'];sources=result['sources'];question=entities.get('question','')
-        message=(question if status=='clarification' else '以下是本轮核验到的资料摘录，请查看来源卡。' if sources
-                 else '本轮检索暂未完成来源核验。' if status=='unavailable' else '本轮未取得可展示的资料来源，请补充商品编号或问题细节。')
-        if result.get("answer"):
-            message = result["answer"]
-        events.extend([_event('knowledge_search_result',schema=1,round=1,status=status,source_refs=sources,summary='单轮检索完成'),
-            _event('knowledge_evidence_result',schema=1,status=status,missing_aspects=['source_context_budget'] if result.get('omitted') else [],summary='已生成回答并复核原文引用' if result.get('answer') else '仅核验资料来源，尚未生成知识结论'),
-            _event('assistant_message',content=message,citations=sources)])
+            reason = ("timeout" if isinstance(error, TimeoutError) else
+                      "source_invalidated" if str(error) == "KNOWLEDGE_FINAL_VALIDATION_FAILED" else
+                      "final_validation_failed" if search_status else "retrieval_failed")
+            result = dict(status="verification_error" if search_status else "unavailable",
+                          reason_code=reason, sources=[], answer=ERROR)
+            entities = {"products": [], "materials": [], "question": ""}
+        finally:
+            current_metrics.reset(scope)
+
+        status, sources, question = result["status"], result["sources"], entities.get("question", "")
+        message = result.get("answer") or question or (
+            "以下是本轮核验到的资料摘录，请查看来源卡。" if sources else
+            "我在本次检索范围内暂时没查到能回答这个问题的资料。" if live_docs else
+            "本轮未取得可展示的资料来源，请补充商品编号或问题细节。")
+        summary = {
+            "supported": "已逐项复核原文引用", "partial": "资料仅覆盖部分问题",
+            "unsupported": "未找到充分依据", "verification_error": "本次未能完成核验",
+            "unavailable": "资料检索未完成", "budget_limited": "资料超出核验范围",
+            "clarification": "需要确认查询对象", "no_sources": "没有可展示的资料来源",
+        }.get(status, "仅核验资料来源，尚未生成知识结论")
+        diagnostic = dict(metrics=metrics, reason_code=result.get("reason_code", status)) if live_docs else {}
+        events.extend([
+            _event("knowledge_search_result", schema=1, round=1, status=search_status or status,
+                   source_refs=sources, summary="单轮检索完成" if status != "unavailable" else summary),
+            _event("knowledge_evidence_result", schema=1, status=status, summary=summary,
+                   missing_aspects=result.get("missing_aspects", ["source_context_budget"]
+                                              if status == "budget_limited" else []), **diagnostic),
+            _event("assistant_message", content=message, citations=sources)])
         updates={**base,'knowledge_handled':not mixed,'knowledge_entities':{'products':entities['products'],'materials':entities['materials']},'events':events}
         # Public citations never enter business model context, including mixed messages.
         if unified and mixed:

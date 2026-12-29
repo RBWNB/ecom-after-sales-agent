@@ -105,3 +105,15 @@ test('same call with different delivery IDs counts once without combining differ
   attachTraces(rows,merged)
   assert.deepEqual(rows.map(r=>r.trace.steps.filter(s=>s.tool).length),[1,1])
 })
+
+test('shop evidence can fail independently after a successful search on replay', () => {
+  for (const [status, detail] of [['partial', '资料仅覆盖部分问题'], ['unsupported', '未找到充分依据'],
+    ['verification_error', '本次未能完成核验'], ['budget_limited', '资料超出核验范围']]) {
+    const rows = [{ who: 'assistant', turnId: 'a' }]
+    attachTraces(rows, frames('a', {type: 'knowledge_search_result', status: 'sources_found'},
+      {type: 'knowledge_evidence_result', status}, {type: 'assistant_message'}, done))
+    const { steps } = rows[0].trace
+    assert.equal(steps.find(s => s.label === '检索店铺资料').state, 'done')
+    assert.equal(steps.find(s => s.label === '核对资料依据').detail, detail)
+  }
+})

@@ -778,7 +778,9 @@ def main():
                 from verify_new_shop import verify_new_shop
                 assert httpx.get(agent + "/health", trust_env=False).json()["model_provider"] == "mock"
                 assert check_target(run) == (container, database, port)
-                verify_new_shop(run, node, base, web, sql, client, login, admin, admin_password, lin, zhou, passwords)
+                verify_new_shop(run, node, base, web, sql, client, login, admin, admin_password, lin, zhou, passwords,
+                                {**base, **guard, "JAVA_BUSINESS_API": api, "AGENT_MODEL_PROVIDER": "mock",
+                                 "PYTHONPATH": str(ROOT / "agent/src"), "ANONYMIZED_TELEMETRY": "False"})
                 return
             assert [r["order_id"] for r in zhou.get("/api/customer/orders").raise_for_status().json()] == ["MC12010999"]
             orders = lin.get("/api/customer/orders").raise_for_status().json()

@@ -277,14 +277,17 @@ class KnowledgeRetriever:
                 if (r.get('source_type','document'),r.get('chunk_id',r.get('faq_id'))) in checked]
 
     async def search(self,query,catalog,entities,*,include_context=False,evidence_allowance=None):
+        from after_sales_agent.telemetry.shop_timing import counts, measure
         async with self.capacity:
             if any(s['index_fingerprint']!=self.fingerprint for s in catalog['items']): raise ValueError('KNOWLEDGE_TARGET_MISMATCH')
             query=expanded_query(query,catalog)
             async def vector_lane():
                 if shop_order.get():
                     if self.target is not None and catalog['items']:
-                        vector = await asyncio.to_thread(self.target.vector, query, 'query')
-                        rows = await asyncio.to_thread(self.vectors, query, catalog, vector)
+                        with measure("embedding"):
+                            vector = await asyncio.to_thread(self.target.vector, query, 'query')
+                        with measure("vector"):
+                            rows = await asyncio.to_thread(self.vectors, query, catalog, vector)
                         return [{k:v for k,v in row.items() if k != 'score'} for row in rows if row['score'] > 0.50]
                     return await asyncio.to_thread(self.vectors,query,catalog)
                 docs,faqs=await asyncio.gather(asyncio.to_thread(self.vectors,query,catalog),self.faq.search(query,top_k=3))
@@ -295,25 +298,36 @@ class KnowledgeRetriever:
                         if rank<len(lane): combined.append(lane[rank])
                 return combined[:10]
             async def lexical_lane():
-                return await asyncio.to_thread(self.lexical,query,catalog,[] if shop_order.get() else await self.faq_sources())
-            lanes=await asyncio.gather(vector_lane(),lexical_lane())
+                with measure("lexical"):
+                    return await asyncio.to_thread(self.lexical,query,catalog,[] if shop_order.get() else await self.faq_sources())
+            with measure("parallel_search"):
+                lanes=await asyncio.gather(vector_lane(),lexical_lane())
             # Hash-based test vectors carry no semantic signal. Require a lexical hit
             # before a storefront document can be shown to a buyer.
             if shop_order.get() and self.target is None:
                 matched = {(r['version_id'], r['chunk_id']) for r in lanes[1]}
                 lanes[0] = [r for r in lanes[0] if (r['version_id'], r['chunk_id']) in matched]
-            admitted=await asyncio.gather(*(self.admit(lane,entities) for lane in lanes))
+            with measure("admission"):
+                admitted=await asyncio.gather(*(self.admit(lane,entities) for lane in lanes))
             fused=rrf(admitted)
+            counts(vector_count=len(lanes[0]), lexical_count=len(lanes[1]), fused_count=len(fused))
             if evidence_allowance is not None: fused=evidence_allowance.admit(fused)
             # Fetch parents only for children admitted by Java. Fixed refs prohibit version switching mid-round.
             doc_refs=[{key:r[key] for key in REFERENCE_FIELDS} for r in fused if r['source_type']=='document']
-            expanded={r['chunk_id']:r for r in await self.authority.validate(doc_refs,entities,True)} if doc_refs else {}
+            with measure("parents"):
+                expanded={r['chunk_id']:r for r in await self.authority.validate(doc_refs,entities,True)} if doc_refs else {}
             used=0;seen=set();selected=[];omitted=False
             for row in fused:
                 if row['source_type']=='faq': target=row;key=('faq',row['chunk_id'])
                 else:
                     current=expanded.get(row['chunk_id'])
-                    if current is None: continue
+                    if current is None:
+                        if include_context and shop_order.get():
+                            raise ValueError("KNOWLEDGE_FINAL_VALIDATION_FAILED")
+                        continue
+                    if current.get("parent_omitted") and include_context and shop_order.get():
+                        omitted = True
+                        continue
                     target=current.get('parent',current);key=('document',target['chunk_id'])
                     if 'parent' in current and target['chunk_id']!=row['parent_id']: raise ValueError('KNOWLEDGE_PARENT_BINDING_MISMATCH')
                     if target.get('hash')!=hashlib.sha256(target['text'].encode()).hexdigest(): raise ValueError('KNOWLEDGE_PARENT_HASH_MISMATCH')
@@ -337,14 +351,20 @@ class KnowledgeRetriever:
                     **({'context':{'text':target['text'],'hash':target.get('hash',row['hash']),
                         'metadata':({'title':row['faq'].title,'questions':row['faq'].questions,'tags':row['faq'].tags} if row['source_type']=='faq' else row.get('source_metadata',{})),'locator':target.get('locator',{}),
                         'start':start}} if include_context else {})})
-            if not await self.revalidate(selected,entities): raise ValueError('KNOWLEDGE_FINAL_VALIDATION_FAILED')
+            with measure("search_validation"):
+                if not await self.revalidate(selected,entities): raise ValueError('KNOWLEDGE_FINAL_VALIDATION_FAILED')
             return {'sources':[s['card'] for s in selected],'tokens':used,'omitted':omitted,'candidate_count':len(fused),
                     **({'contexts':selected} if include_context else {})}
 
     async def revalidate(self,selected,entities):
         docs=[s for s in selected if s['card']['source_type']=='document'];faqs=[s for s in selected if s['card']['source_type']=='faq']
         if docs:
-            refs=[{k:s['reference'][k] for k in REFERENCE_FIELDS} for s in docs]
+            # 多项结论可能引用同一子块。Java 要求请求内标识唯一，返回后仍逐条检查原文。
+            refs = []
+            for item in docs:
+                ref = {k: item["reference"][k] for k in REFERENCE_FIELDS}
+                if ref not in refs:
+                    refs.append(ref)
             checked={r['chunk_id']:r for r in await self.authority.validate(refs,entities,True)}
             for item in docs:
                 source=checked.get(item['reference']['chunk_id'])

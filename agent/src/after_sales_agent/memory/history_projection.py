@@ -9,6 +9,21 @@ from after_sales_agent.telemetry.run_metadata import INPUT_LABELS, FALLBACKS, sa
 from after_sales_agent.memory.state_contracts import canonical_json
 
 
+# 写入 SQLite 前只投影已知诊断键，禁止保存外部模型响应、任意错误或提示词。
+_SHOP_METRICS = {
+    "catalog_ms", "vector_ms", "lexical_ms", "parallel_search_ms", "admission_ms",
+    "parents_ms", "search_validation_ms", "final_validation_ms", "vector_count", "lexical_count",
+    "fused_count", "candidate_count", "context_tokens", "sent_count",
+} | {f"{stage}_{field}" for stage in ("planning", "embedding", "generation")
+     for field in ("ms", "calls", "retries", "input_tokens", "output_tokens")}
+_SHOP_REASONS = {
+    "legacy_empty", "invalid_schema", "invalid_combination", "invalid_claim", "invalid_index",
+    "invalid_quote", "conflicting_aspect", "unbound_claim", "incomplete_aspects",
+    "insufficient_evidence", "verified", "empty_context", "generation_timeout", "generation_failed",
+    "incomplete_generation", "invalid_content", "invalid_json", "context_truncated", "source_invalidated",
+    "timeout", "final_validation_failed", "retrieval_failed", "no_sources", "clarification", "verified_sources",
+}
+
 _DRAFT_KEYS = frozenset({"order_id", "item", "amount", "amount_read_only", "reason", "notes", "rule",
                         "expires_at", "preview_expires_at", "expired"})
 _RESULT_KEYS = frozenset({
@@ -149,6 +164,14 @@ def project_public_event(event: Mapping[str, Any]) -> dict[str, Any] | None:
     if event_type not in _EVENT_KEYS:
         return None
     result = _pick(event, _ENVELOPE | _EVENT_KEYS[event_type])
+    metrics = event.get("metrics")
+    if event_type in {"plan_proposed", "plan_validated", "knowledge_evidence_result"} and isinstance(metrics, Mapping):
+        result["metrics"] = {k: v for k, v in metrics.items()
+                             if (k in _SHOP_METRICS and (v is None or type(v) is int and v >= 0))
+                             or (k in {"generation_attempted", "truncated"} and type(v) is bool)}
+        reason = event.get("reason_code")
+        if event_type == "knowledge_evidence_result" and isinstance(reason, str) and reason in _SHOP_REASONS:
+            result["reason_code"] = reason
     if event_type == "tool_result" and event.get("dispatched") is not False and "input_fields" in event:
         result["input_fields"] = safe_codes(event["input_fields"], INPUT_LABELS)
     if event_type == "done" and isinstance(event.get("fallback_codes"), list):

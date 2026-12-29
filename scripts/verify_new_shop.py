@@ -64,7 +64,7 @@ def check_sources(buyer, other, order, product, guide, control):
     assert not search(buyer, order, "天文望远镜轨道周期").raise_for_status().json()["sources"]
 
 
-def verify_new_shop(run, node, base, web, sql, client, login, admin, admin_password, buyer, other, passwords):
+def verify_new_shop(run, node, base, web, sql, client, login, admin, admin_password, buyer, other, passwords, evidence_env):
     """用三个独立角色端和两位对照用户，交叉验证页面、HTTP 回执和数据库。"""
     def record(stage, **data):
         with (run / "result.jsonl").open("a") as output:
@@ -165,6 +165,8 @@ def verify_new_shop(run, node, base, web, sql, client, login, admin, admin_passw
     shipping = f"{ORDERS}/{a}/shipping/"
     assert buyer.post(shipping + "receive").status_code == 409
     check_sources(buyer, other, a, product, guide, control)
+    subprocess.run([str(ROOT / "agent/.venv/bin/python"), str(ROOT / "scripts/verify_shop_evidence.py"),
+                    a, guide["version_id"]], cwd=run, env=evidence_env, timeout=60, check=True)
     # 观察同一商品的缺失属性是否仍召回整份短说明，召回不能证明保温时长。
     missing = search(buyer, a, "雾岭随行保温杯的保温时长是多少小时？").raise_for_status().json()["sources"]
     assert all(c["version_id"] == guide["version_id"] and c["quote"] in GUIDE for c in missing)
