@@ -13,6 +13,7 @@ PROGRESS = re.compile(
     r"(?:那(?:个|笔|件|张))?(退款申请|退款|工单|投诉|售后|事情|事儿?|问题|申请)"
     r"(?:现在)?(?:处理得?|办得?)?(?:怎么样了?|如何了?|进度(?:如何|怎么样)?|到哪(?:里|儿|一步)?了|有结果了吗|解决了吗|呢|好了吗)")
 REPEAT = re.compile(r"(?:我(?:的)?)?(?:耳机|手机|设备|这个|它)?(?:还是|依然|仍然)(?:不行|没解决|没好|没声音|用不了)(?:了)?(?:怎么办)?")
+DECLINE_READ = re.compile(r"(?:别|不要|不用|不必|无需|不想|不需要|不想再)(?:再|帮我|给我|去)?(?:查|看|找|翻|回顾|回忆)")
 SELECT = "本单有多项售后记录，请回复"
 LABELS = {"refunds": "模拟退款", "tickets": "工单"}
 STATUS = {
@@ -23,8 +24,8 @@ STATUS = {
 }
 
 
-def request_scope(state, text):
-    """仅完整匹配回访问句，保留原有待答、复合诉求和结果未知处理。"""
+def request_scope(state, text, intent=None):
+    """规则与语义共用同一回访边界，待答、审批和结果未知保留原路径。"""
     if (state.get("semantic_version") != 5 or state.get("graph_version") != 2
             or not storefront_chat.get() or order_lookup_only.get() or storefront_resume.get()
             or os.getenv("AFTER_SALES_AUTH_MODE") != "sa-token" or not state.get("order_id")
@@ -36,6 +37,8 @@ def request_scope(state, text):
     if not messages or not isinstance(messages[-1], HumanMessage) or messages[-1].content != text:
         return None
     query = re.sub(r"[，,。？！!?\s]", "", text)
+    if intent is not None:
+        return semantic_scope(intent, text, messages)
     if match := PROGRESS.fullmatch(query):
         subject = match[1]
         kinds = {"退款": "refunds", "退款申请": "refunds", "工单": "tickets", "投诉": "complaint"}
@@ -47,6 +50,29 @@ def request_scope(state, text):
             return ("refunds" if query == "退款" else "tickets", "")
         if re.fullmatch(r"[a-zA-Z0-9_:-]{2,80}", query):
             return ("all", query)
+    return None
+
+
+def semantic_scope(intent, text, messages):
+    """模型仅建议语义类型，按本轮完整证据限制到单个只读目标。"""
+    kind = getattr(intent, "followup", "none")
+    if kind == "none" or len(intent.goals) != 1 or getattr(intent, "chat_kind", "none") != "none":
+        return None
+    goal = intent.goals[0]
+    if (goal.source != "self" or goal.condition != "always" or goal.depends_on is not None
+            or goal.target not in ("current_order", "order_product", "visible_ticket")
+            or goal.evidence != text or goal.matter_relation == "new" or (goal.target_hint and goal.target_hint not in text)
+            or DECLINE_READ.search(text)
+            or re.search(r"不要|不用|不必|无需|不想|别的单|别的订单|另[一外]|其他订单|他人|别人|如果|假如|[“”「」]|他说|她说"
+                         r"|转人工|找客服|帮我投诉|我要投诉|申请退款|我要退款|帮我退|开工单|建单|取消|撤销|确认提交", text)):
+        return None
+    if kind == "episode" and goal.action == "GENERAL" and goal.target != "visible_ticket":
+        if sum(isinstance(m, HumanMessage) for m in messages) == 1:
+            return ("episode", "")
+    if kind == "progress":
+        scope = {"AFTER_HISTORY": "all", "REFUND_STATUS": "refunds", "TICKET_STATUS": "tickets"}.get(goal.action)
+        if scope and (goal.target != "visible_ticket" or scope == "tickets"):
+            return ("complaint" if scope == "tickets" and "投诉" in text else scope, "")
     return None
 
 
@@ -79,6 +105,6 @@ async def recall(state, scope, call_java, store, updates):
     if scope[0] == "episode":
         clue = await store.previous_issue(**payload) if store else None
         if clue:
-            return f"上次咨询中你提到{clue}。这次还是同一个问题吗？"
+            return f"之前咨询中你提到{clue}。这次还是同一个问题吗？"
         return "这次具体遇到了什么问题？请说说目前的现象和已经尝试过的办法。"
     return progress_answer(result, *scope)

@@ -9,7 +9,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from after_sales_agent.graph import build_graph
 from after_sales_agent.graph.followup import request_scope
-from after_sales_agent.memory.episodes import extract_issue
+from after_sales_agent.memory.episodes import extract_issue, recall_issue
 from after_sales_agent.memory.session_store import SessionStore
 from after_sales_agent.models import MockModelAdapter
 from after_sales_agent.tools.execution import storefront_chat
@@ -90,3 +90,92 @@ class OrderFollowupTest(unittest.IsolatedAsyncioTestCase):
         for extra in (dict(prior_question={"kind": "ticket_matter"}), dict(order_id=None),
                       dict(private_operations={"op": {"status": "UNKNOWN"}})):
             self.assertIsNone(request_scope(dict(self.state, messages=[HumanMessage(content=text)], **extra), text))
+
+    async def history(self, name, *messages):
+        self.now += timedelta(minutes=1)
+        await self.store.create_session(thread_id=name, owner_id="u", order_id="o")
+        await self.store.append_events(name, [dict(event_id=str(i), type="user_message", content=text)
+                                              for i, text in enumerate(messages)])
+
+    async def test_five_sessions_skip_questions_without_reusing_suggestions(self):
+        await self.history("a", "左耳没有声音", "我已经重新配对了")
+        await self.history("b", "我的耳机还是不行，怎么办？", "之前那件事有结果了吗？")
+        for thread in "cde":
+            await self.history(thread, "之前的退款呢？")
+        reply = await self.ask("还是不行")
+        self.assertIn("左耳没有声音，并尝试过重新配对", reply)
+        await self.history("f", "谢谢")
+        self.assertIsNone(await self.store.previous_issue(user_id="u", order_id="o", agent_thread_id="new"))
+
+    async def test_newer_correction_resolution_or_conflict_blocks_older_issue(self):
+        await self.history("a", "左耳无声")
+        for i, message in enumerate(("右耳无声", "我说错了", "已经解决了")):
+            await self.history(f"old{i}", message)
+            self.assertIsNone(await self.store.previous_issue(user_id="u", order_id="o", agent_thread_id="new"))
+
+    async def test_semantic_followup_is_planned_once(self):
+        self.model.plan.side_effect = MockModelAdapter().plan
+        self.data["tickets"] = [dict(ref="TK1", status="PROCESSING")]
+        text = "之前那个耳机的问题现在怎么样了？"
+        result = await self.graph.ainvoke(dict(self.state, messages=[HumanMessage(content=text)],
+            planning_query=text, turn_id="turn", task_id="task"), {"configurable": {"thread_id": "new"}})
+        self.model.plan.assert_awaited_once()
+        self.assertIn("TK1", result["final_answer"])
+        self.assertTrue(any(e.get("reason_code") == "semantic_followup" for e in result["events"]))
+        self.assertFalse(result.get("semantic_grants"))
+        self.java.post.assert_awaited_once()
+
+    async def test_planner_can_trigger_without_matching_rules(self):
+        text = "当时反馈的那个毛病有下文了吗？"
+        state = dict(self.state, messages=[HumanMessage(content=text)])
+        self.assertIsNone(request_scope(state, text))
+        self.model.plan.return_value = dict(relation="new", followup="progress", goals=[
+            dict(action="AFTER_HISTORY", source="self", target="current_order", target_hint="",
+                 matter_relation="same", condition="always", depends_on=None, evidence=text)])
+        self.data["tickets"] = [dict(ref="TK2", status="RESOLVED")]
+        result = await self.graph.ainvoke(dict(state, planning_query=text, turn_id="t", task_id="s"),
+                                          {"configurable": {"thread_id": "new"}})
+        self.assertIn("已解决", result["final_answer"])
+        self.model.plan.assert_awaited_once()
+        self.java.post.assert_awaited_once()
+
+    async def test_semantic_guard_rejects_wrong_or_partial_evidence(self):
+        from after_sales_agent.tools.reception import ReceptionIntent
+        text = "之前那个耳机的问题有进展吗？"
+        goal = dict(action="AFTER_HISTORY", source="self", target="current_order", target_hint="",
+                    matter_relation="same", condition="always", depends_on=None, evidence=text)
+        for change in [dict(source="quoted"), dict(target="other"), dict(evidence="耳机"),
+                       dict(target_hint="TK99"), dict(condition="unsupported"), dict(action="REFUND_APPLY")]:
+            intent = ReceptionIntent(relation="new", followup="progress", goals=[{**goal, **change}])
+            self.assertIsNone(request_scope(dict(self.state, messages=[HumanMessage(content=text)]), text, intent))
+        for query in ("不要查" + text, text + "帮我投诉", "如果" + text, "别人的" + text):
+            intent = ReceptionIntent(relation="new", followup="progress", goals=[dict(goal, evidence=query)])
+            self.assertIsNone(request_scope(dict(self.state, messages=[HumanMessage(content=query)]), query, intent))
+
+    def test_stop_signals_and_incomplete_history(self):
+        for message in ("右耳无声", "我说错了", "已经解决了", "耳机已经修好了", "我没有重新配对"):
+            with self.subTest(message=message):
+                self.assertIsNone(recall_issue([[message], ["左耳无声"]]))
+        self.assertEqual(recall_issue([["左耳无声"], ["已经解决了"], ["右耳无声"]]), "左耳无声")
+        self.assertEqual(recall_issue([["重启了"], ["左耳无声"]]), "左耳无声")
+
+    async def test_planned_episode_only_uses_customer_statements(self):
+        await self.history("a", "左耳无声", "重新配对过了")
+        await self.history("b", "谢谢")
+        self.model.plan.side_effect = MockModelAdapter().plan
+        text = "上次我试过什么办法？"
+        result = await self.graph.ainvoke(dict(self.state, messages=[HumanMessage(content=text)],
+            planning_query=text, turn_id="t", task_id="s"), {"configurable": {"thread_id": "new"}})
+        self.assertIn("左耳无声，并尝试过重新配对", result["final_answer"])
+        self.assertEqual(result["turn_intent"]["followup"], "episode")
+        self.model.plan.assert_awaited_once()
+        self.java.post.assert_awaited_once()
+
+    async def test_declined_followup_never_falls_back_to_thread_history(self):
+        self.model.plan.side_effect = MockModelAdapter().plan
+        text = "不要查之前那个键盘的问题有没有进展"
+        result = await self.graph.ainvoke(dict(self.state, messages=[HumanMessage(content=text)],
+            planning_query=text, turn_id="t", task_id="s"), {"configurable": {"thread_id": "new"}})
+        self.assertIn("不查历史记录", result["final_answer"])
+        self.assertTrue(any(e.get("reason_code") == "followup_blocked" for e in result["events"]))
+        self.java.post.assert_not_awaited()

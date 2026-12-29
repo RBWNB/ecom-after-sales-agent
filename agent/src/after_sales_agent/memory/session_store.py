@@ -242,23 +242,29 @@ class SessionStore:
             return self._session_dict(await self._session(thread_id, owner_id, include_deleting=include_deleting))
 
     async def previous_issue(self, *, user_id: str, order_id: str, agent_thread_id: str) -> str | None:
-        """只读取同人同单最近一次有效旧会话，不续期、不建立独立记忆副本。"""
-        from .episodes import extract_issue
+        """一次快照读取同人同单最多五段有效历史，不续期，不跨会话拼接操作。"""
+        from .episodes import recall_issue
         async with self._db_lock:
             rows = await self._all("""
                 WITH previous AS (
-                    SELECT thread_id FROM app_sessions
+                    SELECT thread_id,last_activity_at FROM app_sessions
                     WHERE owner_id=? AND order_id=? AND thread_id<>? AND last_activity_at>?
                       AND migration_protected=0 AND status IN ('IDLE','WAITING_USER')
                       AND last_event_sequence>0
-                    ORDER BY last_activity_at DESC,thread_id DESC LIMIT 1
+                    ORDER BY last_activity_at DESC,thread_id DESC LIMIT 5
                 )
-                SELECT json_extract(event_json,'$.content') AS content
-                FROM app_public_events JOIN previous USING(thread_id)
-                WHERE json_extract(event_json,'$.type')='user_message'
-                ORDER BY sequence DESC LIMIT 8
+                SELECT p.thread_id,json_extract(e.event_json,'$.content') AS content
+                FROM previous p JOIN app_public_events e ON e.rowid IN (
+                    SELECT rowid FROM app_public_events WHERE thread_id=p.thread_id
+                    AND json_extract(event_json,'$.type')='user_message'
+                    ORDER BY sequence DESC LIMIT 8
+                )
+                ORDER BY p.last_activity_at DESC,p.thread_id DESC,e.sequence
             """, (user_id, order_id, agent_thread_id, utc_text(utc_datetime(self.clock()) - timedelta(days=30))))
-        return extract_issue([row["content"] or "" for row in reversed(rows)])
+        sessions: dict[str, list[str]] = {}
+        for row in rows:
+            sessions.setdefault(row["thread_id"], []).append(row["content"] or "")
+        return recall_issue(sessions.values())
 
     async def inbox_sessions(self, owner_id: str) -> list[dict]:
         """Return every live order thread, including old ones that can still receive staff replies."""

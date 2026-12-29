@@ -202,13 +202,13 @@ flowchart TD
 
 ### 同订单跨会话跟进
 
-[独立 MySQL 与 Computer Use 实测](../outputs/毕业设计-设计讨论与技术选型记录.md#同订单记忆独立库实测)覆盖重启、同订单新会话、进度复查和隔离。第三个会话未跨过中间会话找回首轮故障，带商品名的追问也有漏召回。
+[独立 MySQL 与 Computer Use 实测](../outputs/毕业设计-设计讨论与技术选型记录.md#同订单记忆独立库实测)覆盖重启、同订单新会话、进度复查和隔离。C168 已针对第三个会话和带商品名的追问完成[独立库复测](../outputs/毕业设计-设计讨论与技术选型记录.md#多会话召回与语义触发复测)。
 
 C167 登录店铺顾客普通进入仍复用本单最近会话。空闲时点「新对话」通过 Java 的 `POST /api/agent/sessions?fresh=true` 创建同订单新会话。Java 从登录身份和订单头核验归属。历史下拉可返回原会话。新会话不继承审批、工单选择或排队授权。
 
-- 第五版 [interpret](../agent/src/after_sales_agent/graph/interpret.py) 在模型规划前对当前完整原话做[回访匹配](../agent/src/after_sales_agent/graph/followup.py)。例如「上次那件事怎么样了」「之前的退款呢」。有待答、待审批、结果未知或混合写入诉求时不走此分支。其他表达保留原流程。
+- 第五版 [interpret](../agent/src/after_sales_agent/graph/interpret.py) 在模型规划前对当前完整原话做[回访匹配](../agent/src/after_sales_agent/graph/followup.py)。例如「上次那件事怎么样了」「之前的退款呢」。有待答、待审批、结果未知或混合写入诉求时不走此分支。未匹配时复用第五版[语义规划](../agent/src/after_sales_agent/tools/reception.py)。模型可返回 `followup=progress` 或 `episode`，缺省为 `none`。单目标、本人、本单、无条件且证据等于本轮完整原话才可进入语义回访，类型与目标必须一致。语义回访只派发只读工具，记录 `semantic_followup`。历史进度可跨轮询问，故障经历仅在新会话首句召回。
 - 只读工具 `query_order_followup` 复用调用预算、重试和轨迹。[DomainReads](../java-business-api/src/main/java/edu/demo/aftersales/service/business/DomainReads.java) 校验本人订单和店铺关联，订单主键跨店唯一。按本人和本单查询退款、工单各最近十条供选择。多项时回复编号再查，不写入工单选择范围，不影响原会话查询及 C43 的合单边界。
-- 新会话首句「我的耳机还是不行，怎么办」等复发描述先经 Java 核验，再读取同人同单最近一个有效旧会话最多八条顾客消息。[固定词表](../agent/src/after_sales_agent/memory/episodes.py)仅识别部分设备问题、明确做过的操作，最多列三项，向顾客核对。无可靠线索就询问现象，不从客服建议或“都试过了”推断尝试。仅取 IDLE、WAITING_USER 且未受迁移保护、闲置不足 30 天的来源。
+- 新会话首句「我的耳机还是不行，怎么办」等复发描述先经 Java 核验，再按活动时间倒序读取同人同单最近五个有效旧会话，每个最多八条顾客消息。跳过无关会话，遇明确纠正或解决标记停止向前查，识别到多种冲突故障时追问。仅使用最近匹配会话内的尝试，不跨会话拼接操作。[固定词表](../agent/src/after_sales_agent/memory/episodes.py)仅识别部分设备问题、明确做过的操作，最多列三项，向顾客核对。无可靠线索就询问现象，不从客服建议或“都试过了”推断尝试。仅取 IDLE、WAITING_USER 且未受迁移保护、闲置不足 30 天的来源。
 - 按需提取，不另存聊天索引，不续期。来源删除后不再读取，已发到新会话的答复按新会话历史保留。MySQL 业务事实仍按业务生命周期查询。此路径无新增模型调用或数据库迁移。
 
 ## 5. HTTP / SSE 交互

@@ -56,6 +56,10 @@ class ChatSchemaTests(IsolatedAsyncioTestCase):
                 self.assertIs(type(result), ServiceChatIntent if enabled else ReceptionIntent)
                 schema = bodies[-1]["response_format"]["json_schema"]["schema"]
                 self.assertNotIn("$ref", str(schema))
+                self.assertIn("followup", schema["required"])
+                self.assertEqual(schema["properties"]["followup"]["enum"], ["none", "progress", "episode"])
+                self.assertIn("followup", bodies[-1]["messages"][0]["content"])
+                self.assertEqual(result.followup, "none")
                 self.assertEqual("chat_kind" in schema["required"], enabled)
                 self.assertEqual("chat_kind" in bodies[-1]["messages"][0]["content"], enabled)
                 self.assertFalse(use_chat_schema.get())

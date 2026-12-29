@@ -49,6 +49,13 @@ class MockModelAdapter:
                 fixtures.update({label: by_label[f"{kind}/query/{detail}"]
                                  for (kind, detail), (_, label) in READ_GOALS.items()})
                 action = fixtures.get(query, action)
+                # 离线用例只验证第五版标记的传递，不代表模型理解能力。
+                if action == "GENERAL" and any(word in query for word in ("之前", "上回", "上次", "前几天")):
+                    if any(word in query for word in ("故障", "问题", "售后")) and any(
+                            word in query for word in ("怎么样", "进展", "进度", "处理到", "有结果")):
+                        action, extra["followup"] = "AFTER_HISTORY", "progress"
+                    elif any(word in query for word in ("试过什么", "老毛病", "仍然没解决")):
+                        extra["followup"] = "episode"
                 if use_chat_schema.get():
                     schema = ServiceChatIntent
                     extra["chat_kind"] = {
