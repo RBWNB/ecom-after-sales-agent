@@ -34,7 +34,7 @@
 | 知识库 | [调研](KNOWLEDGE_RAG_PROPOSAL.md) · [工程契约](KNOWLEDGE_RAG_PLAN.md) · [K5 设计](KNOWLEDGE_RAG_K5_LIVE_PLAN.md) | [K1 至 K5](KNOWLEDGE_RAG_REPORT.md) |
 | 文档清洗 | [清洗流程](RAG_DOCUMENT_CLEANING_PLAN.md) | [PDF 对照](RAG_P0_REPORT.md) |
 | 新店联调 | [商品与售后](NEW_SHOP_INTEGRATION_PLAN.md) | [集成测试](NEW_SHOP_INTEGRATION_REPORT.md) |
-| 店铺缺失答案 | [缺失资料](NEW_SHOP_RAG_LIVE_PLAN.md) · [回答优化](SHOP_RAG_ANSWER_PLAN.md) | [浏览器与模型对照](NEW_SHOP_RAG_LIVE_REPORT.md) |
+| 店铺缺失答案 | [缺失资料](NEW_SHOP_RAG_LIVE_PLAN.md) · [回答优化](SHOP_RAG_ANSWER_PLAN.md) · [综合验收准备](SHOP_RAG_ACCEPTANCE_PLAN.md) | [浏览器与模型对照](NEW_SHOP_RAG_LIVE_REPORT.md) |
 
 ## 分阶段交付与评测
 
