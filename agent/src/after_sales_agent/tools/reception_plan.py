@@ -58,7 +58,7 @@ PURCHASE = re.compile(
     r"(?:买|购买|下单|拍|订)(?:了|的|过)?(?:几|多少)|订单明细|"
     r"(?:购买|下单|买的|买了|订单|这单)(?:的)?(?:配件|商品)?(?:件数|数量)"
 )
-PRICE = re.compile(r"售价|现价|价格|多少钱|实付|付款金额")
+PRICE = re.compile(r"售价|现价|单价|价格|多少钱|实付|付款金额")
 
 
 def document_reads(intent, text, blocked):

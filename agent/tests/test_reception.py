@@ -343,6 +343,21 @@ class ReceptionTests(TestCase):
                 self.assertFalse(plan.steps)
                 self.assertFalse(flags["approved"])
 
+    def test_unit_price_keeps_java_read_with_shared_document_evidence(self):
+        price, care = "雾岭杯现在单价多少", "清洁保养能用钢丝球吗"
+        for text in (price + "？" + care + "？", care + "，" + price, price + care):
+            for evidence in (price, text):
+                with self.subTest(text=text, evidence=evidence):
+                    goals = [goal("PRODUCT_INFO", evidence=evidence), goal("KNOWLEDGE", evidence=care)]
+                    routes = ["query_product_info", "faq"]
+                    if text.startswith(care):
+                        goals.reverse()
+                        routes.reverse()
+                    plan, flags = self.compile(*goals, text=text)
+                    self.assertEqual(flags["goal_routes"], routes)
+                    self.assertTrue(plan.needs_faq)
+                    self.assertFalse(flags["approved"])
+
     def test_independent_order_and_document_scopes(self):
         for action, query, tool in [
             ("ORDER_ITEMS", "这单买了几个杯子？", "query_order_items"),

@@ -56,7 +56,8 @@ def extract(run, out):
             assert len(parts) == len(goals)
             for goal, part in zip(goals, parts):
                 assert goal["action"] in ("PRODUCT_INFO", "ORDER_ITEMS", "KNOWLEDGE", "CLARIFY", "GENERAL")
-                goal["evidence"] = part
+                # 混合问题的商品目标按整句回放，覆盖分句会掩盖的资料误分流。
+                goal["evidence"] = text if goal["action"] == "PRODUCT_INFO" else part
             ServiceChatIntent.model_validate(intent)
             calls = dict(ledger.execute("SELECT phase,call_id FROM dispatch WHERE turn_id=? AND settled=1", (turn,)))
             assert "plan" in calls and all(logs[k]["phase"] == "shop_" + p for p,k in calls.items())

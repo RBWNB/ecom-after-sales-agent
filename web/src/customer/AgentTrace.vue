@@ -19,10 +19,13 @@ const caption = computed(() => {
   return '正在' + (last.value?.label || '处理')
 })
 let timer
-watch(running, active => {
+watch(() => props.turn.status, status => {
   clearTimeout(timer)
-  if (active && !interacting.value) expanded.value = true
-  if (!active) timer = setTimeout(() => {
+  if (interacting.value) return
+  if (status === 'running') expanded.value = true
+  // 异常摘要随终态立即展示，避免刷新前仍显示运行时标题。
+  else if (status === 'failed') expanded.value = false
+  else timer = setTimeout(() => {
     if (!interacting.value) expanded.value = false
   }, 600)
 })

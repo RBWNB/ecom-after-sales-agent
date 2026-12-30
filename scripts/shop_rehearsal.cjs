@@ -22,6 +22,8 @@ async function login(browser) {
 async function lines(page, n) {
   const users = page.locator('.line.user')
   await users.first().waitFor()
+  // SSE done 之后页面还会读取会话快照，待同步结束再判断分页和采集历史。
+  await page.getByText('正在同步会话…', {exact:true}).waitFor({state:'hidden'})
   // 一页可能在顾客消息和答复之间截断。看分页标记，不能只数问题。
   const more = button(page, '继续载入记录')
   for (let i = 0; i < n && await more.isVisible(); i++) {
@@ -35,6 +37,7 @@ async function lines(page, n) {
   }
   assert.equal(await users.count(), n)
   await page.locator('.line.assistant').last().waitFor()
+  await page.locator('.line.assistant .trace .foot').filter({hasText:'记录待同步'}).waitFor({state:'detached'})
   return page.locator('.line.user, .line.assistant').evaluateAll(rows =>
     rows.map(el => ({role:el.classList.contains('user')?'user':'assistant',
       text:el.innerText.trim(), quotes:[...el.querySelectorAll('.chat-source p')].map(p=>p.textContent)})))
