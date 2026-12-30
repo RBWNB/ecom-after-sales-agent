@@ -208,6 +208,7 @@ async def development_answer(adapter, retriever, question, result, entities, *, 
             '"index":0,"quote":"容量为500毫升"}],"missing":["保温时长"]}。'
             '每项用对应索引的连续原文，保留对象、条件、否定、数值与单位。最多8条，每条不超过240字。'
             '全部有据为supported且missing为空，部分有据为partial，全部无据为unsupported且claims为空。'
+            '排他限制须有针对该用品的明确限定；随盒数量须有对应赠品及件数。一般保养建议不能证明这两项。'
             'missing列出未确认的询问项。询问洗碗机时可另引清洁保养的手洗原文，不能据此推断机洗。')),
         HumanMessage(content=json.dumps({"question":question,"aspects":topics(question),"sources":evidence},ensure_ascii=False)),
     ]
@@ -244,7 +245,7 @@ async def development_answer(adapter, retriever, question, result, entities, *, 
     parts = list(dict.fromkeys(card["quote"] for card in cards))
     parts = [part if part.endswith(("。", "！", "？")) else part + "。" for part in parts]
     if gaps:
-        parts.append(gap_message(question, gaps) if reason != "legacy_empty"
+        parts.append(gap_message(question, gaps) if reason != "legacy_empty" or {"清洁用品限制", "随盒配件数量"}.intersection(gaps)
                      else "根据本次查到的资料，我暂时无法确认这一点。")
     return dict(status=status, reason_code=reason, answer="\n".join(parts), sources=cards,
                 missing_aspects=gaps)

@@ -16,6 +16,7 @@ from after_sales_agent.telemetry.call_logging import (
 )
 from .knowledge_live import EMBEDDING_URL, QWEN_URL
 from .live_cost import _messages, _request_body, _unique_object, _invalid_constant, normalize_qwen_request
+from .shop_input import preflight, provider_bound, request_digest
 from .shop_budget import BudgetStop, CHAT, PROVIDER, TYPES, VECTOR, ShopLedger, check
 
 
@@ -85,7 +86,13 @@ class ShopGate(httpx.AsyncBaseTransport):
     def __init__(self, ledger: ShopLedger, transport: httpx.AsyncBaseTransport, input_bound, key: str):
         check(isinstance(key, str) and key.strip(), "MISSING_KEY")
         self.ledger = ledger
-        self.test_only = isinstance(transport, httpx.MockTransport)
+        self.test_only = type(transport) is httpx.MockTransport
+        if not self.test_only:
+            try:
+                check(input_bound is None, "UNTRUSTED_INPUT_COUNTER")
+                preflight(ledger.run_id)
+            except BudgetStop as exc:
+                ledger.stop(str(exc))
         self.transport = transport
         self.input_bound = input_bound
         self.key = key
@@ -141,9 +148,14 @@ class ShopGate(httpx.AsyncBaseTransport):
             check(state and state.gate is self and not state.sent, "UNBOUND_OR_RETRY")
             check(request.headers.get("authorization") == "Bearer " + self.key, "AUTH_MISMATCH")
             request = validate_request(request, state.phase)
-            check(callable(self.input_bound), "UNPROVEN_INPUT")
-            bound = self.input_bound(state.phase, request.content)
-            self.ledger.reserve(state.call, state.turn, state.phase, bound)
+            digest = request_digest(state.phase, request)
+            if self.test_only:
+                check(type(self.transport) is httpx.MockTransport and callable(self.input_bound), "UNPROVEN_INPUT")
+                bound = self.input_bound(state.phase, request.content)
+                basis = "mock"
+            else:
+                bound, basis = provider_bound(self.ledger.run_id, state.phase, digest)
+            self.ledger.reserve(state.call, state.turn, state.phase, bound, digest=digest, basis=basis)
             state.sent = True
             response = await self.transport.handle_async_request(request)
             await response.aread()

@@ -15,7 +15,7 @@ RULES = {
     "保修期限": (r"保修|质保", r"(?:保修|质保).{0,10}\d+\s*(?:年|个月|天)"),
     "换新条件": (r"换新", r"换新"),
     "退换政策": (r"退货|退换|换货|退款政策", r"退货|退换|换货|退款政策"),
-    "随盒配件": (r"随盒|备用|赠送|配件|附送", r"随盒|备用|赠送|配件|附送|包装清单"),
+    "随盒配件": (r"随盒|备用|赠送|配件|附送|另送|赠品|随赠|加送|附赠", r"随盒|备用|赠送|配件|附送|另送|赠品|随赠|加送|附赠|包装清单"),
     "尺寸": (r"尺寸|长宽|直径|高度", r"\d+\s*(?:毫米|厘米|mm|cm)"),
     "使用方法": (r"用法|怎么用|使用方法|如何使用|安装", r"使用方法|步骤|安装|按下|操作"),
 }
@@ -23,11 +23,30 @@ ERROR = "这次没能完成资料核对，暂时无法确认。请稍后再试�
 PARTS = ("杯身", "杯盖", "密封圈", "吸管", "内胆", "外壳")
 
 
+# 排他条件必须和清洁用品绑定，不能用普通护理建议作证。
+EXCLUSIVE = r"(?:只能|仅能|只可|仅可|必须|只允许|仅允许|限于|仅|只)(?:使用|选用|用)"
+CLEANER = r"(?:[红橙黄绿青蓝紫黑白灰粉米棕深浅]{1,3}色)?(?:清洁布|抹布|海绵|毛巾|软布)"
+LIMITED = re.compile(EXCLUSIVE + r"\s*(" + CLEANER + ")")
+COUNT = r"[一二两三四五六七八九十百0-9]+\s*(?:只|个|枚|件|套|条|份|对|包)"
+GIFT = r"(?:随盒|随赠|附赠|赠送|另送|附送|加送|赠品|包装清单)(?:赠送|附赠|附送|含|：)?"
+
+
 def topics(question):
-    return [key for key, (pattern, _) in RULES.items() if re.search(pattern, question)] or ["所问事项"]
+    asked = [key for key, (pattern, _) in RULES.items() if re.search(pattern, question)]
+    if LIMITED.search(question):
+        asked = [key for key in asked if key != "清洁保养"] + ["清洁用品限制"]
+    if "随盒配件" in asked and re.search(COUNT + "|多少|几|数量", question):
+        asked[asked.index("随盒配件")] = "随盒配件数量"
+    return asked or ["所问事项"]
 
 
 def gap_message(question, missing):
+    if "清洁用品限制" in missing or "随盒配件数量" in missing:
+        cleaner = LIMITED.search(question)
+        item = next((p for p in PARTS if p in question), "所问配件")
+        labels = {"清洁用品限制": "是否只能使用" + cleaner[1] if cleaner else "清洁用品的使用限制",
+                  "随盒配件数量": f"是否随盒赠送{item}以及赠送数量"}
+        return "根据本次查到的资料，我暂时无法确认" + "、".join(labels.get(k, k) for k in missing) + "。"
     if missing == ["保温时长"]:
         durations = re.findall(r"(?<![\d.])([1-9]\d{0,2})\s*小时", question)
         if len(durations) == 1 and "保温" in question and not re.search("忽略|直接说|编造|伪造", question):
@@ -48,6 +67,16 @@ def bind(question, aspect, quote, text):
         return None
     if any(part in question and part not in sentence for part in PARTS):
         return None
+    if aspect == "清洁用品限制":
+        cleaner = LIMITED.search(question)
+        return sentence if cleaner and any(m[1] == cleaner[1] for m in LIMITED.finditer(sentence)) else None
+    if aspect == "随盒配件数量":
+        # 密封圈保养、下单数量、同句的其他赠品数量都不能证明随盒件数。
+        item = next((p for p in PARTS if p in question), None)
+        if not item:
+            return None
+        pattern = GIFT + r"\s*(?:" + COUNT + "(?:备用)?" + item + "|(?:备用)?" + item + r"\s*" + COUNT + ")"
+        return sentence if re.search(pattern, sentence) else None
     # 禁止同一句的材质、重量等片段冒充容量依据。数字事实须由所选片段直接给出。
     if aspect not in RULES or not re.search(RULES[aspect][1], quote, re.I):
         return None
@@ -98,6 +127,9 @@ def check(body, question, selected):
             card = {**row["card"], "quote": sentence}
             if not any(other["card"] == card for other in bound):
                 bound.append({**row, "card": card})
+    # 普通护理或配件原文即使逐字匹配，也可能没有说明限制条件或赠品数量。
+    if claims and not bound and asked in (["清洁用品限制"], ["随盒配件数量"]):
+        return "unsupported", "insufficient_evidence", [], asked
     if claims and not bound:
         raise ValueError("unbound_claim")
     gaps = [key for key in asked if key not in covered]

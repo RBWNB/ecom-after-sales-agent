@@ -2,7 +2,7 @@
 
 [功能概览](OVERVIEW.md) · [系统分层](#2-系统分层与数据流) · [Agent 流程](#3-当前-agent-流程及目标差距) · [状态恢复](#4-状态记忆与标识) · [知识检索](#7-rag-与证据门控) · [源码导航](#agent-子包导航)
 
-默认工作流、存储边界及专项验证核对至 C177。下文以登录店铺为主，固定身份演示、历史验收和可选配置单独说明。用户确认的选择见[决策记录](DECISIONS.md)，环境参数见[运行手册](LOCAL_SETUP.md)与[Java 配置表](JAVA_CONFIGURATION.md)。
+默认工作流、存储边界及专项验证核对至 C178。下文以登录店铺为主，固定身份演示、历史验收和可选配置单独说明。用户确认的选择见[决策记录](DECISIONS.md)，环境参数见[运行手册](LOCAL_SETUP.md)与[Java 配置表](JAVA_CONFIGURATION.md)。
 
 ## 1. 技术栈及选择理由
 
@@ -396,6 +396,8 @@ flowchart LR
 [C176 商店验收](SHOP_RAG_ACCEPTANCE_PLAN.md#5-c176-统一预算门禁)通过专用 Agent 实例显式注入门禁。规划、查询向量、文档回答和索引向量在 HTTP 派发前共用 SQLite 预算，适配器上报后通过 Java 内部逐笔回读核对。验收账本与业务 MySQL、工作流 checkpoint 各自独立。默认演示和其他评测的费用规则保持原状。
 
 [C177 演练](SHOP_RAG_ACCEPTANCE_PLAN.md#6-c177-离线演练)使用专用启动器在 HTTP 传输层替换模型，限制 Agent 只连接回环地址。Chrome 从顾客界面提问，评分器读取页面、SSE、订单回执和已结账本。离线回答和用量均为测试数据。
+
+[C178](SHOP_RAG_ACCEPTANCE_PLAN.md#7-c178-修复与复验) 独立核对清洁用品限定和随盒件数。商店验收区分内存 Mock 上界与供应商公开硬上限，后者超过批次限制时要求覆盖完整请求的独立证据。当前真实批次在索引前即停止。
 
 店铺单轮检索与可选的[通用多跳知识图](../agent/src/after_sales_agent/rag/documents/graph.py)分开配置。K5 已有离线验收和受限真实小批，结论见[实施记录第 11 至 15 节](KNOWLEDGE_RAG_REPORT.md#11-c110c111-k5无付费验收与离线真实接线准备2026-12-0506)。[早期设计依据](KNOWLEDGE_RAG_PROPOSAL.md) · [导入与开关](LOCAL_SETUP.md#文档知识能力)
 

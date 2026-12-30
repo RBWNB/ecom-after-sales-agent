@@ -44,6 +44,7 @@ class ShopLedger:
             db.execute("""CREATE TABLE dispatch(
                 call_id TEXT PRIMARY KEY, turn_id TEXT NOT NULL, phase TEXT NOT NULL,
                 model TEXT NOT NULL, bound INTEGER NOT NULL, held INTEGER NOT NULL,
+                request_digest TEXT, bound_basis TEXT,
                 supplier_id TEXT UNIQUE, inputs INTEGER, outputs INTEGER, actual INTEGER,
                 settled INTEGER DEFAULT 0, UNIQUE(turn_id,phase))""")
 
@@ -85,7 +86,7 @@ class ShopLedger:
         with self.transaction():
             raise BudgetStop(code)
 
-    def reserve(self, call, turn, phase, bound):
+    def reserve(self, call, turn, phase, bound, *, digest=None, basis=None):
         with self.transaction() as db:
             check(phase in CAPS and str(UUID(call)) == call and str(UUID(turn)) == turn, "INVALID_SCOPE")
             chat = phase in ("plan", "answer")
@@ -102,8 +103,8 @@ class ShopLedger:
                 check("plan" in seen and rows[-1]["turn_id"] == turn and
                       (phase == "query" or "query" in seen), "WRONG_SEQUENCE")
             check(sum(r["actual"] for r in rows) + held <= LIMIT, "MONEY_LIMIT")
-            db.execute("""INSERT INTO dispatch(call_id,turn_id,phase,model,bound,held)
-                          VALUES(?,?,?,?,?,?)""", (call, turn, phase, CHAT if chat else VECTOR, bound, held))
+            db.execute("""INSERT INTO dispatch(call_id,turn_id,phase,model,bound,held,request_digest,bound_basis)
+                          VALUES(?,?,?,?,?,?,?,?)""", (call, turn, phase, CHAT if chat else VECTOR, bound, held, digest, basis))
 
     def receipt(self, call, supplier_id, inputs, outputs):
         with self.transaction() as db:

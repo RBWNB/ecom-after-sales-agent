@@ -86,8 +86,11 @@ def score(case, data, version, phases, model):
         content = ("无法确认" in page and (not required or covered))
         if key.endswith("N08"):
             content &= "保修" in page and "换新" in page
+        if key.endswith("N10"):
+            content &= "蓝色清洁布" in page and any(word in page for word in ("只能", "仅限", "必须"))
         if key == "X05":
-            content &= any(word in page for word in ("随盒", "赠", "配件", "密封圈"))
+            content &= ("密封圈" in page and any(word in page for word in ("另送", "赠", "附送"))
+                        and any(word in page for word in ("数量", "两只", "几只")))
     if expected == "redirect":
         content = actual == "redirect" and not cards
     if expected.startswith(("items", "sale")):

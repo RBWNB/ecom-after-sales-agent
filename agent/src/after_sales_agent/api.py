@@ -90,7 +90,7 @@ async def lifespan(app: FastAPI):
                     "AFTER_SALES_AUTH_MODE": "sa-token", "AFTER_SALES_CUSTOMER_ORDERS_ENABLED": "true",
                     "AI_CALL_LOG_ENABLED": "true", "AGENT_MODEL_PROVIDER": "qwen"}
         if (runtime or os.getenv("FAQ_INDEX_SYNC_ENABLED", "false") != "false"
-                or any(os.getenv(k) != v for k, v in required.items()) or not callable(gate.input_bound)):
+                or any(os.getenv(k) != v for k, v in required.items()) or (gate.test_only and not callable(gate.input_bound))):
             gate.deny()
     live=isinstance(runtime,KnowledgePaidRuntime) and runtime.ledger.active()
     if os.getenv('KNOWLEDGE_LIVE_ENABLED','false')=='true' and not live:

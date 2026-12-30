@@ -228,3 +228,40 @@ class ShopEvidenceTests(unittest.IsolatedAsyncioTestCase):
         catalog["items"].append(source)
         await ask()
         adapter.invoke.assert_awaited_once()
+
+    async def test_recommendation_does_not_establish_exclusivity(self):
+        question = "是不是本店规定只能用蓝色清洁布？"
+        for body in (verdict("supported", ("清洁保养", "海绵手洗")),
+                     verdict("unsupported", missing=["清洁用品限制"]),
+                     {"answer": "", "evidence": []}):
+            text = await self.ask(question, body)
+            self.assertIn("无法确认是否只能使用蓝色清洁布", text)
+            self.assertEqual(self.evidence["status"], "unsupported")
+            self.assertFalse(self.cards)
+
+    async def test_exclusive_rule_must_match_cleaner_and_store(self):
+        question = "清洁时必须使用蓝色清洁布吗？"
+        for rule, status in (("仅使用蓝色清洁布。", "supported"), ("仅使用黄色清洁布。", "unsupported"),
+                             ("推荐使用蓝色清洁布。", "unsupported")):
+            await self.ask(question, verdict("supported", ("清洁用品限制", "清洁布")), text=rule)
+            self.assertEqual(self.evidence["status"], status)
+        await self.ask(question, verdict("supported", ("清洁用品限制", "只能使用蓝色清洁布")))
+        self.assertEqual(self.evidence["status"], "verification_error")
+        self.assertFalse(self.cards)
+
+    async def test_gift_quantity_uses_specific_missing_item(self):
+        for phrase in ("另送两只", "附赠几个", "随盒送多少个备用"):
+            text = await self.ask("这款杯" + phrase + "密封圈吗？", verdict("unsupported", missing=["随盒配件数量"]))
+            self.assertIn("无法确认是否随盒赠送密封圈以及赠送数量", text)
+            self.assertFalse(self.cards)
+
+    async def test_gift_quantity_must_be_bound_to_matching_item(self):
+        question = "包装里另送两只密封圈吗？"
+        for rule, status in (("赠送两只密封圈。", "supported"), ("密封圈用清水洗，另送两只杯盖。", "unsupported"),
+                             ("每单购买两只密封圈。", "unsupported")):
+            await self.ask(question, verdict("supported", ("随盒配件数量", "密封圈")), text=rule)
+            self.assertEqual(self.evidence["status"], status)
+        await self.ask(question, verdict("supported", ("随盒配件数量", "密封圈")),
+                       text="另外附赠两只密封圈。", valid=False)
+        self.assertEqual(self.evidence["status"], "verification_error")
+        self.assertFalse(self.cards)
