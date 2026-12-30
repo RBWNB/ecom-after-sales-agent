@@ -418,6 +418,7 @@ def verify_cart(buyer, other, staff, sql, browser_command, browser_env, run, *, 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--shop-rehearsal", action="store_true", help="全新独立库 47 轮纯离线验收演练")
     parser.add_argument("--new-shop", action="store_true", help="独立新店、主图、购物、接待、退款和离线商品资料")
     parser.add_argument("--live-shop-rag",action="store_true",help="使用已授权的分店真实 RAG 五元账本")
     parser.add_argument("--documents", action="store_true", help="启用容器解析及本地 Fake 文档向量验收")
@@ -443,6 +444,12 @@ def main():
         parser.error("个人中心验收只允许指定 --base-port")
     if args.inbox and any(v for k,v in vars(args).items() if k not in {"inbox","base_port"}):
         parser.error("未读验收只允许指定 --base-port")
+    if args.shop_rehearsal:
+        if any(v for k, v in vars(args).items() if k not in {"shop_rehearsal", "base_port"}):
+            parser.error("离线演练不能与其他模式组合")
+        from check_shop_acceptance import check
+        check()
+        args.documents = True
     if args.new_shop:
         if any(value for key, value in vars(args).items() if key not in {"new_shop", "base_port"}):
             parser.error("新店验收仅允许指定 --base-port，使用本地图片和离线知识库")
@@ -484,7 +491,7 @@ def main():
                     FAQ_COLLECTION_NAME="knowledge_k3_verify_faq_stores",FAQ_EMBEDDING_MODEL="fake-knowledge-v1",
                     AFTER_SALES_CUSTOMER_ORDERS_ENABLED="true")
         base["PATH"] += os.pathsep + str(Path(shutil.which("docker")).parent)
-    if args.live_shop_rag or args.joint_shop_rag:
+    if args.live_shop_rag or args.joint_shop_rag or args.shop_rehearsal:
         base.update(KNOWLEDGE_INDEX_MODE="store-live",KNOWLEDGE_QUERY_MODE="store-live",KNOWLEDGE_INDEX_COLLECTION="shop_rag_live_v1")
     if args.joint_shop_rag:
         ledger_run = args.joint_ledger_run or args.joint_shop_rag
@@ -516,7 +523,7 @@ def main():
                 attachment_env.update(oss_only_settings(args.oss_attachment_env))
                 attachment_env.update(CHAT_ATTACHMENTS_STORAGE="oss",
                                       AFTER_SALES_CHAT_ATTACHMENTS_OBJECT_PREFIX=f"chat-attachments/smoke/{run.name}/")
-            if args.product_media or args.new_shop:
+            if args.product_media or args.new_shop or args.shop_rehearsal:
                 attachment_env.update(PORTAL_MEDIA_ENABLED="true", PORTAL_MEDIA_STORAGE="local",
                                       PORTAL_MEDIA_LOCAL_ROOT=str(run/"media"), AFTER_SALES_PORTAL_MEDIA_CLEANUP_MS="1000")
             if args.oss_media_env:
@@ -597,8 +604,12 @@ def main():
                 return
             if not resume and not args.inbox and not args.assets:
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
+            entry = ["after_sales_agent.api:app"]
+            if args.shop_rehearsal:
+                entry = ["--app-dir", str(ROOT / "scripts"), "--factory", "shop_rehearsal_agent:create"]
+                base["SHOP_ACCEPTANCE_RUN_ID"] = run.name
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
-                "after_sales_agent.api:app", "--port", str(ports[1]), "--no-access-log"], {
+                *entry, "--port", str(ports[1]), "--no-access-log"], {
                 **base, **guard, "PYTHONPATH": str(ROOT / "agent/src"), "JAVA_BUSINESS_API": api,
                 "UNIFIED_INTENT_ENABLED": "true" if args.unified_intent else "false",
                 "AGENT_MODEL_PROVIDER": "mock", "AGENT_CHECKPOINT_DB": str(target_run / "store.sqlite"),
@@ -773,6 +784,11 @@ def main():
                     **base,"STORE_WEB":web,"STORE_PASSWORD":passwords["buyer-lin"],
                     "S6_PLAYWRIGHT_MODULE":os.environ["S6_PLAYWRIGHT_MODULE"],
                     "S6_CHROMIUM_EXECUTABLE":os.environ["S6_CHROMIUM_EXECUTABLE"]})
+                return
+            if args.shop_rehearsal:
+                from shop_rehearsal import rehearse
+                assert check_target(run) == (container, database, port)
+                rehearse(run, node, base, web, sql, client, login, admin, lin, passwords)
                 return
             if args.new_shop:
                 from verify_new_shop import verify_new_shop
@@ -1087,6 +1103,12 @@ def main():
     finally:
         if (target_run / "target.json").exists():
             docker("stop", run_target(target_run)[0])
+        if args.shop_rehearsal and (run / "budget.sqlite").exists():
+            from shop_rehearsal_report import generate
+            summary = generate(run)
+            print("离线报告", run / "report.md", "通过题数", summary["passed"])
+            if not summary["complete"]:
+                raise RuntimeError("演练未完成，保留部分报告")
 
 
 if __name__ == "__main__":
