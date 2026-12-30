@@ -82,7 +82,7 @@ def run_browser(run, node, base, web, sql, passwords, *, pilot=False, live=False
         env["FLASH_LIVE"] = "1"
         (run / "source-texts.json").write_text(json.dumps({"lanyu": GUIDE, "qinghe": CONTROL}))
     if continuation:
-        env["FLASH_OFFSET"] = "4"
+        env["FLASH_OFFSET"] = str(json.loads((run / "parent.json").read_text())["offset"])
     subprocess.run([node, str(ROOT / "scripts/shop_rehearsal.cjs")], env=env, cwd=run, check=True, timeout=1800 if live else 600)
     assert audit() == before
     with closing(sqlite3.connect(run / "budget.sqlite")) as db:

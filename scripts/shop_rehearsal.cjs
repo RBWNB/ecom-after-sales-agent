@@ -41,14 +41,19 @@ async function lines(page, n) {
 }
 
 async function main() {
-  if (env.FLASH_LIVE) assert.equal(steps.length, 47)
+  const offset = env.FLASH_LIVE && env.FLASH_PARENT ? Number(env.FLASH_OFFSET) : 0
+  if (env.FLASH_LIVE) {
+    assert.equal(steps.length, 47)
+    assert.ok(env.FLASH_PARENT ? [4,29].includes(offset) : offset === 0)
+    assert.equal(ledger.prepare("SELECT count(*) AS n FROM dispatch WHERE phase='plan' AND settled=1").get().n, offset)
+  }
   if (env.FLASH_PILOT) assert.equal(steps.length, 3)
   const browser = await chromium.launch({executablePath:env.S6_CHROMIUM_EXECUTABLE, headless:true})
   let page, last, n
   const shops = new Map()
   try {
     for (const [i, step] of steps.entries()) {
-      if (env.FLASH_LIVE && env.FLASH_OFFSET === '4' && i < 4) continue
+      if (i < offset) continue
       if (last !== step.order) {
         page = shops.get(step.shop)
         if (page) await page.goto(env.STORE_WEB + '/customer/#orders')
@@ -106,7 +111,14 @@ async function main() {
         const generated = ledger.prepare("SELECT count(*) AS n FROM dispatch WHERE phase='answer' AND turn_id=?").get(turn).n
         if ([2,5,32,35].includes(i+1)) assert.equal(generated,1)
         if (i === 0) assert.ok(!generated && evidence?.reason_code === 'direct_capacity' && cards.some(c=>c.quote.includes('容量为 500 mL')))
-        if (i === 2) assert.ok(generated && cards.some(c=>c.quote.includes('双层不锈钢杯身')))
+        if (i === 2) {
+          // 材质可经唯一原文直接摘录，两条路径都必须有末次复核和当前引文。
+          const direct = generated === 0 && evidence?.reason_code === 'direct_field' &&
+            evidence.metrics?.generation_attempted === false
+          assert.ok((direct || generated === 1) && evidence?.status === 'supported' &&
+            Number.isFinite(evidence.metrics?.final_validation_ms) &&
+            cards.some(c=>c.quote.includes('双层不锈钢杯身')))
+        }
         if (evidence && !events.some(e=>e.type === 'tool_result')) {
           for (const line of replies.flatMap(e=>e.content.split('\n')).filter(Boolean)) {
             assert.ok(cards.some(c=>c.quote.replace(/。$/,'') === line.replace(/。$/,'')) ||

@@ -440,7 +440,7 @@ def main():
     parser.add_argument("--base-port", type=int, default=18260)
     parser.add_argument("--flash-pilot", action="store_true", help="须单独授权，三题最多六次真实 Flash，¥5 封顶")
     parser.add_argument("--flash-live", action="store_true", help="须逐批授权，47 轮真实 Flash 与 Embedding 共用 ¥5")
-    parser.add_argument("--flash-continue", type=UUID, help="须另行授权，仅限第 4 轮安全拒答停测的原批次")
+    parser.add_argument("--flash-continue", type=UUID, help="须另行授权，仅限已核准的封账快照")
     parser.add_argument("--shop-replay", type=UUID, help="仅限离线 Flash 演练，复用封账合成批次的观测")
     args = parser.parse_args()
     if args.shop_replay and (not args.shop_rehearsal or args.shop_model != "qwen3.8-flash"
@@ -537,7 +537,7 @@ def main():
     if args.flash_continue:
         from shop_flash_pilot import prepare_continuation
         target_run = WORK / str(args.flash_continue)
-        prepare_continuation(target_run, run)
+        inherited_calls = prepare_continuation(target_run, run)
         base["FLASH_PARENT"] = target_run.name
     try:
         if args.flash_continue:
@@ -666,7 +666,7 @@ def main():
             if args.flash_continue:
                 from shop_rehearsal import run_browser
                 assert check_target(target_run, allow_loopback_rebind=True) == (container, database, port)
-                assert sql("SELECT COUNT(*) FROM log_llm_call") == "12"
+                assert sql("SELECT COUNT(*) FROM log_llm_call") == str(inherited_calls)
                 run_browser(run, node, base, web, sql, passwords, live=True, continuation=True)
                 return
             if resume:

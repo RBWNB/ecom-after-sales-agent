@@ -99,8 +99,7 @@ def create(*, live=False):
     transport = httpx.AsyncHTTPTransport(trust_env=False, retries=0)
     app.state.shop_budget = PilotGate(ledger, transport, None, key)
     if parent:
-        inherit(target, ledger)
-        app.state.shop_budget.inherited = 12
+        app.state.shop_budget.inherited = inherit(target, ledger)
     os.environ.update(AGENT_MODEL_PROVIDER="qwen", STOREFRONT_CHAT_MODE="true", STOREFRONT_DOCUMENT_RAG="true",
                       AI_CALL_LOG_ENABLED="true", UNIFIED_INTENT_ENABLED="true")
     return app
@@ -164,29 +163,47 @@ def score_pilot(run, rows):
         csv.writer(out, delimiter="\t").writerows([header, *scores])
 
 
+# 只允许单独授权的固定快照。按哈希、已结金额、分阶段笔数和原停测事件共同校验。
+CONTINUATIONS = {
+    "0b5ebcfb-524c-48d3-87dd-3f7d5d75791b": (
+        "72906e91195ccfdd9eb6f19a8386e570639fe98af80e5749543ad23cf4a23941",
+        65801, dict(document=2, plan=4, answer=2, query=4), "UNVERIFIED_STATEMENT"),
+    "c814c472-e3fd-47f2-966a-02e2b55ca99d": (
+        "fd65c7577ebd2dfbc70c481a2162fe684387b0ca989568951989f809e9b41f52",
+        505386, dict(document=2, plan=29, answer=18, query=25), "invalid_combination"),
+}
+
+
 def verify_parent(parent):
     """限定本次授权的封账快照，不开放任意停测账本的重启。"""
     from hashlib import sha256
     from s6_eval_fixtures import WORK
-    assert parent == WORK / "0b5ebcfb-524c-48d3-87dd-3f7d5d75791b" and parent.resolve() == parent
+    assert parent.name in CONTINUATIONS and parent.parent == WORK and parent.resolve() == parent
+    digest, spent, phases, reason = CONTINUATIONS[parent.name]
     path = parent / "budget.sqlite"
-    assert sha256(path.read_bytes()).hexdigest() == "72906e91195ccfdd9eb6f19a8386e570639fe98af80e5749543ad23cf4a23941"
+    assert sha256(path.read_bytes()).hexdigest() == digest
     state = ShopLedger.snapshot(path)
     assert state["closed"] and not state["pending"] and not state["stop"] and state["chat_model"] == FLASH
-    assert state["calls"] == 12 and state["settled_units"] == 65801 and state["run_id"] == parent.name
-    assert state["by_phase"] == dict(document=2, plan=4, answer=2, query=4)
+    assert state["calls"] == sum(phases.values()) and state["settled_units"] == spent and state["run_id"] == parent.name
+    assert state["by_phase"] == phases
+    if reason == "invalid_combination":
+        last = json.loads((parent / f"turn-{phases['plan']}.json").read_text())
+        assert any(e["type"] == "knowledge_evidence_result" and e["status"] == "verification_error"
+                   and e["reason_code"] == reason for e in last["events"])
     return path
 
 
 def prepare_continuation(parent, run):
-    """仅复制本批的索引、合成试题、状态及前四轮证据，原报告和原账本不覆盖。"""
+    """仅复制本批的索引、合成试题、状态及已完成轮次证据，原报告和原账本不覆盖。"""
     import shutil
     from check_shop_acceptance import read_table
     verify_parent(parent)
+    _, _, phases, reason = CONTINUATIONS[parent.name]
+    offset = phases["plan"]
     steps = json.loads((parent / "steps.json").read_text())
     assert [s["text"] for s in steps] == [c["顾客原话"] for c in read_table("cases.tsv")]
-    assert steps[4]["order"] not in {s["order"] for s in steps[:4]}
-    assert len(list(parent.glob("turn-*.json"))) == 4
+    assert steps[offset]["order"] not in {s["order"] for s in steps[:offset]}
+    assert len(list(parent.glob("turn-*.json"))) == offset
     for name in ("index", "originals"):
         shutil.copytree(parent / name, run / name)
     with closing(sqlite3.connect((parent / "store.sqlite").as_uri()+"?mode=ro", uri=True)) as old:
@@ -194,16 +211,18 @@ def prepare_continuation(parent, run):
             old.backup(new)
     for name in ("steps.json", "versions.json", "retrieval.jsonl", "live.jsonl"):
         shutil.copyfile(parent / name, run / name)
-    for i in range(1, 5):
+    for i in range(1, offset + 1):
         for kind in ("turn", "sse"):
             name = f"{kind}-{i}.json"
             shutil.copyfile(parent / name, run / name)
-    (run / "parent.json").write_text(json.dumps(dict(parent=parent.name, reason="UNVERIFIED_STATEMENT", offset=4)))
+    (run / "parent.json").write_text(json.dumps(dict(parent=parent.name, reason=reason, offset=offset)))
+    return sum(phases.values())
 
 
 def inherit(parent, ledger):
     path = verify_parent(parent)
     with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True)) as old, ledger.transaction() as db:
         rows = old.execute("SELECT * FROM dispatch ORDER BY rowid").fetchall()
-        assert ledger.flash_live and len(rows) == 12 and not db.execute("SELECT 1 FROM dispatch").fetchone()
+        assert ledger.flash_live and len(rows) == sum(CONTINUATIONS[parent.name][2].values()) and not db.execute("SELECT 1 FROM dispatch").fetchone()
         db.executemany("INSERT INTO dispatch VALUES (" + ",".join("?" for _ in rows[0]) + ")", rows)
+    return len(rows)
