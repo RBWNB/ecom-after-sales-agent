@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 import edu.demo.aftersales.dto.LlmCallLogModels.BatchResult;
 import edu.demo.aftersales.dto.LlmCallLogModels.CallInput;
 import edu.demo.aftersales.dto.LlmCallLogModels.CountResult;
+import edu.demo.aftersales.dto.LlmCallLogModels.Receipt;
 import edu.demo.aftersales.entity.AiLlmCallLog;
 import edu.demo.aftersales.mapper.AiLlmCallLogMapper;
 import org.springframework.context.annotation.Profile;
@@ -185,5 +186,12 @@ public class LlmCallLogService {
 
     private ResponseStatusException badRequest(String reason) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, reason);
+    }
+
+    public List<Receipt> receipts(String turnId) {
+        return mapper.receipts(requireUuid(turnId, "turn_id")).stream()
+                .map(row -> new Receipt(row.callId, row.turnId, row.nodeName, row.provider,
+                        row.modelName, row.callType, row.inputTokens, row.outputTokens, row.status))
+                .toList();
     }
 }

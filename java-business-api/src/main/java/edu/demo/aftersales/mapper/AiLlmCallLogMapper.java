@@ -19,4 +19,8 @@ public interface AiLlmCallLogMapper extends BaseMapper<AiLlmCallLog> {
 
     @Select("SELECT COUNT(*) FROM log_llm_call WHERE turn_id = #{turnId}")
     long countByTurnId(@Param("turnId") String turnId);
+
+    // 商店验收每轮最多三笔，多取一笔即可识别超限。
+    @Select("SELECT * FROM log_llm_call WHERE turn_id = #{turnId} ORDER BY call_id LIMIT 4")
+    java.util.List<AiLlmCallLog> receipts(@Param("turnId") String turnId);
 }

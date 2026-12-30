@@ -3,6 +3,7 @@ package edu.demo.aftersales.controller;
 import edu.demo.aftersales.dto.LlmCallLogModels.BatchRequest;
 import edu.demo.aftersales.dto.LlmCallLogModels.BatchResult;
 import edu.demo.aftersales.dto.LlmCallLogModels.CountResult;
+import edu.demo.aftersales.dto.LlmCallLogModels.Receipt;
 import edu.demo.aftersales.service.telemetry.LlmCallLogService;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -49,4 +50,9 @@ public class LlmCallLogController {
                 .subscribeOn(jdbcBlockingScheduler);
     }
 
+    @GetMapping("/receipts")
+    public Mono<java.util.List<Receipt>> receipts(@RequestParam("turn_id") String turnId) {
+        return Mono.fromCallable(() -> service.receipts(turnId))
+                .subscribeOn(jdbcBlockingScheduler);
+    }
 }

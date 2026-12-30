@@ -41,4 +41,16 @@ public final class LlmCallLogModels {
 
     /** 指定请求轮次已入库的调用日志数量。 */
     public record CountResult(@JsonProperty("turn_id") String turnId, long count) {}
+
+    /** 仅返回逐笔对账所需的非敏感字段。 */
+    public record Receipt(
+            @JsonProperty("call_id") String callId,
+            @JsonProperty("turn_id") String turnId,
+            @JsonProperty("node_name") String nodeName,
+            String provider,
+            @JsonProperty("model_name") String modelName,
+            @JsonProperty("call_type") String callType,
+            @JsonProperty("input_tokens") Long inputTokens,
+            @JsonProperty("output_tokens") Long outputTokens,
+            String status) {}
 }

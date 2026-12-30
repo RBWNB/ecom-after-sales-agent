@@ -432,11 +432,11 @@ def locator_label(locator):
     return ' / '.join(f'{labels[k]} {v}' for k,v in locator.items() if k in labels)
 
 
-def create_knowledge_retriever(faq):
+def create_knowledge_retriever(faq, *, gate=None):
     if os.getenv('KNOWLEDGE_SEARCH_ENABLED','false')!='true': return None
     if os.getenv('KNOWLEDGE_QUERY_MODE')=='store-live' and os.getenv('AFTER_SALES_CUSTOMER_ORDERS_ENABLED')=='true' and os.getenv('AFTER_SALES_AUTH_MODE')=='sa-token':
         from after_sales_agent.rag.shop_rag import StoreLiveTarget
-        target=StoreLiveTarget()
+        target=StoreLiveTarget(gate=gate) if gate else StoreLiveTarget()
         return KnowledgeRetriever(os.environ['KNOWLEDGE_INDEX_PATH'],target.collection,os.environ['KNOWLEDGE_TOKENIZER_PATH'],faq,target=target,embedder=target)
     if os.getenv('KNOWLEDGE_QUERY_MODE')!='fake' or os.getenv('AFTER_SALES_AUTH_MODE')!='sa-token':
         raise ValueError('KNOWLEDGE_FAKE_SEARCH_REQUIRED')

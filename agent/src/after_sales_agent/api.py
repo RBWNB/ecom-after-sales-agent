@@ -77,6 +77,21 @@ class ResumeRequest(SessionRequest):
 async def lifespan(app: FastAPI):
     from after_sales_agent.evaluation.knowledge_paid_runtime import KnowledgePaidRuntime
     runtime=getattr(getattr(app,'state',None),'acceptance_runtime',None)
+    gate = getattr(getattr(app, "state", None), "shop_budget", None)
+    run_id = os.getenv("SHOP_ACCEPTANCE_RUN_ID")
+    if run_id is not None and (gate is None or gate.ledger.run_id != run_id):
+        raise RuntimeError("SHOP_BUDGET_NOT_INSTALLED")
+    if gate is not None:
+        from after_sales_agent.evaluation.shop_gate import ShopAdapter
+        from after_sales_agent.rag.documents.index import KnowledgeIndexBuilder, authority
+        required = {"STOREFRONT_DOCUMENT_RAG": "true", "STOREFRONT_CHAT_MODE": "true",
+                    "KNOWLEDGE_INDEX_MODE": "store-live", "KNOWLEDGE_QUERY_MODE": "store-live",
+                    "KNOWLEDGE_ENABLED": "true", "KNOWLEDGE_SEARCH_ENABLED": "true",
+                    "AFTER_SALES_AUTH_MODE": "sa-token", "AFTER_SALES_CUSTOMER_ORDERS_ENABLED": "true",
+                    "AI_CALL_LOG_ENABLED": "true", "AGENT_MODEL_PROVIDER": "qwen"}
+        if (runtime or os.getenv("FAQ_INDEX_SYNC_ENABLED", "false") != "false"
+                or any(os.getenv(k) != v for k, v in required.items()) or not callable(gate.input_bound)):
+            gate.deny()
     live=isinstance(runtime,KnowledgePaidRuntime) and runtime.ledger.active()
     if os.getenv('KNOWLEDGE_LIVE_ENABLED','false')=='true' and not live:
         raise RuntimeError('KNOWLEDGE_PAID_RUNTIME_NOT_INSTALLED')
@@ -103,8 +118,13 @@ async def lifespan(app: FastAPI):
             await saver.setup()
             async with active_call_logging_from_env() as sink:
                 async with (runtime.lifecycle(app, sink) if runtime else nullcontext()):
-                    adapter = runtime.create_model_adapter() if runtime else create_model_adapter()
+                    if gate is not None:
+                        adapter = ShopAdapter(gate)
+                    else:
+                        adapter = runtime.create_model_adapter() if runtime else create_model_adapter()
                     retriever = create_faq_retriever()
+                    if gate is not None:
+                        retriever.embedder = gate
                     if runtime:
                         retriever = runtime.prepare_retriever(retriever)
                     if os.getenv('KNOWLEDGE_SEARCH_ENABLED')=='true' and not live and os.getenv('KNOWLEDGE_QUERY_MODE')!='store-live':
@@ -118,7 +138,15 @@ async def lifespan(app: FastAPI):
                         app.state.faq_sync = runtime.prepare_synchronizer(app.state.faq_sync)
                     if os.getenv('KNOWLEDGE_SEARCH_ENABLED')=='true' and not live and os.getenv('KNOWLEDGE_QUERY_MODE')!='store-live': app.state.faq_sync.embedder=OfflineFAQEmbedder()
                     options = {"business_client_factory": runtime.business_client} if runtime else {}
-                    knowledge=runtime.create_knowledge_retriever(retriever) if live else create_knowledge_retriever(retriever)
+                    if gate is not None:
+                        app.state.faq_sync = None
+                        knowledge = create_knowledge_retriever(retriever, gate=gate)
+                        target = knowledge.target
+                        app.state.shop_index_builder = KnowledgeIndexBuilder(
+                            os.environ["KNOWLEDGE_INDEX_PATH"], target.collection, authority,
+                            os.environ["KNOWLEDGE_TOKENIZER_PATH"], embedder=target, target=target)
+                    else:
+                        knowledge=runtime.create_knowledge_retriever(retriever) if live else create_knowledge_retriever(retriever)
                     app.state.knowledge = knowledge
                     if knowledge is not None and os.getenv('AFTER_SALES_CUSTOMER_ORDERS_ENABLED') != 'true':
                         options['knowledge_retriever']=knowledge
@@ -146,7 +174,7 @@ async def lifespan(app: FastAPI):
                     sweep_task = asyncio.create_task(retention.run_forever())
                     app.state.conversations, app.state.graph = conversations, graph
                     app.state.review_advisor = ReviewAdvisor()
-                    app.state.ticket_adapter = None if runtime else adapter
+                    app.state.ticket_adapter = None if runtime or gate else adapter
                     app.state.model_provider, app.state.call_log_sink = adapter.provider, sink
                     app.state.session_store = store
                     try:
@@ -156,6 +184,11 @@ async def lifespan(app: FastAPI):
                         with suppress(asyncio.CancelledError):
                             await sweep_task
                         await conversations.close()
+                        if gate is not None:
+                            try:
+                                app.state.shop_budget_summary = await gate.finish()
+                            finally:
+                                await gate.client.aclose()
     finally:
         await store.close()
 
@@ -184,7 +217,7 @@ async def health():
                                             and os.getenv("REVIEW_ASSIST_ALLOW_REAL") == "true")
     if os.getenv("STOREFRONT_DOCUMENT_RAG") == "true" and getattr(app.state, "knowledge", None) is not None:
         result.update(document_retrieval="store-live", document_answer=True,
-                      embedding_model=os.environ["FAQ_EMBEDDING_MODEL"])
+                      embedding_model="text-embedding-v4" if getattr(app.state, "shop_budget", None) else os.environ["FAQ_EMBEDDING_MODEL"])
     runtime = getattr(app.state, "acceptance_runtime", None)
     if runtime is not None:
         result["acceptance_mode"] = "offline-preparation" if runtime.offline else "live-acceptance"
@@ -199,6 +232,8 @@ async def faq_contract_error(request: Request, error: FAQContractError):
 
 @app.post("/internal/faq-index/sync")
 async def sync_faq_index(request: FaqSyncRequest):
+    if getattr(app.state, "shop_budget", None) is not None:
+        raise HTTPException(403, "SHOP_FAQ_SYNC_DISABLED")
     try:
         return await app.state.faq_sync.sync(request)
     except FAQContractError:
@@ -399,6 +434,8 @@ class ShopDocumentQuery(SessionRequest):
 
 @app.post("/internal/storefront/documents/search")
 async def search_shop_documents(request: ShopDocumentQuery):
+    if getattr(app.state, "shop_budget", None) is not None:
+        raise HTTPException(403, "SHOP_UNBOUND_SEARCH_DISABLED")
     retriever = app.state.knowledge
     if retriever is None or os.getenv('AFTER_SALES_CUSTOMER_ORDERS_ENABLED') != 'true':
         raise HTTPException(404)

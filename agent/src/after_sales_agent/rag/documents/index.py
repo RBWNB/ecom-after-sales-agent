@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import uuid
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from after_sales_agent.rag.documents.encoding import load_local_encoding
@@ -171,7 +171,7 @@ async def authority(version, kind):
 
 
 @router.post('/internal/admin/knowledge/index')
-async def index_source(request: IndexRequest):
+async def index_source(request: IndexRequest, http_request: Request):
     global _builder
     live_target=getattr(_builder,'target',None)
     from after_sales_agent.rag.shop_rag import StoreLiveTarget
@@ -181,6 +181,15 @@ async def index_source(request: IndexRequest):
             or os.getenv('KNOWLEDGE_INDEX_MODE','disabled')!=('store-live' if store_mode else 'c112' if live else 'fake')):
         raise HTTPException(404,'KNOWLEDGE_INDEX_DISABLED')
     try:
+        gate = getattr(http_request.app.state, "shop_budget", None)
+        if gate is not None:
+            from after_sales_agent.telemetry.call_logging import call_context
+            target = http_request.app.state.knowledge.target
+            if not store_mode or target.gate is not gate or request.action == "DELETE":
+                gate.deny()
+            builder = http_request.app.state.shop_index_builder
+            with call_context(turn_id=request.version_id):
+                return await builder.run(request)
         if _builder is None:
             store_target=StoreLiveTarget() if store_mode else None
             _builder=KnowledgeIndexBuilder(os.environ['KNOWLEDGE_INDEX_PATH'],os.environ['KNOWLEDGE_INDEX_COLLECTION'],

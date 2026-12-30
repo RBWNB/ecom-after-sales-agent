@@ -781,6 +781,11 @@ def main():
                 verify_new_shop(run, node, base, web, sql, client, login, admin, admin_password, lin, zhou, passwords,
                                 {**base, **guard, "JAVA_BUSINESS_API": api, "AGENT_MODEL_PROVIDER": "mock",
                                  "PYTHONPATH": str(ROOT / "agent/src"), "ANONYMIZED_TELEMETRY": "False"})
+                # 普通 Mock 已核对零日志，单独验证 SDK + HTTP 替身与 Java 的逐笔对账。
+                subprocess.run([str(ROOT / "agent/.venv/bin/python"), str(ROOT / "scripts/verify_shop_budget.py")],
+                               cwd=run, check=True, env={**base, **guard, "JAVA_BUSINESS_API": api,
+                               "AGENT_MODEL_PROVIDER": "mock", "PYTHONPATH": str(ROOT / "agent/src")})
+                assert sql("SELECT COUNT(*) FROM log_llm_call WHERE agent_thread_id='offline-budget-fixture'") == "5"
                 return
             assert [r["order_id"] for r in zhou.get("/api/customer/orders").raise_for_status().json()] == ["MC12010999"]
             orders = lin.get("/api/customer/orders").raise_for_status().json()

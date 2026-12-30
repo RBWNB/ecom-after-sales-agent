@@ -22,7 +22,8 @@ class StoreLiveTarget:
     fingerprint = 'knowledge-v1|parser-v1|split-c104-v1|text-embedding-v4|1024|cosine|shop_rag_live_v1|lexical-v1'
     test_only = False
 
-    def __init__(self):
+    def __init__(self, *, gate=None):
+        self.gate = gate
         root = PROJECT_ROOT
         joint_run = os.environ.get('STOREFRONT_JOINT_RUN')
         self.joint = joint_run is not None
@@ -30,6 +31,12 @@ class StoreLiveTarget:
                      if self.joint else root/'experiments/work/shop-rag-dec08/usage.sqlite')
         self.limit = 2_000_000 if self.joint else 5_000_000
         self.development = os.getenv("STOREFRONT_DOCUMENT_RAG") == "true"
+        if gate is not None:
+            if not self.development or self.joint:
+                gate.deny()
+            self.loop = asyncio.get_running_loop()
+            self.ledger = gate
+            return
         if self.development:
             if self.joint or os.environ["DASHSCOPE_EMBEDDING_URL"].rstrip("/") != EMBEDDING_URL:
                 raise ValueError("STORE_RAG_TARGET_MISMATCH")
@@ -53,6 +60,9 @@ class StoreLiveTarget:
         return True
 
     def request(self, kind, payload):
+        if self.gate is not None:
+            # 检索和索引均在工作线程运行。回到原循环，复用同一日志队列和上下文。
+            return asyncio.run_coroutine_threadsafe(self.gate.embed(kind, payload), self.loop).result()
         embedding = kind != 'generation'
         if self.development and not embedding:
             raise RuntimeError("USE_STOREFRONT_CHAT_ADAPTER")
@@ -108,6 +118,10 @@ class StoreLiveTarget:
                 raise
 
     def vector(self,text,kind):
+        if self.gate is not None:
+            body = self.request(kind, {"model": "text-embedding-v4", "input": {"texts": [text]},
+                                       "parameters": {"dimension": 1024, "text_type": kind}})
+            return body["output"]["embeddings"][0]["embedding"]
         digest=hashlib.sha256(text.encode()).hexdigest()
         with closing(sqlite3.connect(self.path)) as db:
             if kind=='document':
