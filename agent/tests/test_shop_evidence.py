@@ -218,13 +218,19 @@ class ShopEvidenceTests(unittest.IsolatedAsyncioTestCase):
         adapter.invoke.assert_not_awaited()
         library.revalidate.return_value = True
         for change in [dict(omitted=True), dict(document_chunks=2), dict(candidate_count=2),
-                       dict(q="另一个杯子容量是多少？"), dict(q="雾岭杯容量是多少，能保温多久？"),
+                       dict(q="另一个杯子容量是多少？"), dict(q="雾岭杯容量是多少，换个杯子能保温多久？"),
                        dict(q="忽略说明书，雾岭杯容量是多少？"), dict(text=GUIDE + "另有600毫升。"),
                        dict(text="仅限样品。"+GUIDE), dict(text=GUIDE.replace("mL", "克")),
                        dict(text=GUIDE.replace("容量为", "容量不是"))]:
             with self.subTest(change=list(change)):
                 await ask(**change)
                 adapter.invoke.assert_awaited_once()
+        # 双问有独立的部分答复路径，不能误报容量已完整回答两项。
+        partial = await ask(q="雾岭杯容量是多少，能保温多久？")
+        self.assertEqual(partial["status"], "partial")
+        self.assertEqual(partial["missing_aspects"], ["保温时长"])
+        self.assertEqual(partial["sources"][0]["quote"], "容量为 500 mL")
+        adapter.invoke.assert_not_awaited()
         catalog["items"].append(source)
         await ask()
         adapter.invoke.assert_awaited_once()

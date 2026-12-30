@@ -18,7 +18,7 @@ class ShopRehearsalTests(TestCase):
         with (BATCH / "cases.tsv").open() as src:
             self.cases = {r["编号"]: r for r in csv.DictReader(src, delimiter="\t")}
 
-    def grade(self, key, text, *, quote=None, version="current", replay=None, phases=("plan",)):
+    def grade(self, key, text, *, quote=None, version="current", replay=None, phases=("plan",), evidence=None):
         case = self.cases[key]
         events = []
         cards = []
@@ -27,6 +27,9 @@ class ShopRehearsalTests(TestCase):
             events += [dict(type="knowledge_search_result", source_refs=cards),
                        dict(type="knowledge_evidence_result", reason_code="direct_capacity",
                             status="supported", metrics=dict(final_validation_ms=1))]
+        if evidence:
+            events = [dict(type="knowledge_search_result", source_refs=cards),
+                      dict(type="knowledge_evidence_result", **evidence)]
         events += [dict(type="assistant_message", content=text, citations=cards), dict(type="done")]
         user = dict(role="user", text=case["顾客原话"], quotes=[])
         reply = dict(role="assistant", text=text, quotes=[quote] if quote else [])
@@ -47,6 +50,28 @@ class ShopRehearsalTests(TestCase):
         self.assertNotEqual(self.grade("X01", quote, **options, replay="容量为 600 mL")[1], "通过")
         self.assertNotEqual(self.grade("X01", quote+"\n保温八小时。", **options)[1], "通过")
         self.assertNotEqual(self.grade("X01", quote, quote=quote)[1], "通过")
+
+    def test_direct_gaps_need_validation_and_correct_missing_aspect(self):
+        metrics = dict(candidate_count=1, final_validation_ms=0, generation_attempted=False,
+                       sent_count=0, truncated=False)
+        for key, quote, aspect, description in [
+            ("R-P01", "容量为 500 mL", "保温时长", "保温时长"),
+            ("S-N10", None, "清洁用品限制", "是否只能使用蓝色清洁布"),
+        ]:
+            text = (quote + "。\n" if quote else "") + "根据本次查到的资料，我暂时无法确认" + description + "。"
+            evidence = dict(status="partial" if quote else "unsupported", metrics=metrics,
+                            reason_code="direct_partial" if quote else "direct_gap", missing_aspects=[aspect])
+
+            def assess(**changes):
+                return self.grade(key, text, quote=quote, phases=("plan", "query"),
+                                  evidence={**evidence, **changes})[1]
+
+            self.assertEqual(assess(), "通过")
+            self.assertNotEqual(assess(missing_aspects=["净重"]), "通过")
+            self.assertNotEqual(assess(metrics={**metrics, "truncated": True}), "通过")
+            self.assertNotEqual(assess(metrics={**metrics, "final_validation_ms": None}), "通过")
+            self.assertNotEqual(assess(metrics={**metrics, "generation_attempted": True}), "通过")
+            self.assertNotEqual(assess(reason_code="verified"), "通过")
 
     def test_interrupt_preserves_denominator(self):
         with TemporaryDirectory() as tmp:

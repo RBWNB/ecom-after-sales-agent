@@ -89,7 +89,20 @@ def score(case, data, version, phases, model):
     if specific_gap:
         actual = "gap"
     route = actual == expected and plan == 1 and query == int(expected not in ("items", "sale", "redirect"))
-    route = route and answer == int(expected in ("gap", "doc", "partial") and not (field or specific_gap))
+    # 只给冻结题单中的明确缺口放行免生成路径，未调用的轮次不计为模型拒答。
+    if reason in ("direct_partial", "direct_gap"):
+        gap = {"P01": ("保温时长", "保温时长"), "P02": ("更换周期", "更换周期"),
+               "X04": ("保修期限", "保修期限"), "N10": ("清洁用品限制", "是否只能使用蓝色清洁布"),
+               "N09": ("随盒配件数量", "是否随盒赠送密封圈以及赠送数量"),
+               "X05": ("随盒配件数量", "是否随盒赠送密封圈以及赠送数量")}.get(key.split("-")[-1])
+        route = bool(route and not answer and gap and evidence.get("missing_aspects") == [gap[0]]
+                     and "无法确认" + gap[1] + "。" in page and metrics.get("candidate_count") == 1
+                     and metrics.get("truncated") is False and metrics.get("generation_attempted") is False
+                     and metrics.get("sent_count") == 0 and type(metrics.get("final_validation_ms")) is int
+                     and ((reason == "direct_partial" and status == "partial" and covered)
+                          or (reason == "direct_gap" and status == "unsupported" and not cards and not refs)))
+    else:
+        route = route and answer == int(expected in ("gap", "doc", "partial") and not (field or specific_gap))
     content = covered if required else False
     if expected in ("gap", "partial"):
         content = ("无法确认" in page and (not required or covered))

@@ -179,7 +179,7 @@ async def development_answer(adapter, retriever, question, result, entities, *, 
     from after_sales_agent.tools.execution import model_progress
     from after_sales_agent.telemetry.call_logging import call_context
 
-    from after_sales_agent.rag.documents.shop_evidence import check, direct_capacity, direct_field, gap_message, topics, ERROR
+    from after_sales_agent.rag.documents.shop_evidence import check, direct_capacity, direct_field, direct_with_gap, gap_message, topics, ERROR
     from after_sales_agent.telemetry.shop_timing import measure, counts
 
     selected = result["contexts"][:4]
@@ -196,13 +196,23 @@ async def development_answer(adapter, retriever, question, result, entities, *, 
     reason = "direct_capacity" if direct else "direct_field"
     if not direct:
         direct = direct_field(question, result, entities, catalog or {})
-    if direct:
+    gaps = []
+    if not direct:
+        resolved = direct_with_gap(question, result, entities, catalog or {})
+        if resolved:
+            direct, gaps = resolved
+            reason = "direct_partial" if direct else "direct_gap"
+    if direct or gaps:
         with measure("final_validation"):
-            if not await retriever.revalidate([direct], entities):
+            if not await retriever.revalidate([direct] if direct else selected, entities):
                 return failure("source_invalidated")
-        card = direct["card"]
-        return dict(status="supported", reason_code=reason, answer=card["quote"].removesuffix("。") + "。",
-                    sources=[card], missing_aspects=[])
+        cards = [direct["card"]] if direct else []
+        parts = [card["quote"].removesuffix("。") + "。" for card in cards]
+        if gaps:
+            parts.append(gap_message(question, gaps))
+        status = "partial" if cards and gaps else "supported" if cards else "unsupported"
+        return dict(status=status, reason_code=reason, answer="\n".join(parts),
+                    sources=cards, missing_aspects=gaps)
     counts(sent_count=len(selected))
     messages = [
         SystemMessage(content=(

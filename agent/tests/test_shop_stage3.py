@@ -99,9 +99,60 @@ class ShopStageThreeTests(unittest.IsolatedAsyncioTestCase):
             adapter.invoke.assert_awaited_once()
         await ask("雾岭杯只能用海绵吗？")
         adapter.invoke.assert_awaited_once()
-        await ask(ring + "多久更换一次？")
+        partial = await ask(ring + "多久更换一次？")
+        self.assertEqual(partial["status"], "partial")
+        self.assertEqual(partial["missing_aspects"], ["更换周期"])
+        adapter.invoke.assert_not_awaited()
+        await ask(ring + "多久更换一次？换新免费吗？")
         adapter.invoke.assert_awaited_once()
         library.revalidate.return_value = False
         failed = await ask(material)
         self.assertEqual(failed["reason_code"], "source_invalidated")
         self.assertFalse(failed["sources"])
+
+    async def test_verified_gaps_skip_generation_only_for_complete_bound_sources(self):
+        from pathlib import Path
+        from after_sales_agent.rag.shop_rag import development_answer
+        text = (Path(__file__).resolve().parents[2] / "scripts/fixtures/new-shop/guide.txt").read_text()
+        library, adapter = AsyncMock(), AsyncMock()
+        library.revalidate.return_value = True
+        adapter.invoke.side_effect = TimeoutError()
+        catalog = dict(items=[dict(metadata=dict(product_refs=["p"], aliases=["晴川杯"]),
+                                   document_id="d", version_id="v")], order_product=dict(product_id="p"))
+        entities = dict(products=["p"], materials=[])
+
+        async def ask(q, raw=text, **updates):
+            adapter.invoke.reset_mock()
+            library.revalidate.reset_mock()
+            card = dict(source_type="document", document_id="d", version_id="v")
+            data = dict(omitted=False, document_chunks=1, candidate_count=1,
+                        contexts=[dict(context=dict(text=raw), card=card)])
+            return await development_answer(adapter, library, q, {**data, **updates}, entities, catalog=catalog)
+
+        for q, quote, gap, conflict in [
+            ("这款杯容量多少，能保温几小时？", "容量为 500 mL", "保温时长", "保温可达8小时。"),
+            ("密封圈怎么清洗，多久必须更换一次？", "晾干再装回", "更换周期", "每三个月更换一次。"),
+            ("晴川杯杯身是什么材质？保修几年？", "双层不锈钢杯身", "保修期限", "保修两年。"),
+            ("这款杯只用黄色清洁布吗？", "", "清洁用品限制", "仅使用黄色清洁布。"),
+            ("随盒送几个备用密封圈？", "", "随盒配件数量", "随盒赠送两个备用密封圈。"),
+        ]:
+            with self.subTest(q=q):
+                result = await ask(q)
+                adapter.invoke.assert_not_awaited()
+                library.revalidate.assert_awaited_once()
+                self.assertEqual(result["missing_aspects"], [gap])
+                self.assertIn("无法确认", result["answer"])
+                self.assertEqual(result["status"], "partial" if quote else "unsupported")
+                if quote:
+                    self.assertIn(quote, result["sources"][0]["quote"])
+                else:
+                    self.assertFalse(result["sources"])
+                for change in (dict(raw=text+conflict), dict(omitted=True), dict(document_chunks=2),
+                               dict(candidate_count=2), dict(raw=text+"更正如下。")):
+                    await ask(q, **change)
+                    adapter.invoke.assert_awaited_once()
+                library.revalidate.return_value = False
+                invalid = await ask(q)
+                self.assertEqual(invalid["reason_code"], "source_invalidated")
+                self.assertFalse(invalid["sources"])
+                library.revalidate.return_value = True

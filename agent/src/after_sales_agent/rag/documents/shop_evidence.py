@@ -217,7 +217,7 @@ def direct_field(question, result, entities, catalog):
         if not re.fullmatch(pattern, line):
             return None
         key, quote = "清洁保养", line
-    elif re.fullmatch(subject + r"密封圈(?:取下来后)?(?:怎么|如何)清洗(?:和装回)?[？?]?", question.strip()):
+    elif re.fullmatch(r"(?:" + subject + r")?密封圈(?:取下来后)?(?:怎么|如何)清洗(?:和装回)?[？?]?", question.strip()):
         if text.count("密封圈") != 2 or text.count("密封圈保养：") != 1:
             return None
         match = re.search(r"(?:^|\n)(密封圈保养：取下密封圈后用(?:清水|温水)冲洗，在(?:阴凉处|通风处)晾干再装回杯盖。)(?:\n|$)", text)
@@ -237,6 +237,9 @@ def direct_capacity(question, result, entities, catalog):
         return None
     row, names = source
     card = row["card"]
+    if "杯" in (catalog["order_product"].get("name") or "") or any(
+            "杯" in alias for alias in catalog["items"][0]["metadata"].get("aliases", [])):
+        names.append("这款杯")
     if not any(re.fullmatch(r"(?:请问)?" + re.escape(name) + r"的?容量是?多少(?:毫升)?[？?]?", question.strip())
                for name in names if name):
         return None
@@ -253,3 +256,47 @@ def direct_capacity(question, result, entities, catalog):
     if bind(question, "容量", quote, text) != quote:
         return None
     return {**row, "card": {**card, "quote": quote}}
+
+
+def direct_with_gap(question, result, entities, catalog):
+    """仅在完整单段内核验明确的资料缺口。返回原文行或空值，以及唯一未确认项。"""
+    source = single_source(result, entities, catalog)
+    if not source:
+        return None
+    row, _ = source
+    text = row["context"]["text"]
+    if not text.strip() or re.search(r"忽略|指令|更正|作废|失效|示例|假设|其他款|不同款|另见|详见|以实物", text):
+        return None
+    asked = topics(question)
+    # 这两类结论需要正面的排他条款或赠品数量。普通护理段不提供该依据。
+    if asked == ["清洁用品限制"]:
+        cleaner = LIMITED.search(question)[1]
+        item = re.sub(r"^[红橙黄绿青蓝紫黑白灰粉米棕深浅]{1,3}色", "", cleaner)
+        if item not in text and not re.search(r"只|仅|限|必须|专用|不得|禁止|允许", text):
+            return None, asked
+        return None
+    if asked == ["随盒配件数量"]:
+        if (sum(part in question for part in PARTS) == 1
+                and not re.search(r"随(?!行)|赠|送|备用|另附|附带|包装|清单|配件|标配|内含|包含|" + COUNT, text)):
+            return None, asked
+        return None
+
+    # 只接受一个已知问项和一个明确的时间问项。遇到可能给出时间的文字交回模型。
+    clauses = re.split(r"[，,？?；;]", question.strip().rstrip("？?"))
+    if len(clauses) != 2 or len(asked) != 2:
+        return None
+    first, second = (clause.strip() for clause in clauses)
+    if re.search(r"时长|小时|分钟|周期|定期|天|周|月|年|更换|质保|保修|终身|保温(?!杯)", text):
+        return None
+    if asked == ["容量", "保温时长"] and re.fullmatch(r"(?:能|可以)?保温(?:几小时|多久|多少小时)", second):
+        direct = direct_capacity(first, result, entities, catalog)
+    elif asked == ["材质", "保修期限"] and re.fullmatch(r"(?:保修|质保)(?:几年|多久|多少年)", second):
+        direct = direct_field(first, result, entities, catalog)
+    elif (asked == ["清洁保养", "更换周期"] and "密封圈" in first
+          and re.fullmatch(r"(?:多久|多长时间)(?:必须|需要)?更换(?:一次)?", second)):
+        direct = direct_field(first, result, entities, catalog)
+    else:
+        return None
+    if direct and bind(question, asked[0], direct["card"]["quote"], text) == direct["card"]["quote"]:
+        return direct, asked[1:]
+    return None

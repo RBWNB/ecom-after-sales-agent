@@ -19,7 +19,7 @@ _SHOP_METRICS = {
 _SHOP_REASONS = {
     "legacy_empty", "invalid_schema", "invalid_combination", "invalid_claim", "invalid_index",
     "invalid_quote", "conflicting_aspect", "unbound_claim", "incomplete_aspects",
-    "insufficient_evidence", "verified", "direct_capacity", "direct_field", "topic_gap", "empty_context", "generation_timeout", "generation_failed",
+    "insufficient_evidence", "verified", "direct_capacity", "direct_field", "direct_partial", "direct_gap", "topic_gap", "empty_context", "generation_timeout", "generation_failed",
     "incomplete_generation", "invalid_content", "invalid_json", "context_truncated", "source_invalidated",
     "timeout", "final_validation_failed", "retrieval_failed", "no_sources", "clarification", "verified_sources",
 }
