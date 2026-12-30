@@ -83,3 +83,25 @@ class FlashBudgetTests(TestCase):
         with self.assertRaisesRegex(BudgetStop, "INVALID_PROFILE"):
             ShopLedger(self.root / "invalid", str(uuid4()), chat_model="other")
         self.assertFalse((self.root / "invalid").exists())
+
+    def test_pilot_hard_cap_and_settlement(self):
+        ledger = ShopLedger(self.root / "pilot.sqlite", str(uuid4()), chat_model=FLASH, flash_pilot=True)
+        for _ in range(3):
+            turn = str(uuid4())
+            records = []
+            for phase in ("plan", "answer"):
+                call = str(uuid4())
+                ledger.reserve(call, turn, phase, 991808, basis="provider_max", digest="a"*64)
+                ledger.receipt(call, str(uuid4()), 991808, 1536)
+                records.append(dict(call_id=call, turn_id=turn, node_name="shop_"+phase,
+                    provider=PROVIDER, model_name=FLASH, call_type="AGENT_CHAT",
+                    input_tokens=991808, output_tokens=1536, status="SUCCESS"))
+                ledger.settle(call, records)
+        self.assertEqual(ledger.snapshot(ledger.path)["settled_units"], 47855616)
+        with self.assertRaisesRegex(BudgetStop, "CALL_LIMIT"):
+            ledger.reserve(str(uuid4()), str(uuid4()), "plan", 991808, basis="provider_max", digest="a"*64)
+
+    def test_pilot_rejects_paid_embedding(self):
+        ledger = ShopLedger(self.root / "pilot.sqlite", str(uuid4()), chat_model=FLASH, flash_pilot=True)
+        with self.assertRaisesRegex(BudgetStop, "CALL_LIMIT"):
+            ledger.reserve(str(uuid4()), str(uuid4()), "document", 8192)

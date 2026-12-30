@@ -14,9 +14,12 @@ from verify_new_shop import ROOT, FIXTURE, GUIDE, CONTROL, ORDERS, publish
 BATCH = FIXTURE.parent / "shop-acceptance"
 
 
-def rehearse(run, node, base, web, sql, client, login, admin, buyer, passwords):
+def rehearse(run, node, base, web, sql, client, login, admin, buyer, passwords, *, pilot=False):
     with (BATCH / "cases.tsv").open() as src:
         cases = list(csv.DictReader(src, delimiter="\t"))
+    if pilot:
+        cases = cases[:3]
+        assert [c["编号"] for c in cases] == ["R-A01", "R-N01", "R-A02"]
     assert sql("SELECT COUNT(*) FROM shop_info") == "2"
     sql((FIXTURE / "shop.sql").read_text())
     sql("UPDATE shop_product SET listed=1 WHERE shop_id='lanyu'")
@@ -52,11 +55,11 @@ def rehearse(run, node, base, web, sql, client, login, admin, buyer, passwords):
                     VALUES('{order}','DELIVERED',UTC_TIMESTAMP(),'模拟包裹已签收',UTC_TIMESTAMP());""")
         steps.append(dict(order=orders[session], text=case["顾客原话"], shop=shop))
     rows = buyer.get(ORDERS).raise_for_status().json()
-    assert len(set(orders.values())) == 30
+    assert len(set(orders.values())) == (3 if pilot else 30)
     for step in steps:
         row, = [r for r in rows if r["order_id"] == step["order"]]
         assert row["shop_id"] == step["shop"]
-        assert row["quantity"] == (2 if step["order"] in {orders["X"+str(x).zfill(2)] for x in range(7, 12)} else 1)
+        assert row["quantity"] == (2 if step["order"] in {orders.get("X"+str(x).zfill(2)) for x in range(7, 12)} else 1)
         if step["shop"] == "lanyu":
             assert row["variant"] == "松针绿 · 500 mL" and float(row["amount"]) == 129.9 * row["quantity"]
     (run / "steps.json").write_text(json.dumps(steps, ensure_ascii=False))
@@ -69,6 +72,8 @@ def rehearse(run, node, base, web, sql, client, login, admin, buyer, passwords):
     env = {**base, "STORE_WEB": web, "STORE_PASSWORD": passwords["buyer-lin"],
            "S6_PLAYWRIGHT_MODULE": os.environ["S6_PLAYWRIGHT_MODULE"],
            "S6_CHROMIUM_EXECUTABLE": os.environ["S6_CHROMIUM_EXECUTABLE"]}
+    if pilot:
+        env["FLASH_PILOT"] = "1"
     subprocess.run([node, str(ROOT / "scripts/shop_rehearsal.cjs")], env=env, cwd=run, check=True, timeout=600)
     assert audit() == before
     with closing(sqlite3.connect(run / "budget.sqlite")) as db:

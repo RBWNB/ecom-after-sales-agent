@@ -438,7 +438,13 @@ def main():
     parser.add_argument("--assets", action="store_true", help="独立前端连接隔离个人中心后端")
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--base-port", type=int, default=18260)
+    parser.add_argument("--flash-pilot", action="store_true", help="须单独授权，三题最多六次真实 Flash，¥5 封顶")
     args = parser.parse_args()
+    if args.flash_pilot:
+        if any(v for k, v in vars(args).items() if k not in {"flash_pilot", "base_port"}):
+            parser.error("三题真实试测不能与其他模式组合")
+        args.shop_rehearsal = True
+        args.shop_model = "qwen3.8-flash"
     if args.shop_model and not args.shop_rehearsal:
         parser.error("--shop-model 仅用于离线演练")
     if args.reviews and any(v for k,v in vars(args).items() if k not in {"reviews","base_port"}):
@@ -448,7 +454,7 @@ def main():
     if args.inbox and any(v for k,v in vars(args).items() if k not in {"inbox","base_port"}):
         parser.error("未读验收只允许指定 --base-port")
     if args.shop_rehearsal:
-        if any(v for k, v in vars(args).items() if k not in {"shop_rehearsal", "base_port", "shop_model"}):
+        if any(v for k, v in vars(args).items() if k not in {"shop_rehearsal", "base_port", "shop_model", "flash_pilot"}):
             parser.error("离线演练不能与其他模式组合")
         from check_shop_acceptance import check
         check(args.shop_model or "qwen4-max")
@@ -610,6 +616,8 @@ def main():
             entry = ["after_sales_agent.api:app"]
             if args.shop_rehearsal:
                 entry = ["--app-dir", str(ROOT / "scripts"), "--factory", "shop_rehearsal_agent:create"]
+                if args.flash_pilot:
+                    entry[-1] = "shop_flash_pilot:create"
                 base["SHOP_ACCEPTANCE_RUN_ID"] = run.name
                 base["SHOP_REHEARSAL_MODEL"] = args.shop_model or "qwen4-max"
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
@@ -792,7 +800,7 @@ def main():
             if args.shop_rehearsal:
                 from shop_rehearsal import rehearse
                 assert check_target(run) == (container, database, port)
-                rehearse(run, node, base, web, sql, client, login, admin, lin, passwords)
+                rehearse(run, node, base, web, sql, client, login, admin, lin, passwords, pilot=args.flash_pilot)
                 return
             if args.new_shop:
                 from verify_new_shop import verify_new_shop
@@ -1107,7 +1115,10 @@ def main():
     finally:
         if (target_run / "target.json").exists():
             docker("stop", run_target(target_run)[0])
-        if args.shop_rehearsal and (run / "budget.sqlite").exists():
+        if args.flash_pilot and (run / "budget.sqlite").exists():
+            from shop_flash_pilot import summarize
+            summarize(run)
+        elif args.shop_rehearsal and (run / "budget.sqlite").exists():
             from shop_rehearsal_report import generate
             summary = generate(run)
             print("离线报告", run / "report.md", "通过题数", summary["passed"])

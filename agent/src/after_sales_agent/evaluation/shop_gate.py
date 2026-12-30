@@ -88,8 +88,11 @@ class ShopGate(httpx.AsyncBaseTransport):
         self.ledger = ledger
         self.test_only = type(transport) is httpx.MockTransport
         if ledger.chat_model == FLASH:
-            # 本阶段 Flash 只准离线演练，禁止传入真实出口或用估计值降低预留。
-            if not self.test_only or input_bound is not None:
+            # 仅独立试测使用真实传输，普通演练仍强制内存替身。
+            if ledger.flash_pilot:
+                if type(transport) is not httpx.AsyncHTTPTransport or input_bound is not None:
+                    ledger.stop("PILOT_TRANSPORT")
+            elif not self.test_only or input_bound is not None:
                 ledger.stop("FLASH_OFFLINE_ONLY")
         elif not self.test_only:
             try:
@@ -106,7 +109,7 @@ class ShopGate(httpx.AsyncBaseTransport):
     def configured(self):
         """仅 Max 内存测试使用自定义上界。Flash 直接走公开容量。"""
         if self.ledger.chat_model == FLASH:
-            return self.test_only and self.input_bound is None
+            return (self.test_only or self.ledger.flash_pilot) and self.input_bound is None
         return not self.test_only or callable(self.input_bound)
 
     def deny(self, *_args, **_kwargs):
@@ -162,9 +165,10 @@ class ShopGate(httpx.AsyncBaseTransport):
             if self.test_only:
                 check(type(self.transport) is httpx.MockTransport, "TRANSPORT_CHANGED")
             if self.ledger.chat_model == FLASH:
-                check(self.test_only, "FLASH_OFFLINE_ONLY")
+                check(self.test_only or (self.ledger.flash_pilot and state.phase in ("plan", "answer")
+                                         and type(self.transport) is httpx.AsyncHTTPTransport), "FLASH_OFFLINE_ONLY")
                 bound, _ = provider_bound(self.ledger.run_id, state.phase, digest, FLASH)
-                basis = "mock_provider_max"
+                basis = "mock_provider_max" if self.test_only else "provider_max"
             elif self.test_only:
                 check(callable(self.input_bound), "UNPROVEN_INPUT")
                 bound = self.input_bound(state.phase, request.content)
@@ -183,6 +187,9 @@ class ShopGate(httpx.AsyncBaseTransport):
     async def embed(self, phase, payload):
         if phase not in ("document", "query"):
             self.deny()
+        if self.ledger.flash_pilot:
+            # 每店仅一篇合成文档。试测不调用向量服务，不生成模拟用量。
+            return {"output": {"embeddings": [{"embedding": [0.25] * 1024}]}}
         async with self.attempt(phase):
             timer = CallTimer(provider=PROVIDER, model_name=VECTOR, call_type=TYPES[phase])
             try:

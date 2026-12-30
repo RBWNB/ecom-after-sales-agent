@@ -10,7 +10,7 @@ const button = (page, name) => page.getByRole('button', {name, exact:true})
 
 async function login(browser) {
   const page = await browser.newPage()
-  page.setDefaultTimeout(15000)
+  page.setDefaultTimeout(env.FLASH_PILOT ? 90000 : 15000)
   await page.goto(env.STORE_WEB)
   await page.locator('[name=username]').fill('buyer-lin')
   await page.locator('[name=password]').fill(env.STORE_PASSWORD)
@@ -41,6 +41,7 @@ async function lines(page, n) {
 }
 
 async function main() {
+  if (env.FLASH_PILOT) assert.equal(steps.length, 3)
   const browser = await chromium.launch({executablePath:env.S6_CHROMIUM_EXECUTABLE, headless:true})
   let page, last, n
   const shops = new Map()

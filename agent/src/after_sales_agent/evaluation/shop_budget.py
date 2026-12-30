@@ -41,8 +41,10 @@ def charge(phase, inputs, outputs, chat_model=CHAT):
 class ShopLedger:
     """每批唯一的 SQLite 文件，拒绝重开后继续派发和并行在途请求。"""
 
-    def __init__(self, path: Path, run_id: str, *, chat_model=CHAT):
+    def __init__(self, path: Path, run_id: str, *, chat_model=CHAT, flash_pilot=False):
         check(chat_model in (CHAT, FLASH), "INVALID_PROFILE")
+        check(not flash_pilot or chat_model == FLASH, "INVALID_PROFILE")
+        self.flash_pilot = flash_pilot
         self.chat_model = chat_model
         self.path = path.resolve()
         self.run_id = str(UUID(run_id))
@@ -108,10 +110,17 @@ class ShopLedger:
             held = charge(phase, maximum, OUTPUT_LIMIT if chat else None, self.chat_model)
             rows = db.execute("SELECT * FROM dispatch").fetchall()
             check(all(row["settled"] for row in rows), "PENDING")
-            check(len(rows) < sum(CAPS.values()) and sum(r["phase"] == phase for r in rows) < CAPS[phase], "CALL_LIMIT")
+            caps = {"plan": 3, "answer": 3} if self.flash_pilot else CAPS
+            check(len(rows) < sum(caps.values()) and sum(r["phase"] == phase for r in rows) < caps.get(phase, 0),
+                  "CALL_LIMIT")
             seen = {r["phase"] for r in rows if r["turn_id"] == turn}
             check(not any(r["call_id"] == call for r in rows) and phase not in seen, "DUPLICATE")
-            if phase in ("document", "plan"):
+            if self.flash_pilot:
+                # 向量仅使用本地测试数据，不计入付费派发或 Java 模型日志。
+                check(basis == "provider_max" and digest and len(digest) == 64, "PILOT_BOUND")
+                check((phase == "plan" and not seen) or
+                      (phase == "answer" and seen == {"plan"} and rows[-1]["turn_id"] == turn), "WRONG_SEQUENCE")
+            elif phase in ("document", "plan"):
                 check(not seen and (phase == "document" or len(rows) >= 2), "WRONG_SEQUENCE")
             else:
                 check("plan" in seen and rows[-1]["turn_id"] == turn and
