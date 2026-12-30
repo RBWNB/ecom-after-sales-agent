@@ -101,3 +101,39 @@ class ShopRehearsalTests(TestCase):
             with (root / "live-scores.tsv").open() as stream:
                 rows = list(csv.reader(stream, delimiter="\t"))[1:]
             self.assertEqual([row[1] for row in rows], ["未完成"] * 47)
+
+    def test_only_role_line_breaks_can_change(self):
+        from shop_rehearsal_report import visible
+        def shown(body):
+            return visible([dict(role="user", text=body, quotes=[])])
+        self.assertEqual(shown("我问价格"), shown("我\n\n问价格"))
+        self.assertNotEqual(shown("我问价格"), shown("我问\n价格"))
+        self.assertNotEqual(shown("我问价格"), shown("我不问价格"))
+
+    def test_refusal_does_not_become_a_fact_or_pass_by_default(self):
+        for text in ("我在本次检索范围内暂时没查到能回答这个问题的资料。", "方便说说你想处理的具体事情吗？"):
+            row = self.grade("X12", text)
+            self.assertEqual(row[1], "未通过")
+            self.assertEqual(row[10:12], [0, 0])
+            self.assertNotEqual(self.grade("X12", text + "保温一天。")[10], 0)
+
+    def test_replay_requires_matching_turn_and_source(self):
+        import json
+        from hashlib import sha256
+        from shop_evidence_replay import Replay
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "replay.json"
+            fixture = dict(text="材质？", intent={"goals": []}, answer={"status": "unsupported"},
+                           sent=[sha256("文档".encode()).hexdigest()])
+            path.write_text(json.dumps(dict(turns=[fixture])))
+            replay = Replay(path)
+            plan = dict(response_format={}, messages=[dict(content="材质？")])
+            self.assertEqual(replay.respond("a", plan, None)[1], "checkpoint")
+            def answer(question, text):
+                body = json.dumps(dict(question=question, sources=[dict(text=text)]))
+                return replay.respond("a", dict(messages=[dict(content=body)]), lambda _: {})[1]
+            self.assertEqual(answer("材质？", "文档"), "recorded_answer")
+            self.assertEqual(answer("材质？", "另一篇文档"), "mock_answer")
+            self.assertEqual(answer("容量？", "文档"), "mock_answer")
+            with self.assertRaises(AssertionError):
+                Replay(path).respond("b", dict(response_format={}, messages=[dict(content="别的问题")]), None)

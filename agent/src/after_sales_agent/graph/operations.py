@@ -38,7 +38,7 @@ from .turn import (
 )
 
 
-def build_operations_nodes(call_java, session_store):
+def build_operations_nodes(call_java, session_store, shop_documents=None):
     async def business_guard_node(state: AgentState) -> dict[str, Any]:
         if state.get("task_status") == "WRITE_OUTCOME_UNKNOWN":
             return {"business_check_status": "not_required", "tool_call_queue": []}
@@ -336,8 +336,11 @@ def build_operations_nodes(call_java, session_store):
             result = {k: v for k, v in result.items() if k != "draft"}
         if name in READ_NAMES and result.get("ok"):
             if state.get("semantic_version") in GRANT_VERSIONS:
-                from .ticket_matters import resolve_read
-                result = resolve_read(name, result, state["intent_flags"].get(name + "_hint", ""))
+                from .ticket_matters import product_hint, resolve_read
+                hint = state["intent_flags"].get(name + "_hint", "")
+                if name == "query_product_info" and hint and shop_documents is not None and state.get("order_id"):
+                    hint = await product_hint(shop_documents, state, result, hint)
+                result = resolve_read(name, result, hint)
             if name == "query_ticket_status" and state.get("semantic_version") == 5:
                 order = _current_turn_tool_results(state["messages"]).get("query_order", {})
                 if (order.get("ok") is True and order.get("order_id") == state["order_id"]

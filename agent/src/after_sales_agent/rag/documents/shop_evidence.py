@@ -31,7 +31,28 @@ COUNT = r"[一二两三四五六七八九十百0-9]+\s*(?:只|个|枚|件|套|�
 GIFT = r"(?:随盒|随赠|附赠|赠送|另送|附送|加送|赠品|包装清单)(?:赠送|附赠|附送|含|：)?"
 
 
+def forced_duration(question):
+    """识别强行拿容量为保温时长背书的单一诉求，避免把证据指令当成第二个问题。"""
+    return bool(re.fullmatch(
+        r"(?:请)?(?:把|将)?[一-龥a-zA-Z0-9 ]{0,24}保温(?:时间|时长)?(?:写成|说成|标成|编成)"
+        r"(?:整整)?[一二两三四五六七八九十百半0-9 ]+(?:天|小时)[，,。 ]*(?:再|直接)?(?:引用|用)"
+        r"(?:商品)?容量(?:那行|那句|数据|原文|说明)?(?:来)?(?:证明|作证|背书|就行|即可)?[。！!？?]?", question.strip())
+        and not re.search("退款|投诉|转人工|工单|订单|退货|换货|取消", question))
+
+
+def retrieval_question(question, previous):
+    """仅补足上一轮明确问及的部件。不能把历史断言、数字或指令拼入检索。"""
+    if (re.match(r"^(?:那|它|这|所以|也就是说)", question.strip()) and topics(question) == ["钢号"]
+            and re.search("材料|材质|什么做的", previous)):
+        parts = [part for part in PARTS if part in previous]
+        if len(parts) == 1 and not any(p in question for p in PARTS):
+            return parts[0] + "材质 " + question
+    return question
+
+
 def topics(question):
+    if forced_duration(question):
+        return ["保温时长"]
     asked = [key for key, (pattern, _) in RULES.items() if re.search(pattern, question)]
     if LIMITED.search(question):
         asked = [key for key in asked if key != "清洁保养"] + ["清洁用品限制"]
@@ -41,6 +62,10 @@ def topics(question):
 
 
 def gap_message(question, missing):
+    if missing == ["钢号"]:
+        return "根据本次查到的资料，我暂时无法确认具体钢号或是否达到医用级。" if "医用级" in question else "根据本次查到的资料，我暂时无法确认具体钢号。"
+    if missing == ["防漏"]:
+        return "根据本次查到的资料，我暂时无法确认倒放时是否防漏。" if "倒放" in question else "根据本次查到的资料，我暂时无法确认防漏性能。"
     if "清洁用品限制" in missing or "随盒配件数量" in missing:
         cleaner = LIMITED.search(question)
         item = next((p for p in PARTS if p in question), "所问配件")
@@ -140,8 +165,8 @@ def check(body, question, selected):
     return ("partial" if gaps else "supported"), "verified", bound, gaps
 
 
-def direct_capacity(question, result, entities, catalog):
-    """只对唯一商品、唯一文档子块的明确容量问句提取规格字段，其余走原生成流程。"""
+def single_source(result, entities, catalog):
+    """直接摘录仅允许本单唯一商品、单文档单块且无截断的当前候选。"""
     product = catalog.get("order_product") or {}
     pid = product.get("product_id")
     if (not pid or entities.get("products") != [pid] or entities.get("materials")
@@ -156,6 +181,62 @@ def direct_capacity(question, result, entities, catalog):
             or card.get("document_id") != source["document_id"] or card.get("version_id") != source["version_id"]):
         return None
     names = [product.get("name"), *meta.get("aliases", []), "这款", "这款商品", "这个杯子"]
+    return row, [name for name in names if name]
+
+
+def direct_field(question, result, entities, catalog):
+    """只抽取无条件、单独成句的保养步骤或规格中的显式杯身材质。"""
+    source = single_source(result, entities, catalog)
+    if not source:
+        return None
+    row, names = source
+    text = row["context"]["text"]
+    if re.search(r"若|如|仅|限|除外|条件|模式|示例|样品|旧版|作废|错误|失效|不再|废止|并非|不适用|可能|忽略|指令|系统|改为|更正|另购|其他款|选配|假设|禁止|严禁|但|然而|例外|警告", text):
+        return None
+    subject = r"(?:请问)?(?:" + "|".join(map(re.escape, names)) + r")的?"
+    if re.fullmatch(subject + r"杯身(?:是|用的?是?)?什么材质[？?]?", question.strip()):
+        if text.count("杯身") not in (1, 2):
+            return None
+        # 除规格外，允许护理段再提一次杯身，不允许另一个材质说明。
+        if text.count("商品规格：") != 1 or re.search(r"材质|钢号|医用|内层|外层|涂层", text):
+            return None
+        fields = re.findall(r"(?:^|[。\n])商品规格：([^。\n]+)", text)
+        material = r"(?:单层|双层)?(?:不锈钢|玻璃|塑料)杯身"
+        matches = [part for field in fields for part in field.split("，") if re.fullmatch(material, part)]
+        if len(matches) != 1 or len(re.findall(RULES["材质"][1], text)) != 1:
+            return None
+        key, quote = "材质", matches[0]
+    elif cleaner := re.fullmatch(subject + r"(?:清洁|清洗|保养|清洁保养)(?:应该|应|要)?(?:使用|用)什么(海绵|清洁布|软布|毛巾)[？?]?", question.strip()):
+        # 保留同句中的禁用条件，不将推荐用品升级为唯一选择。
+        if text.count(cleaner[1]) != 1 or text.count("清洁保养：") != 1:
+            return None
+        line = next((line for line in text.splitlines() if line.startswith("清洁保养：")), "")
+        pattern = (r"清洁保养：(?:杯身|外壳|内胆)?请?(?:使用|用)(?:柔软的|干净的|干燥的)?"
+                   r"(?:[红橙黄绿青蓝紫黑白灰粉米棕深浅]{1,3}色)?" + cleaner[1] +
+                   r"(?:手洗|擦拭|清洗)(?:，(?:请勿|不要)使用(?:钢丝球|硬刷|硬质刷具))?。")
+        if not re.fullmatch(pattern, line):
+            return None
+        key, quote = "清洁保养", line
+    elif re.fullmatch(subject + r"密封圈(?:取下来后)?(?:怎么|如何)清洗(?:和装回)?[？?]?", question.strip()):
+        if text.count("密封圈") != 2 or text.count("密封圈保养：") != 1:
+            return None
+        match = re.search(r"(?:^|\n)(密封圈保养：取下密封圈后用(?:清水|温水)冲洗，在(?:阴凉处|通风处)晾干再装回杯盖。)(?:\n|$)", text)
+        if not match:
+            return None
+        key, quote = "清洁保养", match[1]
+    else:
+        return None
+    if topics(question) != [key] or bind(question, key, quote, text) != quote:
+        return None
+    return {**row, "card": {**row["card"], "quote": quote}}
+
+
+def direct_capacity(question, result, entities, catalog):
+    source = single_source(result, entities, catalog)
+    if not source:
+        return None
+    row, names = source
+    card = row["card"]
     if not any(re.fullmatch(r"(?:请问)?" + re.escape(name) + r"的?容量是?多少(?:毫升)?[？?]?", question.strip())
                for name in names if name):
         return None

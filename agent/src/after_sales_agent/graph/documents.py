@@ -6,10 +6,10 @@ import os
 import uuid
 from typing import Any
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 
 from after_sales_agent.rag.documents.retrieval import resolve_entities, shop_connection
-from after_sales_agent.rag.documents.shop_evidence import ERROR
+from after_sales_agent.rag.documents.shop_evidence import ERROR, gap_message, retrieval_question, topics
 from after_sales_agent.telemetry.shop_timing import current_metrics, measure
 from after_sales_agent.telemetry.call_logging import call_context
 from after_sales_agent.tools.business_routing import (
@@ -63,13 +63,23 @@ def build_document_node(adapter, knowledge_retriever, shop_documents):
             if live_docs:
                 from after_sales_agent.rag.shop_rag import development_answer
                 with call_context(node_name="shop_document_search"):
-                    result = await library.search(query, catalog, entities, include_context=True)
+                    search_query = query
+                    if not mixed and not entities.get("question") and len(entities["products"]) == 1:
+                        recent = [m for m in state.get("messages", []) if isinstance(m, HumanMessage)]
+                        if len(recent) >= 2 and recent[-1].content == query:
+                            search_query = retrieval_question(query, str(recent[-2].content))
+                    result = await library.search(search_query, catalog, entities, include_context=True)
                 metrics.update(candidate_count=result.get("candidate_count", len(result["sources"])),
                                context_tokens=result.get("tokens", 0), truncated=result["omitted"])
                 search_status = ("sources_found" if result["sources"] else
                                  "budget_limited" if result["omitted"] else "no_sources")
                 if not intended and search_status == "no_sources":
                     return None, entities
+                missing = topics(query)
+                if (not mixed and search_status == "no_sources" and missing != ["所问事项"]
+                        and catalog.get("capabilities", {}).get("answer")):
+                    return dict(status="no_sources", reason_code="topic_gap", sources=[],
+                                missing_aspects=missing, answer=gap_message(query, missing)), entities
                 if not mixed and result["sources"] and catalog.get("capabilities", {}).get("answer"):
                     generated = await development_answer(adapter, library, query, result, entities, catalog=catalog)
                     if not intended and generated["status"] == "unsupported":

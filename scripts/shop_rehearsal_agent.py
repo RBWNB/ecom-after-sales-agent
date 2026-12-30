@@ -49,21 +49,27 @@ def answer(data):
                 claims=claims, missing=missing)
 
 
-def supplier(request):
+def supplier(request, replay=None):
     from after_sales_agent.telemetry.call_logging import get_call_context
     ctx = get_call_context()
     payload = json.loads(request.content)
     if "input" in payload:
+        value = 0.25
+        if replay and ctx.node_name == "shop_query" and replay.current[ctx.turn_id]["vector"] == 0:
+            value = -0.25
         return httpx.Response(200, json={"request_id": str(uuid4()), "usage": {"total_tokens": 64},
-            "output": {"embeddings": [{"embedding": [0.25] * 1024}]}})
+            "output": {"embeddings": [{"embedding": [value] * 1024}]}})
     model = os.environ["SHOP_REHEARSAL_MODEL"]
     assert payload["model"] == model and payload["enable_thinking"] is False
     text = payload["messages"][-1]["content"]
     planning = "response_format" in payload
-    result = plan(text) if planning else answer(json.loads(text))
+    if replay:
+        result, origin = replay.respond(ctx.turn_id, payload, answer)
+    else:
+        result, origin = (plan(text) if planning else answer(json.loads(text))), "mock"
     with Path("mock.jsonl").open("a") as out:
         print(json.dumps(dict(turn=ctx.turn_id, call=ctx.call_id, phase=ctx.node_name,
-                              result=result), ensure_ascii=False), file=out)
+                              result=result, origin=origin), ensure_ascii=False), file=out)
     n, m = (2000, 140) if planning else (800, 150)
     return httpx.Response(200, json={"model": model, "id": str(uuid4()), "created": 1,
         "choices": [{"index": 0, "finish_reason": "stop",
@@ -83,7 +89,12 @@ def create():
     model = os.environ["SHOP_REHEARSAL_MODEL"]
     ledger = ShopLedger(Path("budget.sqlite"), Path.cwd().name, chat_model=model)
     counter = None if model == FLASH else (lambda phase, body: 2048)
-    app.state.shop_budget = ShopGate(ledger, httpx.MockTransport(supplier), counter, "offline-only")
+    handler = supplier
+    if Path("replay.json").exists():
+        from functools import partial
+        from shop_evidence_replay import Replay
+        handler = partial(supplier, replay=Replay(Path("replay.json")))
+    app.state.shop_budget = ShopGate(ledger, httpx.MockTransport(handler), counter, "offline-only")
     # 仅选择受控 SDK 协议。同步出口禁用，异步传输固定为上面的内存替身。
     os.environ.update(AGENT_MODEL_PROVIDER="qwen", STOREFRONT_CHAT_MODE="true", STOREFRONT_DOCUMENT_RAG="true",
                       AI_CALL_LOG_ENABLED="true", UNIFIED_INTENT_ENABLED="true")

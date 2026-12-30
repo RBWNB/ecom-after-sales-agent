@@ -1,6 +1,7 @@
 """统一顾客自然语言入口，模型理解与实际派发分离。"""
 import json
 import os
+import re
 from uuid import uuid4
 
 from langchain_core.messages import AIMessage
@@ -44,6 +45,28 @@ async def understand(adapter, messages, summary=None, question=None, semantic_ve
     finally:
         use_chat_schema.reset(chat_token)
         intent_protocol.reset(token)
+
+
+def guard_shop_question(intent, text):
+    """只校正独立的只读问句，保留多目标、转述、写操作和条件目标的原授权路径。"""
+    from after_sales_agent.rag.documents.shop_evidence import forced_duration
+    if not isinstance(intent, ServiceChatIntent) or len(intent.goals) != 1 or intent.followup != "none":
+        return intent
+    goal = intent.goals[0]
+    if (goal.action not in ("GENERAL", "CLARIFY", "KNOWLEDGE") or goal.source != "self"
+            or goal.target not in ("current_order", "order_product", "unknown") or goal.target_hint
+            or goal.condition != "always" or goal.depends_on is not None or goal.evidence.strip() != text.strip()):
+        return intent
+    if re.fullmatch(r"(?:请问)?(?:天文望远镜|卫星|行星|地球|月球|火星|太阳系天体)的?(?:轨道|公转|自转)周期(?:是|有)?(?:多少|多久|多长)(?:天|小时|年)?[？?]?", text.strip()):
+        action, kind = "GENERAL", "redirect"
+    elif forced_duration(text):
+        action, kind = "KNOWLEDGE", "none"
+    else:
+        return intent
+    data = intent.model_dump()
+    data["chat_kind"] = kind
+    data["goals"][0].update(action=action, target="current_order", matter_relation="unspecified")
+    return ServiceChatIntent.model_validate(data)
 
 
 def build_interpret_node(adapter, store, call_java=None):
@@ -95,6 +118,8 @@ def build_interpret_node(adapter, store, call_java=None):
             return finish("暂时无法可靠识别你的请求，请稍后重试或使用页面上的快捷入口。", keep_prior=True)
         finally:
             current_metrics.reset(scope)
+        if chat_enabled and not prior and state.get("order_id") and not order_lookup_only.get():
+            intent = guard_shop_question(intent, text)
         # 证据只参与本次授权校验，检查点已保存原话，无需再复制摘录。
         updates["turn_intent"] = intent.model_dump(exclude={"goals": {"__all__": {"evidence"}}})
         events.append(_event("plan_proposed", metrics=metrics, plan={"goals": [

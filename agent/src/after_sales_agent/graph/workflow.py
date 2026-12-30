@@ -92,7 +92,7 @@ def build_graph(
     store_chat_node, agent_node = build_responses_nodes(adapter)
     search_faq_node, evidence_check_node = build_faq_nodes(retriever, evidence_graph)
     knowledge_node = build_document_node(adapter, knowledge_retriever, shop_documents)
-    business_guard_node, business_check_failure_node, tools_node = build_operations_nodes(call_java, session_store)
+    business_guard_node, business_check_failure_node, tools_node = build_operations_nodes(call_java, session_store, shop_documents)
     approval_node, submit_refund_node, cancel_refund_node = build_refunds_nodes(call_java, session_store)
 
     def scoped_node(name: str, node: Any):

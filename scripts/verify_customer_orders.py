@@ -441,7 +441,11 @@ def main():
     parser.add_argument("--flash-pilot", action="store_true", help="须单独授权，三题最多六次真实 Flash，¥5 封顶")
     parser.add_argument("--flash-live", action="store_true", help="须逐批授权，47 轮真实 Flash 与 Embedding 共用 ¥5")
     parser.add_argument("--flash-continue", type=UUID, help="须另行授权，仅限第 4 轮安全拒答停测的原批次")
+    parser.add_argument("--shop-replay", type=UUID, help="仅限离线 Flash 演练，复用封账合成批次的观测")
     args = parser.parse_args()
+    if args.shop_replay and (not args.shop_rehearsal or args.shop_model != "qwen3.8-flash"
+                             or args.flash_live or args.flash_continue or args.flash_pilot):
+        parser.error("证据回放仅限显式 Flash Mock 演练")
     if args.flash_continue:
         if any(v for k, v in vars(args).items() if k not in {"flash_continue", "base_port"}):
             parser.error("续测须单独执行")
@@ -465,7 +469,7 @@ def main():
     if args.inbox and any(v for k,v in vars(args).items() if k not in {"inbox","base_port"}):
         parser.error("未读验收只允许指定 --base-port")
     if args.shop_rehearsal:
-        if any(v for k, v in vars(args).items() if k not in {"shop_rehearsal", "base_port", "shop_model", "flash_pilot", "flash_live", "flash_continue"}):
+        if any(v for k, v in vars(args).items() if k not in {"shop_rehearsal", "base_port", "shop_model", "flash_pilot", "flash_live", "flash_continue", "shop_replay"}):
             parser.error("离线演练不能与其他模式组合")
         from check_shop_acceptance import check
         check(args.shop_model or "qwen4-max")
@@ -502,6 +506,9 @@ def main():
     run = WORK / str(args.joint_shop_rag or uuid4())
     run.mkdir(mode=0o700, parents=True)
     print(f"独立运行目录 {run}", flush=True)
+    if args.shop_replay:
+        from shop_evidence_replay import extract
+        extract(WORK / str(args.shop_replay), run)
     if args.live_shop_rag or args.joint_shop_rag: args.documents = True
     if args.documents:
         base.update(KNOWLEDGE_ENABLED="true", KNOWLEDGE_SEARCH_ENABLED="true", KNOWLEDGE_QUERY_MODE="fake",

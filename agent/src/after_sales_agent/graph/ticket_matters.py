@@ -124,6 +124,34 @@ def semantic_selection(state, matters):
     return None, f"请回复本单工单编号{('（' + labels + '）') if labels else ''}，或说明是新事项。"
 
 
+async def product_hint(library, state, result, hint):
+    """仅在 Java 本单商品与同店唯一别名一致时消除误填的款式提示，不从文档取价格。"""
+    import asyncio
+    from after_sales_agent.rag.documents.retrieval import shop_order
+    rows = result.get("records", [])
+    if (not library or not hint or len(rows) != 1 or result.get("truncated")
+            or any(hint in str(rows[0].get(k) or "") for k in ("name", "variant"))):
+        return hint
+    token = shop_order.set((state["user_id"], state["order_id"]))
+    try:
+        cat = await asyncio.wait_for(library.authority.catalog(), timeout=2)
+        pid = cat["order_product"]["product_id"]
+        products = cat["shop_products"]
+        matches = {p["product_id"] for p in products if p["name"] == hint}
+        for item in cat["items"]:
+            meta = item["metadata"]
+            if hint in meta["aliases"]:
+                matches.update(meta["product_refs"])
+        if (matches == {pid} and any(p["product_id"] == pid and p["name"] == rows[0]["name"] for p in products)):
+            return ""
+    except Exception:
+        # 目录不可用时仍沿用原来的款式澄清，不跨店猜测。
+        return hint
+    finally:
+        shop_order.reset(token)
+    return hint
+
+
 def resolve_read(name, result, hint):
     """仅在返回范围内消歧，无法确认时只展示受限候选。"""
     rows = result.get("records", [])

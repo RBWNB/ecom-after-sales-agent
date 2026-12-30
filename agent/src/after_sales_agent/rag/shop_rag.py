@@ -179,7 +179,7 @@ async def development_answer(adapter, retriever, question, result, entities, *, 
     from after_sales_agent.tools.execution import model_progress
     from after_sales_agent.telemetry.call_logging import call_context
 
-    from after_sales_agent.rag.documents.shop_evidence import check, direct_capacity, gap_message, topics, ERROR
+    from after_sales_agent.rag.documents.shop_evidence import check, direct_capacity, direct_field, gap_message, topics, ERROR
     from after_sales_agent.telemetry.shop_timing import measure, counts
 
     selected = result["contexts"][:4]
@@ -193,12 +193,15 @@ async def development_answer(adapter, retriever, question, result, entities, *, 
     if not evidence:
         return failure("empty_context")
     direct = direct_capacity(question, result, entities, catalog or {})
+    reason = "direct_capacity" if direct else "direct_field"
+    if not direct:
+        direct = direct_field(question, result, entities, catalog or {})
     if direct:
         with measure("final_validation"):
             if not await retriever.revalidate([direct], entities):
                 return failure("source_invalidated")
         card = direct["card"]
-        return dict(status="supported", reason_code="direct_capacity", answer=card["quote"] + "。",
+        return dict(status="supported", reason_code=reason, answer=card["quote"].removesuffix("。") + "。",
                     sources=[card], missing_aspects=[])
     counts(sent_count=len(selected))
     messages = [

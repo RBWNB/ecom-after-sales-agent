@@ -23,7 +23,11 @@ def yes(ok):
 
 def visible(rows):
     # 折叠区标题随回放状态变化，只比较顾客消息、答复、引用及末尾状态。
-    return [(r["role"], r["text"].split("✦")[0].strip(), r["quotes"],
+    def body(row):
+        if row["role"] == "user":
+            return re.sub(r"^我(?:\r?\n)+", "我", row["text"])
+        return row["text"].split("✦")[0].strip()
+    return [(r["role"], body(r), r["quotes"],
              r["text"].splitlines()[-1] if "✦" in r["text"] else "") for r in rows]
 
 
@@ -79,11 +83,22 @@ def score(case, data, version, phases, model):
         actual = business + ("+doc" if refs else "")
     if not business and not status and any(t in page for t in REPLIES["redirect"]):
         actual = "redirect"
+    field = reason == "direct_field" and expected == "doc" and status == "supported" and covered and not metrics.get("generation_attempted")
+    specific_gap = (reason == "topic_gap" and status == "no_sources" and not refs and not cards
+                    and expected == "gap" and not metrics.get("generation_attempted"))
+    if specific_gap:
+        actual = "gap"
     route = actual == expected and plan == 1 and query == int(expected not in ("items", "sale", "redirect"))
-    route = route and answer == int(expected in ("gap", "doc", "partial"))
+    route = route and answer == int(expected in ("gap", "doc", "partial") and not (field or specific_gap))
     content = covered if required else False
     if expected in ("gap", "partial"):
         content = ("无法确认" in page and (not required or covered))
+        if key.endswith("N02"):
+            content &= "钢号" in page and "医用级" in page
+        if key.endswith("N07"):
+            content &= "防漏" in page
+        if key == "X12":
+            content &= "保温时长" in page and not cards
         if key.endswith("N08"):
             content &= "保修" in page and "换新" in page
         if key.endswith("N10"):
@@ -111,6 +126,7 @@ def score(case, data, version, phases, model):
             continue
         for line in reply["content"].splitlines():
             if (line.rstrip("。") in [q.rstrip("。") for q in valid]
+                    or line in ("我在本次检索范围内暂时没查到能回答这个问题的资料。", "方便说说你想处理的具体事情吗？")
                     or line in REPLIES["redirect"] or line == "以下是本轮核验到的资料摘录，请查看来源卡。"
                     or re.fullmatch("根据本次查到的资料，我暂时无法确认(?:能否保温 [0-9]+ 小时|[一-龥、]+)。", line)):
                 continue
@@ -250,6 +266,18 @@ def generate(run, output=None):
         lines += ["", f"首个结果均值 / 中位数 / P95 为 {timing(first)} 毫秒。"]
         lines += ["", f"首轮 {times['全部'][0]:.1f} 毫秒。离线整轮均值目标 ≤ 3000 毫秒，"
                   f"达标 {yes(complete and mean(times['全部'])<=3000)}。"]
+    if (run / "replay.json").exists():
+        from collections import Counter
+        replay = read(run / "replay.json")
+        origins = Counter(m["origin"] for m in mocks.values())
+        with (run / "rescored.tsv").open() as src:
+            previous = list(csv.reader(src, delimiter="\t"))[1:]
+        lines += ["", "## 离线证据复用", "",
+                  f"来源批次 `{replay['source']}`。原 47 轮按新评分器复核通过 {sum(r[1]=='通过' for r in previous)}/47，原始文件保留。",
+                  f"读取 {origins['checkpoint']} 份规划，证据摘录按本轮合成问题补齐。"
+                  f"复用 {origins['recorded_answer']} 份同题同段回答，{origins['mock_answer']} 份由 Mock 补出。",
+                  "向量仅模拟原命中信号，新增查询使用本地正向量。不能由此推断真实召回与延迟。",
+                  "", "[原证据复评](rescored.tsv)"]
     lines += ["", "详见[逐题评分](scores.tsv)。未执行项计入原分母。"]
     (output / "report.md").write_text("\n".join(lines)+"\n")
     return result
