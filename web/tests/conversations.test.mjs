@@ -505,3 +505,50 @@ test('browser measures first receipt and done separately without copying chat te
   assert.ok(done.duration >= first.duration)
   assert.ok(!JSON.stringify(first.detail).includes('private'))
 })
+
+test('a streamed answer stays after its optimistic question while history catches up', () => {
+  const pending = { id: 'pending-a', transient: true, role: 'user', turn_id: 't', text: '容量多少' }
+  const reply = { id: 'reply', transient: true, role: 'assistant', turn_id: 't', sequence: 108, text: '500 mL' }
+  const live = mergeMessages([pending], [reply])
+  assert.deepEqual(live.map(m => m.role), ['user', 'assistant'])
+  const page = mergeMessages(live, [{ id: 'old', role: 'assistant', sequence: 93, text: '旧消息' }])
+  assert.deepEqual(page.map(m => m.id), ['old', 'pending-a', 'reply'])
+  const complete = mergeMessages(page, [{ ...pending, id: 'question', sequence: 100, transient: false },
+    { ...reply, transient: false }])
+  assert.deepEqual(complete.map(m => m.id), ['old', 'question', 'reply'])
+})
+
+test('SSE before the question snapshot keeps turn order through two history pages', async t => {
+  let stream
+  const turn = { thread_id: 'a', turn_id: 'new' }
+  const reply = { ...turn, type: 'assistant_message', id: 'r', content: '500 mL', sequence: 104 }
+  const client = useConversations({ storage: storage(), fetchImpl: async url => {
+    if (url === '/api/agent/chat') return new Response(new ReadableStream({ start(c) { stream = c } }))
+    if (url.startsWith('/api/agent/sessions?')) return json({ items: [] })
+    const after = Number(new URL(url, 'http://local.test').searchParams.get('after_sequence'))
+    if (!after) return json(snapshot('a', { messages: [], next_sequence: 90, has_more: true }))
+    if (after === 90) return json(snapshot('a', {
+      messages: [{id:'old', role:'assistant', sequence:91, text:'旧回复'}], next_sequence:99, has_more:true,
+    }))
+    return json(snapshot('a', { messages: [
+      { ...turn, id:'q', role:'user', text:'容量多少', sequence:100 },
+      { ...turn, id:'r', role:'assistant', text:'500 mL', sequence:104 },
+    ], events:[reply], next_sequence:105 }))
+  } })
+  t.after(() => client.dispose())
+  await client.selectSession('a')
+  const sending = client.sendMessage('容量多少')
+  await tick()
+  const emit = e => stream.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(e)}\n\n`))
+  emit(reply)
+  await tick()
+  const texts = () => client.messages.value.map(m => m.text)
+  assert.deepEqual(texts(), ['容量多少', '500 mL'])
+  emit({ ...turn, type:'done', sequence:105 })
+  stream.close()
+  await sending
+  assert.deepEqual(texts(), ['旧回复', '容量多少', '500 mL'])
+  await client.refreshCurrent({ append:true })
+  assert.deepEqual(texts(), ['旧回复', '容量多少', '500 mL'])
+  assert.ok(client.messages.value.every(m => !m.transient))
+})

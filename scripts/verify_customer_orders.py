@@ -807,6 +807,22 @@ def main():
                 def current():
                     return lin.get("/api/handoffs/current", headers=order, params={"thread_id": thread}).raise_for_status().json()
 
+                # 无资料库时仍需验证实际 SSE 路由，不能用订单件数或售价代替文档。
+                for question, expected in [("这单买了几件？", "query_order_items"),
+                                           ("当前在售价格是多少？", "query_product_info"),
+                                           ("帮我查下单购买的配件数量", "query_order_items"),
+                                           ("随盒配件数量是多少？", None),
+                                           ("随盒送几个备用密封圈？", None), ("杯身材质是什么？", None)]:
+                    events = [json.loads(line[5:]) for line in ask(question).splitlines() if line.startswith("data:")]
+                    route = next(e for e in events if e["type"] == "route_plan")
+                    assert route["faq_query_required"] == (expected is None)
+                    calls = [e["tool"] for e in events if e["type"] == "tool_result" and e.get("ok")]
+                    if expected:
+                        assert calls.count(expected) == 1 and set(calls) <= {"query_order", expected}, calls
+                    else:
+                        assert not calls and not route["required_business_tools"]
+                    assert events[-1]["type"] == "done" and not any(e["type"] == "error" for e in events)
+                print("第五版商品读取与说明书分流 6/6 通过", flush=True)
                 assert "done" in ask("怎么转人工") and not current()
                 assert "done" in ask("不要转人工") and not current()
                 assert sql("SELECT COUNT(*) FROM ticket_main") == "0"

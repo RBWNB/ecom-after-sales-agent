@@ -74,7 +74,18 @@ export function mergeMessages(current, incoming) {
     if (temporary >= 0) result[temporary] = message
     else result.push(message)
   }
-  return result.sort(sequenceOrder)
+  // 回复可能先取得服务端序号。仅把同轮待同步问题放回首条回复前，保留所有已落库消息的顺序。
+  result.sort(sequenceOrder)
+  for (const question of result.filter(m => m.transient && m.role === 'user' && m.turn_id
+    && !Number.isInteger(m.sequence))) {
+    const reply = result.findIndex(m => m.turn_id === question.turn_id && m.role === 'assistant')
+    const index = result.indexOf(question)
+    if (reply >= 0 && index > reply) {
+      result.splice(index, 1)
+      result.splice(reply, 0, question)
+    }
+  }
+  return result
 }
 
 const previewStates = new Set(['ELIGIBLE', 'INELIGIBLE', 'EXPIRED', 'INVALIDATED', 'CANCELLED', 'CONSUMED'])

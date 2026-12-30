@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock
 from langchain_core.messages import AIMessage
 
 from after_sales_agent.graph.documents import build_document_node
+from after_sales_agent.tools.intent import compile_plan
+from after_sales_agent.tools.reception import ReceptionIntent
 from after_sales_agent.rag.documents.retrieval import KnowledgeRetriever, resolve_entities, shop_order
 
 
@@ -31,6 +33,12 @@ async def verify(order, version):
         ("雾岭杯容量和清洁保养", "容量", "容量为 500 mL", []),
         ("雾岭杯保温时长是多少", None, None, ["保温时长"]),
     ]:
+        # 注入错误的在售资料分类，验证纠偏后的真实检索及末次复核。
+        intent = ReceptionIntent(relation="new", goals=[dict(action="PRODUCT_INFO", source="self",
+            target="current_order", target_hint="", matter_relation="unspecified", condition="always",
+            depends_on=None, evidence=question)])
+        plan, flags = compile_plan(intent, question, live=True, bound_order=True)
+        assert plan.needs_faq and not plan.steps and flags["goal_routes"] == ["faq"]
         status = "unsupported" if not quote else "partial" if missing else "supported"
         claims = [dict(aspect=aspect, index=0, quote=quote)] if quote else []
         if "容量和清洁" in question:

@@ -1,4 +1,6 @@
 """第五版只合并兼容的业务效果，拒绝不能推导出其他分支获准。"""
+import re
+
 from .action_plan import validate_goals, compile_reads, merge, bind_actions, authorization_error
 from .reception import COMPLAINTS, CHOICE
 from .read_scope import allowed_after_decline, SUBJECTS
@@ -46,6 +48,38 @@ def goal_routes(goals, flags):
             yield special.get(goal.action, goal.act)
 
 
+DOCUMENT_PROPERTY = re.compile(
+    r"材质|成分|净重|空杯.{0,4}克|多重|重量|钢号|保温(?!杯)|保修|洗碗机|机洗|手洗|清洗|清洁|保养|"
+    r"使用限制|注意事项|随盒|随箱|附送|赠送|配件|包装(?:内|里|清单)|备用密封圈|送几[个件只]"
+)
+CAPACITY = re.compile(r"容量|多少毫升|能装多少")
+# “配件数量”也含“件数”，只有明确的购买语境才能据此保留订单查询。
+PURCHASE = re.compile(
+    r"(?:买|购买|下单|拍|订)(?:了|的|过)?(?:几|多少)|订单明细|"
+    r"(?:购买|下单|买的|买了|订单|这单)(?:的)?(?:配件|商品)?(?:件数|数量)"
+)
+PRICE = re.compile(r"售价|现价|价格|多少钱|实付|付款金额")
+
+
+def document_reads(intent, text, blocked):
+    """只收窄已校验的商品读取。保持下标，不派生新的业务工具或写入授权。"""
+    goals = list(intent.goals)
+    for i, goal in enumerate(goals):
+        if (str(i) in blocked or goal.action not in ("ORDER_ITEMS", "PRODUCT_INFO")
+                or goal.target not in ("current_order", "order_product") or goal.condition != "always"
+                or goal.source != "self"):
+            continue
+        # 单目标使用整句，避免模型只摘“几个”丢失随盒语境。多目标只判断本项原话。
+        phrase = text if len(goals) == 1 else goal.evidence.strip()
+        if not phrase or phrase not in text or PRICE.search(phrase) or PURCHASE.search(phrase):
+            continue
+        capacity = CAPACITY.search(phrase) and (
+            "说明书" in phrase or not re.search(r"下单|买的|买了|购买|所选|选的|在售|订单规格", phrase))
+        if DOCUMENT_PROPERTY.search(phrase) or capacity:
+            goals[i] = goal.model_copy(update={"action": "KNOWLEDGE"})
+    return intent.model_copy(update={"goals": goals})
+
+
 def compile_reception(intent, text, *, lookup_only, live, continuation, bound_order, recent_ticket_read=False):
     prior = continuation or {}
     blocked = validate_goals(intent, text, prior)
@@ -56,6 +90,8 @@ def compile_reception(intent, text, *, lookup_only, live, continuation, bound_or
                 blocked[str(i)] = "read_declined"
     check_conditions(intent.goals, blocked)
     flags = dict(approved={}, blocked=blocked, goal_tools={})
+    if live and bound_order and not lookup_only and allowed is None:
+        intent = document_reads(intent, text, blocked)
     compile_reads(intent, blocked, flags, bound_order, lookup_only, live)
     policy = [g for g in intent.goals if g.action == "KNOWLEDGE"]
     for i, goal in enumerate(intent.goals):

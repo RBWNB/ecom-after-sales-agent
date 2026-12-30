@@ -177,6 +177,7 @@ flowchart TD
 - **闲聊**　C161 默认开启。父图确认单目标、整句证据、无待办冲突后，只向 [service_chat](../agent/src/after_sales_agent/graph/service_chat.py) 传类别和入口范围。子图不再调用模型，由父图统一发布回复。空计划本身不能触发闲聊。[离线验证](BOUNDED_CHAT_PLAN.md#7-实施与离线验证)
 - **业务**　[父图](../agent/src/after_sales_agent/graph/workflow.py)串行调度。[领域子图](../agent/src/after_sales_agent/graph/domains.py)校验当前授权步骤并复用执行器。[守卫](../agent/src/after_sales_agent/graph/operations.py)按步骤编号和工具名核对回执。独立扩展查询可以部分成功，明确投诉才可按对应授权建单。
 - **退款**　Java 预检通过才展示草稿。父图负责[中断与恢复](../agent/src/after_sales_agent/graph/refunds.py)。确认后提交申请，取消不建申请。结果确定后可继续同一任务中已授权的投诉。写入结果未知时保留原键，禁止自动重放。坐席审核与顾客确认分开，见[退款审核](STAFF_REFUND_REVIEW_REPORT.md)。
+- **商品问题**　[第五版只读分流](SHOP_RAG_ANSWER_PLAN.md#7-p2-商品分流与消息顺序)区分购买快照、在售资料和文档属性。编译器只将满足条件的商品读取改为文档查询，保留独立目标下标及已有授权校验。顾客端未取得序号的问题随同轮回复定位，服务端序号到达后按历史排序。
 - **兼容**　旧任务保留原协议。统一入口将 `planner_adjustments` 初始化为 1，常规失败不会触发旧图的 `replan`。模型失败不会在同轮自动改用旧授权逻辑。第五版关闭后按第四、第三、第二版顺序看配置，详见[启动和回退](LOCAL_SETUP.md#店铺开发)。
 
 历史依据按问题查阅：[统一入口](UNIFIED_INTENT_REPORT.md) · [子图切换](DOMAIN_SUBGRAPHS_REPORT.md) · [口语复测](SPOKEN_RETEST.md) · [语义授权](SEMANTIC_AUTHORIZATION_REPORT.md) · [第四版](ACTION_INTENT_REPORT.md) · [第五版](RECEPTION_INTENT_REPORT.md) · [D78 错分及复测](INTENT_GOAL_COVERAGE_REPORT.md)。定向复测不能替代全量准确率。

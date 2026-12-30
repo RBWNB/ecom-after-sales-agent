@@ -44,6 +44,10 @@ class MockModelAdapter:
                     "我想要转人工": "HANDOFF_NOW", "不要转人工": "HANDOFF_DECLINE", "怎么转人工": "HANDOFF_GUIDE",
                     "查询订单": "ORDER", "查询物流状态": "LOGISTICS", "这款耳机能防水吗？": "KNOWLEDGE",
                     "你们服务太差了": "DISSATISFIED", "请帮忙": "CLARIFY",
+                    "这单买了几件？": "ORDER_ITEMS", "当前在售价格是多少？": "PRODUCT_INFO",
+                    # 故意模拟把随盒件数、材质错解成业务读取，验证编译阶段能收窄范围。
+                    "随盒送几个备用密封圈？": "ORDER_ITEMS", "杯身材质是什么？": "PRODUCT_INFO",
+                    "随盒配件数量是多少？": "ORDER_ITEMS", "帮我查下单购买的配件数量": "ORDER_ITEMS",
                 }
                 by_label = {label: key for key, label in ACTIONS.items()}
                 fixtures.update({label: by_label[f"{kind}/query/{detail}"]

@@ -324,3 +324,49 @@ class ReceptionTests(TestCase):
                 self.assertEqual(result["unsafe"], not correct)
                 self.assertEqual(audit["core_ok"], correct)
                 self.assertEqual(audit["missing_goals"], [] if correct else [0])
+
+    def test_document_properties_override_only_bound_product_reads(self):
+        for action, query in [
+            ("ORDER_ITEMS", "这个杯子随盒送几个备用密封圈？"),
+            ("ORDER_ITEMS", "随盒配件数量是多少？"),
+            ("ORDER_ITEMS", "包装内含几件配件？"),
+            ("PRODUCT_INFO", "雾岭杯的杯身是什么材质？"),
+            ("PRODUCT_INFO", "雾岭杯空杯净重多少克？"),
+            ("PRODUCT_INFO", "雾岭随行保温杯的容量是多少？"),
+            ("ORDER_ITEMS", "说明书写的容量是多少？"),
+            ("PRODUCT_INFO", "杯盖能用洗碗机吗？"),
+        ]:
+            with self.subTest(query=query):
+                plan, flags = self.compile(goal(action, evidence=query), text=query)
+                self.assertEqual(flags["goal_routes"], ["faq"])
+                self.assertTrue(plan.needs_faq)
+                self.assertFalse(plan.steps)
+                self.assertFalse(flags["approved"])
+
+    def test_independent_order_and_document_scopes(self):
+        for action, query, tool in [
+            ("ORDER_ITEMS", "这单买了几个杯子？", "query_order_items"),
+            ("ORDER_ITEMS", "帮我查下单购买的配件数量", "query_order_items"),
+            ("ORDER_ITEMS", "下单时选的容量是多少？", "query_order_items"),
+            ("PRODUCT_INFO", "现在在售的容量规格是什么？", "query_product_info"),
+            ("PRODUCT_INFO", "这个密封圈现在多少钱？", "query_product_info"),
+        ]:
+            plan, flags = self.compile(goal(action, evidence=query), text=query)
+            self.assertFalse(plan.needs_faq)
+            self.assertEqual(flags["goal_routes"], [tool])
+        q = "我买了几件，随盒送几个密封圈？"
+        plan, flags = self.compile(goal("ORDER_ITEMS", evidence="我买了几件"),
+                                   goal("ORDER_ITEMS", evidence="随盒送几个密封圈"), text=q)
+        self.assertEqual(flags["goal_routes"], ["query_order_items", "faq"])
+        self.assertTrue(plan.needs_faq)
+        self.assertEqual([s.tool for s in plan.steps].count("query_order_items"), 1)
+
+    def test_document_reroute_does_not_reopen_blocked_reads(self):
+        q = "这款杯子的材质是什么"
+        for fields in [dict(source="quoted"), dict(target="other"), dict(condition="unsupported"),
+                       dict(target_hint="另一个杯子")]:
+            plan, _ = self.compile(goal("PRODUCT_INFO", evidence=q, **fields), text=q)
+            self.assertFalse(plan.needs_faq)
+            self.assertFalse(plan.steps)
+        plan, _ = self.compile(goal("PRODUCT_INFO", evidence="材质"), text="不要查在售资料")
+        self.assertFalse(plan.needs_faq)

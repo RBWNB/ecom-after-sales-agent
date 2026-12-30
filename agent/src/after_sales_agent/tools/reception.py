@@ -16,6 +16,8 @@ CHOICE = "你希望只登记投诉，还是登记投诉并转接人工客服？"
 PROMPT = """只解析最后一条顾客原话，输出JSON。按原顺序列全部最终诉求。历史只消歧，当前明确的新主题覆盖旧主题，不重放旧目标。改口relation=change，先要后撤只留DECLINE，先拒后明确要求只留请求。改查别的删除被替换查询，保留独立目标。翻页continue沿用查询。只说别办时仅列拒绝。
 默认source=self，target=current_order，target_hint空串，matter_relation=unspecified，condition=always，depends_on=null。evidence逐字复制本轮原句，保留否定、条件和原标点。target是订单权限范围，配送员、投递站、仓库、客服都是本单投诉对象，仍用current_order。之前的申请、当时付的钱仍属本单current_order，只有明确其他订单用other。旧工单进度visible_ticket且followup=progress。明确续办same，另办新事项new。target_hint仅摘录本轮款式或工单号。指代无法确定用CLARIFY。
 ORDER实付金额或付款时间，ORDER_ITEMS购买规格数量明细，数量和金额并问列两项。PRODUCT_INFO当前在售价格规格。商品功能、容量是否够用、适用性、通用政策一律KNOWLEDGE。LOGISTICS当前包裹，TRACK_HISTORY途经节点，只有问停了多久才STALLED_DAYS，背景描述不算查询。综合售后AFTER_HISTORY。改址审核ADDRESS_STATUS，能否改址ADDRESS_ELIGIBILITY。
+商品问题按要查的事实逐项分开，evidence只摘对应原文。“我买了几件”“下单选的容量”是ORDER_ITEMS，“随盒送几个备用密封圈”“包装里有几个配件”是KNOWLEDGE，购买件数不能证明配件数。
+“现在多少钱”“当前在售规格”用PRODUCT_INFO。“容量是多少”“按说明书查容量”、材质、净重、保养、使用限制用KNOWLEDGE。商品名本身不是查询在售资料的要求。“现在多少钱，杯身什么材质”分别列PRODUCT_INFO和KNOWLEDGE，不为同一属性重复查询。
 询问退货规则或店规只列KNOWLEDGE，已绑定订单或同时查物流也不代表询问本单资格。明确问本单能退吗才REFUND_ELIGIBILITY，同时明确问政策和本单时分别摘录不重叠的原文作为evidence。申请REFUND_APPLY，原回执REFUND_RECEIPT，审核REFUND_STATUS。拒绝申请再问资格或进度同时列REFUND_DECLINE。
 先判断工单用途。只要求开单、建售后工单跟进，含先拒绝后改口要开单，均为普通协助TICKET_CREATE，不推断投诉或另加转人工。历史可补足“一张”指工单，不能继承投诉意愿。“别再开一份”仅TICKET_DECLINE。查工单或投诉进度TICKET_STATUS。拒查不用查询动作。拒绝与独立查询分别列出。
 投诉流程COMPLAINT_GUIDE。除绑定的待答选择外，仅本轮明确要求投诉才选投诉动作。“开个工单跟进”用TICKET_CREATE，“把投诉登记到工单里”只用COMPLAINT_STANDARD。投诉中“登记、记一下”不代表拒接，未限制接待用COMPLAINT_STANDARD。仅当明确限制为只留记录、不要转接、撤回接人仍要投诉，才COMPLAINT_ONLY。明确登记后还要接人用COMPLAINT_WITH_HANDOFF。投诉确定但接待选择未决用COMPLAINT_RECEPTION_UNCLEAR。同一投诉只列一个动作，已含接待选择，不重复列工单、接人或拒接。拒绝投诉又要求接人则列COMPLAINT_DECLINE和HANDOFF_NOW。
