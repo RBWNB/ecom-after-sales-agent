@@ -418,6 +418,7 @@ def verify_cart(buyer, other, staff, sql, browser_command, browser_env, run, *, 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--shop-model", choices=("qwen4-max","qwen3.8-flash"), help="仅限 --shop-rehearsal 的内存模型")
     parser.add_argument("--shop-rehearsal", action="store_true", help="全新独立库 47 轮纯离线验收演练")
     parser.add_argument("--new-shop", action="store_true", help="独立新店、主图、购物、接待、退款和离线商品资料")
     parser.add_argument("--live-shop-rag",action="store_true",help="使用已授权的分店真实 RAG 五元账本")
@@ -438,6 +439,8 @@ def main():
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--base-port", type=int, default=18260)
     args = parser.parse_args()
+    if args.shop_model and not args.shop_rehearsal:
+        parser.error("--shop-model 仅用于离线演练")
     if args.reviews and any(v for k,v in vars(args).items() if k not in {"reviews","base_port"}):
         parser.error("审核验收只允许指定 --base-port")
     if args.assets and any(v for k,v in vars(args).items() if k not in {"assets","base_port"}):
@@ -445,10 +448,10 @@ def main():
     if args.inbox and any(v for k,v in vars(args).items() if k not in {"inbox","base_port"}):
         parser.error("未读验收只允许指定 --base-port")
     if args.shop_rehearsal:
-        if any(v for k, v in vars(args).items() if k not in {"shop_rehearsal", "base_port"}):
+        if any(v for k, v in vars(args).items() if k not in {"shop_rehearsal", "base_port", "shop_model"}):
             parser.error("离线演练不能与其他模式组合")
         from check_shop_acceptance import check
-        check()
+        check(args.shop_model or "qwen4-max")
         args.documents = True
     if args.new_shop:
         if any(value for key, value in vars(args).items() if key not in {"new_shop", "base_port"}):
@@ -608,6 +611,7 @@ def main():
             if args.shop_rehearsal:
                 entry = ["--app-dir", str(ROOT / "scripts"), "--factory", "shop_rehearsal_agent:create"]
                 base["SHOP_ACCEPTANCE_RUN_ID"] = run.name
+                base["SHOP_REHEARSAL_MODEL"] = args.shop_model or "qwen4-max"
             proc = stack.enter_context(launch(run / "agent.log", [str(ROOT / "agent/.venv/bin/python"), "-m", "uvicorn",
                 *entry, "--port", str(ports[1]), "--no-access-log"], {
                 **base, **guard, "PYTHONPATH": str(ROOT / "agent/src"), "JAVA_BUSINESS_API": api,

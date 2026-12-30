@@ -118,7 +118,7 @@ class _ChatCompletionsAdapter:
             schema = ActionIntent
         elif intent_protocol.get() == 3:
             schema = SemanticIntent
-        strict = schema is not TaskPlan and self.model == "qwen4-max"
+        strict = schema is not TaskPlan and self.model in ("qwen4-max", "qwen3.8-flash")
         if schema in (SemanticIntent, ActionIntent, ReceptionIntent, ServiceChatIntent):
             prompt = {ActionIntent: action_prompt, ReceptionIntent: reception_prompt, ServiceChatIntent: CHAT_PROMPT,
                       SemanticIntent: semantic_prompt}[schema]

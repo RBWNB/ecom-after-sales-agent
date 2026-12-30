@@ -1,4 +1,5 @@
 """仅用标准库校验待审批的题单、空评分表、合成资料和预算，不加载应用或供应商凭据。"""
+import argparse
 import ast
 from collections import Counter
 import csv
@@ -22,12 +23,15 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def money(inputs, outputs, vectors):
+def money(inputs, outputs, vectors, model="qwen4-max"):
     """按人民币原价计算，向量输入每百万 0.5 元。"""
+    if model == "qwen3.8-flash":
+        return Decimal(8 * inputs + 27 * outputs + 5 * vectors) / 10_000_000
+    require(model == "qwen4-max", "未知模型")
     return Decimal(20 * inputs + 60 * outputs + vectors) / 2_000_000
 
 
-def check():
+def check(model="qwen4-max"):
     cases, scores = read_table("cases.tsv"), read_table("scores.tsv")
     require(sha256((BATCH / "cases.tsv").read_bytes()).hexdigest() ==
             "d0866dd4c8488a6c12e976466984670d72454889fb3dc0769207495ef02ea088", "题单已变更")
@@ -64,12 +68,16 @@ def check():
     a = sum(row[2] for row in expected)
     e = sum(row[1] for row in expected) + 2
     print("预计请求", n + a + e, "最多", 3 * n + 2)
-    print("常规", money(n*2000 + a*800, n*140 + a*150, e*64))
-    print("较长", money(30*2600 + 17*6000 + a*1200, 30*180 + 17*200 + a*250, e*128))
-    print("单笔预留", money(32768, 1536, 0), money(0, 0, 8192))
-    print("若全部按单笔上界累计", money(2*n*32768, 2*n*1536, (n+2)*8192))
+    print("模型", model)
+    maximum = 991808 if model == "qwen3.8-flash" else 32768
+    print("常规", money(n*2000 + a*800, n*140 + a*150, e*64, model))
+    print("较长", money(30*2600 + 17*6000 + a*1200, 30*180 + 17*200 + a*250, e*128, model))
+    print("单笔预留", money(maximum, 1536, 0, model), money(0, 0, 8192))
+    print("若全部按单笔上界累计", money(2*n*maximum, 2*n*1536, (n+2)*8192, model))
     print("仅检查计划。无出站请求，无执行授权。")
 
 
 if __name__ == "__main__":
-    check()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--shop-model", choices=("qwen4-max", "qwen3.8-flash"), default="qwen4-max")
+    check(parser.parse_args().shop_model)

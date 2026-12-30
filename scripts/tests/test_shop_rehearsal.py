@@ -65,3 +65,17 @@ class ShopRehearsalTests(TestCase):
 
     def test_p95_uses_nearest_rank(self):
         self.assertEqual(timing(range(1,21)), "10.5 / 10.5 / 19.0")
+
+    def test_flash_budget_stops_before_seventh_full_chat(self):
+        from after_sales_agent.evaluation.shop_budget import FLASH
+        snapshot = faults(FLASH)["MONEY_LIMIT"]
+        self.assertEqual(snapshot["by_phase"], dict(document=2, plan=6, answer=0, query=0))
+        self.assertEqual(snapshot["remaining_units"], 2062464)
+
+    def test_flash_cost_scenarios(self):
+        from check_shop_acceptance import money
+        from decimal import Decimal
+        model = "qwen3.8-flash"
+        self.assertEqual(money(991808, 1536, 0, model), Decimal("0.7975936"))
+        self.assertEqual(money(47*2000+37*800, 47*140+37*150, 44*64, model), Decimal("0.133039"))
+        self.assertEqual(money(32768, 1536, 0), Decimal("0.373760"))

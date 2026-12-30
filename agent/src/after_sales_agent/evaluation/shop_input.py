@@ -6,13 +6,13 @@ import time
 import httpx
 
 from .knowledge_live import EMBEDDING_URL, QWEN_URL
-from .shop_budget import CAPS, CHAT, VECTOR, check
+from .shop_budget import CAPS, CHAT, FLASH, VECTOR, INPUT_LIMIT, OUTPUT_LIMIT, RATES, check
 
 
-# 2026-12-30 百炼 qwen4-max 非思考和 text-embedding-v4 单文本输入上限。
+# 2026-12-30 百炼 qwen4-max、qwen3.8-flash 非思考和 text-embedding-v4 单文本输入上限。
 # 来源、计费假设及复核要求见 docs/SHOP_RAG_ACCEPTANCE_PLAN.md。
-PROVIDER_MAX = {CHAT: 991_808, VECTOR: 8192}
-BATCH_MAX = {CHAT: 32_768, VECTOR: 8192}
+PROVIDER_MAX = {CHAT: 991_808, FLASH: 991_808, VECTOR: 8192}
+BATCH_MAX = INPUT_LIMIT
 
 
 @dataclass(frozen=True)
@@ -52,10 +52,11 @@ def preflight(run_id):
             check(any(valid(p, run_id, phase) for p in REVIEWED), "CHAT_BOUND_UNAVAILABLE")
 
 
-def provider_bound(run_id, phase, digest):
+def provider_bound(run_id, phase, digest, chat_model=CHAT):
     """仅用于已通过请求白名单的单条向量或非思考 Qwen 请求。"""
     check(phase in CAPS, "INVALID_SCOPE")
-    model = CHAT if phase in ("plan", "answer") else VECTOR
+    check(chat_model in (CHAT, FLASH), "INVALID_PROFILE")
+    model = chat_model if phase in ("plan", "answer") else VECTOR
     maximum = PROVIDER_MAX[model]
     if maximum <= BATCH_MAX[model]:
         return maximum, "provider_max"
@@ -69,9 +70,9 @@ def capacity_report():
     from decimal import Decimal
     from .shop_budget import LIMIT
 
-    for model in (CHAT, VECTOR):
+    for model in (CHAT, FLASH, VECTOR):
         inputs = PROVIDER_MAX[model]
-        units = 100 * inputs + 300 * 1536 if model == CHAT else 5 * inputs
+        units = RATES[model][0] * inputs + RATES[model][1] * OUTPUT_LIMIT
         print(model, "公开输入上限", inputs, "本批限额", BATCH_MAX[model],
               "按公开上限预留 ¥", Decimal(units) / 10_000_000,
               "需更紧证明" if inputs > BATCH_MAX[model] or units > LIMIT else "容量覆盖")

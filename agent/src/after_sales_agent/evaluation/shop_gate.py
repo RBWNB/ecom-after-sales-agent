@@ -17,7 +17,7 @@ from after_sales_agent.telemetry.call_logging import (
 from .knowledge_live import EMBEDDING_URL, QWEN_URL
 from .live_cost import _messages, _request_body, _unique_object, _invalid_constant, normalize_qwen_request
 from .shop_input import preflight, provider_bound, request_digest
-from .shop_budget import BudgetStop, CHAT, PROVIDER, TYPES, VECTOR, ShopLedger, check
+from .shop_budget import BudgetStop, CHAT, FLASH, PROVIDER, TYPES, VECTOR, ShopLedger, check
 
 
 @dataclass
@@ -33,7 +33,7 @@ class _Attempt:
 _current = ContextVar("shop_attempt", default=None)
 
 
-def validate_request(request, phase):
+def validate_request(request, phase, chat_model=CHAT):
     chat = phase in ("plan", "answer")
     check(request.method == "POST" and str(request.url) == (QWEN_URL if chat else EMBEDDING_URL)
           and request.headers["host"] == "dashscope.aliyuncs.com", "ENDPOINT")
@@ -43,7 +43,7 @@ def validate_request(request, phase):
     if chat:
         check(not set(body) - {"model", "messages", "max_tokens", "enable_thinking", "temperature",
                                "response_format", "stream", "n"}
-              and body["model"] == CHAT and type(body["max_tokens"]) is int and body["max_tokens"] == 1536
+              and body["model"] == chat_model and type(body["max_tokens"]) is int and body["max_tokens"] == 1536
               and body["enable_thinking"] is False and body.get("stream", False) is False
               and type(body.get("n", 1)) is int and body.get("n", 1) == 1
               and body.get("temperature", 0) == 0, "CHAT_REQUEST")
@@ -62,7 +62,7 @@ def validate_request(request, phase):
     return request
 
 
-def parse_receipt(response, phase):
+def parse_receipt(response, phase, chat_model=CHAT):
     check(response.status_code == 200, "SUPPLIER_STATUS")
     body = json.loads(response.content, object_pairs_hook=_unique_object, parse_constant=_invalid_constant)
     usage = body["usage"]
@@ -70,7 +70,7 @@ def parse_receipt(response, phase):
     check(type(total) is int, "INVALID_TOTAL")
     if phase in ("plan", "answer"):
         n, m = usage["prompt_tokens"], usage["completion_tokens"]
-        check(body["model"] == CHAT and n + m == total and
+        check(body["model"] == chat_model and n + m == total and
               not (usage.get("completion_tokens_details") or {}).get("reasoning_tokens"), "CHAT_RECEIPT")
         return body["id"], n, m
     vectors = body["output"]["embeddings"]
@@ -87,7 +87,11 @@ class ShopGate(httpx.AsyncBaseTransport):
         check(isinstance(key, str) and key.strip(), "MISSING_KEY")
         self.ledger = ledger
         self.test_only = type(transport) is httpx.MockTransport
-        if not self.test_only:
+        if ledger.chat_model == FLASH:
+            # 本阶段 Flash 只准离线演练，禁止传入真实出口或用估计值降低预留。
+            if not self.test_only or input_bound is not None:
+                ledger.stop("FLASH_OFFLINE_ONLY")
+        elif not self.test_only:
             try:
                 check(input_bound is None, "UNTRUSTED_INPUT_COUNTER")
                 preflight(ledger.run_id)
@@ -98,6 +102,12 @@ class ShopGate(httpx.AsyncBaseTransport):
         self.key = key
         self.client = httpx.AsyncClient(transport=self, follow_redirects=False, trust_env=False, timeout=35)
         self.sync = httpx.Client(transport=httpx.MockTransport(self.deny), trust_env=False)
+
+    def configured(self):
+        """仅 Max 内存测试使用自定义上界。Flash 直接走公开容量。"""
+        if self.ledger.chat_model == FLASH:
+            return self.test_only and self.input_bound is None
+        return not self.test_only or callable(self.input_bound)
 
     def deny(self, *_args, **_kwargs):
         self.ledger.stop("FORBIDDEN_ADAPTER")
@@ -147,10 +157,16 @@ class ShopGate(httpx.AsyncBaseTransport):
         try:
             check(state and state.gate is self and not state.sent, "UNBOUND_OR_RETRY")
             check(request.headers.get("authorization") == "Bearer " + self.key, "AUTH_MISMATCH")
-            request = validate_request(request, state.phase)
+            request = validate_request(request, state.phase, self.ledger.chat_model)
             digest = request_digest(state.phase, request)
             if self.test_only:
-                check(type(self.transport) is httpx.MockTransport and callable(self.input_bound), "UNPROVEN_INPUT")
+                check(type(self.transport) is httpx.MockTransport, "TRANSPORT_CHANGED")
+            if self.ledger.chat_model == FLASH:
+                check(self.test_only, "FLASH_OFFLINE_ONLY")
+                bound, _ = provider_bound(self.ledger.run_id, state.phase, digest, FLASH)
+                basis = "mock_provider_max"
+            elif self.test_only:
+                check(callable(self.input_bound), "UNPROVEN_INPUT")
                 bound = self.input_bound(state.phase, request.content)
                 basis = "mock"
             else:
@@ -159,7 +175,7 @@ class ShopGate(httpx.AsyncBaseTransport):
             state.sent = True
             response = await self.transport.handle_async_request(request)
             await response.aread()
-            self.ledger.receipt(state.call, *parse_receipt(response, state.phase))
+            self.ledger.receipt(state.call, *parse_receipt(response, state.phase, self.ledger.chat_model))
             return response
         except Exception as exc:
             self.ledger.stop(str(exc) if isinstance(exc, BudgetStop) else "INVALID_REQUEST_OR_RECEIPT")
@@ -197,7 +213,7 @@ class ShopAdapter(QwenPlusAdapter):
         self.gate = gate
         super().__init__(http_async_client=gate.client, http_client=gate.sync, api_key=gate.key,
                          max_retries=0, max_output_tokens=1536, disable_thinking=True,
-                         model=CHAT, base_url=QWEN_URL.split("/chat/")[0])
+                         model=gate.ledger.chat_model, base_url=QWEN_URL.split("/chat/")[0])
 
     async def plan(self, messages, feedback=None):
         if feedback:

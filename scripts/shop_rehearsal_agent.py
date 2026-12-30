@@ -56,6 +56,8 @@ def supplier(request):
     if "input" in payload:
         return httpx.Response(200, json={"request_id": str(uuid4()), "usage": {"total_tokens": 64},
             "output": {"embeddings": [{"embedding": [0.25] * 1024}]}})
+    model = os.environ["SHOP_REHEARSAL_MODEL"]
+    assert payload["model"] == model and payload["enable_thinking"] is False
     text = payload["messages"][-1]["content"]
     planning = "response_format" in payload
     result = plan(text) if planning else answer(json.loads(text))
@@ -63,7 +65,7 @@ def supplier(request):
         print(json.dumps(dict(turn=ctx.turn_id, call=ctx.call_id, phase=ctx.node_name,
                               result=result), ensure_ascii=False), file=out)
     n, m = (2000, 140) if planning else (800, 150)
-    return httpx.Response(200, json={"model": "qwen4-max", "id": str(uuid4()), "created": 1,
+    return httpx.Response(200, json={"model": model, "id": str(uuid4()), "created": 1,
         "choices": [{"index": 0, "finish_reason": "stop",
                      "message": {"role": "assistant", "content": json.dumps(result, ensure_ascii=False)}}],
         "usage": {"prompt_tokens": n, "completion_tokens": m, "total_tokens": n + m}})
@@ -77,9 +79,11 @@ def create():
     sys.addaudithook(local_only)
     from after_sales_agent.api import app
     from after_sales_agent.evaluation.shop_gate import ShopGate, ShopLedger
-    ledger = ShopLedger(Path("budget.sqlite"), Path.cwd().name)
-    app.state.shop_budget = ShopGate(ledger, httpx.MockTransport(supplier),
-                                     lambda phase, body: 2048, "offline-only")
+    from after_sales_agent.evaluation.shop_budget import FLASH
+    model = os.environ["SHOP_REHEARSAL_MODEL"]
+    ledger = ShopLedger(Path("budget.sqlite"), Path.cwd().name, chat_model=model)
+    counter = None if model == FLASH else (lambda phase, body: 2048)
+    app.state.shop_budget = ShopGate(ledger, httpx.MockTransport(supplier), counter, "offline-only")
     # 仅选择受控 SDK 协议。同步出口禁用，异步传输固定为上面的内存替身。
     os.environ.update(AGENT_MODEL_PROVIDER="qwen", STOREFRONT_CHAT_MODE="true", STOREFRONT_DOCUMENT_RAG="true",
                       AI_CALL_LOG_ENABLED="true", UNIFIED_INTENT_ENABLED="true")

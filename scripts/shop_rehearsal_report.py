@@ -7,7 +7,7 @@ import sqlite3
 from statistics import mean, median
 from contextlib import closing
 
-from after_sales_agent.evaluation.shop_budget import ShopLedger
+from after_sales_agent.evaluation.shop_budget import ShopLedger, CHAT, FLASH, INPUT_LIMIT, OUTPUT_LIMIT, charge
 from after_sales_agent.graph.service_chat import REPLIES
 from shop_rehearsal import BATCH, GUIDE, CONTROL
 from shop_rehearsal_faults import faults
@@ -159,12 +159,20 @@ def generate(run, output=None):
         header, *rows = list(csv.reader(src, delimiter="\t"))
     ledger = run / "budget.sqlite"
     snapshot = ShopLedger.snapshot(ledger)
+    model_id = snapshot.get("chat_model", CHAT)  # C177 账本没有型号列
+    reserve = charge("plan", INPUT_LIMIT[model_id], OUTPUT_LIMIT, model_id)
     versions = read(run / "versions.json") if (run / "versions.json").exists() else {}
     mocks = {m["call"]: m for m in map(json.loads, (run / "mock.jsonl").read_text().splitlines())} if (run / "mock.jsonl").exists() else {}
     threads, times, refresh, turn_ids = {}, {}, [], set()
     java_ok = 0
     steps = read(run / "steps.json") if (run / "steps.json").exists() else []
     with closing(sqlite3.connect(ledger.as_uri()+"?mode=ro", uri=True)) as db:
+        if model_id == FLASH:
+            for phase, model, bound, held, basis in db.execute(
+                    "SELECT phase,model,bound,held,bound_basis FROM dispatch"):
+                assert model == (FLASH if phase in ("plan", "answer") else "text-embedding-v4")
+                assert bound == INPUT_LIMIT[model] and basis == "mock_provider_max"
+                assert held == (reserve if model == FLASH else 40960)
         for i, case in enumerate(cases):
             path = run / f"turn-{i+1}.json"
             if not path.exists():
@@ -193,7 +201,7 @@ def generate(run, output=None):
               and audit.get("count") == snapshot["calls"] and audit.get("unchanged"))
     complete = (sealed and len(turn_ids) == 47 and len(set(threads.values())) == 30
                 and snapshot["by_phase"]["plan"] == 47 and snapshot["by_phase"]["document"] == 2)
-    failures = faults()
+    failures = faults(model_id)
     with (output / "scores.tsv").open("x") as out:
         csv.writer(out, delimiter="\t", lineterminator="\n").writerows([header, *rows])
     result = dict(batch=snapshot, complete=bool(complete), java_ok=java_ok, faults=failures, audit=audit, times=times,
@@ -228,7 +236,8 @@ def generate(run, output=None):
     lines += ["", f"R 与 S 配对 {len(paired)}/17，判定变化 {len(changes)} 项。", "",
               "未通过项按原始结果保留。", ""]
     lines += [f"- {r[0]} · {r[1]} · {r[-1]} · 实际路径 {r[2]}" for r in rows if r[1] != "通过"]
-    lines += ["", "## 预算及停测", "", f"合计 {snapshot['calls']}/143 笔。模拟结算 ¥{snapshot['settled_units']/1e7:.6f} / ¥5，"
+    lines += ["", "## 预算及停测", "", f"模型 {model_id}，每笔对话输入上限 {INPUT_LIMIT[model_id]:,}，"
+              f"输出上限 {OUTPUT_LIMIT:,}，预留 ¥{reserve/1e7:.7f}。", "", f"合计 {snapshot['calls']}/143 笔。模拟结算 ¥{snapshot['settled_units']/1e7:.7f} / ¥5，"
               f"未结 {snapshot['pending']} 笔。停测码 {snapshot['stop'] or '无'}。", "",
               "、".join(f"{k} {v}" for k,v in snapshot["by_phase"].items()), "",
               "独立异常账本均验证拒绝下一笔请求，未占用主批额度。", ""]

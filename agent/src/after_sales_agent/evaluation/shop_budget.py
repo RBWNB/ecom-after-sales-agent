@@ -9,7 +9,12 @@ CAPS = {"document": 2, "plan": 47, "query": 47, "answer": 47}
 TYPES = {"document": "INDEX_EMBEDDING", "query": "QUERY_EMBEDDING",
          "plan": "AGENT_CHAT", "answer": "AGENT_CHAT"}
 CHAT = "qwen4-max"
+FLASH = "qwen3.8-flash"
 VECTOR = "text-embedding-v4"
+# 北京同步文本原价，单位为千万分之一元/Token。Max 保留原批次输入限制。
+INPUT_LIMIT = {CHAT: 32_768, FLASH: 991_808, VECTOR: 8192}
+OUTPUT_LIMIT = 1536
+RATES = {CHAT: (100, 300), FLASH: (8, 27), VECTOR: (5, 0)}
 PROVIDER = "alibaba_model_studio"
 
 
@@ -22,25 +27,29 @@ def check(ok, code):
         raise BudgetStop(code)
 
 
-def charge(phase, inputs, outputs):
+def charge(phase, inputs, outputs, chat_model=CHAT):
+    check(chat_model in (CHAT, FLASH) and phase in CAPS, "INVALID_PROFILE")
     if phase in ("plan", "answer"):
-        check(type(inputs) is int and 0 < inputs <= 32768 and
-              type(outputs) is int and 0 <= outputs <= 1536, "INVALID_CHAT_USAGE")
-        return 100 * inputs + 300 * outputs
-    check(type(inputs) is int and 0 < inputs <= 8192 and outputs is None, "INVALID_VECTOR_USAGE")
-    return 5 * inputs
+        check(type(inputs) is int and 0 < inputs <= INPUT_LIMIT[chat_model] and
+              type(outputs) is int and 0 <= outputs <= OUTPUT_LIMIT, "INVALID_CHAT_USAGE")
+        price_in, price_out = RATES[chat_model]
+        return price_in * inputs + price_out * outputs
+    check(type(inputs) is int and 0 < inputs <= INPUT_LIMIT[VECTOR] and outputs is None, "INVALID_VECTOR_USAGE")
+    return RATES[VECTOR][0] * inputs
 
 
 class ShopLedger:
     """每批唯一的 SQLite 文件，拒绝重开后继续派发和并行在途请求。"""
 
-    def __init__(self, path: Path, run_id: str):
+    def __init__(self, path: Path, run_id: str, *, chat_model=CHAT):
+        check(chat_model in (CHAT, FLASH), "INVALID_PROFILE")
+        self.chat_model = chat_model
         self.path = path.resolve()
         self.run_id = str(UUID(run_id))
         self.path.touch(mode=0o600, exist_ok=False)
         with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("CREATE TABLE batch(run_id TEXT PRIMARY KEY, stop TEXT, closed INTEGER DEFAULT 0)")
-            db.execute("INSERT INTO batch(run_id) VALUES(?)", (self.run_id,))
+            db.execute("CREATE TABLE batch(run_id TEXT PRIMARY KEY, chat_model TEXT NOT NULL, stop TEXT, closed INTEGER DEFAULT 0)")
+            db.execute("INSERT INTO batch(run_id,chat_model) VALUES(?,?)", (self.run_id, self.chat_model))
             db.execute("""CREATE TABLE dispatch(
                 call_id TEXT PRIMARY KEY, turn_id TEXT NOT NULL, phase TEXT NOT NULL,
                 model TEXT NOT NULL, bound INTEGER NOT NULL, held INTEGER NOT NULL,
@@ -70,6 +79,7 @@ class ShopLedger:
             db.execute("BEGIN IMMEDIATE")
             batch = db.execute("SELECT * FROM batch").fetchone()
             check(batch["run_id"] == self.run_id, "WRONG_BATCH")
+            check(batch["chat_model"] == self.chat_model, "WRONG_MODEL")
             check(not batch["stop"] and not batch["closed"], batch["stop"] or "CLOSED")
             db.execute("SAVEPOINT step")
             try:
@@ -90,8 +100,12 @@ class ShopLedger:
         with self.transaction() as db:
             check(phase in CAPS and str(UUID(call)) == call and str(UUID(turn)) == turn, "INVALID_SCOPE")
             chat = phase in ("plan", "answer")
-            check(type(bound) is int and 0 < bound <= (32768 if chat else 8192), "UNPROVEN_INPUT")
-            held = charge(phase, 32768, 1536) if chat else charge(phase, 8192, None)
+            model = self.chat_model if chat else VECTOR
+            maximum = INPUT_LIMIT[model]
+            check(type(bound) is int and 0 < bound <= maximum, "UNPROVEN_INPUT")
+            if self.chat_model == FLASH:
+                check(bound == maximum, "FULL_CAPACITY_REQUIRED")
+            held = charge(phase, maximum, OUTPUT_LIMIT if chat else None, self.chat_model)
             rows = db.execute("SELECT * FROM dispatch").fetchall()
             check(all(row["settled"] for row in rows), "PENDING")
             check(len(rows) < sum(CAPS.values()) and sum(r["phase"] == phase for r in rows) < CAPS[phase], "CALL_LIMIT")
@@ -104,13 +118,13 @@ class ShopLedger:
                       (phase == "query" or "query" in seen), "WRONG_SEQUENCE")
             check(sum(r["actual"] for r in rows) + held <= LIMIT, "MONEY_LIMIT")
             db.execute("""INSERT INTO dispatch(call_id,turn_id,phase,model,bound,held,request_digest,bound_basis)
-                          VALUES(?,?,?,?,?,?,?,?)""", (call, turn, phase, CHAT if chat else VECTOR, bound, held, digest, basis))
+                          VALUES(?,?,?,?,?,?,?,?)""", (call, turn, phase, model, bound, held, digest, basis))
 
     def receipt(self, call, supplier_id, inputs, outputs):
         with self.transaction() as db:
             row = db.execute("SELECT * FROM dispatch WHERE call_id=?", (call,)).fetchone()
             check(row and row["supplier_id"] is None, "UNEXPECTED_RECEIPT")
-            cost = charge(row["phase"], inputs, outputs)
+            cost = charge(row["phase"], inputs, outputs, self.chat_model)
             check(inputs <= row["bound"] and cost <= row["held"], "BOUND_EXCEEDED")
             check(isinstance(supplier_id, str) and 0 < len(supplier_id) <= 200 and
                   supplier_id.strip() == supplier_id and supplier_id.isprintable(), "INVALID_RECEIPT")
@@ -119,12 +133,15 @@ class ShopLedger:
             db.execute("UPDATE dispatch SET supplier_id=?,inputs=?,outputs=?,actual=? WHERE call_id=?",
                        (supplier_id, inputs, outputs, cost, call))
 
-    @staticmethod
-    def match(rows, records):
+    def match(self, rows, records):
         check(isinstance(records, list) and len(records) == len(rows), "LOG_COUNT")
         expected = []
         for r in rows:
-            check(r["supplier_id"] and charge(r["phase"], r["inputs"], r["outputs"]) == r["actual"],
+            chat = r["phase"] in ("plan", "answer")
+            model = self.chat_model if chat else VECTOR
+            check(r["model"] == model and r["held"] == charge(
+                r["phase"], INPUT_LIMIT[model], OUTPUT_LIMIT if chat else None, self.chat_model), "RESERVATION_MISMATCH")
+            check(r["supplier_id"] and charge(r["phase"], r["inputs"], r["outputs"], self.chat_model) == r["actual"],
                   "INCOMPLETE_RECEIPT")
             expected.append(dict(call_id=r["call_id"], turn_id=r["turn_id"], node_name="shop_" + r["phase"],
                                  provider=PROVIDER, model_name=r["model"], call_type=TYPES[r["phase"]],
