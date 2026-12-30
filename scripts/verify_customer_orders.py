@@ -238,7 +238,7 @@ def verify_joint_shop(staff, lin, zhou, sql, run, ledger_path, browser_command, 
     print("同单 RAG 引用、转人工、确认前无申请、退款审核和刷新回显通过。",flush=True)
 
 
-def recover_joint_target(previous, passwords, node):
+def recover_joint_target(previous, passwords, node, *, flash=False):
     """Reopen the existing synthetic fixture, using fresh local login passwords."""
     container, database = run_target(previous)
     assert docker("start",container) == container
@@ -250,7 +250,7 @@ def recover_joint_target(previous, passwords, node):
     _, _, port = check_target(previous,allow_loopback_rebind=True)
     settings = dict(line.split("=",1) for line in (previous/"docker.env").read_text().splitlines())
     assert settings["MYSQL_DATABASE"] == database
-    for username in ("buyer-lin","buyer-zhou","qinghe-one","muchuan-one"):
+    for username in (("buyer-lin",) if flash else ("buyer-lin","buyer-zhou","qinghe-one","muchuan-one")):
         password = passwords.setdefault(username,secrets.token_urlsafe(16))
         encoded = subprocess.check_output([node, "-e", """
             const crypto = require('node:crypto')
@@ -439,7 +439,18 @@ def main():
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--base-port", type=int, default=18260)
     parser.add_argument("--flash-pilot", action="store_true", help="须单独授权，三题最多六次真实 Flash，¥5 封顶")
+    parser.add_argument("--flash-live", action="store_true", help="须逐批授权，47 轮真实 Flash 与 Embedding 共用 ¥5")
+    parser.add_argument("--flash-continue", type=UUID, help="须另行授权，仅限第 4 轮安全拒答停测的原批次")
     args = parser.parse_args()
+    if args.flash_continue:
+        if any(v for k, v in vars(args).items() if k not in {"flash_continue", "base_port"}):
+            parser.error("续测须单独执行")
+        args.flash_live = True
+    if args.flash_live:
+        if any(v for k, v in vars(args).items() if k not in {"flash_live", "flash_continue", "base_port"}):
+            parser.error("真实全量验收不能与其他模式组合")
+        args.shop_rehearsal = True
+        args.shop_model = "qwen3.8-flash"
     if args.flash_pilot:
         if any(v for k, v in vars(args).items() if k not in {"flash_pilot", "base_port"}):
             parser.error("三题真实试测不能与其他模式组合")
@@ -454,7 +465,7 @@ def main():
     if args.inbox and any(v for k,v in vars(args).items() if k not in {"inbox","base_port"}):
         parser.error("未读验收只允许指定 --base-port")
     if args.shop_rehearsal:
-        if any(v for k, v in vars(args).items() if k not in {"shop_rehearsal", "base_port", "shop_model", "flash_pilot"}):
+        if any(v for k, v in vars(args).items() if k not in {"shop_rehearsal", "base_port", "shop_model", "flash_pilot", "flash_live", "flash_continue"}):
             parser.error("离线演练不能与其他模式组合")
         from check_shop_acceptance import check
         check(args.shop_model or "qwen4-max")
@@ -516,8 +527,15 @@ def main():
         wait_until(available, url, 75, [proc])
 
     target_run = WORK/str(args.resume_joint_shop_rag) if resume else run
+    if args.flash_continue:
+        from shop_flash_pilot import prepare_continuation
+        target_run = WORK / str(args.flash_continue)
+        prepare_continuation(target_run, run)
+        base["FLASH_PARENT"] = target_run.name
     try:
-        if resume:
+        if args.flash_continue:
+            container,database,port,target = recover_joint_target(target_run,passwords,node,flash=True)
+        elif resume:
             container,database,port,target = recover_joint_target(target_run,passwords,node)
         else:
             target = provision_mysql(run)
@@ -611,11 +629,13 @@ def main():
                     assert sql("SELECT COUNT(*) FROM review_notice")=="0"
                 print("V31 升级、快照回填、重启、旧地址冲突与调店释放通过")
                 return
-            if not resume and not args.inbox and not args.assets:
+            if not resume and not args.flash_continue and not args.inbox and not args.assets:
                 sql((ROOT / "scripts/fixtures/customer-orders/orders.sql").read_text())
             entry = ["after_sales_agent.api:app"]
             if args.shop_rehearsal:
                 entry = ["--app-dir", str(ROOT / "scripts"), "--factory", "shop_rehearsal_agent:create"]
+                if args.flash_live:
+                    entry[-1] = "shop_flash_pilot:create_live"
                 if args.flash_pilot:
                     entry[-1] = "shop_flash_pilot:create"
                 base["SHOP_ACCEPTANCE_RUN_ID"] = run.name
@@ -624,7 +644,7 @@ def main():
                 *entry, "--port", str(ports[1]), "--no-access-log"], {
                 **base, **guard, "PYTHONPATH": str(ROOT / "agent/src"), "JAVA_BUSINESS_API": api,
                 "UNIFIED_INTENT_ENABLED": "true" if args.unified_intent else "false",
-                "AGENT_MODEL_PROVIDER": "mock", "AGENT_CHECKPOINT_DB": str(target_run / "store.sqlite"),
+                "AGENT_MODEL_PROVIDER": "mock", "AGENT_CHECKPOINT_DB": str((run if args.flash_continue else target_run) / "store.sqlite"),
                 "FAQ_CHROMA_PATH": str(run / "chroma"), "FAQ_INDEX_SYNC_ENABLED": "false", "ANONYMIZED_TELEMETRY": "False",
             }, run))
             ready(agent + "/health", proc)
@@ -636,6 +656,12 @@ def main():
                 return stack.enter_context(httpx.Client(base_url=api, headers={"X-After-Sales-Request": "1"}, trust_env=False))
             def login(actor, name, password):
                 actor.post("/api/auth/login", json={"username": name, "password": password}).raise_for_status()
+            if args.flash_continue:
+                from shop_rehearsal import run_browser
+                assert check_target(target_run, allow_loopback_rebind=True) == (container, database, port)
+                assert sql("SELECT COUNT(*) FROM log_llm_call") == "12"
+                run_browser(run, node, base, web, sql, passwords, live=True, continuation=True)
+                return
             if resume:
                 browser_env = {**base,"STORE_WEB":web,"STORE_PASSWORD":passwords["buyer-lin"],
                                "S6_PLAYWRIGHT_MODULE":os.environ["S6_PLAYWRIGHT_MODULE"],
@@ -800,7 +826,7 @@ def main():
             if args.shop_rehearsal:
                 from shop_rehearsal import rehearse
                 assert check_target(run) == (container, database, port)
-                rehearse(run, node, base, web, sql, client, login, admin, lin, passwords, pilot=args.flash_pilot)
+                rehearse(run, node, base, web, sql, client, login, admin, lin, passwords, pilot=args.flash_pilot, live=args.flash_live)
                 return
             if args.new_shop:
                 from verify_new_shop import verify_new_shop
@@ -1115,7 +1141,10 @@ def main():
     finally:
         if (target_run / "target.json").exists():
             docker("stop", run_target(target_run)[0])
-        if args.flash_pilot and (run / "budget.sqlite").exists():
+        if args.flash_live and (run / "budget.sqlite").exists():
+            from shop_flash_report import summarize
+            summarize(run)
+        elif args.flash_pilot and (run / "budget.sqlite").exists():
             from shop_flash_pilot import summarize
             summarize(run)
         elif args.shop_rehearsal and (run / "budget.sqlite").exists():

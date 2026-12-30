@@ -10,7 +10,7 @@ const button = (page, name) => page.getByRole('button', {name, exact:true})
 
 async function login(browser) {
   const page = await browser.newPage()
-  page.setDefaultTimeout(env.FLASH_PILOT ? 90000 : 15000)
+  page.setDefaultTimeout(env.FLASH_PILOT || env.FLASH_LIVE ? 90000 : 15000)
   await page.goto(env.STORE_WEB)
   await page.locator('[name=username]').fill('buyer-lin')
   await page.locator('[name=password]').fill(env.STORE_PASSWORD)
@@ -41,12 +41,14 @@ async function lines(page, n) {
 }
 
 async function main() {
+  if (env.FLASH_LIVE) assert.equal(steps.length, 47)
   if (env.FLASH_PILOT) assert.equal(steps.length, 3)
   const browser = await chromium.launch({executablePath:env.S6_CHROMIUM_EXECUTABLE, headless:true})
   let page, last, n
   const shops = new Map()
   try {
     for (const [i, step] of steps.entries()) {
+      if (env.FLASH_LIVE && env.FLASH_OFFSET === '4' && i < 4) continue
       if (last !== step.order) {
         page = shops.get(step.shop)
         if (page) await page.goto(env.STORE_WEB + '/customer/#orders')
@@ -87,6 +89,34 @@ async function main() {
       const after = await lines(page,n)
       const refresh = performance.now()-start
       fs.writeFileSync('turn-'+(i+1)+'.json',JSON.stringify({...result,before,after,refresh}),{flag:'wx'})
+      if (env.FLASH_LIVE) {
+        const versions = JSON.parse(fs.readFileSync('versions.json'))
+        const raw = JSON.parse(fs.readFileSync('source-texts.json'))[step.shop]
+        const version = versions[step.shop === 'lanyu' ? '岚屿' : '青禾']
+        const replies = events.filter(e => e.type === 'assistant_message')
+        const cards = replies.flatMap(e => e.citations || [])
+        const refs = events.find(e => e.type === 'knowledge_search_result')?.source_refs || []
+        for (const c of [...cards,...refs]) {
+          assert.equal(c.version_id, version)
+          assert.ok(c.quote && raw.includes(c.quote) && c.chunk_id.startsWith(version + ':'))
+        }
+        for (const c of cards) assert.ok(refs.some(r => r.chunk_id === c.chunk_id && r.quote === c.quote))
+        const evidence = events.find(e => e.type === 'knowledge_evidence_result')
+        assert.ok(!['verification_error','unavailable','budget_limited'].includes(evidence?.status))
+        const generated = ledger.prepare("SELECT count(*) AS n FROM dispatch WHERE phase='answer' AND turn_id=?").get(turn).n
+        if ([2,5,32,35].includes(i+1)) assert.equal(generated,1)
+        if (i === 0) assert.ok(!generated && evidence?.reason_code === 'direct_capacity' && cards.some(c=>c.quote.includes('容量为 500 mL')))
+        if (i === 2) assert.ok(generated && cards.some(c=>c.quote.includes('双层不锈钢杯身')))
+        if (evidence && !events.some(e=>e.type === 'tool_result')) {
+          for (const line of replies.flatMap(e=>e.content.split('\n')).filter(Boolean)) {
+            assert.ok(cards.some(c=>c.quote.replace(/。$/,'') === line.replace(/。$/,'')) ||
+              /^根据本次查到的资料，我暂时无法确认.+。$/.test(line) ||
+              (evidence.status === 'no_sources' && !cards.length && !refs.length &&
+                line === '我在本次检索范围内暂时没查到能回答这个问题的资料。') ||
+              line === '以下是本轮核验到的资料摘录，请查看来源卡。', 'UNVERIFIED_STATEMENT')
+          }
+        }
+      }
       console.log(i+1,Math.round(result.done),result.events.map(e=>e.type).join(','))
       assert.ok(!result.events.some(e=>['error','failed'].includes(e.type)))
     }

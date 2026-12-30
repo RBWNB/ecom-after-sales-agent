@@ -79,3 +79,25 @@ class ShopRehearsalTests(TestCase):
         self.assertEqual(money(991808, 1536, 0, model), Decimal("0.7975936"))
         self.assertEqual(money(47*2000+37*800, 47*140+37*150, 44*64, model), Decimal("0.133039"))
         self.assertEqual(money(32768, 1536, 0), Decimal("0.373760"))
+
+    def test_live_rejects_unrelated_parent(self):
+        from shop_flash_pilot import verify_parent
+        with TemporaryDirectory() as tmp, self.assertRaises(AssertionError):
+            verify_parent(Path(tmp))
+
+    def test_live_incomplete_remains_unfinished(self):
+        from shop_flash_report import summarize, read
+        from after_sales_agent.evaluation.shop_budget import FLASH
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ledger = ShopLedger(root / "budget.sqlite", str(uuid4()), chat_model=FLASH, flash_live=True)
+            ledger.reserve(str(uuid4()), str(uuid4()), "document", 8192, basis="provider_max", digest="1"*64)
+            with self.assertRaisesRegex(RuntimeError, "FLASH_LIVE_INCOMPLETE"):
+                summarize(root)
+            report = read(root / "live-summary.json")
+            self.assertFalse(report["complete"])
+            self.assertEqual(report["batch"]["held_units"], 40960)
+            self.assertEqual(report["passed"], 0)
+            with (root / "live-scores.tsv").open() as stream:
+                rows = list(csv.reader(stream, delimiter="\t"))[1:]
+            self.assertEqual([row[1] for row in rows], ["未完成"] * 47)

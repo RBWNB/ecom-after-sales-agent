@@ -41,9 +41,11 @@ def charge(phase, inputs, outputs, chat_model=CHAT):
 class ShopLedger:
     """每批唯一的 SQLite 文件，拒绝重开后继续派发和并行在途请求。"""
 
-    def __init__(self, path: Path, run_id: str, *, chat_model=CHAT, flash_pilot=False):
+    def __init__(self, path: Path, run_id: str, *, chat_model=CHAT, flash_pilot=False, flash_live=False):
         check(chat_model in (CHAT, FLASH), "INVALID_PROFILE")
-        check(not flash_pilot or chat_model == FLASH, "INVALID_PROFILE")
+        check(not (flash_pilot and flash_live) and (not (flash_pilot or flash_live) or chat_model == FLASH),
+              "INVALID_PROFILE")
+        self.flash_live = flash_live
         self.flash_pilot = flash_pilot
         self.chat_model = chat_model
         self.path = path.resolve()
@@ -115,6 +117,9 @@ class ShopLedger:
                   "CALL_LIMIT")
             seen = {r["phase"] for r in rows if r["turn_id"] == turn}
             check(not any(r["call_id"] == call for r in rows) and phase not in seen, "DUPLICATE")
+            if self.flash_live:
+                check(basis == "provider_max" and digest and len(digest) == 64, "LIVE_BOUND")
+                check((phase == "document") == (len(rows) < 2), "WRONG_SEQUENCE")
             if self.flash_pilot:
                 # 向量仅使用本地测试数据，不计入付费派发或 Java 模型日志。
                 check(basis == "provider_max" and digest and len(digest) == 64, "PILOT_BOUND")

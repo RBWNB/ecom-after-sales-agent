@@ -105,3 +105,18 @@ class FlashBudgetTests(TestCase):
         ledger = ShopLedger(self.root / "pilot.sqlite", str(uuid4()), chat_model=FLASH, flash_pilot=True)
         with self.assertRaisesRegex(BudgetStop, "CALL_LIMIT"):
             ledger.reserve(str(uuid4()), str(uuid4()), "document", 8192)
+
+    def test_live_requires_two_documents_and_full_bounds(self):
+        ledger = ShopLedger(self.root / "live.sqlite", str(uuid4()), chat_model=FLASH, flash_live=True)
+        with self.assertRaisesRegex(BudgetStop, "WRONG_SEQUENCE"):
+            ledger.reserve(str(uuid4()), str(uuid4()), "plan", 991808, basis="provider_max", digest="a"*64)
+        other = ShopLedger(self.root / "other.sqlite", str(uuid4()), chat_model=FLASH, flash_live=True)
+        with self.assertRaisesRegex(BudgetStop, "LIVE_BOUND"):
+            other.reserve(str(uuid4()), str(uuid4()), "document", 8192, basis="mock_provider_max", digest="a"*64)
+
+    def test_live_refuses_pilot_and_mock_transport(self):
+        with self.assertRaisesRegex(BudgetStop, "INVALID_PROFILE"):
+            ShopLedger(self.root / "both.sqlite", str(uuid4()), chat_model=FLASH, flash_live=True, flash_pilot=True)
+        ledger = ShopLedger(self.root / "live.sqlite", str(uuid4()), chat_model=FLASH, flash_live=True)
+        with self.assertRaisesRegex(BudgetStop, "PILOT_TRANSPORT"):
+            ShopGate(ledger, httpx.MockTransport(lambda _: None), None, "offline")

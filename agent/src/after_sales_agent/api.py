@@ -141,6 +141,8 @@ async def lifespan(app: FastAPI):
                     if gate is not None:
                         app.state.faq_sync = None
                         knowledge = create_knowledge_retriever(retriever, gate=gate)
+                        if getattr(gate, "observe_search", None) and gate.ledger.flash_live:
+                            knowledge.search = gate.observe_search(knowledge.search)
                         target = knowledge.target
                         app.state.shop_index_builder = KnowledgeIndexBuilder(
                             os.environ["KNOWLEDGE_INDEX_PATH"], target.collection, authority,

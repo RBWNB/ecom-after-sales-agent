@@ -14,7 +14,7 @@ from verify_new_shop import ROOT, FIXTURE, GUIDE, CONTROL, ORDERS, publish
 BATCH = FIXTURE.parent / "shop-acceptance"
 
 
-def rehearse(run, node, base, web, sql, client, login, admin, buyer, passwords, *, pilot=False):
+def rehearse(run, node, base, web, sql, client, login, admin, buyer, passwords, *, pilot=False, live=False):
     with (BATCH / "cases.tsv").open() as src:
         cases = list(csv.DictReader(src, delimiter="\t"))
     if pilot:
@@ -63,6 +63,10 @@ def rehearse(run, node, base, web, sql, client, login, admin, buyer, passwords, 
         if step["shop"] == "lanyu":
             assert row["variant"] == "松针绿 · 500 mL" and float(row["amount"]) == 129.9 * row["quantity"]
     (run / "steps.json").write_text(json.dumps(steps, ensure_ascii=False))
+    run_browser(run, node, base, web, sql, passwords, pilot=pilot, live=live)
+
+
+def run_browser(run, node, base, web, sql, passwords, *, pilot=False, live=False, continuation=False):
     def audit():
         return sql("""SELECT (SELECT COUNT(*) FROM refund_application),(SELECT COUNT(*) FROM ticket_main),
                    (SELECT COUNT(*) FROM refund_preview),(SELECT COUNT(*) FROM handoff_session),
@@ -74,7 +78,12 @@ def rehearse(run, node, base, web, sql, client, login, admin, buyer, passwords, 
            "S6_CHROMIUM_EXECUTABLE": os.environ["S6_CHROMIUM_EXECUTABLE"]}
     if pilot:
         env["FLASH_PILOT"] = "1"
-    subprocess.run([node, str(ROOT / "scripts/shop_rehearsal.cjs")], env=env, cwd=run, check=True, timeout=600)
+    if live:
+        env["FLASH_LIVE"] = "1"
+        (run / "source-texts.json").write_text(json.dumps({"lanyu": GUIDE, "qinghe": CONTROL}))
+    if continuation:
+        env["FLASH_OFFSET"] = "4"
+    subprocess.run([node, str(ROOT / "scripts/shop_rehearsal.cjs")], env=env, cwd=run, check=True, timeout=1800 if live else 600)
     assert audit() == before
     with closing(sqlite3.connect(run / "budget.sqlite")) as db:
         count, settled = db.execute("SELECT count(*),sum(settled) FROM dispatch").fetchone()

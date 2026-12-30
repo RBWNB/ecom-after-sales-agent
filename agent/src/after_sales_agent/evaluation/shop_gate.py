@@ -86,10 +86,11 @@ class ShopGate(httpx.AsyncBaseTransport):
     def __init__(self, ledger: ShopLedger, transport: httpx.AsyncBaseTransport, input_bound, key: str):
         check(isinstance(key, str) and key.strip(), "MISSING_KEY")
         self.ledger = ledger
+        self.inherited = 0
         self.test_only = type(transport) is httpx.MockTransport
         if ledger.chat_model == FLASH:
-            # 仅独立试测使用真实传输，普通演练仍强制内存替身。
-            if ledger.flash_pilot:
+            # 仅独立试测和全量验收使用真实传输，普通演练仍强制内存替身。
+            if ledger.flash_pilot or ledger.flash_live:
                 if type(transport) is not httpx.AsyncHTTPTransport or input_bound is not None:
                     ledger.stop("PILOT_TRANSPORT")
             elif not self.test_only or input_bound is not None:
@@ -109,7 +110,7 @@ class ShopGate(httpx.AsyncBaseTransport):
     def configured(self):
         """仅 Max 内存测试使用自定义上界。Flash 直接走公开容量。"""
         if self.ledger.chat_model == FLASH:
-            return (self.test_only or self.ledger.flash_pilot) and self.input_bound is None
+            return (self.test_only or self.ledger.flash_pilot or self.ledger.flash_live) and self.input_bound is None
         return not self.test_only or callable(self.input_bound)
 
     def deny(self, *_args, **_kwargs):
@@ -165,7 +166,8 @@ class ShopGate(httpx.AsyncBaseTransport):
             if self.test_only:
                 check(type(self.transport) is httpx.MockTransport, "TRANSPORT_CHANGED")
             if self.ledger.chat_model == FLASH:
-                check(self.test_only or (self.ledger.flash_pilot and state.phase in ("plan", "answer")
+                live = self.ledger.flash_live or (self.ledger.flash_pilot and state.phase in ("plan", "answer"))
+                check(self.test_only or (live
                                          and type(self.transport) is httpx.AsyncHTTPTransport), "FLASH_OFFLINE_ONLY")
                 bound, _ = provider_bound(self.ledger.run_id, state.phase, digest, FLASH)
                 basis = "mock_provider_max" if self.test_only else "provider_max"
@@ -205,7 +207,7 @@ class ShopGate(httpx.AsyncBaseTransport):
     async def finish(self):
         """封账前再逐轮核对一次，包括末笔和额外日志。"""
         try:
-            expected = await self.drained()
+            expected = await self.drained() + self.inherited
             logs = {turn: await self.records(turn) for turn in self.ledger.turns()}
             check(sum(map(len, logs.values())) == expected, "LOG_COUNT")
             return self.ledger.close(logs)
