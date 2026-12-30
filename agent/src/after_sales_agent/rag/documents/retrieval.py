@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager, nullcontext
 from contextvars import ContextVar
 from collections import Counter
 import hashlib
-import json
 import math
 import os
 from pathlib import Path
@@ -16,7 +16,8 @@ import unicodedata
 from after_sales_agent.rag.chroma_client import open_chroma
 from after_sales_agent.rag.documents.encoding import load_local_encoding
 from after_sales_agent.rag.documents.index import FakeKnowledgeEmbedder
-from after_sales_agent.rag.documents.lexical import canonical_hash, lexical_tokens
+from after_sales_agent.rag.documents.lexical import lexical_tokens
+from .lexical_cache import LexicalCache
 from after_sales_agent.rag.faq.contracts import FAQSource, JavaFAQAuthority, citation_reference
 from after_sales_agent.service_auth import java_client
 
@@ -143,15 +144,42 @@ def expanded_query(query,catalog):
     return ' '.join(dict.fromkeys(values))[:4000]
 
 
+_shop_connection = ContextVar("knowledge_shop_connection", default=None)
+
+
+@asynccontextmanager
+async def shop_connection(authority):
+    """单轮复用本订单的 Java 连接。跨订单、跨实例及普通知识库不共享客户端。"""
+    scope = shop_order.get()
+    if not scope or not isinstance(authority, JavaKnowledgeAuthority):
+        yield
+        return
+    async with authority.client() as client:
+        token = _shop_connection.set((authority, scope, client))
+        try:
+            yield
+        finally:
+            _shop_connection.reset(token)
+
+
 class JavaKnowledgeAuthority:
     """Read and validate sources only via authenticated Java HTTP; scope never comes from the browser."""
     def __init__(self,transport=None): self.transport=transport
-    async def request(self,method,path,**kwargs):
-        async with java_client(base_url=os.getenv('JAVA_BUSINESS_API','http://127.0.0.1:8080'),timeout=10,transport=self.transport) as client:
-            scope = shop_order.get()
-            headers = {'X-Knowledge-Owner':scope[0], 'X-Knowledge-Order':scope[1]} if scope else {}
-            response=await client.request(method,'/internal/knowledge/'+path,headers=headers,**kwargs)
-            response.raise_for_status();return response.json()
+
+    def client(self):
+        return java_client(base_url=os.getenv("JAVA_BUSINESS_API", "http://127.0.0.1:8080"),
+                           timeout=10, transport=self.transport)
+
+    async def request(self, method, path, **kwargs):
+        scope = shop_order.get()
+        active = _shop_connection.get()
+        reuse = active and active[0] is self and active[1] == scope
+        async with (nullcontext(active[2]) if reuse else self.client()) as client:
+            headers = {"X-Knowledge-Owner": scope[0], "X-Knowledge-Order": scope[1]} if scope else {}
+            response = await client.request(method, "/internal/knowledge/" + path, headers=headers, **kwargs)
+            response.raise_for_status()
+            return response.json()
+
     async def catalog(self): return await self.request('GET','catalog')
     async def validate(self,refs,entities,expand=False):
         result=await self.request('POST','validate',json={'candidates':refs,'products':entities['products'],'materials':entities['materials'],'expand':expand})
@@ -191,6 +219,7 @@ class KnowledgeRetriever:
         self.max_tokens=max_tokens;self.embedder=embedder or FakeKnowledgeEmbedder()
         self.fingerprint=target.fingerprint if target is not None else f'knowledge-v1|parser-v1|split-c104-v1|fake-knowledge-v1|1024|cosine|{collection}|lexical-v1'
         self.capacity=asyncio.Semaphore(2)
+        self.lexical_cache = LexicalCache()
 
     def vectors(self,query,catalog,vector=None):
         if not catalog['items']: return []
@@ -208,38 +237,43 @@ class KnowledgeRetriever:
                          'index_fingerprint':self.fingerprint,'manifest_hash':source['manifest_hash']})
         return refs
 
-    def lexical(self,query,catalog,faq_sources):
-        lengths,postings,refs={},{},{}
-        def merge(index,reference):
-            if len(lengths)+len(index['lengths'])>50000: raise ValueError('KNOWLEDGE_LEXICAL_SCAN_LIMIT')
-            for identifier,size in index['lengths'].items():
-                key=reference(identifier)['source_type']+':'+identifier
-                if key in lengths or type(size) is not int or size<0: raise ValueError('KNOWLEDGE_LEXICAL_INVALID')
-                lengths[key]=size;refs[key]=reference(identifier)
-            for term,values in index['postings'].items():
-                for identifier,frequency in values.items():
-                    key=reference(identifier)['source_type']+':'+identifier
-                    if key not in lengths or type(frequency) is not int or frequency<1: raise ValueError('KNOWLEDGE_LEXICAL_INVALID')
-                    postings.setdefault(term,{})[key]=frequency
-        for source in catalog['items']:
-            path=self.root/'lexical'/f"{source['version_id']}.json"
-            if path.is_symlink() or path.stat().st_size>16*1024*1024: raise ValueError('KNOWLEDGE_LEXICAL_INVALID')
-            value=json.loads(path.read_text(encoding='utf-8'));index=value['index']
-            if value['fingerprint']!=self.fingerprint or value['source_manifest']!=source['manifest_hash'] or index['manifest_hash']!=canonical_hash(index['sources']):
-                raise ValueError('KNOWLEDGE_LEXICAL_INVALID')
-            hashes={r['chunk_id']:r['text_hash'] for r in index['sources']}
-            if set(hashes)!=set(index['lengths']): raise ValueError('KNOWLEDGE_LEXICAL_INVALID')
-            def reference(identifier,source=source,hashes=hashes):
-                return {'source_type':'document','document_id':source['document_id'],'version_id':source['version_id'],'chunk_id':identifier,
-                        'hash':hashes[identifier],'index_fingerprint':self.fingerprint,'manifest_hash':source['manifest_hash']}
-            merge(index,reference)
+    def lexical(self,query,catalog,faq_sources, *, stats=None):
+        lengths, postings, refs = {}, {}, {}
+        terms = set(lexical_tokens(query))
+
+        def merge(sizes, index, kind, reference):
+            # 全库统计决定 IDF 与平均长度，只有查询命中项需要展开引用及词频。
+            if len(lengths) + len(sizes) > 50000:
+                raise ValueError("KNOWLEDGE_LEXICAL_SCAN_LIMIT")
+            for identifier, size in sizes.items():
+                key = kind + ":" + identifier
+                if key in lengths:
+                    raise ValueError("KNOWLEDGE_LEXICAL_INVALID")
+                lengths[key] = size
+            for term in terms:
+                for identifier, frequency in index.get(term, {}).items():
+                    key = kind + ":" + identifier
+                    if key not in refs:
+                        refs[key] = reference(identifier)
+                    postings.setdefault(term, {})[key] = frequency
+
+        for source in catalog["items"]:
+            path = self.root / "lexical" / f"{source['version_id']}.json"
+            sizes, index, hashes = self.lexical_cache.load(path, catalog.get("scope_id"), source, self.fingerprint)
+            def reference(identifier, source=source, hashes=hashes):
+                return {"source_type":"document", "document_id":source["document_id"], "version_id":source["version_id"],
+                        "chunk_id":identifier, "hash":hashes[identifier], "index_fingerprint":self.fingerprint,
+                        "manifest_hash":source["manifest_hash"]}
+            merge(sizes, index, "document", reference)
+        if stats is not None:
+            stats["document_chunks"] = len(lengths)
         # FAQ lexical statistics are a transient, rebuildable projection; the original faq-v1 store is never moved.
         from after_sales_agent.rag.documents.lexical import build_lexical_index
         faq_index=build_lexical_index([{'chunk_id':s.faq_id,'text':s.document(),'text_hash':hashlib.sha256(s.document().encode()).hexdigest()} for s in faq_sources])
         faq_refs={s.faq_id:{'source_type':'faq',**s.reference()} for s in faq_sources}
-        merge(faq_index,lambda identifier:faq_refs[identifier])
+        merge(faq_index["lengths"], faq_index["postings"], "faq", faq_refs.__getitem__)
         scores=Counter();n=len(lengths);avg=sum(lengths.values())/n if n else 1
-        for term in set(lexical_tokens(query)):
+        for term in terms:
             rows=postings.get(term,{})
             idf=math.log(1+(n-len(rows)+.5)/(len(rows)+.5))
             for key,frequency in rows.items():
@@ -276,6 +310,18 @@ class KnowledgeRetriever:
         return [checked[(r.get('source_type','document'),r.get('chunk_id',r.get('faq_id')))] for r in refs
                 if (r.get('source_type','document'),r.get('chunk_id',r.get('faq_id'))) in checked]
 
+    async def admit_shop(self, lanes, entities):
+        """仅合并当前订单的两路文档。相同子块的版本或摘要冲突时拒绝整次读取。"""
+        unique = {}
+        for lane in lanes:
+            for row in lane:
+                ref = {key: row[key] for key in REFERENCE_FIELDS}
+                if unique.setdefault(ref["chunk_id"], ref) != ref:
+                    raise ValueError("KNOWLEDGE_AUTHORITY_MISMATCH")
+        admitted = await self.admit(list(unique.values()), entities)
+        checked = {r["chunk_id"]: r for r in admitted}
+        return [[checked[r["chunk_id"]] for r in lane if r["chunk_id"] in checked] for lane in lanes]
+
     async def search(self,query,catalog,entities,*,include_context=False,evidence_allowance=None):
         from after_sales_agent.telemetry.shop_timing import counts, measure
         async with self.capacity:
@@ -297,9 +343,12 @@ class KnowledgeRetriever:
                     for lane in (docs,faq_refs):
                         if rank<len(lane): combined.append(lane[rank])
                 return combined[:10]
+            stats = {}
             async def lexical_lane():
                 with measure("lexical"):
-                    return await asyncio.to_thread(self.lexical,query,catalog,[] if shop_order.get() else await self.faq_sources())
+                    if shop_order.get():
+                        return await asyncio.to_thread(self.lexical, query, catalog, [], stats=stats)
+                    return await asyncio.to_thread(self.lexical, query, catalog, await self.faq_sources())
             with measure("parallel_search"):
                 lanes=await asyncio.gather(vector_lane(),lexical_lane())
             # Hash-based test vectors carry no semantic signal. Require a lexical hit
@@ -308,7 +357,10 @@ class KnowledgeRetriever:
                 matched = {(r['version_id'], r['chunk_id']) for r in lanes[1]}
                 lanes[0] = [r for r in lanes[0] if (r['version_id'], r['chunk_id']) in matched]
             with measure("admission"):
-                admitted=await asyncio.gather(*(self.admit(lane,entities) for lane in lanes))
+                if shop_order.get():
+                    admitted = await self.admit_shop(lanes, entities)
+                else:
+                    admitted = await asyncio.gather(*(self.admit(lane, entities) for lane in lanes))
             fused=rrf(admitted)
             counts(vector_count=len(lanes[0]), lexical_count=len(lanes[1]), fused_count=len(fused))
             if evidence_allowance is not None: fused=evidence_allowance.admit(fused)
@@ -354,7 +406,7 @@ class KnowledgeRetriever:
             with measure("search_validation"):
                 if not await self.revalidate(selected,entities): raise ValueError('KNOWLEDGE_FINAL_VALIDATION_FAILED')
             return {'sources':[s['card'] for s in selected],'tokens':used,'omitted':omitted,'candidate_count':len(fused),
-                    **({'contexts':selected} if include_context else {})}
+                    **({'contexts':selected, **stats} if include_context else {})}
 
     async def revalidate(self,selected,entities):
         docs=[s for s in selected if s['card']['source_type']=='document'];faqs=[s for s in selected if s['card']['source_type']=='faq']

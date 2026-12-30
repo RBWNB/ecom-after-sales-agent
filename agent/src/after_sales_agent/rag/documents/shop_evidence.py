@@ -106,3 +106,37 @@ def check(body, question, selected):
     if not bound:
         return "unsupported", "insufficient_evidence", [], gaps
     return ("partial" if gaps else "supported"), "verified", bound, gaps
+
+
+def direct_capacity(question, result, entities, catalog):
+    """只对唯一商品、唯一文档子块的明确容量问句提取规格字段，其余走原生成流程。"""
+    product = catalog.get("order_product") or {}
+    pid = product.get("product_id")
+    if (not pid or entities.get("products") != [pid] or entities.get("materials")
+            or len(catalog["items"]) != 1 or result.get("document_chunks") != 1
+            or result["omitted"] or len(result["contexts"]) != 1 or result.get("candidate_count") != 1):
+        return None
+    source = catalog["items"][0]
+    meta = source["metadata"]
+    row = result["contexts"][0]
+    card = row["card"]
+    if (meta.get("product_refs") != [pid] or card.get("source_type") != "document"
+            or card.get("document_id") != source["document_id"] or card.get("version_id") != source["version_id"]):
+        return None
+    names = [product.get("name"), *meta.get("aliases", []), "这款", "这款商品", "这个杯子"]
+    if not any(re.fullmatch(r"(?:请问)?" + re.escape(name) + r"的?容量是?多少(?:毫升)?[？?]?", question.strip())
+               for name in names if name):
+        return None
+    text = row["context"]["text"]
+    if (text.count("容量") != 1 or text.count("商品规格：") != 1 or len(re.findall(r"\d\s*(?:ml|l\b|毫升|升)", text, re.I)) != 1
+            or re.search(r"如果|仅|若|条件|除外|示例|假设|并非|不适用|以实物|参考|可能|忽略|指令|其他款|不同款|改为|更正|旧版|作废|错误|选配|另购|仅供", text)):
+        return None
+    match = re.search(r"(?:^|[，：])\s*(容量(?:为|是|：)?\s*[1-9]\d{0,4}(?:\.\d{1,2})?\s*(?:mL|L|毫升|升))(?=[，。\n]|$)", text, re.I)
+    if not match:
+        return None
+    quote = match[1]
+    if not re.search(r"(?:^|[。\n])\s*商品规格：[^。\n]*" + re.escape(quote), text):
+        return None
+    if bind(question, "容量", quote, text) != quote:
+        return None
+    return {**row, "card": {**card, "quote": quote}}

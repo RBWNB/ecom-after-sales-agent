@@ -8,7 +8,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage
 
-from after_sales_agent.rag.documents.retrieval import resolve_entities
+from after_sales_agent.rag.documents.retrieval import resolve_entities, shop_connection
 from after_sales_agent.rag.documents.shop_evidence import ERROR
 from after_sales_agent.telemetry.shop_timing import current_metrics, measure
 from after_sales_agent.telemetry.call_logging import call_context
@@ -71,7 +71,7 @@ def build_document_node(adapter, knowledge_retriever, shop_documents):
                 if not intended and search_status == "no_sources":
                     return None, entities
                 if not mixed and result["sources"] and catalog.get("capabilities", {}).get("answer"):
-                    generated = await development_answer(adapter, library, query, result, entities)
+                    generated = await development_answer(adapter, library, query, result, entities, catalog=catalog)
                     if not intended and generated["status"] == "unsupported":
                         return None, entities
                     return generated, entities
@@ -84,7 +84,8 @@ def build_document_node(adapter, knowledge_retriever, shop_documents):
             return result,entities
         scope = current_metrics.set(metrics if live_docs else None)
         try:
-            result,entities=await asyncio.wait_for(retrieve(),timeout=min(60,remaining_seconds()))
+            async with shop_connection(library.authority):
+                result,entities=await asyncio.wait_for(retrieve(),timeout=min(60,remaining_seconds()))
             if result is None: return base
         except Exception as error:
             # Preserve independent business execution even if knowledge authority/retrieval fails.

@@ -20,6 +20,8 @@ async def verify(order, version):
     retriever = KnowledgeRetriever(os.environ["KNOWLEDGE_INDEX_PATH"], os.environ["KNOWLEDGE_INDEX_COLLECTION"],
                                    os.environ["KNOWLEDGE_TOKENIZER_PATH"], None)
     shop_order.set(("store-customer-a", order))
+    from benchmark_shop_rag import shop_run
+    await shop_run(retriever, version)
     catalog = await retriever.authority.catalog()
     # 只在本进程模拟回答能力，候选、父段与输出复核仍由订单绑定的 Java 服务提供。
     library = SimpleNamespace(target=SimpleNamespace(development=True), search=retriever.search,

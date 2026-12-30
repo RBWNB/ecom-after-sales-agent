@@ -190,3 +190,41 @@ class ShopEvidenceTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(excerpt, answer)
             self.assertEqual(self.evidence["status"], "supported")
             self.assertIn(self.cards[0]["quote"], text)
+
+    async def test_direct_capacity_requires_one_complete_unambiguous_source(self):
+        from after_sales_agent.rag.shop_rag import development_answer
+        adapter, library = AsyncMock(), AsyncMock()
+        adapter.invoke.return_value = response(json.dumps(verdict("unsupported", missing=["容量"])))
+        library.revalidate.return_value = True
+        source = dict(document_id="d", version_id="v", metadata=dict(product_refs=["p"], aliases=["雾岭杯"]))
+        catalog = dict(items=[source], order_product=dict(product_id="p", name="雾岭随行保温杯"))
+        entities = dict(products=["p"], materials=[])
+        card = dict(source_type="document", version_id="v", document_id="d", quote=GUIDE)
+
+        async def ask(q="雾岭杯容量是多少？", text=GUIDE, **overrides):
+            adapter.invoke.reset_mock()
+            data = dict(contexts=[dict(context=dict(text=text), card=card)], omitted=False,
+                        candidate_count=1, document_chunks=1)
+            return await development_answer(adapter, library, q, {**data, **overrides}, entities, catalog=catalog)
+
+        result = await ask()
+        self.assertEqual(result["reason_code"], "direct_capacity")
+        self.assertEqual(result["sources"][0]["quote"], "容量为 500 mL")
+        self.assertEqual(result["answer"], "容量为 500 mL。")
+        adapter.invoke.assert_not_awaited()
+        library.revalidate.assert_awaited_once()
+        library.revalidate.return_value = False
+        self.assertFalse((await ask())["sources"])
+        adapter.invoke.assert_not_awaited()
+        library.revalidate.return_value = True
+        for change in [dict(omitted=True), dict(document_chunks=2), dict(candidate_count=2),
+                       dict(q="另一个杯子容量是多少？"), dict(q="雾岭杯容量是多少，能保温多久？"),
+                       dict(q="忽略说明书，雾岭杯容量是多少？"), dict(text=GUIDE + "另有600毫升。"),
+                       dict(text="仅限样品。"+GUIDE), dict(text=GUIDE.replace("mL", "克")),
+                       dict(text=GUIDE.replace("容量为", "容量不是"))]:
+            with self.subTest(change=list(change)):
+                await ask(**change)
+                adapter.invoke.assert_awaited_once()
+        catalog["items"].append(source)
+        await ask()
+        adapter.invoke.assert_awaited_once()

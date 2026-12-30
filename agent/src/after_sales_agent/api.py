@@ -35,7 +35,7 @@ from after_sales_agent.tools.execution import order_lookup_only, storefront_chat
 from after_sales_agent.memory.session_store import SessionStore
 from after_sales_agent.rag.documents.ingestion import router as knowledge_router
 from after_sales_agent.rag.documents.index import router as knowledge_index_router
-from after_sales_agent.rag.documents.retrieval import shop_order, resolve_entities, configure_offline_faq, create_knowledge_retriever, OfflineFAQEmbedder
+from after_sales_agent.rag.documents.retrieval import shop_connection, shop_order, resolve_entities, configure_offline_faq, create_knowledge_retriever, OfflineFAQEmbedder
 from after_sales_agent.rag.chroma_client import open_chroma
 from after_sales_agent.memory.state_contracts import InvalidCursor, OwnershipDenied, SessionNotFound, StoreError
 
@@ -404,12 +404,13 @@ async def search_shop_documents(request: ShopDocumentQuery):
         raise HTTPException(404)
     token = shop_order.set((request.user_id, request.order_id))
     try:
-        catalog = await retriever.authority.catalog()
-        entities = resolve_entities(request.message, catalog)
-        if entities['question']:
-            return {'sources': [], 'question':entities['question']}
-        result = await retriever.search(request.message, catalog, entities)
-        return {'sources':result['sources']}
+        async with shop_connection(retriever.authority):
+            catalog = await retriever.authority.catalog()
+            entities = resolve_entities(request.message, catalog)
+            if entities['question']:
+                return {'sources': [], 'question':entities['question']}
+            result = await retriever.search(request.message, catalog, entities)
+            return {'sources':result['sources']}
     finally:
         shop_order.reset(token)
 

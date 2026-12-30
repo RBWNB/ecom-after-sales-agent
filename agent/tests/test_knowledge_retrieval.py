@@ -295,3 +295,113 @@ class KnowledgeRetrievalTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({card['source_type'] for card in result['sources']},{'faq','document'})
         self.assertTrue(next(c for c in result['sources'] if c['source_type']=='faq')['synthetic'])
         self.assertFalse(next(c for c in result['sources'] if c['source_type']=='document')['synthetic'])
+
+    async def test_shop_batches_two_lanes_but_rechecks_parent_and_revocation(self):
+        from after_sales_agent.rag.documents.retrieval import shop_order
+        self.addCleanup(shop_order.reset, shop_order.set(("buyer", "order")))
+        result = await self.retriever.search("A17 清洗", self.catalog, self.entities, include_context=True)
+        self.assertEqual([expand for _, expand in self.authority.calls], [False, True, True])
+        ids = [r["chunk_id"] for r in self.authority.calls[0][0]]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(len(ids), result["candidate_count"])
+        self.assertEqual(len(result["sources"]), 1)
+        self.authority.revoke_on_expand = True
+        with self.assertRaisesRegex(ValueError, "FINAL_VALIDATION"):
+            await self.retriever.search("A17 清洗", self.catalog, self.entities, include_context=True)
+
+    def test_warm_lexical_cache_scope_corruption_and_no_mutable_refs(self):
+        from unittest.mock import patch
+        catalog = dict(self.catalog, scope_id="shop:a")
+        def search(scope):
+            return self.retriever.lexical("清洗", scope, [])
+        path = Path(self.temp.name) / "lexical" / f"{VERSION}.json"
+        raw = path.read_text()
+        with patch("json.loads", wraps=json.loads) as loads:
+            refs = search(catalog)
+            refs[0]["hash"] = "bad"
+            self.assertNotEqual(search(catalog)[0]["hash"], "bad")
+            self.assertEqual(loads.call_count, 1)
+            self.assertEqual(search(dict(catalog, items=[])), [])
+            search(dict(catalog, scope_id="shop:b"))
+            self.assertEqual(loads.call_count, 2)
+            with self.assertRaisesRegex(ValueError, "LEXICAL_INVALID"):
+                search(dict(catalog, items=[dict(self.source, manifest_hash="changed")]))
+            bad = json.loads(raw)
+            bad["index"]["postings"]["无关"] = {"unknown": 1}
+            path.write_text(json.dumps(bad))
+            with self.assertRaisesRegex(ValueError, "LEXICAL_INVALID"):
+                search(catalog)
+            path.write_text(raw)
+            self.assertTrue(search(catalog))
+            path.unlink()
+            with self.assertRaises(FileNotFoundError):
+                search(catalog)
+
+    async def test_shop_admission_restores_lane_order_and_rejects_conflicting_hash(self):
+        refs = self.retriever.lexical("A17 清洗", self.catalog, [])
+        self.assertGreaterEqual(len(refs), 2)
+        a, b = refs[:2]
+        lanes = [[b, a, b], [a]]
+        expected = rrf([await self.retriever.admit(lane, self.entities) for lane in lanes])
+        self.authority.calls.clear()
+        self.assertEqual(rrf(await self.retriever.admit_shop(lanes, self.entities)), expected)
+        self.assertEqual(len(self.authority.calls), 1)
+        self.assertEqual(len(self.authority.calls[0][0]), 2)
+        with self.assertRaisesRegex(ValueError, "AUTHORITY_MISMATCH"):
+            await self.retriever.admit_shop([[a], [dict(a, hash="wrong")]], self.entities)
+        self.authority.rejected.add(a["chunk_id"])
+        admitted = await self.retriever.admit_shop(lanes, self.entities)
+        self.assertEqual([r["chunk_id"] for r in rrf(admitted)], [b["chunk_id"]])
+
+    async def test_concurrent_shop_connections_are_request_local(self):
+        import asyncio
+        import httpx
+        from unittest.mock import patch
+        from after_sales_agent.rag.documents.retrieval import JavaKnowledgeAuthority, shop_connection, shop_order
+
+        async def respond(request):
+            await asyncio.sleep(0)
+            return httpx.Response(200, json={"scope": [request.headers["X-Knowledge-Owner"],
+                                                       request.headers["X-Knowledge-Order"]]})
+
+        authority = JavaKnowledgeAuthority(transport=httpx.MockTransport(respond))
+        clients = []
+        create = authority.client
+
+        def client():
+            clients.append(create())
+            return clients[-1]
+
+        async def read(owner):
+            token = shop_order.set((owner, "order-" + owner))
+            try:
+                async with shop_connection(authority):
+                    for _ in range(2):
+                        self.assertEqual((await authority.catalog())["scope"], list(shop_order.get()))
+            finally:
+                shop_order.reset(token)
+
+        with patch.object(authority, "client", client):
+            await asyncio.gather(read("a"), read("b"))
+        self.assertEqual(len(clients), 2)
+        self.assertTrue(all(c.is_closed for c in clients))
+
+    def test_lexical_lru_eviction_size_bound_and_symlink(self):
+        from unittest.mock import patch
+        from after_sales_agent.rag.documents.lexical_cache import LexicalCache
+        path = Path(self.temp.name) / "lexical" / f"{VERSION}.json"
+        cache = LexicalCache(max_entries=1)
+        def load(scope):
+            return cache.load(path, scope, self.source, self.retriever.fingerprint)
+        with patch("json.loads", wraps=json.loads) as loads:
+            for scope in ("shop:a", "shop:b", "shop:b", "shop:a"):
+                load(scope)
+            self.assertEqual(loads.call_count, 3)
+            cache = LexicalCache(max_bytes=1)
+            load("shop:a")
+            load("shop:a")
+            self.assertEqual(loads.call_count, 5)
+            original = path.rename(path.with_suffix(".original"))
+            path.symlink_to(original)
+            with self.assertRaisesRegex(ValueError, "LEXICAL_INVALID"):
+                load("shop:a")
