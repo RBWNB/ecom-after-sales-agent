@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 import httpx
 
 from after_sales_agent.rag.faq.contracts import (
@@ -212,6 +213,91 @@ class FAQSyncTests(unittest.IsolatedAsyncioTestCase):
         self.authority.sources[other["faq_id"]] = other
         await asyncio.gather(self.worker.sync(request_for(self.source)), self.worker.sync(request_for(other)))
         self.assertEqual(self.worker._collection().count(), 2)
+
+    def test_simultaneous_first_open_and_reopen_share_collection(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import ExitStack
+        from after_sales_agent.rag.chroma_client import open_chroma
+
+        self.path.mkdir()
+        alias = self.path.parent / "alias"
+        alias.symlink_to(self.path, target_is_directory=True)
+        gate = threading.Barrier(16)
+
+        def initialize(directory):
+            gate.wait(timeout=15)
+            return open_chroma(str(directory))
+
+        # 先同时冷启动，再并发取得集合。所有使用者退出后检查持久化 ID。
+        with ExitStack() as clients, ThreadPoolExecutor(max_workers=gate.parties) as pool:
+            opened = [clients.enter_context(client) for client in pool.map(initialize, [self.path, alias] * 8)]
+            collections = list(pool.map(lambda client: client.get_or_create_collection(
+                self.config.collection, embedding_function=None), opened))
+            ids = {collection.id for collection in collections}
+            self.assertEqual(len(ids), 1)
+        with open_chroma(str(self.path)) as client:
+            self.assertIn(client.get_collection(self.config.collection, embedding_function=None).id, ids)
+
+    async def test_embedded_construction_locks_only_one_resolved_directory(self):
+        from after_sales_agent.rag.chroma_client import _directory_lock, open_chroma
+
+        first = str(self.path.resolve())
+        second = str(self.path.with_name("independent").resolve())
+        alias = self.path.parent / "alias"
+        self.path.mkdir()
+        alias.symlink_to(self.path, target_is_directory=True)
+        barrier = threading.Barrier(2)
+
+        def construct(*, path, settings):
+            # 仅替换构造器，确保两个不同目录可以同时进入，且各自的锁已持有。
+            self.assertTrue(_directory_lock(path).locked())
+            self.assertFalse(settings.anonymized_telemetry)
+            barrier.wait(timeout=5)
+            return path
+
+        with patch("chromadb.PersistentClient", side_effect=construct):
+            opened = await asyncio.gather(asyncio.to_thread(open_chroma, str(alias)),
+                                          asyncio.to_thread(open_chroma, second))
+        self.assertEqual(opened, [first, second])
+
+    def test_constructor_failure_releases_lock_and_http_bypasses_local_path(self):
+        from after_sales_agent.rag.chroma_client import _directory_lock, open_chroma
+
+        lock = _directory_lock(str(self.path.resolve()))
+        with patch("chromadb.PersistentClient", side_effect=[RuntimeError("offline fault"), "reopened"]) as create:
+            with self.assertRaisesRegex(RuntimeError, "offline fault"):
+                open_chroma(str(self.path))
+            self.assertFalse(lock.locked())
+            self.assertEqual(open_chroma(str(self.path)), "reopened")
+            with patch("after_sales_agent.rag.chroma_client.http_chroma", return_value="remote") as remote:
+                self.assertEqual(open_chroma(str(self.path), "http://localhost:8001"), "remote")
+                remote.assert_called_once_with("http://localhost:8001")
+            self.assertEqual(create.call_count, 2)
+
+    async def test_cold_index_shared_by_concurrent_workers_and_retriever(self):
+        # 真实临时 Chroma，多实例按不同路径拼写同时打开同一空目录。
+        sources = [make_source(self.config, f"FAQ-TEST-{i:03}") for i in range(1, 9)]
+        self.authority.sources.update({item["faq_id"]: item for item in sources})
+        other = FaqIndexSynchronizer(self.path.parent / "other" / ".." / "index",
+                                     self.authority, self.embedder, config=self.config, enabled=True)
+        workers = [self.worker, other] * 4
+
+        async def write_all():
+            receipts = await asyncio.gather(*(worker.sync(request_for(item))
+                                              for worker, item in zip(workers, sources)))
+            self.assertTrue(all(receipt["ok"] for receipt in receipts))
+
+        await write_all()
+        expected = set(self.authority.sources)
+        self.assertEqual(set(self.worker._collection().get()["ids"]), expected)
+        for source in sources:
+            source["sync_state"] = "READY"
+        _, *results = await asyncio.gather(write_all(), *(self.retriever.search("退款") for _ in range(4)))
+        self.assertEqual(self.embedder.calls, len(sources))
+        for hits in results:
+            self.assertEqual(len(hits), 3)
+            self.assertTrue({hit.doc_id for hit in hits} <= expected)
+        self.assertEqual(self.worker._collection().count(), len(sources))
 
     async def test_retrieval_uses_authoritative_answer_not_index_copy(self):
         await self.add()

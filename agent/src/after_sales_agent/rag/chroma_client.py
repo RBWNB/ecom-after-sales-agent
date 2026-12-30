@@ -1,7 +1,24 @@
 """Open the configured embedded index or its independently hosted Chroma server."""
 
 from functools import cache
+from pathlib import Path
+from threading import Lock
 from urllib.parse import urlsplit
+from weakref import WeakValueDictionary
+
+
+_registry_lock = Lock()
+_directory_locks = WeakValueDictionary()
+
+
+def _directory_lock(directory: str):
+    """同一进程内按索引目录协调构造，等待者和持有者离开后释放锁条目。"""
+    with _registry_lock:
+        lock = _directory_locks.get(directory)
+        if lock is None:
+            lock = Lock()
+            _directory_locks[directory] = lock
+        return lock
 
 
 def open_chroma(path: str, url: str | None = None):
@@ -10,7 +27,10 @@ def open_chroma(path: str, url: str | None = None):
     import chromadb
     from chromadb.config import Settings
 
-    return chromadb.PersistentClient(path=path, settings=Settings(anonymized_telemetry=False))
+    # Chroma 会在 Rust 后端就绪前登记共享系统。锁只覆盖构造，不覆盖查询、写入和向量调用。
+    directory = str(Path(path).resolve())
+    with _directory_lock(directory):
+        return chromadb.PersistentClient(path=directory, settings=Settings(anonymized_telemetry=False))
 
 
 @cache
