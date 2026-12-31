@@ -9,6 +9,7 @@ RULES = {
     "钢号": (r"钢号|316|304|医用级", r"钢号|316|304|医用级"),
     "保温时长": (r"保温(?!杯)|保温杯.{0,6}(?:时长|多久|小时)", r"保温(?!杯)(?:时间|时长|可达|约|长达|至少|最多|为|是|达|[:：\s])*\d+(?:\.\d+)?\s*(?:小时|分钟|h\b)"),
     "洗碗机适用性": (r"洗碗机|机洗", r"洗碗机|机洗"),
+    "钢丝球使用限制": (r"钢丝球", r"(?:禁止|不要|不得|不可|可以|不能|不宜|不建议).{0,8}钢丝球"),
     "清洁保养": (r"清洁|清洗|手洗|保养|洗护|海绵|擦拭|怎么洗|如何洗|冲洗", r"手洗|清洁布|擦拭|冲洗|清洗|海绵|晾干|洗护"),
     "更换周期": (r"更换周期|多久.{0,6}换|多长时间.{0,6}换|更换一次", r"(?:每|建议|周期).{0,10}\d+\s*(?:天|周|个月|年).{0,10}换"),
     "防漏": (r"防漏|不漏|倒放", r"防漏|不漏|倒放"),
@@ -300,3 +301,24 @@ def direct_with_gap(question, result, entities, catalog):
     if direct and bind(question, asked[0], direct["card"]["quote"], text) == direct["card"]["quote"]:
         return direct, asked[1:]
     return None
+
+
+def capacity_conflicts(question, contexts, entities):
+    """检查截断前同一商品的显式容量，统一升和毫升后再比较。"""
+    from decimal import Decimal
+
+    products = set(entities.get("products", ()))
+    if len(products) != 1 or "容量" not in topics(question):
+        return []
+    rows, values = [], set()
+    for row in contexts:
+        meta = row.get("reference", {}).get("source_metadata") or {}
+        if set(meta.get("product_refs", ())) != products:
+            continue
+        matches = re.findall(r"容量\s*(?:为|是|约|：|:)?\s*(\d+(?:\.\d+)?)\s*(ml|毫升|L|升)(?![a-z])",
+                             row["context"]["text"], re.I)
+        if matches:
+            rows.append(row)
+            for value, unit in matches:
+                values.add(Decimal(value) * (1000 if unit.lower() in ("l", "升") else 1))
+    return rows if len(values) > 1 else []

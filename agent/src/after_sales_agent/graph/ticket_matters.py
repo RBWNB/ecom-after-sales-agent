@@ -114,6 +114,12 @@ def semantic_selection(state, matters):
     relation, hint = flags["matter_relation"], flags["matter_hint"]
     candidates = [m for m in matters if m.get("order_id") == state["order_id"]
                   and m.get("ticket_id") and m.get("matter_id")]
+    # 即使模型漏填或改写编号，也不能将用户指定的事项降级为默认工单。
+    explicit = set(_TICKET.findall((state.get("planning_query") or "").upper()))
+    if explicit:
+        if relation != "same" or len(explicit) != 1 or (hint and hint.upper() not in explicit):
+            return None, "请核对并提供一个本单工单编号。"
+        hint = next(iter(explicit))
     if relation == "same":
         matches = [m for m in candidates if not hint or m["ticket_id"] == hint]
         if len(matches) == 1:

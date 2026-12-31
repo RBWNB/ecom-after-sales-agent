@@ -156,8 +156,17 @@ def build_operations_nodes(call_java, session_store, shop_documents=None):
         }
 
     async def business_check_failure_node(state: AgentState) -> dict[str, Any]:
+        # 投诉失败或结果未知时仍须如实展示已完成的退款动作，避免顾客重复申请。
+        facts = _current_turn_tool_results(state.get("messages", []))
+        refund_receipt = ""
+        if "create_ticket" in state.get("required_business_tools", ()):
+            for name in ("submit_refund", "cancel_refund"):
+                result = facts.get(name, {})
+                if result.get("ok") is True:
+                    refund_receipt = _result_summary(name, result)
+                    break
         if any(result.get("outcome_unknown") for result in state.get("business_facts", {}).values()):
-            content = "该操作结果尚未确认，需要核查；不会自动重复提交。"
+            content = (refund_receipt + "工单" if refund_receipt else "该操作") + "结果尚未确认，需要核查；不会自动重复提交。"
             return {"messages": [AIMessage(content=content)], "final_answer": content,
                     "task_status": "WRITE_OUTCOME_UNKNOWN", "events": [_event("assistant_message", content=content, citations=[])]}
         failed_tools = [
@@ -199,7 +208,7 @@ def build_operations_nodes(call_java, session_store, shop_documents=None):
                 + "当前订单、物流或退款核验未能完成，坐席需继续核实。"
             )
         elif "create_ticket" in failed_tools:
-            content += "人工工单暂时未能提交成功，因此没有生成工单编号。你可以稍后重试，或使用人工客服入口继续处理。"
+            content += refund_receipt + "人工工单暂时未能提交成功，因此没有生成工单编号。你可以稍后重试，或使用人工客服入口继续处理。"
         else:
             content += "当前订单、物流或退款核验未能从业务系统成功完成，因此我不能给出本订单的个案结论。你可以稍后重试；如需人工协助，请明确选择转人工。"
         return {

@@ -46,6 +46,24 @@ def rrf(lanes, limit=60):
     return [records[key] for key in sorted(scores,key=lambda k:(-scores[k],k))[:limit]]
 
 
+_MODEL_CODE = re.compile(r"(?<![a-z0-9_.-])[a-z]+[a-z0-9_.-]*[0-9][a-z0-9_.-]*(?![a-z0-9_.-])")
+
+
+def shop_candidates(catalog, entities):
+    """两路检索共用 Java 目录中的适用范围，保留通用文档，返回前仍由 Java 复核。"""
+    products, materials = set(entities["products"]), set(entities["materials"])
+
+    def applicable(item):
+        meta = item["metadata"]
+        own, refs = meta["product_refs"], meta["material_refs"]
+        if own:
+            return not products.isdisjoint(own) and (
+                not materials or not refs or not materials.isdisjoint(refs))
+        return not refs or not materials.isdisjoint(refs)
+
+    return {**catalog, "items": [item for item in catalog["items"] if applicable(item)]}
+
+
 def _shop_products(query, catalog, products, materials, aliases):
     """只用 Java 本轮返回的店铺商品与订单快照。冲突时不将候选并集用于检索。"""
     order = catalog.get('order_product')
@@ -54,12 +72,22 @@ def _shop_products(query, catalog, products, materials, aliases):
     for item in [*catalog['shop_products'], *([order] if order else [])]:
         products.add(item['product_id'])
         names.setdefault(item['name'], set()).add(item['product_id'])
+        # 型号由当前店铺的权威商品名提取，重名保留所有候选。全称仍优先。
+        normalized = unicodedata.normalize("NFKC", item["name"]).casefold()
+        for code in _MODEL_CODE.findall(normalized):
+            names.setdefault(code, set()).add(item["product_id"])
+            compact = "".join(normalized.split())
+            if compact.endswith(code):
+                names.setdefault(compact, set()).add(item["product_id"])
     for alias, ids in aliases.items():
         names.setdefault(alias, set()).update(ids)
 
     text = unicodedata.normalize('NFKC', query).casefold()
+    compact_text = "".join(text.split())
     def matches(value):
         value = unicodedata.normalize('NFKC', value).casefold()
+        if "".join(value.split()) not in compact_text:
+            return []
         pattern = r'\s*'.join(map(re.escape, value.split()))
         if not pattern:
             return []
@@ -77,7 +105,7 @@ def _shop_products(query, catalog, products, materials, aliases):
     if explicit:
         candidates = explicit & candidates if groups else explicit
     # 型号可属于已识别的商品全称，其他未知编号不能触发订单兜底。
-    codes = re.finditer(r'(?<![a-z0-9_.-])[a-z]+[a-z0-9_.-]*[0-9][a-z0-9_.-]*(?![a-z0-9_.-])', text)
+    codes = _MODEL_CODE.finditer(text)
     known = {v.casefold() for v in products | materials}
     unknown = any(m.group() not in known and not any(a <= m.start() and m.end() <= b
                   for (a, b), _ in hits) for m in codes)
@@ -326,6 +354,8 @@ class KnowledgeRetriever:
         from after_sales_agent.telemetry.shop_timing import counts, measure
         async with self.capacity:
             if any(s['index_fingerprint']!=self.fingerprint for s in catalog['items']): raise ValueError('KNOWLEDGE_TARGET_MISMATCH')
+            if shop_order.get() and "shop_products" in catalog:
+                catalog = shop_candidates(catalog, entities)
             query=expanded_query(query,catalog)
             async def vector_lane():
                 if shop_order.get():

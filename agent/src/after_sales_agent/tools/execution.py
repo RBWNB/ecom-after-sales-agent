@@ -98,6 +98,36 @@ def operation_id_for(state: dict[str, Any], tool: str) -> str:
     return hashlib.sha256(step_id.encode()).hexdigest()[:40]
 
 
+def legacy_complaint_resume(state, payload):
+    """兼容旧店铺审批。只允许原轮已授权且完成退款决定的同单投诉。"""
+    from after_sales_agent.graph.turn import _current_turn_tool_results
+    from .business_routing import requested_ticket_kind
+
+    required = state.get("required_business_tools", ())
+    if not {"query_order", "refund_preview", "create_ticket"}.issubset(required):
+        return False
+    for key, field in (("user_id", "user_id"), ("agent_thread_id", "thread_id"),
+                       ("turn_id", "turn_id"), ("order_id", "order_id")):
+        if not state.get(field) or payload.get(key) != state[field]:
+            return False
+    messages = state.get("messages", [])
+    raw = next((str(m.content) for m in reversed(messages) if isinstance(m, HumanMessage)), "")
+    if (not raw or (state.get("planning_query") or raw) != raw or payload.get("issue_type") != "投诉"
+            or requested_ticket_kind(raw) != "投诉" or not user_requested_refund_check(raw)):
+        return False
+    results = _current_turn_tool_results(messages)
+    order = results.get("query_order", {})
+    if order.get("ok") is not True or order.get("order_id") != state["order_id"]:
+        return False
+    action = (state.get("approval_decision") or {}).get("action")
+    if action == "cancel":
+        receipt = results.get("cancel_refund", {})
+        return receipt.get("ok") is True and receipt.get("cancelled") is True
+    receipt = results.get("submit_refund", {})
+    return (action == "confirm" and receipt.get("ok") is True and bool(receipt.get("refund_id"))
+            and receipt.get("order_id") == state["order_id"])
+
+
 async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, Any],
                   call: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]],
                   store: Any = None) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
@@ -128,6 +158,8 @@ async def execute(spec: ToolSpec, payload: dict[str, Any], *, state: dict[str, A
             result = _current_turn_tool_results(state.get("messages", [])).get(flags["depends_on"], {})
             if result.get("ok") is not False or result.get("outcome_unknown"):
                 return failure("human_condition_not_met"), {}, []
+    elif storefront_resume.get() and spec.name == "create_ticket" and state.get("intent_version", 1) == 1:
+        ticket_allowed = legacy_complaint_resume(state, payload)
     if storefront_resume.get() and not ticket_allowed and spec.name not in {"submit_refund", "cancel_refund", "query_order", "query_logistics"}:
         return failure("operation_blocked"), {}, []
     domain_read = spec.authorization == "domain_read"

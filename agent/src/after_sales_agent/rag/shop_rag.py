@@ -179,7 +179,7 @@ async def development_answer(adapter, retriever, question, result, entities, *, 
     from after_sales_agent.tools.execution import model_progress
     from after_sales_agent.telemetry.call_logging import call_context
 
-    from after_sales_agent.rag.documents.shop_evidence import check, direct_capacity, direct_field, direct_with_gap, gap_message, topics, ERROR
+    from after_sales_agent.rag.documents.shop_evidence import capacity_conflicts, check, direct_capacity, direct_field, direct_with_gap, gap_message, topics, ERROR
     from after_sales_agent.telemetry.shop_timing import measure, counts
 
     selected = result["contexts"][:4]
@@ -192,6 +192,13 @@ async def development_answer(adapter, retriever, question, result, entities, *, 
 
     if not evidence:
         return failure("empty_context")
+    conflicts = capacity_conflicts(question, result["contexts"], entities)
+    if conflicts:
+        with measure("final_validation"):
+            if not await retriever.revalidate(conflicts, entities):
+                return failure("source_invalidated")
+        return dict(status="unsupported", reason_code="conflicting_sources", sources=[],
+                    missing_aspects=["容量"], answer="当前商品资料中的容量信息存在冲突，暂时无法确认，请联系店员核实。")
     direct = direct_capacity(question, result, entities, catalog or {})
     reason = "direct_capacity" if direct else "direct_field"
     if not direct:

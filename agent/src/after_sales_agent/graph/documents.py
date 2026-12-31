@@ -38,6 +38,11 @@ def build_document_node(adapter, knowledge_retriever, shop_documents):
         events=[]
         live_docs = (library is shop_documents and shop_documents is not None
                      and getattr(getattr(library, "target", None), "development", False) is True)
+        # 只有显式启用结构化资料替身的隔离测试才复用生成与复核路径。
+        offline_docs = (library is shop_documents and shop_documents is not None
+                        and getattr(library, "target", None) is None
+                        and getattr(adapter, "provider", None) == "mock"
+                        and getattr(adapter, "offline_shop_evidence", False) is True)
         metrics = dict(generation_attempted=False, sent_count=0, truncated=False)
         search_status = None
 
@@ -60,7 +65,7 @@ def build_document_node(adapter, knowledge_retriever, shop_documents):
             # 探测性检索可能回退到普通对话，只有确定走资料路径才提前显示。
             if intended:
                 publish_progress(events[-1])
-            if live_docs:
+            if live_docs or offline_docs:
                 from after_sales_agent.rag.shop_rag import development_answer
                 with call_context(node_name="shop_document_search"):
                     search_query = query
@@ -80,7 +85,7 @@ def build_document_node(adapter, knowledge_retriever, shop_documents):
                         and catalog.get("capabilities", {}).get("answer")):
                     return dict(status="no_sources", reason_code="topic_gap", sources=[],
                                 missing_aspects=missing, answer=gap_message(query, missing)), entities
-                if not mixed and result["sources"] and catalog.get("capabilities", {}).get("answer"):
+                if (not mixed or offline_docs) and result["sources"] and catalog.get("capabilities", {}).get("answer"):
                     generated = await development_answer(adapter, library, query, result, entities, catalog=catalog)
                     if not intended and generated["status"] == "unsupported":
                         return None, entities
