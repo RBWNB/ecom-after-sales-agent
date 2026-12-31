@@ -48,6 +48,15 @@ def request_scope(state, text, intent=None):
     query = re.sub(r"[，,。？！!?\s]", "", text)
     if intent is not None:
         return semantic_scope(intent, text, messages)
+    if re.fullmatch(r"(?:请问|查一下)?(?:这笔|本单的?)退款申请(?:进度|状态|处理到哪(?:一步)?了|怎么样了)", query):
+        return ("refunds", "")
+    if re.fullmatch(r"(?:同一笔|刚才那笔)(?:别重复申请|不要再申请)?(?:给我|查一下|只查)原?编号和状态", query):
+        previous = state.get("followup_choices") or {}
+        if (previous.get("binding") == binding(state) and previous.get("refund")
+                and len(messages) >= 2 and isinstance(messages[-2], AIMessage)
+                and str(messages[-2].content).startswith(f"本单的模拟退款 {previous['refund']}，")):
+            return ("refunds", previous["refund"])
+        return ("expired", "")
     if match := PROGRESS.fullmatch(query):
         subject = match[1]
         kinds = {"退款": "refunds", "退款申请": "refunds", "工单": "tickets", "投诉": "complaint"}
@@ -57,16 +66,35 @@ def request_scope(state, text, intent=None):
     if len(messages) >= 2 and isinstance(messages[-2], AIMessage) and str(messages[-2].content).startswith(SELECT):
         choices = state.get("followup_choices") or {}
         category = {"退款": "refunds", "工单": "tickets"}.get(query)
+        selected = re.fullmatch(r"(?:选择|查)?工单(TK[0-9]{8}-[A-F0-9]{16})", query, re.I)
+        if selected:
+            query = selected[1].upper()
         if category or re.fullmatch(r"[a-zA-Z0-9_:-]{2,80}", query):
             if choices.get("binding") != binding(state):
                 return ("expired", "")
-            refs = choices["refs"]
+            refs = choices.get("refs", {})
             if category and category in refs.values():
                 return ("narrow_" + category, "")
             if query in refs:
                 return (refs[query], query)
             return ("retry", "")
     return None
+
+
+def supplement_target(state, text, flags):
+    """仅将紧邻的明确补充指令绑定到刚选中的编号，返回空串要求重新确认。"""
+    previous = state.get("followup_choices") or {}
+    ref = previous.get("ticket")
+    messages = state.get("messages", [])
+    if (not ref or previous.get("binding") != binding(state) or len(messages) < 2
+            or not isinstance(messages[-2], AIMessage)
+            or not str(messages[-2].content).startswith(f"本单的工单 {ref}，")
+            or not isinstance(messages[-1], HumanMessage) or messages[-1].content != text
+            or flags.get("matter_relation") != "same" or flags.get("matter_hint") not in ("", ref)
+            or not re.fullmatch(r"(?:请)?(?:给|为)(?:这张|刚才那张)(?:工单)?补充[：:]\s*[^？?\n]{1,440}", text.strip())
+            or re.search(r"别再|假如|如果|不要|不用|取消|[「」“”]|TK|RF", text, re.I)):
+        return ""
+    return ref
 
 
 def binding(state):
@@ -181,6 +209,13 @@ def progress_answer(result, scope, ref, state, updates):
         updates["followup_choices"] = dict(binding=binding(state), refs={row["ref"]: k for k, row in rows})
         options = "、".join(LABELS[k] + " " + row["ref"] for k, row in rows)
         return SELECT + "要查的编号（每类最多展示最近十条）。\n" + options
+    kind, item = rows[0]
+    # 只保存下一轮定位线索，不继承写权限或已读取的状态。
+    if kind == "refunds" and REFERENCE.fullmatch(item["ref"]) and item["ref"].startswith("RF"):
+        updates["followup_choices"] = dict(binding=binding(state), refund=item["ref"])
+    if (kind == "tickets" and ref and (state.get("followup_choices") or {}).get("refs", {}).get(ref) == kind
+            and item["status"] in ("PENDING", "PROCESSING") and REFERENCE.fullmatch(ref)):
+        updates["followup_choices"] = dict(binding=binding(state), ticket=ref)
     return describe(*rows[0])
 
 

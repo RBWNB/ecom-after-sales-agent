@@ -51,6 +51,38 @@ class TicketMatterContractTest {
     }
 
     @Test
+    void onlyExplicitWaitingCommandsTriggerAutomation() {
+        assertThat(LiveHandoffs.waitingAction("给刚才那张工单补充：包装破损。")).isEqualTo("supplement");
+        assertThat(LiveHandoffs.waitingAction("查投诉受理号。")).isEqualTo("ticket");
+        assertThat(LiveHandoffs.waitingAction("分别查刚才的退款和投诉进度。")).isEqualTo("both");
+        for (var text : List.of("别给这张工单补充：未收到", "给这张工单补充：  ", "如果查投诉进度",
+                "给这张工单补充：tk-other", "给这张工单补充：可以吗？", "给这张工单补充：" + "长".repeat(300),
+                "有人说“查投诉进度”", "不用查投诉受理号")) {
+            assertThat(LiveHandoffs.waitingAction(text)).isEmpty();
+        }
+    }
+
+    @Test
+    void exactSupplementRejectsClosedOrReplacedTicket() {
+        var tickets = new DemoTickets();
+        String matter = UUID.randomUUID().toString();
+        String thread = "thread-test";
+        var opened = tickets.createTicket(request(thread, matter, "create", "配送"));
+        String original = (String) opened.get("ticket_id");
+        var body = new HashMap<>(request(thread, matter, "continue", "补充包装破损"));
+        body.put("expected_ticket_id", "wrong-ticket");
+        assertThatThrownBy(() -> tickets.createTicket(body)).isInstanceOf(IllegalArgumentException.class);
+        body.put("expected_ticket_id", original);
+        tickets.updateTicketStatus(original, "PROCESSING");
+        tickets.updateTicketStatus(original, "RESOLVED");
+        assertThatThrownBy(() -> tickets.createTicket(body)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(tickets.listTickets()).hasSize(1);
+        tickets.createTicket(request(thread, matter, "continue", "普通后续事项"));
+        assertThatThrownBy(() -> tickets.createTicket(body)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(tickets.listTickets()).hasSize(2);
+    }
+
+    @Test
     void bindsReceptionToTheIdempotentRequest() {
         var tickets = new DemoTickets();
         var body = new HashMap<>(request("thread-test", UUID.randomUUID().toString(), "create", "我要投诉"));

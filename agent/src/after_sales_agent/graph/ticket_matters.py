@@ -123,7 +123,12 @@ def semantic_selection(state, matters):
     if relation == "same":
         matches = [m for m in candidates if not hint or m["ticket_id"] == hint]
         if len(matches) == 1:
-            return _continue_matter(matches[0]), ""
+            selection = _continue_matter(matches[0])
+            if flags.get("selected_ticket"):
+                if matches[0].get("status") not in ("待处理", "处理中"):
+                    return None, "工单状态已变化，请重新查询。"
+                selection["expected_ticket_id"] = matches[0]["ticket_id"]
+            return selection, ""
     elif relation == "new" or not candidates or flags.get("handoff"):
         return _new_matter(state["thread_id"], state["task_id"]), ""
     labels = "、".join(m["ticket_id"] for m in candidates[:5])

@@ -66,6 +66,7 @@ public class DemoTickets {
         if (matter == null) throw new IllegalArgumentException("工单事项不存在");
         TicketPayloads.requireSameMatter(matter, draft);
         ServiceTicket current = tickets.get(matter.currentTicketId);
+        TicketPayloads.requireSupplementTarget(current, draft);
         if ("RESOLVED".equals(current.status)) return create(draft, matter, current.ticketId, now);
         TicketSupplement supplement = TicketPayloads.supplement(current, draft, now);
         supplements.computeIfAbsent(current.ticketId, id -> new ArrayList<>()).add(supplement);

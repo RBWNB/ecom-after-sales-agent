@@ -145,6 +145,16 @@ def build_interpret_node(adapter, store, call_java=None):
                                    bound_order=bool(state.get("order_id")),
                                    recent_ticket_read=bool(state.get("ticket_read_scope")),
                                    live=os.getenv("AFTER_SALES_AUTH_MODE") == "sa-token", continuation=prior)
+        # 上轮的只读选择不能触发写入。当前轮须独立通过计划校验，再绑定本会话目标。
+        selected = state.get("followup_choices") or {}
+        if (flags.get("ticket_action") == "TICKET_CREATE" and storefront_chat.get()
+                and (selected.get("ticket") and flags.get("matter_relation") == "same"
+                     or re.match(r"(?:请)?(?:给|为)(?:这张|刚才那张)(?:工单)?补充[：:]", text.strip()))):
+            from .followup import supplement_target
+            target = supplement_target(state, text, flags)
+            if not target:
+                return finish("请核对工单编号，并说明需要补充的情况。")
+            flags.update(matter_hint=target, selected_ticket=target)
         tools = [step.tool for step in plan.steps]
         unresolved = any(op.get("status") in ("UNKNOWN", "IN_FLIGHT")
                          for op in state.get("private_operations", {}).values())

@@ -97,6 +97,7 @@ def permits(state, tool, payload):
         return (payload["issue_type"] == grant["kind"] and payload["reception"] == grant["reception"]
                 and payload["turn_id"] == state["turn_id"] and payload["intent_version"] == 2
                 and payload["idempotency_key"] == f"{state['thread_id']}:{state['turn_id']}:ticket"
+                and payload.get("expected_ticket_id") == state["matter_binding"].get("expected_ticket_id")
                 and all(payload[k] == state["matter_binding"][k] for k in ("matter_id", "matter_action")))
     except (TypeError, ValueError, IndexError, KeyError, AttributeError):
         return False

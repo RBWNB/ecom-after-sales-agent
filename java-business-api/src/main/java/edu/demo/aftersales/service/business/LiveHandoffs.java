@@ -119,6 +119,7 @@ public class LiveHandoffs {
         jdbc.update("insert into handoff_ticket values(?,?) on duplicate key update "
                     + "ticket_id=handoff_ticket.ticket_id",
                 id, ticket);
+        if (draft.expectedTicketId() != null && !active.isEmpty()) return;
         String text = "COMPLAINT".equals(draft.issueType()) ? "投诉已登记" : "已申请人工服务";
         system(id,
                 text + "（" + ticket + "）"
@@ -263,6 +264,69 @@ public class LiveHandoffs {
         return message.matches("(?:(?:快递|包裹|货|物流)(?:我)?(?:还没收到|没收到|没到|一直没到|没更新|一直没更新)[，,。]\\s*)?(?:我要投诉|帮我投诉|我想投诉|请帮我投诉|请帮我登记投诉|登记投诉)[。！!]?");
     }
 
+    // 仅处理排队期间明确指向本次接待的请求。多单、引用、否定或不确定的指代仍交坐席。
+    static String waitingAction(String text) {
+        String query = text.strip();
+        if (query.length() <= 300 && query.matches("(?:请)?(?:给|为)(?:刚才|刚刚)?(?:这|那)张工单补充[：:]\\s*[^？?！!“”「」\\n]+")
+                && !query.matches(".*(?i:TK|RF|取消|撤销|别的|另外|另一|如果|假如|不要|不用|吗|别再|不想|[“”「」\"]).*"))
+            return query.substring(Math.max(query.indexOf('：'), query.indexOf(':')) + 1).isBlank() ? "" : "supplement";
+        if (query.matches("(?:分别)?查(?:一下)?(?:刚才的|本次的)?退款和投诉进度[。？?]?"))
+            return "both";
+        if (query.matches("(?:我取消的是退款[，,])?(?:现在)?(?:查(?:一下)?)?(?:这张|刚才的)?(?:工单|投诉)(?:受理号|进度|处理到哪(?:一步)?了)[。？?]?"))
+            return "ticket";
+        return "";
+    }
+
+    private void waitingReply(PortalAccount actor, Map<String, Object> room, UUID client, String text,
+                              String action, BusinessService business) {
+        String id = room.get("id").toString();
+        var tickets = jdbc.queryForList("""
+                select t.ticket_id,t.order_id,t.issue_type,t.status,t.matter_id
+                from handoff_ticket l join ticket_main t using(ticket_id)
+                join order_main o on o.order_id=t.order_id and o.customer_id=t.customer_id
+                where l.handoff_id=? and t.customer_id=? and t.agent_thread_id=? and o.shop_id=? limit 2
+                """, id, actor.customerId(), room.get("thread_id"), room.get("shop_id"));
+        if (tickets.size() != 1) return;
+        var ticket = tickets.getFirst();
+        if (text.contains("投诉") && !"COMPLAINT".equals(ticket.get("issue_type"))) return;
+        String ref = ticket.get("ticket_id").toString();
+        if ("supplement".equals(action)) {
+            if (ticket.get("matter_id") == null || "RESOLVED".equals(ticket.get("status"))) return;
+            var request = new java.util.HashMap<String, Object>();
+            request.put("user_id", actor.customerId());
+            request.put("agent_thread_id", room.get("thread_id"));
+            request.put("order_id", ticket.get("order_id"));
+            request.put("issue_type", ticket.get("issue_type"));
+            request.put("customer_goal", text.strip());
+            request.put("idempotency_key", "supplement:" + id + ":" + client);
+            request.put("turn_id", client.toString());
+            request.put("matter_id", ticket.get("matter_id"));
+            request.put("matter_action", "continue");
+            request.put("expected_ticket_id", ref);
+            request.put("context_snapshot", Map.of("schema_version", 2, "facts", List.of(),
+                    "completed_actions", List.of("已登记工单 " + ref), "unresolved_issues", List.of(text.strip()),
+                    "next_action", "由坐席核实顾客补充的情况"));
+            business.createTicket(request);
+            system(id, "已补充到工单 " + ref + "，仍在等待坐席接入。");
+            return;
+        }
+        String answer = "工单 " + ref + "：" + TicketPayloads.displayStatus(ticket.get("status").toString()) + "。";
+        if ("both".equals(action)) {
+            var rows = jdbc.queryForList("""
+                    select refund_id,application_status,review_status from refund_application
+                    where customer_id=? and order_id=? and agent_thread_id=? limit 2
+                    """, actor.customerId(), ticket.get("order_id"), room.get("thread_id"));
+            if (rows.size() == 1 && "PENDING".equals(rows.getFirst().get("application_status"))
+                    && (rows.getFirst().get("review_status") == null
+                        || "PENDING_REVIEW".equals(rows.getFirst().get("review_status")))) {
+                answer += "模拟退款申请 " + rows.getFirst().get("refund_id") + "：待处理。";
+            } else {
+                answer += "退款进度请在售后进度中核对。";
+            }
+        }
+        system(id, answer);
+    }
+
     @Transactional
     public long send(PortalAccount actor, String id, UUID client, String text, BusinessService business) {
         if ("CUSTOMER".equals(actor.role())) lockCustomer(actor.customerId());
@@ -281,6 +345,10 @@ public class LiveHandoffs {
         if (!List.of("ACTIVE", "WAITING").contains(h.get("status")))
             throw new ResponseStatusException(CONFLICT);
         long seq = append(id, actor.role(), actor.id(), actor.displayName(), client.toString(), text);
+        if (scoped && "WAITING".equals(h.get("status")) && "CUSTOMER".equals(actor.role())) {
+            String action = waitingAction(text);
+            if (!action.isEmpty()) waitingReply(actor, h, client, text, action, business);
+        }
         if ("CUSTOMER".equals(actor.role())
                 && requestsComplaint(text)) {
             boolean complaint =

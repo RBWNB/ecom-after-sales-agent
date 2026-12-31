@@ -48,6 +48,36 @@ class OrderFollowupTest(unittest.IsolatedAsyncioTestCase):
              **({"ref": ref} if ref else {})})
         return result["final_answer"]
 
+    async def test_refund_followup_reads_only_the_previously_selected_id(self):
+        ref = "RF20261231-1234567890ABCDEF"
+        self.data.update(refunds=[dict(ref=ref, status="PENDING")])
+        self.assertIn(ref, await self.ask("这笔退款申请处理到哪了？", "refunds"))
+        self.data["refunds"][0]["status"] = "NEEDS_INFO"
+        self.assertIn("待补充资料", await self.ask("同一笔别重复申请，给我原编号和状态。", "refunds", ref))
+
+    def test_supplement_needs_fresh_explicit_request_and_matching_target(self):
+        from langchain_core.messages import AIMessage
+        from after_sales_agent.graph.followup import supplement_target
+        from after_sales_agent.graph.ticket_matters import semantic_selection
+
+        ref = "TK20261231-1234567890ABCDEF"
+        flags = dict(matter_relation="same", matter_hint="")
+        last = AIMessage(content=f"本单的工单 {ref}，当前待处理。")
+        query = "给这张补充：包装受损。"
+        state = dict(self.state, followup_choices=dict(binding=["u", "o", "new"], ticket=ref),
+                     messages=[last, HumanMessage(content=query)])
+        self.assertEqual(supplement_target(state, query, flags), ref)
+        for field in ("user_id", "thread_id", "order_id"):
+            self.assertFalse(supplement_target({**state, field: "other"}, query, flags))
+        for text in ("给这张补充：不要登记", "给这张补充：换到TK-OTHER", "能补充吗？", "查一下"):
+            self.assertFalse(supplement_target(dict(state, messages=[last, HumanMessage(content=text)]), text, flags))
+        self.assertFalse(supplement_target(state, query, dict(flags, matter_hint="TK-OTHER")))
+        state.update(intent_flags=dict(flags, selected_ticket=ref, matter_hint=ref))
+        ticket = dict(order_id="o", ticket_id=ref, matter_id="m", status="待处理")
+        for rows in ([], [dict(ticket, status="已处理")], [dict(ticket, ticket_id="TK-OTHER")]):
+            self.assertIsNone(semantic_selection(state, rows)[0])
+        self.assertEqual(semantic_selection(state, [ticket])[0]["expected_ticket_id"], ref)
+
     async def test_selection_rechecks_status_without_grant(self):
         self.data.update(tickets=[dict(ref="TK1", status="PROCESSING")],
                          refunds=[dict(ref="RF1", status="NEEDS_INFO")])

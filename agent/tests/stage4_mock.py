@@ -49,7 +49,8 @@ def mock_goals(text, *, shop):
     kind = requested_ticket_kind(text)
     if kind == "投诉" or (not denied and re.search(r"(?:并|我要|帮我)投诉(?:物流|配送|停运)[。！]?$", text)):
         actions.append("COMPLAINT_STANDARD")
-    elif kind:
+    elif kind or (shop and not denied and re.fullmatch(
+            r"(?:请)?(?:给|为)(?:这张|刚才那张)(?:工单)?补充[：:][^？?\n]{1,440}", text.strip())):
         actions.append("TICKET_CREATE")
     if not actions:
         if "query_logistics" in tools or re.search("查.{0,4}物流|包裹到哪", text):

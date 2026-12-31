@@ -46,7 +46,7 @@ public final class TicketPayloads {
     public record Draft(String customerId, String orderId, String issueType, String priority,
                         String customerGoal, String contextSnapshot, String idempotencyKey,
                         String requestHash, String agentThreadId, String matterId,
-                        String matterAction, String turnId, String refundId, String reception) {}
+                        String matterAction, String turnId, String refundId, String reception, String expectedTicketId) {}
 
     /** 个人中心明确提交的独立事项，无聊天会话，不进入实时接待队列。 */
     Draft warranty(String customer,String order,String key,String service,String note) {
@@ -57,7 +57,7 @@ public final class TicketPayloads {
                 "completed_actions",List.of("顾客已提交"+service+"申请"),
                 "unresolved_issues",List.of(note),"next_action","核实"+service+"条件并告知顾客处理方案"));
         return new Draft(customer,order,"HUMAN_ASSISTANCE","NORMAL",goal,snapshot,key,
-                digest(customer,order,goal,key),null,null,null,null,null,null);
+                digest(customer,order,goal,key),null,null,null,null,null,null,null);
     }
 
     public Draft draft(Map<String, Object> request) {
@@ -76,7 +76,7 @@ public final class TicketPayloads {
         };
         String goal = text(request.get("customer_goal"), "售后问题需要跟进", 500);
         String priority = "COMPLAINT".equals(type) || goal.contains("投诉") ? "HIGH" : "NORMAL";
-        boolean matterRequest = request.get("matter_id") != null || request.get("matter_action") != null
+        boolean matterRequest = request.containsKey("expected_ticket_id") || request.get("matter_id") != null || request.get("matter_action") != null
                 || request.get("context_snapshot") != null;
         // 旧请求保留原摘要。新版必须明确接待策略，不能再用目标文本推断。
         String reception = null;
@@ -91,7 +91,7 @@ public final class TicketPayloads {
             String snapshot = encode(legacySnapshot(request));
             return new Draft(customerId, orderId, type, priority, goal, snapshot, key,
                     digest(customerId, orderId, type, priority, goal, snapshot, threadId),
-                    threadId, null, null, null, null, null);
+                    threadId, null, null, null, null, null, null);
         }
         threadId = required(threadId, 80, "会话 ID");
         String matterId = matterId(request.get("matter_id"));
@@ -105,9 +105,15 @@ public final class TicketPayloads {
         String requestHash = refundId == null
                 ? digest(customerId, orderId, type, priority, goal, snapshot, threadId, matterId, action, turnId)
                 : digest(customerId, orderId, type, priority, goal, snapshot, threadId, matterId, action, turnId, refundId);
+        String expected = optional(request.get("expected_ticket_id"), 40, "指定工单编号");
+        if (request.containsKey("expected_ticket_id")) {
+            if (expected == null || !"continue".equals(action))
+                throw new IllegalArgumentException("指定工单只能补充已有事项");
+            requestHash = digest(requestHash, "selected", expected);
+        }
         if (reception != null) requestHash = digest(requestHash, "v2", reception);
         return new Draft(customerId, orderId, type, priority, goal, snapshot, key,
-                requestHash, threadId, matterId, action, turnId, refundId, reception);
+                requestHash, threadId, matterId, action, turnId, refundId, reception, expected);
     }
 
     public static String contextThread(Map<String, Object> request) {
@@ -122,6 +128,14 @@ public final class TicketPayloads {
     private static void requireCustomer(Map<String, Object> request) {
         if (request == null || !CUSTOMER_ID.equals(request.get("user_id"))) {
             throw new IllegalArgumentException("演示用户无权操作工单");
+        }
+    }
+
+    /** MySQL 在锁内校验，防止精确补充转为新建或误写后继工单。 */
+    public static void requireSupplementTarget(ServiceTicket current, Draft draft) {
+        if (draft.expectedTicketId() != null && (!draft.expectedTicketId().equals(current.ticketId)
+                || !("PENDING".equals(current.status) || "PROCESSING".equals(current.status)))) {
+            throw new IllegalArgumentException("指定工单已变化，请重新查询");
         }
     }
 
@@ -269,7 +283,7 @@ public final class TicketPayloads {
         }
     }
 
-    private static String displayStatus(String code) {
+    static String displayStatus(String code) {
         return switch (code) {
             case "PENDING" -> "待处理";
             case "PROCESSING" -> "处理中";

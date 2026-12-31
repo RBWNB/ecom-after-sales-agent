@@ -98,6 +98,7 @@ public class MysqlTicketTransaction {
                 || !Objects.equals(matter.customerId, current.customerId)) {
             throw new IllegalStateException("工单事项当前关联不可用");
         }
+        TicketPayloads.requireSupplementTarget(current, draft);
         if ("RESOLVED".equals(current.status)) {
             return insertTicket(draft, matter, current.ticketId, now);
         }
